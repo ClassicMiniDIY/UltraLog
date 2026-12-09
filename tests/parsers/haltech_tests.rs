@@ -613,14 +613,9 @@ fn check_real_haltech_fixture(path: &str, min_channels: usize, min_records: usiz
     assert_minimum_records(&log, min_records);
 
     // The NSP "no reading" sentinel (-2147483617 family) must never survive parsing.
-    // `Odometer` (Type DrivenDistance) is skipped: in the 2025 and 2026 logs it holds
-    // one constant raw value near -1.79e9 (-1792301231 in Log1120, -1792028953 in
-    // Log1386, 272,278 apart). That is outside the sentinel family and looks like an
-    // unsigned counter read as signed i32: a parser question, not a sentinel.
+    // This runs on scaled values, so it cannot catch a sentinel on a scaled channel
+    // (lambda /1000, pressure /10, distance /1000): the parser's raw check does that.
     for idx in 0..log.channels.len() {
-        if log.channels[idx].name() == "Odometer" {
-            continue;
-        }
         let min = log
             .get_channel_data(idx)
             .into_iter()
@@ -678,4 +673,64 @@ fn test_haltech_detect_requires_marker_or_channel_block() {
     assert!(!Haltech::detect("Time,RPM\n0,1000\n"));
     assert!(!Haltech::detect("mapBins=1,2,3\n"));
     assert!(!Haltech::detect(""));
+}
+
+/// NSP logs a DrivenDistance channel in whole metres; the parser shows km.
+/// On Cole's car the odometer was never set, so its absolute value is a
+/// meaningless negative number (raw -1792301231 m in Log1120); only
+/// differences are real distances.
+#[test]
+fn test_haltech_odometer_is_metres_shown_as_km() {
+    let log = Haltech
+        .parse(&read_example_file(HALTECH_LOG1120))
+        .expect("Log1120 should parse");
+    let idx = log
+        .channels
+        .iter()
+        .position(|c| c.name() == "Odometer")
+        .expect("Log1120 has an Odometer channel");
+    assert_eq!(log.channels[idx].unit(), "km");
+    let first = log.get_channel_data(idx)[0];
+    assert!((first - -1_792_301.231).abs() < 1e-6, "got {first}");
+}
+
+/// The scale proof: in one 446 s drive of the 2025 multi-log (segment
+/// `Log : 20250403 03:44:14`), the Odometer change equals Vehicle Speed
+/// integrated over time to within 1 % (7443 m against 7442.7 m). One segment,
+/// because the odometer also moves between the concatenated logs.
+#[test]
+fn test_haltech_odometer_change_matches_integrated_speed() {
+    if !example_file_exists(HALTECH_LARGE) {
+        return;
+    }
+    let content = read_example_file(HALTECH_LARGE);
+    let start = content
+        .find("Log : 20250403 03:44:14")
+        .expect("segment header");
+    let header_end = content.find("\nLog :").expect("first segment") + 1;
+    let rest = &content[start..];
+    let end = rest[1..].find("\nLog :").map_or(rest.len(), |e| e + 2);
+    let segment = format!("{}{}", &content[..header_end], &rest[..end]);
+
+    let log = Haltech.parse(&segment).expect("segment should parse");
+    let find = |name: &str| {
+        log.channels
+            .iter()
+            .position(|c| c.name() == name)
+            .unwrap_or_else(|| panic!("{name} missing"))
+    };
+    let odo = log.get_channel_data(find("Odometer"));
+    let speed = log.get_channel_data(find("Vehicle Speed"));
+    let times = &log.times;
+    assert!(times.len() > 20_000, "got {} rows", times.len());
+
+    let driven_km: f64 = (1..times.len())
+        .map(|i| speed[i - 1] * (times[i] - times[i - 1]) / 3600.0)
+        .sum();
+    let odo_km = odo[odo.len() - 1] - odo[0];
+    let ratio = odo_km / driven_km;
+    assert!(
+        (0.99..1.01).contains(&ratio),
+        "odometer {odo_km} km against {driven_km} km driven"
+    );
 }
