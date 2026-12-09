@@ -613,14 +613,7 @@ fn check_real_haltech_fixture(path: &str, min_channels: usize, min_records: usiz
     assert_minimum_records(&log, min_records);
 
     // The NSP "no reading" sentinel (-2147483617 family) must never survive parsing.
-    // `Odometer` (Type DrivenDistance) is skipped: in the 2025 and 2026 logs it holds
-    // one constant raw value near -1.79e9 (-1792301231 in Log1120, -1792028953 in
-    // Log1386, 272,278 apart). That is outside the sentinel family and looks like an
-    // unsigned counter read as signed i32: a parser question, not a sentinel.
     for idx in 0..log.channels.len() {
-        if log.channels[idx].name() == "Odometer" {
-            continue;
-        }
         let min = log
             .get_channel_data(idx)
             .into_iter()
@@ -678,4 +671,23 @@ fn test_haltech_detect_requires_marker_or_channel_block() {
     assert!(!Haltech::detect("Time,RPM\n0,1000\n"));
     assert!(!Haltech::detect("mapBins=1,2,3\n"));
     assert!(!Haltech::detect(""));
+}
+
+/// NSP logs a DrivenDistance channel in whole metres; the parser shows km.
+/// On Cole's car the odometer was never set, so its absolute value is a
+/// meaningless negative number (raw -1792301231 m in Log1120); only
+/// differences are real distances.
+#[test]
+fn test_haltech_odometer_is_metres_shown_as_km() {
+    let log = Haltech
+        .parse(&read_example_file(HALTECH_LOG1120))
+        .expect("Log1120 should parse");
+    let idx = log
+        .channels
+        .iter()
+        .position(|c| c.name() == "Odometer")
+        .expect("Log1120 has an Odometer channel");
+    assert_eq!(log.channels[idx].unit(), "km");
+    let first = log.get_channel_data(idx)[0];
+    assert!((first - -1_792_301.231).abs() < 1e-6, "got {first}");
 }

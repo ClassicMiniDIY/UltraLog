@@ -169,8 +169,12 @@ impl ChannelType {
             // Stoichiometry: y = x/100
             ChannelType::Stoichiometry => raw / 100.0,
 
-            // Distance types
-            ChannelType::DrivenDistance | ChannelType::Mileage => raw,
+            // Driven distance: NSP logs whole metres, shown in km. Checked on the
+            // Odometer channel, whose rate matches Vehicle Speed (km/h x10) exactly.
+            ChannelType::DrivenDistance => raw / 1000.0,
+
+            // Mileage: y = x (scale not verified against a log)
+            ChannelType::Mileage => raw,
 
             // Volume types
             ChannelType::EngineVolume | ChannelType::InjFuelVolume => raw,
