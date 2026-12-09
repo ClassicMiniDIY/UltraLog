@@ -48,6 +48,29 @@ pub mod example_files {
     pub const HALTECH_SMALL: &str = "exampleLogs/haltech/2025-07-18_0215pm_Log1118.csv";
     pub const HALTECH_LARGE: &str = "exampleLogs/haltech/2025-03-06_0937pm_Logs658to874.csv";
 
+    // Trimmed Haltech Nexus R3 fixtures from BadWolfTurboMap (Cole's car), see CLAUDE.md
+    // "Test Data". Header block kept whole; data rows trimmed.
+    /// Oldest log in the source repo (2024-04-16), a dyno multi-log (Logs 162-222):
+    /// 3000 rows centred on the 6981 RPM peak.
+    pub const HALTECH_2024_DYNO: &str =
+        "exampleLogs/haltech/2024-04-16_0525pm_Logs162to222_excerpt.csv";
+    /// Newest log (2026-05-11, 119 channels), a bench wheel-speed test with the engine
+    /// off: 800 rows centred on the Undriven Wheel Speed peak.
+    pub const HALTECH_2026_LOG: &str = "exampleLogs/haltech/2026-05-11_1243pm_Log1386_excerpt.csv";
+    /// A PC (laptop) log with 1081 channels: the first 60 rows.
+    pub const HALTECH_2026_PCLOG: &str = "exampleLogs/haltech/PCLog_2026-05-11_1248pm_excerpt.csv";
+    /// The smallest log in the source repo, whole (505 rows).
+    pub const HALTECH_LOG1120: &str = "exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv";
+
+    /// Files that are not logs (tunes, a native Haltech archive). Each must be refused
+    /// with an error, never loaded as an empty log.
+    pub const NOT_A_LOG_HLGZIP: &str = "exampleLogs/not-a-log/2025-07-18_0221pm_Log1120.hlgzip";
+    pub const NOT_A_LOG_MSQ: &str = "exampleLogs/not-a-log/BaseSpeeduinoMegaSquirt.msq";
+    pub const NOT_A_LOG_MJLJ: &str = "exampleLogs/not-a-log/BaseMegaJolt.mjlj";
+    pub const NOT_A_LOG_DTA_MAP: &str = "exampleLogs/not-a-log/BadWolfTurbo.map";
+    pub const NOT_A_LOG_MAXXECU: &str =
+        "exampleLogs/not-a-log/MaxxECUBaseMini_excerpt.MaxxECU-save";
+
     // ECUMaster example files
     pub const ECUMASTER_STANDARD: &str = "exampleLogs/ecumaster/2025_1218_1903.csv";
     pub const ECUMASTER_LARGE: &str = "exampleLogs/ecumaster/Largest.csv";

@@ -298,6 +298,8 @@ fn test_haltech_large_multi_log_file() {
     // Validate structure
     assert_valid_log_structure(&log);
     assert_finite_values(&log);
+    // 217 log indexes concatenated: the case most likely to step backwards
+    assert_monotonic_times(&log);
 
     // Large file should have many records
     assert_minimum_records(&log, 1000);
@@ -589,4 +591,86 @@ DisplayMaxMin : 100, 0
     }
     // 23:59:59.000 -> 00:00:00.500 is 1.5s elapsed
     assert!((times[2] - 1.5).abs() < 1e-9);
+}
+
+// ============================================
+// BadWolfTurboMap fixtures (2024 dyno, 2026 log, 2026 PC log, Log1120)
+// ============================================
+
+/// Parse a real Haltech fixture and run the checks every one of them must pass.
+/// `read_example_file` panics on a missing file, so a renamed fixture fails CI.
+fn check_real_haltech_fixture(path: &str, min_channels: usize, min_records: usize) {
+    let content = read_example_file(path);
+    assert!(Haltech::detect(&content), "{path} should detect as Haltech");
+    let log = Haltech
+        .parse(&content)
+        .unwrap_or_else(|e| panic!("{path} should parse: {e}"));
+
+    assert_valid_log_structure(&log);
+    assert_monotonic_times(&log);
+    assert_finite_values(&log);
+    assert_minimum_channels(&log, min_channels);
+    assert_minimum_records(&log, min_records);
+
+    // The NSP "no reading" sentinel (-2147483617 family) must never survive parsing.
+    // `Odometer` (Type DrivenDistance) is skipped: in the 2025 and 2026 logs it holds
+    // one constant raw value near -1.79e9 (-1792301231 in Log1120, -1792028953 in
+    // Log1386, 272,278 apart). That is outside the sentinel family and looks like an
+    // unsigned counter read as signed i32: a parser question, not a sentinel.
+    for idx in 0..log.channels.len() {
+        if log.channels[idx].name() == "Odometer" {
+            continue;
+        }
+        let min = log
+            .get_channel_data(idx)
+            .into_iter()
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            min > -1.0e9,
+            "{path}: channel {} has a sentinel-sized minimum {min}",
+            log.channels[idx].name()
+        );
+    }
+}
+
+#[test]
+fn test_haltech_2024_dyno_multi_log_fixture() {
+    // 3000 trimmed lines, two of them `Log : ...` index boundaries inside the data
+    check_real_haltech_fixture(HALTECH_2024_DYNO, 26, 2998);
+    let content = read_example_file(HALTECH_2024_DYNO);
+    let boundaries = content
+        .lines()
+        .skip_while(|l| !l.starts_with(|c: char| c.is_ascii_digit()))
+        .filter(|l| l.starts_with("Log :"))
+        .count();
+    assert!(
+        boundaries >= 2,
+        "the excerpt should cross at least two log-index boundaries, found {boundaries}"
+    );
+}
+
+#[test]
+fn test_haltech_2026_log_fixture() {
+    check_real_haltech_fixture(HALTECH_2026_LOG, 119, 800);
+}
+
+#[test]
+fn test_haltech_2026_pc_log_fixture() {
+    check_real_haltech_fixture(HALTECH_2026_PCLOG, 1081, 60);
+}
+
+#[test]
+fn test_haltech_log1120_fixture() {
+    check_real_haltech_fixture(HALTECH_LOG1120, 114, 505);
+}
+
+#[test]
+fn test_haltech_detect_requires_marker_or_channel_block() {
+    assert!(Haltech::detect("%DataLog%\nDataLogVersion : 1.1\n"));
+    assert!(Haltech::detect(
+        "DataLogVersion : 1.1\nChannel : RPM\nID : 1\nType : EngineSpeed\n"
+    ));
+    assert!(!Haltech::detect("Time,RPM\n0,1000\n"));
+    assert!(!Haltech::detect("mapBins=1,2,3\n"));
+    assert!(!Haltech::detect(""));
 }
