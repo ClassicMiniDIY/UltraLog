@@ -1139,8 +1139,8 @@ impl UltraLogApp {
             Some(current) if current != unit => {}
             _ => return false,
         }
-        // Values read as one unit, re-read as the other. Divide rather than
-        // multiply by 0.001 so a round trip gives the original times back.
+        // Values read as one unit, re-read as the other. A round trip is exact
+        // to within 1 ulp, which no display or lookup can see.
         for t in &mut file.log.times {
             *t = match unit {
                 TimeUnit::Milliseconds => *t / 1000.0,
@@ -1155,9 +1155,13 @@ impl UltraLogApp {
         for acc in self.table_generator.accumulators.values_mut() {
             acc.remove_log(load_id);
         }
+        // The run report counts events that were just dropped
+        self.table_generator.last_report.clear();
 
         self.downsample_cache.clear();
         self.minmax_cache.clear();
+        // Re-evaluated computed channels can be scatter axes
+        self.scatter_histogram_cache.clear();
         self.chart_last_x_bounds.clear();
 
         for tab_idx in 0..self.tabs.len() {
@@ -1168,6 +1172,21 @@ impl UltraLogApp {
             }
             let tab = &mut self.tabs[tab_idx];
             tab.chart_interacted = false;
+            tab.jump_to_time = None;
+            // The offset aligns two events, one in each log; no scale factor
+            // keeps that alignment, so it starts again at 0.
+            if let Some(compare) = tab.compare.as_mut() {
+                compare.offset_s = 0.0;
+                compare.align_target = None;
+                compare.picking_alignment = false;
+            }
+            if is_a {
+                // Lap durations and the jump filter of the cleaned track used the old times
+                let map = &mut tab.data_panel_state.track_map;
+                map.cache = None;
+                map.laps.clear();
+                map.selected_lap = None;
+            }
             if is_a && let Some(record) = tab.cursor_record {
                 tab.cursor_time = self.files[file_index].log.times.get(record).copied();
             }
@@ -3435,6 +3454,44 @@ mod tests {
             app.files[0].log.times,
             vec![0.0, 500.0, 1000.0, 1500.0, 2000.0]
         );
+    }
+
+    #[test]
+    fn switching_log_b_resets_the_compare_offset_and_the_switched_log_a_drops_its_track() {
+        use crate::state::{ScatterCacheKey, TimeUnit};
+
+        let mut app = UltraLogApp::default();
+        app.files
+            .push(file_with_times("a.csv", vec![0.0, 1.0, 2.0]));
+        app.files.push(file_with_assumed_seconds(
+            "b.csv",
+            vec![0.0, 1000.0, 2000.0],
+        ));
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        app.tabs.push(Tab::new(1, "b.csv".to_string()));
+        app.active_tab = Some(0);
+        assert!(app.set_compare_file(0, Some(1)));
+        app.set_compare_offset(0, 1500.0);
+        app.tabs[1].data_panel_state.track_map.selected_lap = Some(0);
+        let key = ScatterCacheKey {
+            file: 1,
+            x: 0,
+            y: 0,
+            z: None,
+        };
+        let grid = app.build_scatter_grid(1, 0, 0, None, 8);
+        app.scatter_histogram_cache.insert(key, grid);
+
+        assert!(app.set_assumed_time_unit(1, TimeUnit::Milliseconds));
+
+        // Tab 0 compares with b: its offset no longer holds, and its range is A ∪ B again
+        let compare = app.tabs[0].compare.as_ref().unwrap();
+        assert_eq!(compare.offset_s, 0.0);
+        assert_eq!(app.tabs[0].time_range, Some((0.0, 2.0)));
+        // Tab 1 shows b as log A: its laps were measured in the old unit
+        assert_eq!(app.tabs[1].data_panel_state.track_map.selected_lap, None);
+        assert!(app.tabs[1].data_panel_state.track_map.cache.is_none());
+        assert!(app.scatter_histogram_cache.is_empty());
     }
 
     #[test]

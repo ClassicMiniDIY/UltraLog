@@ -866,12 +866,14 @@ meta flag and add an arm there, or the user is never told.
   (`toast.time_unit_assumed`) instead of the success toast, and its file card shows the note and
   an `s | ms` segmented control.
 - **The switch rescales in place, no reload.** It divides or multiplies `log.times` by 1000
-  (divide, never multiply by 0.001, so a round trip is exact), then: re-evaluates computed
-  channels whose formula has a time shift (`@-0.5s`); drops the file's `analysis_results` and
-  its events from every table-generator accumulator (by `load_id`); clears the downsample and
-  min/max caches and `chart_last_x_bounds`; and, in every tab where the file is log A or B,
-  recomputes the time range, puts the cursor back on the same record and resets
-  `chart_interacted` so the initial zoom applies. Analysis-derived computed channels are kept as
+  (a round trip is exact to within 1 ulp), then: re-evaluates computed channels whose formula
+  has a time shift (`@-0.5s`); drops the file's `analysis_results`, its events from every
+  table-generator accumulator (by `load_id`) and the run reports; clears the downsample, min/max
+  and scatter caches and `chart_last_x_bounds`; and, in every tab where the file is log A or B,
+  resets the compare offset to 0 (an alignment does not survive a rescale) and cancels a pending
+  Align-at-cursor pick, drops the track-map cache and laps when the file is log A (lap times and
+  the GPS jump filter use time), recomputes the time range, puts log A's cursor back on the same
+  record and resets `chart_interacted` so the initial zoom applies. Analysis-derived computed channels are kept as
   they are (they are index-aligned; a time-based filter in one would need re-running by hand).
 - Session-only: the choice is not persisted, and reloading the file guesses again.
 

@@ -243,10 +243,14 @@ impl RomRaider {
     /// The unit the header names, or `None` for a bare `Time` column.
     fn declared_time_unit(first_col: &str) -> Option<TimeUnit> {
         let lower = first_col.to_lowercase();
-        let unit = lower
-            .split_once('(')
-            .and_then(|(_, rest)| rest.split_once(')'))
-            .map(|(unit, _)| unit.trim().to_string());
+        // `Time (ms)` or `Time [ms]`
+        let bracketed = |open: char, close: char| {
+            lower
+                .split_once(open)
+                .and_then(|(_, rest)| rest.split_once(close))
+                .map(|(unit, _)| unit.trim().to_string())
+        };
+        let unit = bracketed('(', ')').or_else(|| bracketed('[', ']'));
 
         match unit.as_deref() {
             // "sec" is a substring of "msec", so milliseconds must be tested first.
@@ -634,6 +638,10 @@ mod tests {
         // A bare Time column keeps the historical milliseconds default
         assert_eq!(RomRaider::detect_time_unit("Time"), TimeUnit::Milliseconds);
         assert_eq!(RomRaider::declared_time_unit("Time"), None);
+        assert_eq!(
+            RomRaider::declared_time_unit("Time [ms]"),
+            Some(TimeUnit::Milliseconds)
+        );
         assert_eq!(
             RomRaider::declared_time_unit("Time (sec)"),
             Some(TimeUnit::Seconds)
