@@ -7,7 +7,7 @@
 //!
 //! What it accepts:
 //! - comma, semicolon, tab or pipe delimited text (sniffed, not assumed)
-//! - a header row of column names, found within the first [`MAX_HEADER_SEARCH`]
+//! - a header row of column names, found within the first `MAX_HEADER_SEARCH`
 //!   lines, so a short preamble (banner, export date, tune name) is skipped
 //! - an optional units row directly under the header
 //! - data rows where at least half of the fields are numbers
