@@ -222,3 +222,117 @@ pub fn track_colorblind_mode_toggled(enabled: bool) {
 
     capture_event(event);
 }
+
+// ============================================================================
+// Failed loads
+// ============================================================================
+
+/// How many leading bytes of a file that failed to load are reported.
+pub const MAGIC_BYTES_LEN: usize = 8;
+
+/// Reduce a file extension to something safe to report: lowercase ASCII
+/// letters, digits, `-` and `_`, at most 12 characters. Anything else could
+/// carry part of a file name, so it becomes `other`. No extension is `none`.
+pub fn sanitize_extension(path: &std::path::Path) -> String {
+    let Some(ext) = path.extension() else {
+        return "none".to_string();
+    };
+    let ext = ext.to_string_lossy().to_lowercase();
+    if !ext.is_empty()
+        && ext.len() <= 12
+        && ext
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+    {
+        ext
+    } else {
+        "other".to_string()
+    }
+}
+
+/// The properties of a `file_load_failed` event, apart from the common ones.
+///
+/// Only three things are sent: the sanitized extension, the first
+/// [`MAGIC_BYTES_LEN`] bytes as lowercase hex (the format's magic number, so
+/// unsupported formats can be counted), and the size in KB. Never the path,
+/// the file name, the error message or any other content.
+pub fn file_load_failed_properties(
+    extension: &str,
+    magic: &[u8],
+    file_size_bytes: u64,
+) -> HashMap<String, serde_json::Value> {
+    let magic_hex: String = magic
+        .iter()
+        .take(MAGIC_BYTES_LEN)
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let mut props = HashMap::new();
+    props.insert(
+        "extension".to_string(),
+        serde_json::Value::String(extension.to_string()),
+    );
+    props.insert(
+        "magic_hex".to_string(),
+        serde_json::Value::String(magic_hex),
+    );
+    props.insert(
+        "file_size_kb".to_string(),
+        serde_json::json!(file_size_bytes / 1024),
+    );
+    props
+}
+
+/// Track a file that UltraLog could not load.
+///
+/// Reads only the first [`MAGIC_BYTES_LEN`] bytes of the file. Call it from the
+/// loader thread, not the UI thread. See [`file_load_failed_properties`] for
+/// exactly what is sent.
+pub fn track_file_load_failed(path: &std::path::Path) {
+    use std::io::Read;
+
+    let mut magic = [0u8; MAGIC_BYTES_LEN];
+    let read = std::fs::File::open(path)
+        .and_then(|mut f| f.read(&mut magic))
+        .unwrap_or(0);
+    let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+
+    let mut event = create_event("file_load_failed");
+    event.properties.extend(file_load_failed_properties(
+        &sanitize_extension(path),
+        &magic[..read],
+        size,
+    ));
+    capture_event(event);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn failed_load_payload_has_no_path_or_name() {
+        let props = file_load_failed_properties("daq", b"EMERALD\x00extra", 2048);
+        let mut keys: Vec<&str> = props.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, vec!["extension", "file_size_kb", "magic_hex"]);
+        assert_eq!(props["magic_hex"], "454d4552414c4400");
+        assert_eq!(props["extension"], "daq");
+        assert_eq!(props["file_size_kb"], 2);
+    }
+
+    #[test]
+    fn extension_is_sanitized() {
+        assert_eq!(sanitize_extension(Path::new("/x/My Log.CSV")), "csv");
+        assert_eq!(
+            sanitize_extension(Path::new("/x/a.MaxxECU-save")),
+            "maxxecu-save"
+        );
+        assert_eq!(sanitize_extension(Path::new("/x/noext")), "none");
+        assert_eq!(sanitize_extension(Path::new("/x/a.my secret car")), "other");
+        assert_eq!(
+            sanitize_extension(Path::new("/x/a.averyveryverylongext")),
+            "other"
+        );
+    }
+}
