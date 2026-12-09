@@ -98,7 +98,7 @@ src/
 │   ├── mod.rs         # Formula parsing, channel refs, time shifts, evaluation
 │   └── engine.rs      # Built-in expression compiler/evaluator (replaced meval)
 ├── updater.rs          # Auto-update functionality
-├── analytics.rs        # Privacy-respecting analytics
+├── analytics.rs        # Privacy-respecting analytics (PostHog; see Failed-Load Analytics Contract)
 ├── i18n.rs             # rust-i18n language/locale selection
 ├── adapters/
 │   ├── mod.rs        # Adapter module exports
@@ -149,7 +149,8 @@ src/
 │   ├── racechrono.rs               # RaceChrono CSV v3 session export parser (GPS + sensors + OBD/CAN)
 │   ├── torque.rs                   # Torque Pro (Android OBD-II app) trackLog CSV parser
 │   ├── bluedriver.rs               # BlueDriver OBD-II scan tool CSV parser
-│   └── dynamicefi.rs               # DynamicEFI EBL WhatsUp (GM TBI) CSV parser
+│   ├── dynamicefi.rs               # DynamicEFI EBL WhatsUp (GM TBI) CSV parser
+│   └── generic.rs                  # Generic delimited-text fallback (last step of text detection)
 └── ui/
     ├── mod.rs                        # UI module exports
     ├── activity_bar.rs               # VS Code-style vertical icon strip for panel navigation
@@ -559,7 +560,8 @@ UI rendering is split into focused modules that implement methods on `UltraLogAp
 The parser system uses a trait-based design for supporting multiple ECU formats:
 
 - **`parsers/types.rs`** - Core types: `Log`, `Channel`, `Value`, `Meta`, `EcuType`, `ComputedChannelInfo`, and the `Parseable` trait
-- **`parsers/haltech.rs`** - Haltech CSV parser (NSP exports)
+- **`parsers/haltech.rs`** - Haltech CSV parser (NSP exports). Has its own `detect()` (`%DataLog%` in the first 5 lines, or a `Channel :` / `Type :` block) since it stopped being the default
+- **`parsers/generic.rs`** - Generic delimited-text fallback, the last step of text detection (see the contract below)
 - **`parsers/ecumaster.rs`** - ECUMaster EMU Pro CSV parser (semicolon/tab delimited)
 - **`parsers/romraider.rs`** - RomRaider CSV parser with unit extraction from headers. Also the
   catch-all for generic `Time,...` CSVs that no earlier parser claims — see the time-unit
@@ -618,6 +620,31 @@ Before the text detection chain runs, the content is normalized twice, so indivi
 2. A leading block of **`#`-prefixed comment lines** is dropped via `parsers::strip_leading_comment_lines`, so the real CSV header row is the first line detection sees. MHD Tuning and OBD-II apps such as OBDLink write a metadata preamble there; without this the header is never found and the log loads with zero channels (issue #78). Only the *leading* contiguous block is removed — a `#` after the header row is data.
 
 **Load-bearing invariant:** a parser whose own fingerprint lives inside that comment preamble must run its `detect()` against the **raw** text, before the strip. `Mhd::detect` is the current case, which is why it is dispatched ahead of `dispatch_text_content` rather than inside the chain. Anything added to the chain itself sees comment-stripped content.
+
+**Generic fallback contract** (`src/parsers/generic.rs`, last branch of `dispatch_text_content`):
+
+Until 2026-12 the last branch was "default to Haltech", so any unknown text file (a tune, a
+native ECUMaster log read as lossy text, a CSV no detector claimed) loaded as an empty Haltech log
+or failed with a Haltech error. `Haltech::detect` now runs just before the fallback, and the
+fallback is `Generic`, `EcuType::Generic` ("Generic CSV", badge `CSV`).
+
+- **Known non-logs are refused by name first.** `generic::identify_non_log` names TunerStudio
+  `.msq`, MaxxECU `.MaxxECU-save`, DTAfast `DTAMAPVER` maps, MegaJolt `.mjlj` and other XML/HTML.
+  The negative fixtures in `exampleLogs/not-a-log/` pin each message.
+- **Layout is sniffed, not assumed:** delimiter (`,` `;` tab `|`), a header row in the first 50
+  lines (at most a third of its fields numeric), an optional units row, then rows that fit the
+  header width and are at least half numeric. Fewer than two such rows is the "does not
+  recognise this file" error.
+- **Time column by name, then the first strictly increasing column**; none is an error, never a
+  row index. **Unit from the header suffix or units row, else seconds** with
+  `GenericMeta::time_unit_assumed = true` (the issue #80 / #95 class; nothing shows it in the UI
+  yet). `HH:MM:SS` clocks are seconds. Times are forced monotonic and start at 0.
+- **It must stay last.** It accepts almost any table, so a named parser added later goes above
+  it. `tests/integration/fallback_tests.rs::test_fixtures_keep_their_detected_format` loads real
+  fixtures through `UltraLogApp::load_file_sync` and fails if one starts landing in `Generic`.
+- `src/bin/test_parser` has its own, shorter detection chain (no ME, RomRaider, DynamicEFI, HEPS
+  or AiM steps), so it reports some fixtures as Generic that the app does not. Test detection
+  through `load_file_sync`, not the CLI.
 
 **RomRaider time-column unit contract** (`src/parsers/romraider.rs`):
 
@@ -899,6 +926,17 @@ channels. Design: `docs/plans/2026-12-08-plot-layouts.md` (decisions D1-D8). UI:
 - No cache needs clearing on apply: the downsample, min/max and scatter caches key on file and
   channel index, which a layout does not change.
 
+### Failed-Load Analytics Contract (src/analytics.rs)
+
+`file_load_failed` fires from the loader thread (`start_loading_file`) whenever
+`load_file_sync` returns an error, so the formats people try and fail to open can be counted.
+It sends exactly three properties beside the common ones: `extension` (lowercase, `[a-z0-9_-]`,
+at most 12 characters, else `other`; `none` if absent), `magic_hex` (the first 8 bytes as hex)
+and `file_size_kb`. Never the path, the file name, the error message or more content.
+`failed_load_payload_has_no_path_or_name` pins the key set; adding a property means changing that
+test on purpose. UltraLog has no analytics opt-out setting; every event, this one included, is
+sent unconditionally.
+
 ### Auto-Update Archive Contract (src/updater.rs, .github/workflows/release.yml)
 
 The in-app updater downloads the release asset named by `Platform::asset_name`
@@ -1174,7 +1212,8 @@ Computed-channel formula evaluation is handled by the built-in `src/expression/e
 
 Example log files are in `exampleLogs/` organized by ECU type:
 
-- `exampleLogs/haltech/` - Haltech NSP CSV exports
+- `exampleLogs/haltech/` - Haltech NSP CSV exports, all from Cole's car (BadWolfTurboMap, `haltech/R3/all-logs/`). `NSP SoftwareVersion` is masked as `999.999.999.999` in every one, so "oldest/newest firmware" means by download date. Added 2026-12 (header block kept whole, data rows trimmed): `2024-04-16_0525pm_Logs162to222_excerpt.csv` (oldest, a dyno multi-log; 3000 lines centred on the 6981 RPM peak, crossing two `Log :` index boundaries), `2026-05-11_1243pm_Log1386_excerpt.csv` (newest, 119 channels; a bench wheel-speed test, engine off, 800 rows round the wheel-speed peak), `PCLog_2026-05-11_1248pm_excerpt.csv` (a PC log, 1081 channels, first 60 rows) and `2025-07-18_0221pm_Log1120.csv` (whole, 505 rows). No GPS channels. `Odometer` reads a constant near -1.79e9 in the 2025/2026 logs (likely an unsigned counter read as signed)
+- `exampleLogs/not-a-log/` - files that must be refused, not loaded: a TunerStudio `.msq`, a MegaJolt `.mjlj`, a DTAfast `.map`, the first 16 KB of a MaxxECU `.MaxxECU-save` and a Haltech `.hlgzip` (`HEPS` magic), all from BadWolfTurboMap
 - `exampleLogs/aim/` - AiM XRK/DRK files
 - `exampleLogs/link/` - Link ECU LLG files
 - `exampleLogs/woolich/` - Woolich Racing Tuned CSV exports
