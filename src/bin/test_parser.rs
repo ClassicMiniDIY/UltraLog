@@ -4,8 +4,8 @@ use std::path::Path;
 
 // Import from the library
 use ultralog::parsers::{
-    BlueDriver, EcuMaster, EcuType, Emerald, Haltech, Link, Locomotive, MegaSquirt, Mhd, Msl,
-    Parseable, RaceChrono, Speeduino, Torque, Woolich, strip_leading_comment_lines,
+    BlueDriver, EcuMaster, EcuType, Emerald, Generic, Haltech, Link, Locomotive, MegaSquirt, Mhd,
+    Msl, Parseable, RaceChrono, Speeduino, Torque, Woolich, strip_leading_comment_lines,
 };
 
 use encoding_rs::{UTF_16BE, UTF_16LE};
@@ -191,12 +191,21 @@ fn main() {
                     std::process::exit(1);
                 }
             }
-        } else {
+        } else if Haltech::detect(&contents) {
             println!("\nDetected: Haltech format");
             println!("Parsing Haltech log...");
             let parser = Haltech;
             match parser.parse(&contents) {
                 Ok(log) => (EcuType::Haltech, log),
+                Err(e) => {
+                    eprintln!("Parse error: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        } else {
+            println!("\nNo named format matched: trying generic delimited text...");
+            match Generic.parse(&contents) {
+                Ok(log) => (EcuType::Generic, log),
                 Err(e) => {
                     eprintln!("Parse error: {}", e);
                     std::process::exit(1);

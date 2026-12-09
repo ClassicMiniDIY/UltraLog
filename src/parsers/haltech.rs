@@ -281,6 +281,28 @@ impl Haltech {
         Some(hours * 3600.0 + minutes * 60.0 + seconds)
     }
 
+    /// Whether the content is a Haltech NSP/ESP CSV export.
+    ///
+    /// Haltech used to be the default of text detection, so it never needed a
+    /// `detect()`. Since the generic fallback took that place, a Haltech file
+    /// must be recognised on its own: the `%DataLog%` marker near the top, or
+    /// the `Channel :` / `Type :` definition block for an export without it.
+    pub fn detect(contents: &str) -> bool {
+        let mut saw_channel = false;
+        for (i, line) in contents.lines().take(60).enumerate() {
+            let line = line.trim();
+            if i < 5 && line == "%DataLog%" {
+                return true;
+            }
+            if line.starts_with("Channel :") {
+                saw_channel = true;
+            } else if saw_channel && line.starts_with("Type :") {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Check if a line looks like a data row (starts with timestamp)
     fn is_data_row(line: &str) -> bool {
         // Data rows start with HH:MM:SS pattern - uses pre-compiled static regex
