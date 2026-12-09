@@ -238,6 +238,12 @@ Configurable units for 8 measurement categories:
 - **Supported data:** Phone GPS (latitude, longitude, speed, altitude, bearing) and accelerometer, plus every OBD-II and custom PID Torque logged (RPM, coolant and intake temperatures, fuel trims, O2 sensors, boost, and more)
 - **Note:** A file that holds only the header row means Torque recorded no samples in that session. UltraLog reports this instead of opening an empty log
 
+### Other CSV logs - Generic Fallback
+
+- **File type:** any comma, semicolon, tab or pipe separated log that no format above claims
+- **Features:** finds the header row (after a short preamble), an optional units row and the time column (`Time`, `Timestamp`, `Elapsed`, ...); reads the time unit from the header (`Time (ms)`) and assumes seconds when none is given; text-only columns are skipped
+- **Note:** Tune and project files (`.msq`, `.mjlj`, DTAfast maps, MaxxECU saves) are refused with a message that names them
+
 ### Coming Soon
 - AEM
 - MaxxECU

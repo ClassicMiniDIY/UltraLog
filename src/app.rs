@@ -21,7 +21,7 @@ use crate::ipc::IpcServer;
 use crate::layouts::{ApplyReport, LayoutChannel, LayoutPlot, PlotLayout, PlotLayoutLibrary};
 use crate::mcp::{DEFAULT_MCP_PORT, McpServerHandle, start_mcp_server};
 use crate::parsers::{
-    Aim, BlueDriver, DynamicEfi, EcuMaster, EcuType, Emerald, Haltech, Link, Locomotive,
+    Aim, BlueDriver, DynamicEfi, EcuMaster, EcuType, Emerald, Generic, Haltech, Link, Locomotive,
     MegaSquirt, Mhd, MotorsportElectronics, Msl, Parseable, RaceChrono, RomRaider, Speeduino,
     Torque, Woolich,
 };
@@ -553,14 +553,18 @@ impl UltraLogApp {
 
         // Spawn background thread for loading
         thread::spawn(move || {
-            let result = Self::load_file_sync(path);
+            let result = Self::load_file_sync(path.clone());
+            if matches!(result, LoadResult::Error(_)) {
+                // Extension, magic bytes and size only; see analytics.rs
+                analytics::track_file_load_failed(&path);
+            }
             let _ = sender.send(result);
         });
     }
 
     /// Synchronously load a file (runs in background thread)
     /// Uses memory-mapped files for large files (>10MB) for better performance.
-    fn load_file_sync(path: PathBuf) -> LoadResult {
+    pub fn load_file_sync(path: PathBuf) -> LoadResult {
         // Use memory mapping for large files (>10MB) to reduce memory pressure
         const MMAP_THRESHOLD: u64 = 10 * 1024 * 1024;
 
@@ -861,12 +865,25 @@ impl UltraLogApp {
                     e
                 ))),
             }
-        } else {
-            // Default to Haltech format
+        } else if Haltech::detect(contents) {
+            // Haltech NSP/ESP CSV export (`%DataLog%` marker or channel block).
+            // Until the generic fallback below existed, Haltech was the default
+            // for any text no detector claimed.
             let parser = Haltech;
             match parser.parse(contents) {
                 Ok(l) => Ok((l, EcuType::Haltech)),
-                Err(e) => Err(LoadResult::Error(format!("Failed to parse file: {}", e))),
+                Err(e) => Err(LoadResult::Error(format!(
+                    "Failed to parse Haltech file: {}",
+                    e
+                ))),
+            }
+        } else {
+            // Last step: generic delimited text. Its errors already say what
+            // was wrong (no header, no time column, a tune file), so they are
+            // passed through without a "Failed to parse" prefix.
+            match Generic.parse(contents) {
+                Ok(l) => Ok((l, EcuType::Generic)),
+                Err(e) => Err(LoadResult::Error(e.to_string())),
             }
         }
     }

@@ -6,6 +6,7 @@ use super::bluedriver::{BlueDriverChannel, BlueDriverMeta};
 use super::dynamicefi::{DynamicEfiChannel, DynamicEfiMeta};
 use super::ecumaster::{EcuMasterChannel, EcuMasterMeta};
 use super::emerald::{EmeraldChannel, EmeraldMeta};
+use super::generic::{GenericChannel, GenericMeta};
 use super::haltech::{HaltechChannel, HaltechMeta};
 use super::link::{LinkChannel, LinkMeta};
 use super::locomotive::{LocomotiveChannel, LocomotiveMeta};
@@ -27,6 +28,7 @@ pub enum Meta {
     BlueDriver(BlueDriverMeta),
     DynamicEfi(DynamicEfiMeta),
     Emerald(EmeraldMeta),
+    Generic(GenericMeta),
     Haltech(HaltechMeta),
     EcuMaster(EcuMasterMeta),
     Link(LinkMeta),
@@ -62,6 +64,7 @@ pub enum Channel {
     BlueDriver(BlueDriverChannel),
     DynamicEfi(DynamicEfiChannel),
     Emerald(EmeraldChannel),
+    Generic(GenericChannel),
     Haltech(HaltechChannel),
     EcuMaster(EcuMasterChannel),
     Link(LinkChannel),
@@ -89,6 +92,7 @@ impl Serialize for Channel {
             Channel::BlueDriver(b) => b.serialize(serializer),
             Channel::DynamicEfi(d) => d.serialize(serializer),
             Channel::Emerald(e) => e.serialize(serializer),
+            Channel::Generic(g) => g.serialize(serializer),
             Channel::Haltech(h) => h.serialize(serializer),
             Channel::EcuMaster(e) => e.serialize(serializer),
             Channel::Link(l) => l.serialize(serializer),
@@ -114,6 +118,7 @@ impl Channel {
             Channel::BlueDriver(b) => b.name.clone(),
             Channel::DynamicEfi(d) => d.name.clone(),
             Channel::Emerald(e) => e.name.clone(),
+            Channel::Generic(g) => g.name.clone(),
             Channel::Haltech(h) => h.name.clone(),
             Channel::EcuMaster(e) => e.name.clone(),
             Channel::Link(l) => l.name.clone(),
@@ -138,6 +143,7 @@ impl Channel {
             Channel::BlueDriver(b) => b.name.clone(),
             Channel::DynamicEfi(d) => d.name.clone(),
             Channel::Emerald(e) => e.channel_id.to_string(),
+            Channel::Generic(g) => g.name.clone(),
             Channel::Haltech(h) => h.id.clone(),
             Channel::EcuMaster(e) => e.path.clone(),
             Channel::Link(l) => l.channel_id.to_string(),
@@ -161,6 +167,7 @@ impl Channel {
             Channel::BlueDriver(_) => "BlueDriver".to_string(),
             Channel::DynamicEfi(_) => "DynamicEFI".to_string(),
             Channel::Emerald(_) => "Emerald".to_string(),
+            Channel::Generic(_) => "Generic".to_string(),
             Channel::Haltech(h) => h.r#type.as_ref().to_string(),
             Channel::EcuMaster(e) => e.path.clone(),
             Channel::Link(_) => "Link".to_string(),
@@ -187,6 +194,7 @@ impl Channel {
             Channel::BlueDriver(_) => None,
             Channel::DynamicEfi(_) => None,
             Channel::Emerald(_) => None,
+            Channel::Generic(_) => None,
             Channel::Haltech(h) => h.display_min,
             Channel::EcuMaster(_) => None,
             Channel::Link(_) => None,
@@ -216,6 +224,7 @@ impl Channel {
             Channel::BlueDriver(_) => None,
             Channel::DynamicEfi(_) => None,
             Channel::Emerald(_) => None,
+            Channel::Generic(_) => None,
             Channel::Haltech(h) => h.display_max,
             Channel::EcuMaster(_) => None,
             Channel::Link(_) => None,
@@ -257,6 +266,7 @@ impl Channel {
             Channel::BlueDriver(b) => &b.unit,
             Channel::DynamicEfi(d) => d.unit(),
             Channel::Emerald(e) => e.unit(),
+            Channel::Generic(g) => g.unit(),
             Channel::Haltech(h) => h.unit(),
             Channel::EcuMaster(e) => e.unit(),
             Channel::Link(l) => l.unit(),
@@ -358,6 +368,8 @@ pub enum EcuType {
     DynamicEfi,
     Emerald,
     EcuMaster,
+    /// A delimited text log no named parser claimed (generic fallback)
+    Generic,
     MegaSquirt,
     Mhd,
     MotorsportElectronics,
@@ -383,6 +395,7 @@ impl EcuType {
             EcuType::BlueDriver => "BlueDriver",
             EcuType::DynamicEfi => "DynamicEFI",
             EcuType::Emerald => "Emerald",
+            EcuType::Generic => "Generic CSV",
             EcuType::EcuMaster => "ECUMaster",
             EcuType::MegaSquirt => "MegaSquirt",
             EcuType::Mhd => "MHD",
@@ -410,6 +423,7 @@ impl EcuType {
             EcuType::BlueDriver => "BLU",
             EcuType::DynamicEfi => "DEF",
             EcuType::Emerald => "EMR",
+            EcuType::Generic => "CSV",
             EcuType::EcuMaster => "EMU",
             EcuType::MegaSquirt => "MS",
             EcuType::Mhd => "MHD",

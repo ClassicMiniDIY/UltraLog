@@ -6,4 +6,5 @@
 //! - Format detection across all types
 
 pub mod data_integrity_tests;
+pub mod fallback_tests;
 pub mod file_loading_tests;
