@@ -81,6 +81,7 @@ layouts:
   apply: "لاگو کریں"
   apply_hint: "اس ٹیب کے چینلز اور پلاٹس کو بدل دیتا ہے۔"
   delete: "حذف کریں"
+  confirm_delete: "حذف کرنے کے لیے دوبارہ کلک کریں"
   name_hint: "لے آؤٹ کا نام"
   save: "محفوظ کریں"
   save_hint: "اس ٹیب کے پلاٹس، اونچائیاں اور چینلز محفوظ کرتا ہے۔ اسی نام کا لے آؤٹ بدل دیا جاتا ہے۔"
@@ -93,6 +94,7 @@ layouts:
   applied: "\"%{name}\" لاگو ہو گیا: %{total} میں سے %{added} چینلز۔"
   missing: "اس لاگ میں نہیں: %{names}۔"
   over_capacity: "%{count} چھوڑ دیے گئے (پلاٹ بھرا ہوا)۔"
+  load_problem: "پلاٹ لے آؤٹس: %{details}"
 
 # Settings panel (src/ui/settings_panel.rs)
 settings:

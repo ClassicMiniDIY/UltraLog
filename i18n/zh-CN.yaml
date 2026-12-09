@@ -58,6 +58,7 @@ layouts:
   apply: "应用"
   apply_hint: "替换此标签页中的通道和绘图。"
   delete: "删除"
+  confirm_delete: "再次点击以删除"
   name_hint: "布局名称"
   save: "保存"
   save_hint: "保存此标签页的绘图、高度和通道。同名布局将被替换。"
@@ -70,6 +71,7 @@ layouts:
   applied: "已应用“%{name}”：%{added}/%{total} 个通道。"
   missing: "此日志中没有：%{names}。"
   over_capacity: "已跳过 %{count} 个（绘图已满）。"
+  load_problem: "绘图布局：%{details}"
 
 # 设置面板 (src/ui/settings_panel.rs)
 settings:

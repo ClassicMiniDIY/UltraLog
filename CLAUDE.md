@@ -878,8 +878,14 @@ channels. Design: `docs/plans/2026-12-08-plot-layouts.md` (decisions D1-D8). UI:
   `pair_key` (normalized display name when field normalization is on) — the rule log compare
   uses. Do not store normalized names: the user may turn normalization off.
 - **Its own file, not `UserSettings`.** `{config_dir}/plot_layouts.json`, written at once on every
-  save or delete through a temp file and a rename. A file that does not parse is copied to
-  `plot_layouts.json.bak` before the empty library can overwrite it.
+  save or delete: a per-process temp file, `sync_all`, then a rename, so neither a crash nor a
+  power loss truncates it.
+- **Never write over layouts the app could not read.** A file that exists but does not read
+  (I/O error, not UTF-8, bad JSON) is copied to `plot_layouts.json.bak` and the startup toast
+  names the copy; if the copy fails too, `save` refuses. A leading UTF-8 BOM is accepted. A file
+  with `version` above `CURRENT_VERSION` loads but `save` refuses, because serde would drop the
+  newer fields. Save and delete call `refresh()` first, so a second running UltraLog's save is
+  merged, not lost.
 - **`UltraLogApp::default()` keeps the library in memory** (no path, `save` is a no-op); only
   `UltraLogApp::new` loads the file. Tests build the app through `default()`, so they never read
   or write the user's layouts. Keep it that way if the field moves.

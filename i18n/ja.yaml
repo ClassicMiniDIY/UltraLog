@@ -80,6 +80,7 @@ layouts:
   apply: "適用"
   apply_hint: "このタブのチャンネルとプロットを置き換えます。"
   delete: "削除"
+  confirm_delete: "もう一度クリックで削除"
   name_hint: "レイアウト名"
   save: "保存"
   save_hint: "このタブのプロット、高さ、チャンネルを保存します。同じ名前のレイアウトは置き換えられます。"
@@ -92,6 +93,7 @@ layouts:
   applied: "「%{name}」を適用しました: %{total} チャンネル中 %{added}。"
   missing: "このログにありません: %{names}。"
   over_capacity: "%{count} 件をスキップしました (プロットが満杯)。"
+  load_problem: "プロットレイアウト: %{details}"
 
 # Settings panel (src/ui/settings_panel.rs)
 settings:

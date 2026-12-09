@@ -80,6 +80,7 @@ layouts:
   apply: "Apply"
   apply_hint: "Replaces the channels and plots in this tab."
   delete: "Delete"
+  confirm_delete: "Click again to delete"
   name_hint: "Layout name"
   save: "Save"
   save_hint: "Saves this tab's plots, heights and channels. A layout with the same name is replaced."
@@ -92,6 +93,7 @@ layouts:
   applied: "Applied “%{name}”: %{added} of %{total} channels."
   missing: "Not in this log: %{names}."
   over_capacity: "%{count} skipped (plot full)."
+  load_problem: "Plot layouts: %{details}"
 
 # Settings panel (src/ui/settings_panel.rs)
 settings:

@@ -241,15 +241,19 @@ impl UltraLogApp {
                     {
                         apply = picked.clone();
                     }
-                    if components::button_sm(
-                        ui,
-                        Kind::Ghost,
-                        Some(icon::TRASH),
-                        t!("layouts.delete"),
-                    )
-                    .clicked()
-                    {
-                        delete = picked.clone();
+                    // Delete takes two clicks: it is permanent and sits next to Apply.
+                    let armed = picked.is_some() && self.confirm_delete_layout == picked;
+                    let (kind, label) = if armed {
+                        (Kind::Danger, t!("layouts.confirm_delete"))
+                    } else {
+                        (Kind::Ghost, t!("layouts.delete"))
+                    };
+                    if components::button_sm(ui, kind, Some(icon::TRASH), label).clicked() {
+                        if armed {
+                            delete = picked.clone();
+                        } else {
+                            self.confirm_delete_layout = picked.clone();
+                        }
                     }
                 });
             });
@@ -280,10 +284,15 @@ impl UltraLogApp {
             save = has_name && (clicked || enter);
         });
 
+        // A pending delete is cancelled by picking another layout or doing anything else here.
+        if self.confirm_delete_layout != self.selected_plot_layout || apply.is_some() || save {
+            self.confirm_delete_layout = None;
+        }
         if let Some(name) = apply {
             self.apply_saved_plot_layout(&name);
         }
         if let Some(name) = delete {
+            self.confirm_delete_layout = None;
             self.delete_plot_layout(&name);
         }
         if save {

@@ -17,6 +17,11 @@ They asked for a saved "plot template" that restores that view in one step.
   `UserSettings`: settings are written on eframe's ~30 s auto-save, so a crash would lose a
   layout the user just saved, and a list of layouts would make the three-place settings sync
   carry a collection it does not need.
+- **D2a — Never lose a file it could not read.** An unreadable file (I/O error, not UTF-8, bad
+  JSON) is copied to `plot_layouts.json.bak` and a toast names the copy; if the copy fails, the
+  library refuses to save. A UTF-8 BOM is accepted. A file from a newer format version loads
+  read-only. Each save or delete re-reads the file first, so two running copies merge by name.
+  Writes go through a per-process temp file, `sync_all` and a rename.
 - **D3 — Channels are stored by name, never by index.** A layout is applied to other logs, where
   indices differ. Each entry keeps the raw channel name and a `computed` flag.
 - **D4 — Name resolution** on apply, against the tab's own file (log A), first hit wins:
@@ -36,7 +41,8 @@ They asked for a saved "plot template" that restores that view in one step.
   compare pair is one). A hand-edited file cannot exceed them; extra entries are skipped and
   reported.
 - **D7 — Report what did not match.** The apply toast says how many channels were added and
-  names up to five that the log does not have. A layout that matches nothing still applies its
+  names up to five that the log does not have. Two entries that resolve to one channel count once.
+  *Delete* takes two clicks. A layout that matches nothing still applies its
   plot areas, so the user sees the structure.
 - **D8 — Save.** Saving from a tab records log-A channels only (log B follows from pairing) in
   plot order. A name that already exists is replaced in place. Saving with no channels is

@@ -80,6 +80,7 @@ layouts:
   apply: "Appliquer"
   apply_hint: "Remplace les canaux et les graphiques de cet onglet."
   delete: "Supprimer"
+  confirm_delete: "Cliquez à nouveau pour supprimer"
   name_hint: "Nom de la disposition"
   save: "Enregistrer"
   save_hint: "Enregistre les graphiques, hauteurs et canaux de cet onglet. Une disposition du même nom est remplacée."
@@ -92,6 +93,7 @@ layouts:
   applied: "« %{name} » appliquée : %{added} canaux sur %{total}."
   missing: "Absents de ce journal : %{names}."
   over_capacity: "%{count} ignorés (graphique plein)."
+  load_problem: "Dispositions de graphiques : %{details}"
 
 # Settings panel (src/ui/settings_panel.rs)
 settings:

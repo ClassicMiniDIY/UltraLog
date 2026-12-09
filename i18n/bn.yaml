@@ -80,6 +80,7 @@ layouts:
   apply: "প্রয়োগ করুন"
   apply_hint: "এই ট্যাবের চ্যানেল ও প্লট প্রতিস্থাপন করে।"
   delete: "মুছুন"
+  confirm_delete: "মুছতে আবার ক্লিক করুন"
   name_hint: "লেআউটের নাম"
   save: "সংরক্ষণ"
   save_hint: "এই ট্যাবের প্লট, উচ্চতা ও চ্যানেল সংরক্ষণ করে। একই নামের লেআউট প্রতিস্থাপিত হয়।"
@@ -92,6 +93,7 @@ layouts:
   applied: "\"%{name}\" প্রয়োগ হয়েছে: %{total}টির মধ্যে %{added}টি চ্যানেল।"
   missing: "এই লগে নেই: %{names}।"
   over_capacity: "%{count}টি বাদ দেওয়া হয়েছে (প্লট পূর্ণ)।"
+  load_problem: "প্লট লেআউট: %{details}"
 
 # Settings panel (src/ui/settings_panel.rs)
 settings:

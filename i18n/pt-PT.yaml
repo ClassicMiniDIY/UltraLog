@@ -80,6 +80,7 @@ layouts:
   apply: "Aplicar"
   apply_hint: "Substitui os canais e gráficos deste separador."
   delete: "Eliminar"
+  confirm_delete: "Clique novamente para eliminar"
   name_hint: "Nome do esquema"
   save: "Guardar"
   save_hint: "Guarda os gráficos, alturas e canais deste separador. Um esquema com o mesmo nome é substituído."
@@ -92,6 +93,7 @@ layouts:
   applied: "“%{name}” aplicado: %{added} de %{total} canais."
   missing: "Não existem neste registo: %{names}."
   over_capacity: "%{count} ignorados (gráfico cheio)."
+  load_problem: "Esquemas de gráficos: %{details}"
 
 # Settings panel (src/ui/settings_panel.rs)
 settings:

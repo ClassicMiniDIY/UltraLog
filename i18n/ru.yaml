@@ -80,6 +80,7 @@ layouts:
   apply: "Применить"
   apply_hint: "Заменяет каналы и графики на этой вкладке."
   delete: "Удалить"
+  confirm_delete: "Нажмите ещё раз, чтобы удалить"
   name_hint: "Имя макета"
   save: "Сохранить"
   save_hint: "Сохраняет графики, их высоту и каналы этой вкладки. Макет с тем же именем будет заменён."
@@ -92,6 +93,7 @@ layouts:
   applied: "Применён «%{name}»: %{added} из %{total} каналов."
   missing: "Нет в этом логе: %{names}."
   over_capacity: "Пропущено: %{count} (график заполнен)."
+  load_problem: "Макеты графиков: %{details}"
 
 # Settings panel (src/ui/settings_panel.rs)
 settings:

@@ -80,6 +80,7 @@ layouts:
   apply: "Terapkan"
   apply_hint: "Mengganti kanal dan plot di tab ini."
   delete: "Hapus"
+  confirm_delete: "Klik lagi untuk menghapus"
   name_hint: "Nama tata letak"
   save: "Simpan"
   save_hint: "Menyimpan plot, tinggi, dan kanal tab ini. Tata letak dengan nama yang sama akan diganti."
@@ -92,6 +93,7 @@ layouts:
   applied: "“%{name}” diterapkan: %{added} dari %{total} kanal."
   missing: "Tidak ada di log ini: %{names}."
   over_capacity: "%{count} dilewati (plot penuh)."
+  load_problem: "Tata letak plot: %{details}"
 
 # Settings panel (src/ui/settings_panel.rs)
 settings:

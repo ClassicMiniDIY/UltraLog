@@ -58,6 +58,7 @@ layouts:
   apply: "Aplicar"
   apply_hint: "Substitui os canais e gráficos desta aba."
   delete: "Excluir"
+  confirm_delete: "Clique de novo para excluir"
   name_hint: "Nome do layout"
   save: "Salvar"
   save_hint: "Salva os gráficos, alturas e canais desta aba. Um layout com o mesmo nome é substituído."
@@ -70,6 +71,7 @@ layouts:
   applied: "“%{name}” aplicado: %{added} de %{total} canais."
   missing: "Não estão neste log: %{names}."
   over_capacity: "%{count} ignorados (gráfico cheio)."
+  load_problem: "Layouts de gráficos: %{details}"
 
 # Painel de configurações (src/ui/settings_panel.rs)
 settings:

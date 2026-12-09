@@ -213,6 +213,8 @@ pub struct UltraLogApp {
     pub(crate) selected_plot_layout: Option<String>,
     /// Name field of the Plot layouts section
     pub(crate) plot_layout_name: String,
+    /// Layout whose Delete was clicked once; a second click deletes it
+    pub(crate) confirm_delete_layout: Option<String>,
     /// Table generator window state (lambda delay / accel enrichment tables)
     pub(crate) table_generator: TableGeneratorState,
     // === Track Map / Data Panel Preferences ===
@@ -319,6 +321,7 @@ impl Default for UltraLogApp {
             plot_layouts: PlotLayoutLibrary::default(),
             selected_plot_layout: None,
             plot_layout_name: String::new(),
+            confirm_delete_layout: None,
             table_generator: TableGeneratorState::default(),
             tile_provider: TileProviderId::default(),
             tile_cache_max_mb: 256,
@@ -405,6 +408,10 @@ impl UltraLogApp {
                     tracing::warn!("Failed to start MCP HTTP server: {}", e);
                 }
             }
+        }
+
+        if let Some(warning) = app.plot_layouts.take_load_warning() {
+            app.show_toast_warning(&t!("layouts.load_problem", details = warning));
         }
 
         app.sync_fonts(&cc.egui_ctx);
@@ -2045,6 +2052,7 @@ impl UltraLogApp {
             self.show_toast_warning(&t!("layouts.nothing_to_save"));
             return false;
         }
+        self.plot_layouts.refresh();
         let replaced = self.plot_layouts.upsert(layout);
         self.selected_plot_layout = Some(name.to_string());
         if let Err(e) = self.plot_layouts.save() {
@@ -2059,6 +2067,7 @@ impl UltraLogApp {
 
     /// Delete the saved layout `name`.
     pub fn delete_plot_layout(&mut self, name: &str) {
+        self.plot_layouts.refresh();
         if !self.plot_layouts.remove(name) {
             return;
         }
@@ -2082,7 +2091,8 @@ impl UltraLogApp {
             return;
         };
         let report = self.apply_plot_layout(tab_idx, &layout);
-        let total = layout.channel_count();
+        // An entry that named an already-added channel is not a channel the log lacks.
+        let total = layout.channel_count() - report.duplicates;
         let mut message = t!(
             "layouts.applied",
             name = name,
@@ -2191,7 +2201,8 @@ impl UltraLogApp {
                     .iter()
                     .any(|c| c.file_index == file_index && c.channel_index == channel_index)
                 {
-                    continue; // the layout names this channel twice
+                    report.duplicates += 1; // two entries name this channel
+                    continue;
                 }
                 if tab.channel_units(&tab.plot_areas[plot_idx].channel_indices)
                     >= MAX_CHANNELS_PER_PLOT
@@ -3842,6 +3853,7 @@ mod tests {
         let report = app.apply_plot_layout(0, &layout);
         assert_eq!(report.added, MAX_CHANNELS);
         assert_eq!(report.over_capacity, 2);
+        assert_eq!(report.duplicates, 1);
         assert_eq!(app.tabs[0].selected_channels.len(), MAX_CHANNELS);
     }
 

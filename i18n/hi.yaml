@@ -80,6 +80,7 @@ layouts:
   apply: "लागू करें"
   apply_hint: "इस टैब के चैनल और प्लॉट बदल देता है।"
   delete: "हटाएँ"
+  confirm_delete: "हटाने के लिए फिर से क्लिक करें"
   name_hint: "लेआउट का नाम"
   save: "सहेजें"
   save_hint: "इस टैब के प्लॉट, ऊँचाई और चैनल सहेजता है। समान नाम वाला लेआउट बदल दिया जाता है।"
@@ -92,6 +93,7 @@ layouts:
   applied: "\"%{name}\" लागू किया गया: %{total} में से %{added} चैनल।"
   missing: "इस लॉग में नहीं: %{names}।"
   over_capacity: "%{count} छोड़े गए (प्लॉट भरा है)।"
+  load_problem: "प्लॉट लेआउट: %{details}"
 
 # Settings panel (src/ui/settings_panel.rs)
 settings:
