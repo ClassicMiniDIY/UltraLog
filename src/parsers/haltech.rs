@@ -173,7 +173,7 @@ impl ChannelType {
             // Odometer channel, whose rate matches Vehicle Speed (km/h x10) exactly.
             ChannelType::DrivenDistance => raw / 1000.0,
 
-            // Mileage: y = x (scale not verified against a log)
+            // Mileage (fuel consumption): y = x, scale not verified against a log
             ChannelType::Mileage => raw,
 
             // Volume types
@@ -226,7 +226,10 @@ impl ChannelType {
             ChannelType::GearRatio | ChannelType::Ratio => "",
             ChannelType::Resistance => "Ω",
             ChannelType::Stoichiometry => "",
-            ChannelType::DrivenDistance | ChannelType::Mileage => "km",
+            ChannelType::DrivenDistance => "km",
+            // Fuel consumption per volume, not a distance: no label, so the unit
+            // preferences do not convert it as km. Scale not verified against a log.
+            ChannelType::Mileage => "",
             ChannelType::EngineVolume | ChannelType::InjFuelVolume => "cc",
             ChannelType::MassOverTime => "g/s",
             ChannelType::MassPerCylinder => "mg",

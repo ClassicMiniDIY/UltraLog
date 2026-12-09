@@ -613,6 +613,8 @@ fn check_real_haltech_fixture(path: &str, min_channels: usize, min_records: usiz
     assert_minimum_records(&log, min_records);
 
     // The NSP "no reading" sentinel (-2147483617 family) must never survive parsing.
+    // This runs on scaled values, so it cannot catch a sentinel on a scaled channel
+    // (lambda /1000, pressure /10, distance /1000): the parser's raw check does that.
     for idx in 0..log.channels.len() {
         let min = log
             .get_channel_data(idx)
@@ -690,4 +692,45 @@ fn test_haltech_odometer_is_metres_shown_as_km() {
     assert_eq!(log.channels[idx].unit(), "km");
     let first = log.get_channel_data(idx)[0];
     assert!((first - -1_792_301.231).abs() < 1e-6, "got {first}");
+}
+
+/// The scale proof: in one 446 s drive of the 2025 multi-log (segment
+/// `Log : 20250403 03:44:14`), the Odometer change equals Vehicle Speed
+/// integrated over time to within 1 % (7443 m against 7442.7 m). One segment,
+/// because the odometer also moves between the concatenated logs.
+#[test]
+fn test_haltech_odometer_change_matches_integrated_speed() {
+    if !example_file_exists(HALTECH_LARGE) {
+        return;
+    }
+    let content = read_example_file(HALTECH_LARGE);
+    let start = content
+        .find("Log : 20250403 03:44:14")
+        .expect("segment header");
+    let header_end = content.find("\nLog :").expect("first segment") + 1;
+    let rest = &content[start..];
+    let end = rest[1..].find("\nLog :").map_or(rest.len(), |e| e + 2);
+    let segment = format!("{}{}", &content[..header_end], &rest[..end]);
+
+    let log = Haltech.parse(&segment).expect("segment should parse");
+    let find = |name: &str| {
+        log.channels
+            .iter()
+            .position(|c| c.name() == name)
+            .unwrap_or_else(|| panic!("{name} missing"))
+    };
+    let odo = log.get_channel_data(find("Odometer"));
+    let speed = log.get_channel_data(find("Vehicle Speed"));
+    let times = &log.times;
+    assert!(times.len() > 20_000, "got {} rows", times.len());
+
+    let driven_km: f64 = (1..times.len())
+        .map(|i| speed[i - 1] * (times[i] - times[i - 1]) / 3600.0)
+        .sum();
+    let odo_km = odo[odo.len() - 1] - odo[0];
+    let ratio = odo_km / driven_km;
+    assert!(
+        (0.99..1.01).contains(&ratio),
+        "odometer {odo_km} km against {driven_km} km driven"
+    );
 }
