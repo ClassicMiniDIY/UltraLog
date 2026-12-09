@@ -92,6 +92,7 @@ src/
 ├── computed.rs        # Computed channels data types and library
 ├── colormap.rs        # Colour-map entry point: theme Sequential / Diverging maps (no rainbow LUTs)
 ├── laps.rs            # GPS coordinate-format normalization, track sanitization, lap detection
+├── layouts.rs         # Saved plot layouts (issue #124): PlotLayoutLibrary in plot_layouts.json
 ├── tiles.rs           # Map tile providers, bounded worker pool, disk/texture caches
 ├── expression/
 │   ├── mod.rs         # Formula parsing, channel refs, time shifts, evaluation
@@ -865,6 +866,33 @@ in `UserSettings`.
   no values outside its span. `deselect_all_channels` keeps log B. `set_time_range` writes the
   tab's range directly, so the next compare or offset change replaces it with the data range.
 
+### Plot Layout Contract (issue #124)
+
+A saved plot layout (`src/layouts.rs`, applied by `UltraLogApp::apply_plot_layout` in
+`src/app.rs`) records the Log Viewer's plot mode, plot areas (name, pixel height, collapsed) and
+channels. Design: `docs/plans/2026-12-08-plot-layouts.md` (decisions D1-D8). UI: Tool Properties
+→ Log Viewer → *Plot layouts*.
+
+- **Channels are stored by raw name, never by index.** A layout is applied to other logs.
+  Resolution against the tab's own file (log A): exact name, then case-insensitive, then
+  `pair_key` (normalized display name when field normalization is on) — the rule log compare
+  uses. Do not store normalized names: the user may turn normalization off.
+- **Its own file, not `UserSettings`.** `{config_dir}/plot_layouts.json`, written at once on every
+  save or delete through a temp file and a rename. A file that does not parse is copied to
+  `plot_layouts.json.bak` before the empty library can overwrite it.
+- **`UltraLogApp::default()` keeps the library in memory** (no path, `save` is a no-op); only
+  `UltraLogApp::new` loads the file. Tests build the app through `default()`, so they never read
+  or write the user's layouts. Keep it that way if the field moves.
+- **Apply replaces the tab's view** through `Tab::remove_selected_channel` (so the track-map
+  colour slot and plot indices stay right), rebuilds `plot_areas` with ids `0..n` and
+  `next_plot_area_id = n`, and adds log channels through `insert_channel`, so log-B partners and
+  the unit caps (R2) behave exactly as for a hand-picked channel. Log B stays chosen. Capture
+  stores log-A channels only.
+- **Computed channels** are stored with `computed: true` and resolve only to a computed channel
+  already applied to that file (by template name). Applying a layout never creates one.
+- No cache needs clearing on apply: the downsample, min/max and scatter caches key on file and
+  channel index, which a layout does not change.
+
 ### Auto-Update Archive Contract (src/updater.rs, .github/workflows/release.yml)
 
 The in-app updater downloads the release asset named by `Platform::asset_name`
@@ -1060,6 +1088,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Scatter Plot Tool** - XY scatter plot for analyzing channel correlations; colour each cell by hit count or by the mean, min or max of a third channel (e.g. AFR over RPM × MAP, issue #114), also settable through MCP `show_scatter_plot` (`z_channel`, `z_stat`)
 - **Histogram Tool** - 2D heatmap view of channel distributions
 - **Export Options** - Export the chart, scatter plots, histogram or a tuning table as PNG or PDF on the Paper or Graphite sheet, or copy it as an image for pasting
+- **Plot Layouts** - Save the Log Viewer's plot mode, plot areas, heights and channels under a name and apply them to any log (issue #124); channels match by name (see the Plot Layout Contract)
 - **Log Compare** - Overlay a second log in the same tab (issue #98): channels pair by name, log B is dashed in its pair's colour on a shared scale, with a time offset, Align at cursor, A/B tags and compare-aware exports (see the Log Compare Contract)
 - **Night Drive design system** - one dark theme with an Ultra intensity slider (Stealth · Night Drive · Ultra), Color blind mode (Okabe-Ito series, cividis and blue/orange maps) and High contrast; tokens generated from `design/tokens/tokens.json` (see the Theme Contract)
 - **About window** - Help → About UltraLog: version, licence, links, Check for Updates
