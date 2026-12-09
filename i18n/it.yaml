@@ -38,6 +38,10 @@ files:
   or: "oppure"
   drop_file_here: "Trascina il file qui"
   file_info: "%{ecu} • %{channels} canali • %{points} punti"
+  time_unit_note: "Unità di tempo non presente nel file: letto come %{unit}"
+  time_unit_switch: "Leggi la colonna del tempo in secondi o millisecondi. Usalo se la durata del log risulta errata di un fattore 1000."
+  time_unit_seconds: "secondi"
+  time_unit_milliseconds: "millisecondi"
 
 # Channels panel (src/ui/channels_panel.rs)
 channels:
@@ -210,6 +214,7 @@ update:
 toast:
   file_already_loaded: "File gia' caricato"
   file_loaded: "File caricato con successo"
+  time_unit_assumed: "File caricato. Non indica l'unità di tempo, quindi il tempo è stato letto come %{unit}. Cambiala nel pannello File se la durata sembra errata."
   max_channels: "Raggiunto il limite massimo di 10 canali"
   channel_already_selected: "Canale gia' selezionato"
   channel_from_active_tab: "Il canale deve appartenere al file della scheda attiva"

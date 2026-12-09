@@ -59,6 +59,43 @@ pub fn next_color_index(selected: &[SelectedChannel]) -> usize {
 /// Source of [`LoadedFile::load_id`] nonces.
 static NEXT_LOAD_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
+/// A time unit the app may have to guess for a log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimeUnit {
+    Seconds,
+    Milliseconds,
+}
+
+impl TimeUnit {
+    /// The other unit, for the switch.
+    pub fn other(self) -> Self {
+        match self {
+            TimeUnit::Seconds => TimeUnit::Milliseconds,
+            TimeUnit::Milliseconds => TimeUnit::Seconds,
+        }
+    }
+
+    /// Short label: `s` or `ms`.
+    pub fn label(self) -> &'static str {
+        match self {
+            TimeUnit::Seconds => "s",
+            TimeUnit::Milliseconds => "ms",
+        }
+    }
+
+    /// The time unit a parser assumed because the file named none, if any.
+    /// The generic fallback assumes seconds; the RomRaider catch-all assumes
+    /// milliseconds for a bare `Time` header (issues #80 and #95).
+    pub fn assumed_by(meta: &crate::parsers::types::Meta) -> Option<Self> {
+        use crate::parsers::types::Meta;
+        match meta {
+            Meta::Generic(m) if m.time_unit_assumed => Some(TimeUnit::Seconds),
+            Meta::RomRaider(m) if m.time_unit_assumed => Some(TimeUnit::Milliseconds),
+            _ => None,
+        }
+    }
+}
+
 /// Represents a loaded log file with its parsed data
 #[derive(Clone)]
 pub struct LoadedFile {
@@ -79,6 +116,10 @@ pub struct LoadedFile {
     /// which shifts when an earlier file is removed, or on the bare file
     /// name, which every rusEFI install shares (`Log1.mlg`).
     pub load_id: u64,
+    /// The time unit `log.times` was read in when the file named none, so the
+    /// user can be told and can switch it (`UltraLogApp::set_assumed_time_unit`).
+    /// `None` when the file stated its unit. Changes when the user switches.
+    pub assumed_time_unit: Option<TimeUnit>,
     /// Lazy column-major view of `log.data` as `Vec<Vec<f64>>`. Built on first
     /// access so the chart hot path can borrow `&[f64]` for a channel instead
     /// of re-collecting an owned `Vec<f64>` from the row-major store on every
@@ -96,11 +137,13 @@ impl LoadedFile {
                 data.iter().any(|&v| v.abs() > 0.0001)
             })
             .collect();
+        let assumed_time_unit = TimeUnit::assumed_by(&log.meta);
 
         Self {
             path,
             name,
             ecu_type,
+            assumed_time_unit,
             log,
             channels_with_data,
             load_id: NEXT_LOAD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),

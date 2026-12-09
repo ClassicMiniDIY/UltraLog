@@ -38,6 +38,10 @@ files:
   or: "অথবা"
   drop_file_here: "এখানে ফাইল ড্রপ করুন"
   file_info: "%{ecu} • %{channels} চ্যানেল • %{points} পয়েন্ট"
+  time_unit_note: "ফাইলে সময়ের একক নেই: %{unit} হিসেবে পড়া হয়েছে"
+  time_unit_switch: "সময়ের কলাম সেকেন্ড বা মিলিসেকেন্ড হিসেবে পড়ুন। লগের সময়কাল ১০০০ গুণ ভুল দেখালে এটি ব্যবহার করুন।"
+  time_unit_seconds: "সেকেন্ড"
+  time_unit_milliseconds: "মিলিসেকেন্ড"
 
 # Channels panel (src/ui/channels_panel.rs)
 channels:
@@ -210,6 +214,7 @@ update:
 toast:
   file_already_loaded: "ফাইল ইতিমধ্যে লোড করা হয়েছে"
   file_loaded: "ফাইল সফলভাবে লোড হয়েছে"
+  time_unit_assumed: "ফাইল লোড হয়েছে। ফাইলে সময়ের একক উল্লেখ নেই, তাই সময় %{unit} হিসেবে পড়া হয়েছে। সময়কাল ভুল মনে হলে ফাইল প্যানেল থেকে বদলান।"
   max_channels: "সর্বোচ্চ ১০টি চ্যানেলে পৌঁছে গেছে"
   channel_already_selected: "চ্যানেল ইতিমধ্যে নির্বাচিত"
   channel_from_active_tab: "চ্যানেল সক্রিয় ট্যাবের ফাইল থেকে হতে হবে"

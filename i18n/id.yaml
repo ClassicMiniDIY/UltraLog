@@ -38,6 +38,10 @@ files:
   or: "atau"
   drop_file_here: "Letakkan berkas di sini"
   file_info: "%{ecu} • %{channels} kanal • %{points} titik"
+  time_unit_note: "Satuan waktu tidak ada di file: dibaca sebagai %{unit}"
+  time_unit_switch: "Baca kolom waktu dalam detik atau milidetik. Gunakan ini jika durasi log tampak salah dengan faktor 1000."
+  time_unit_seconds: "detik"
+  time_unit_milliseconds: "milidetik"
 
 # Channels panel (src/ui/channels_panel.rs)
 channels:
@@ -210,6 +214,7 @@ update:
 toast:
   file_already_loaded: "Berkas sudah dimuat"
   file_loaded: "Berkas berhasil dimuat"
+  time_unit_assumed: "File dimuat. File tidak menyebutkan satuan waktu, jadi waktu dibaca sebagai %{unit}. Ubah di panel File jika durasi tampak salah."
   max_channels: "Maksimum 10 kanal tercapai"
   channel_already_selected: "Kanal sudah dipilih"
   channel_from_active_tab: "Kanal harus berasal dari berkas tab aktif"

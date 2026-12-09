@@ -38,6 +38,10 @@ files:
   or: "o"
   drop_file_here: "Soltar archivo aqui"
   file_info: "%{ecu} • %{channels} can • %{points} pts"
+  time_unit_note: "Unidad de tiempo no indicada en el archivo: leído como %{unit}"
+  time_unit_switch: "Lee la columna de tiempo en segundos o milisegundos. Úsalo si la duración del registro parece errónea por un factor de 1000."
+  time_unit_seconds: "segundos"
+  time_unit_milliseconds: "milisegundos"
 
 # Panel de canales (src/ui/channels_panel.rs)
 channels:
@@ -188,6 +192,7 @@ update:
 toast:
   file_already_loaded: "Archivo ya cargado"
   file_loaded: "Archivo cargado exitosamente"
+  time_unit_assumed: "Archivo cargado. No indica la unidad de tiempo, así que el tiempo se leyó como %{unit}. Cámbialo en el panel de Archivos si la duración parece errónea."
   max_channels: "Maximo 10 canales alcanzado"
   channel_already_selected: "Canal ya seleccionado"
   channel_from_active_tab: "El canal debe ser del archivo de la pestana activa"

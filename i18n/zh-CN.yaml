@@ -38,6 +38,10 @@ files:
   or: "或"
   drop_file_here: "拖放文件到此处"
   file_info: "%{ecu} • %{channels} 通道 • %{points} 数据点"
+  time_unit_note: "文件中没有时间单位：按%{unit}读取"
+  time_unit_switch: "将时间列按秒或毫秒读取。如果日志时长看起来相差 1000 倍，请使用此选项。"
+  time_unit_seconds: "秒"
+  time_unit_milliseconds: "毫秒"
 
 # 通道面板 (src/ui/channels_panel.rs)
 channels:
@@ -188,6 +192,7 @@ update:
 toast:
   file_already_loaded: "文件已加载"
   file_loaded: "文件加载成功"
+  time_unit_assumed: "文件已加载。文件未指定时间单位，因此时间按%{unit}读取。如果时长看起来不对，请在“文件”面板中切换。"
   max_channels: "已达到最大通道数 10"
   channel_already_selected: "通道已被选中"
   channel_from_active_tab: "通道必须来自当前活动标签页的文件"

@@ -972,7 +972,15 @@ impl UltraLogApp {
                     self.tabs.push(tab);
                     self.active_tab = Some(self.tabs.len() - 1);
 
-                    self.show_toast_success(&t!("toast.file_loaded"));
+                    match self.files[file_index].assumed_time_unit {
+                        // The file named no time unit: say which one was used and where
+                        // to switch it, instead of the plain success toast.
+                        Some(unit) => self.show_toast_warning(&t!(
+                            "toast.time_unit_assumed",
+                            unit = t!(time_unit_key(unit))
+                        )),
+                        None => self.show_toast_success(&t!("toast.file_loaded")),
+                    }
 
                     // Switch to Channels panel so user can select channels
                     self.active_panel = ActivePanel::ToolProperties;
@@ -1098,6 +1106,119 @@ impl UltraLogApp {
                     .files
                     .get(a_file)
                     .and_then(|f| crate::state::nearest_record(f.log.get_times_as_f64(), clamped));
+            }
+        }
+    }
+
+    /// Switch the time unit of a log whose file named none (`LoadedFile::assumed_time_unit`).
+    ///
+    /// Rescales `log.times` by 1000 in place, no reload, and then refreshes
+    /// everything that depends on the time axis:
+    /// - computed channels whose formula has a time shift (`RPM@-0.1s`) are
+    ///   evaluated again; index shifts and plain formulas do not depend on time;
+    /// - the file's analysis results and its events in the table generators
+    ///   are dropped, since their delays and windows were measured in the old unit;
+    /// - the downsample and min/max caches and the remembered chart bounds are
+    ///   cleared, and every tab showing the file (as log A or B) gets its time
+    ///   range recomputed, its cursor moved to the same record, and its initial
+    ///   zoom back.
+    ///
+    /// Returns false (and changes nothing) when the file stated its unit or is
+    /// already in `unit`.
+    pub fn set_assumed_time_unit(
+        &mut self,
+        file_index: usize,
+        unit: crate::state::TimeUnit,
+    ) -> bool {
+        use crate::state::TimeUnit;
+
+        let Some(file) = self.files.get_mut(file_index) else {
+            return false;
+        };
+        match file.assumed_time_unit {
+            Some(current) if current != unit => {}
+            _ => return false,
+        }
+        // Values read as one unit, re-read as the other. Divide rather than
+        // multiply by 0.001 so a round trip gives the original times back.
+        for t in &mut file.log.times {
+            *t = match unit {
+                TimeUnit::Milliseconds => *t / 1000.0,
+                TimeUnit::Seconds => *t * 1000.0,
+            };
+        }
+        file.assumed_time_unit = Some(unit);
+        let load_id = file.load_id;
+
+        self.refresh_time_shifted_computed_channels(file_index);
+        self.analysis_results.remove(&file_index);
+        for acc in self.table_generator.accumulators.values_mut() {
+            acc.remove_log(load_id);
+        }
+
+        self.downsample_cache.clear();
+        self.minmax_cache.clear();
+        self.chart_last_x_bounds.clear();
+
+        for tab_idx in 0..self.tabs.len() {
+            let tab = &self.tabs[tab_idx];
+            let is_a = tab.file_index == file_index;
+            if !is_a && tab.compare_file() != Some(file_index) {
+                continue;
+            }
+            let tab = &mut self.tabs[tab_idx];
+            tab.chart_interacted = false;
+            if is_a && let Some(record) = tab.cursor_record {
+                tab.cursor_time = self.files[file_index].log.times.get(record).copied();
+            }
+            self.update_tab_time_range(tab_idx);
+        }
+        self.update_time_range();
+        true
+    }
+
+    /// Evaluate again every computed channel of `file_index` whose formula
+    /// uses a time shift (`@-0.1s`), after the file's time axis changed. A
+    /// formula that now fails keeps no data and records the error.
+    fn refresh_time_shifted_computed_channels(&mut self, file_index: usize) {
+        use crate::computed::TimeShift;
+        use crate::expression::{
+            compute_all_channel_statistics, evaluate_all_records_with_stats,
+            extract_channel_references, formula_uses_statistics,
+        };
+
+        let Some(file) = self.files.get(file_index) else {
+            return;
+        };
+        let Some(channels) = self.file_computed_channels.get_mut(&file_index) else {
+            return;
+        };
+        let names: Vec<String> = file.log.channels.iter().map(|c| c.name()).collect();
+        for computed in channels.iter_mut() {
+            let formula = &computed.template.formula;
+            let time_shifted = extract_channel_references(formula)
+                .iter()
+                .any(|r| matches!(r.time_shift, TimeShift::TimeOffset(_)));
+            if !time_shifted {
+                continue;
+            }
+            let stats = formula_uses_statistics(formula)
+                .then(|| compute_all_channel_statistics(&names, &file.log.data));
+            match evaluate_all_records_with_stats(
+                formula,
+                &computed.channel_bindings,
+                &file.log.data,
+                &file.log.times,
+                stats.as_ref(),
+            ) {
+                Ok(values) => {
+                    computed.cached_data = Some(values);
+                    computed.error = None;
+                }
+                Err(e) => {
+                    computed.cached_data = None;
+                    computed.error = Some(e);
+                }
             }
         }
     }
@@ -3204,6 +3325,14 @@ fn plot_of(tab: &Tab, idx: usize) -> Option<usize> {
         .position(|p| p.channel_indices.contains(&idx))
 }
 
+/// The i18n key naming a time unit in prose ("milliseconds").
+pub(crate) fn time_unit_key(unit: crate::state::TimeUnit) -> &'static str {
+    match unit {
+        crate::state::TimeUnit::Seconds => "files.time_unit_seconds",
+        crate::state::TimeUnit::Milliseconds => "files.time_unit_milliseconds",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3222,6 +3351,101 @@ mod tests {
             times,
         };
         LoadedFile::new(PathBuf::from(name), name.to_string(), EcuType::Aim, log)
+    }
+
+    /// A generic-CSV file whose time column named no unit (seconds assumed),
+    /// one RPM channel equal to the record index.
+    fn file_with_assumed_seconds(name: &str, times: Vec<f64>) -> LoadedFile {
+        use crate::parsers::generic::{GenericChannel, GenericMeta};
+        use crate::parsers::types::Meta;
+        use crate::parsers::{Channel, Log, Value};
+        let log = Log {
+            meta: Meta::Generic(GenericMeta {
+                time_unit_assumed: true,
+                ..Default::default()
+            }),
+            channels: vec![Channel::Generic(GenericChannel {
+                name: "RPM".to_string(),
+                unit: String::new(),
+            })],
+            data: (0..times.len())
+                .map(|i| vec![Value::Float(i as f64)])
+                .collect(),
+            times,
+        };
+        LoadedFile::new(PathBuf::from(name), name.to_string(), EcuType::Generic, log)
+    }
+
+    #[test]
+    fn switching_the_assumed_time_unit_rescales_and_refreshes() {
+        use crate::computed::{ComputedChannel, ComputedChannelTemplate};
+        use crate::state::TimeUnit;
+
+        let mut app = UltraLogApp::default();
+        // 0..2000 read as seconds; really milliseconds
+        app.files.push(file_with_assumed_seconds(
+            "a.csv",
+            (0..5).map(|i| i as f64 * 500.0).collect(),
+        ));
+        assert_eq!(app.files[0].assumed_time_unit, Some(TimeUnit::Seconds));
+        let mut tab = Tab::new(0, "a.csv".to_string());
+        tab.cursor_record = Some(2);
+        tab.cursor_time = Some(1000.0);
+        tab.chart_interacted = true;
+        app.tabs.push(tab);
+        app.active_tab = Some(0);
+        app.update_tab_time_range(0);
+        app.update_time_range();
+
+        // A time-shifted formula (value 0.5 s earlier) and a plain one
+        let mut shifted = ComputedChannel::from_template(ComputedChannelTemplate::new(
+            "lag".into(),
+            "RPM@-0.5s".into(),
+            String::new(),
+            String::new(),
+        ));
+        shifted.channel_bindings.insert("RPM".into(), 0);
+        shifted.cached_data = Some(vec![0.0; 5]);
+        app.add_computed_channel(shifted);
+        app.chart_last_x_bounds.insert(0, (0.0, 60.0));
+
+        assert!(app.set_assumed_time_unit(0, TimeUnit::Milliseconds));
+
+        let file = &app.files[0];
+        assert_eq!(file.log.times, vec![0.0, 0.5, 1.0, 1.5, 2.0]);
+        assert_eq!(file.assumed_time_unit, Some(TimeUnit::Milliseconds));
+        let tab = &app.tabs[0];
+        assert_eq!(tab.time_range, Some((0.0, 2.0)));
+        assert_eq!(tab.cursor_time, Some(1.0), "cursor stays on record 2");
+        assert!(!tab.chart_interacted, "initial zoom comes back");
+        assert_eq!(app.time_range, Some((0.0, 2.0)));
+        assert!(app.downsample_cache.is_empty());
+        assert!(app.chart_last_x_bounds.is_empty());
+        // RPM@-0.5s now reads the previous record (0.5 s apart), not record 0 (500 s)
+        let lag = &app.file_computed_channels[&0][0];
+        assert_eq!(
+            lag.cached_data.as_deref(),
+            Some(&[0.0, 0.0, 1.0, 2.0, 3.0][..])
+        );
+
+        // Same unit again: nothing to do. Switching back restores the times exactly.
+        assert!(!app.set_assumed_time_unit(0, TimeUnit::Milliseconds));
+        assert!(app.set_assumed_time_unit(0, TimeUnit::Seconds));
+        assert_eq!(
+            app.files[0].log.times,
+            vec![0.0, 500.0, 1000.0, 1500.0, 2000.0]
+        );
+    }
+
+    #[test]
+    fn a_file_that_named_its_time_unit_cannot_be_switched() {
+        use crate::state::TimeUnit;
+        let mut app = UltraLogApp::default();
+        app.files.push(file_with_times("a.csv", vec![0.0, 1.0]));
+        assert_eq!(app.files[0].assumed_time_unit, None);
+        assert!(!app.set_assumed_time_unit(0, TimeUnit::Milliseconds));
+        assert_eq!(app.files[0].log.times, vec![0.0, 1.0]);
+        assert!(!app.set_assumed_time_unit(7, TimeUnit::Seconds));
     }
 
     #[test]

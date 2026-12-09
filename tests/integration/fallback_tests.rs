@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use ultralog::app::UltraLogApp;
 use ultralog::parsers::generic::GenericMeta;
 use ultralog::parsers::types::{EcuType, Meta};
-use ultralog::state::{LoadResult, LoadedFile};
+use ultralog::state::{LoadResult, LoadedFile, TimeUnit};
 
 fn load(path: &str) -> Result<LoadedFile, String> {
     match UltraLogApp::load_file_sync(PathBuf::from(path)) {
@@ -202,4 +202,29 @@ fn test_plain_text_is_refused() {
     .err()
     .expect("must not load");
     assert!(err.contains("does not recognise"), "{err}");
+}
+
+// ============================================
+// The assumed time unit is recorded for the UI
+// ============================================
+
+#[test]
+fn test_assumed_time_unit_is_recorded() {
+    // Generic fallback, unit named nowhere: seconds assumed
+    let file = load_text("generic_bare.csv", "Zeit;Drehzahl\n0;900\n1;950\n").unwrap();
+    assert_eq!(file.ecu_type, EcuType::Generic);
+    assert_eq!(file.assumed_time_unit, Some(TimeUnit::Seconds));
+
+    // Generic fallback with the unit in the header: nothing assumed
+    let file = load_text("generic_ms.csv", "Zeit [ms];Drehzahl\n0;900\n100;950\n").unwrap();
+    assert_eq!(file.assumed_time_unit, None);
+
+    // RomRaider catch-all, bare `Time`: milliseconds assumed
+    let file = load_text("bare_time.csv", "Time,RPM\n0,900\n100,950\n").unwrap();
+    assert_eq!(file.ecu_type, EcuType::RomRaider);
+    assert_eq!(file.assumed_time_unit, Some(TimeUnit::Milliseconds));
+
+    // A real RomRaider export names msec
+    let file = load(ROMRAIDER_EUROPEAN).unwrap();
+    assert_eq!(file.assumed_time_unit, None);
 }

@@ -241,7 +241,7 @@ Configurable units for 8 measurement categories:
 ### Other CSV logs - Generic Fallback
 
 - **File type:** any comma, semicolon, tab or pipe separated log that no format above claims
-- **Features:** finds the header row (after a short preamble), an optional units row and the time column (`Time`, `Timestamp`, `Elapsed`, ...); reads the time unit from the header (`Time (ms)`) and assumes seconds when none is given; text-only columns are skipped
+- **Features:** finds the header row (after a short preamble), an optional units row and the time column (`Time`, `Timestamp`, `Elapsed`, ...); reads the time unit from the header (`Time (ms)`) and assumes seconds when none is given, says so when the file loads and lets you switch between seconds and milliseconds in the Files panel; text-only columns are skipped
 - **Note:** Tune and project files (`.msq`, `.mjlj`, DTAfast maps, MaxxECU saves) are refused with a message that names them
 
 ### Coming Soon
