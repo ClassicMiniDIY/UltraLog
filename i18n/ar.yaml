@@ -38,6 +38,10 @@ files:
   or: "أو"
   drop_file_here: "أفلت الملف هنا"
   file_info: "%{ecu} • %{channels} قناة • %{points} نقطة"
+  time_unit_note: "الوحدة الزمنية غير موجودة في الملف: قُرئ الوقت على أنه %{unit}"
+  time_unit_switch: "اقرأ عمود الوقت بالثواني أو بالميلي ثانية. استخدم هذا الخيار إذا بدت مدة السجل خاطئة بمقدار 1000 ضعف."
+  time_unit_seconds: "ثوانٍ"
+  time_unit_milliseconds: "ميلي ثانية"
 
 # Channels panel (src/ui/channels_panel.rs)
 channels:
@@ -210,6 +214,7 @@ update:
 toast:
   file_already_loaded: "الملف محمّل مسبقًا"
   file_loaded: "تم تحميل الملف بنجاح"
+  time_unit_assumed: "تم تحميل الملف. لا يحدد الملف وحدة زمنية، لذلك قُرئ الوقت على أنه %{unit}. غيّر ذلك من لوحة الملفات إذا بدت المدة خاطئة."
   max_channels: "تم الوصول للحد الأقصى 10 قنوات"
   channel_already_selected: "القناة محددة مسبقًا"
   channel_from_active_tab: "يجب أن تكون القناة من ملف علامة التبويب النشطة"

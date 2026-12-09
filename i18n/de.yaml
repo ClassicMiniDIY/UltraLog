@@ -38,6 +38,10 @@ files:
   or: "oder"
   drop_file_here: "Datei hier ablegen"
   file_info: "%{ecu} • %{channels} Kan. • %{points} Pkt."
+  time_unit_note: "Zeiteinheit nicht in der Datei: gelesen als %{unit}"
+  time_unit_switch: "Die Zeitspalte als Sekunden oder Millisekunden lesen. Verwenden Sie dies, wenn die Dauer des Logs um den Faktor 1000 falsch aussieht."
+  time_unit_seconds: "Sekunden"
+  time_unit_milliseconds: "Millisekunden"
 
 # Channels panel (src/ui/channels_panel.rs)
 channels:
@@ -210,6 +214,7 @@ update:
 toast:
   file_already_loaded: "Datei bereits geladen"
   file_loaded: "Datei erfolgreich geladen"
+  time_unit_assumed: "Datei geladen. Sie nennt keine Zeiteinheit, daher wurde die Zeit als %{unit} gelesen. Ändern Sie dies im Dateien-Bereich, wenn die Dauer falsch aussieht."
   max_channels: "Maximal 10 Kanäle erreicht"
   channel_already_selected: "Kanal bereits ausgewählt"
   channel_from_active_tab: "Kanal muss vom aktiven Tab stammen"

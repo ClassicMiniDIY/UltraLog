@@ -21,6 +21,9 @@ pub struct RomRaiderMeta {
     pub channel_count: usize,
     /// Number of data points
     pub data_points: usize,
+    /// True when the time column named no unit (a bare `Time`) and
+    /// milliseconds were assumed. The app tells the user and offers a switch.
+    pub time_unit_assumed: bool,
 }
 
 /// RomRaider channel definition
@@ -234,22 +237,31 @@ impl RomRaider {
     /// exports, which write `Time (sec)`. Assuming milliseconds made a
     /// 2049-second OBDLink log render as a 2.05-second one (issue #80).
     fn detect_time_unit(first_col: &str) -> TimeUnit {
+        Self::declared_time_unit(first_col).unwrap_or(TimeUnit::Milliseconds)
+    }
+
+    /// The unit the header names, or `None` for a bare `Time` column.
+    fn declared_time_unit(first_col: &str) -> Option<TimeUnit> {
         let lower = first_col.to_lowercase();
-        let unit = lower
-            .split_once('(')
-            .and_then(|(_, rest)| rest.split_once(')'))
-            .map(|(unit, _)| unit.trim().to_string());
+        // `Time (ms)` or `Time [ms]`
+        let bracketed = |open: char, close: char| {
+            lower
+                .split_once(open)
+                .and_then(|(_, rest)| rest.split_once(close))
+                .map(|(unit, _)| unit.trim().to_string())
+        };
+        let unit = bracketed('(', ')').or_else(|| bracketed('[', ']'));
 
         match unit.as_deref() {
             // "sec" is a substring of "msec", so milliseconds must be tested first.
             Some(u) if u.contains("msec") || u.contains("millis") || u == "ms" => {
-                TimeUnit::Milliseconds
+                Some(TimeUnit::Milliseconds)
             }
-            Some(u) if u.contains("sec") || u == "s" => TimeUnit::Seconds,
+            Some(u) if u.contains("sec") || u == "s" => Some(TimeUnit::Seconds),
             // A bare `Time` column carries no unit. RomRaider itself logs
-            // milliseconds, so keep that as the default rather than guessing
-            // from the data.
-            _ => TimeUnit::Milliseconds,
+            // milliseconds, so `detect_time_unit` keeps that as the default
+            // rather than guessing from the data, and the meta records it.
+            _ => None,
         }
     }
 
@@ -305,6 +317,7 @@ impl Parseable for RomRaider {
 
         // The header declares whether time is in seconds or milliseconds.
         let time_unit = Self::detect_time_unit(column_names[0]);
+        let time_unit_assumed = Self::declared_time_unit(column_names[0]).is_none();
 
         // Create channels from header (skip Time column)
         for name in column_names.iter().skip(1) {
@@ -372,6 +385,7 @@ impl Parseable for RomRaider {
             meta: Meta::RomRaider(RomRaiderMeta {
                 channel_count: channels.len(),
                 data_points: data.len(),
+                time_unit_assumed,
             }),
             channels,
             times,
@@ -623,6 +637,15 @@ mod tests {
 
         // A bare Time column keeps the historical milliseconds default
         assert_eq!(RomRaider::detect_time_unit("Time"), TimeUnit::Milliseconds);
+        assert_eq!(RomRaider::declared_time_unit("Time"), None);
+        assert_eq!(
+            RomRaider::declared_time_unit("Time [ms]"),
+            Some(TimeUnit::Milliseconds)
+        );
+        assert_eq!(
+            RomRaider::declared_time_unit("Time (sec)"),
+            Some(TimeUnit::Seconds)
+        );
         assert_eq!(
             RomRaider::detect_time_unit("Time ()"),
             TimeUnit::Milliseconds

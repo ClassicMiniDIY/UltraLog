@@ -9,7 +9,7 @@ use eframe::egui::{self, Align2, CornerRadius, FontId, Rect, RichText, Stroke, S
 use rust_i18n::t;
 
 use crate::app::UltraLogApp;
-use crate::state::{LoadingState, SUPPORTED_EXTENSIONS};
+use crate::state::{LoadingState, SUPPORTED_EXTENSIONS, TimeUnit};
 use crate::ui::components::{self, Kind, icon};
 use crate::ui::fonts::{self, style};
 use crate::ui::theme::{
@@ -53,6 +53,7 @@ impl UltraLogApp {
         let t = self.tokens;
         let mut file_to_remove: Option<usize> = None;
         let mut file_to_switch: Option<usize> = None;
+        let mut time_unit_change: Option<(usize, TimeUnit)> = None;
 
         // Collect file info upfront to avoid borrow issues
         let file_info: Vec<(String, bool, &'static str, String, usize, usize)> = self
@@ -70,6 +71,8 @@ impl UltraLogApp {
                 )
             })
             .collect();
+        let assumed_units: Vec<Option<TimeUnit>> =
+            self.files.iter().map(|f| f.assumed_time_unit).collect();
 
         ui.label(
             RichText::new(t!("files.loaded_files", count = file_info.len()))
@@ -81,6 +84,7 @@ impl UltraLogApp {
         for (i, (file_name, is_selected, code, ecu_name, channel_count, data_count)) in
             file_info.iter().enumerate()
         {
+            let assumed_unit = assumed_units[i];
             let border = if *is_selected { t.cyan } else { t.line };
             egui::Frame::NONE
                 .fill(if *is_selected {
@@ -130,9 +134,50 @@ impl UltraLogApp {
                         .text_style(fonts::text_style(style::DATA_SM))
                         .color(t.ink_subtle),
                     );
+
+                    // The file named no time unit: say which one was used and let the user
+                    // switch it (issue #80 / #95 class: a duration off by 1000x).
+                    if let Some(unit) = assumed_unit {
+                        ui.add_space(space::SPACE_1);
+                        // Status is icon + words, never colour alone
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                RichText::new(components::Status::Warning.icon()).color(t.warning),
+                            );
+                            ui.label(
+                                RichText::new(t!(
+                                    "files.time_unit_note",
+                                    unit = t!(crate::app::time_unit_key(unit))
+                                ))
+                                .text_style(fonts::text_style(style::DATA_SM))
+                                .color(t.ink_muted),
+                            );
+                        });
+                        let mut picked = unit;
+                        let response = ui
+                            .scope(|ui| {
+                                components::segmented(
+                                    ui,
+                                    &mut picked,
+                                    &[
+                                        (TimeUnit::Seconds, TimeUnit::Seconds.label()),
+                                        (TimeUnit::Milliseconds, TimeUnit::Milliseconds.label()),
+                                    ],
+                                )
+                            })
+                            .response;
+                        response.on_hover_text(t!("files.time_unit_switch"));
+                        if picked != unit {
+                            time_unit_change = Some((i, picked));
+                        }
+                    }
                 });
 
             ui.add_space(space::SPACE_1);
+        }
+
+        if let Some((index, unit)) = time_unit_change {
+            self.set_assumed_time_unit(index, unit);
         }
 
         // Handle deferred file switching

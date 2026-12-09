@@ -53,7 +53,7 @@ pub struct TableGeneratorState {
     generators: HashMap<GeneratorKind, Box<dyn TableAnalyzer>>,
     mappings: HashMap<GeneratorKind, MappingState>,
     pub accumulators: HashMap<GeneratorKind, TableAccumulator>,
-    last_report: HashMap<GeneratorKind, RunReport>,
+    pub(crate) last_report: HashMap<GeneratorKind, RunReport>,
     last_error: HashMap<GeneratorKind, String>,
     measure: HashMap<GeneratorKind, usize>,
     selected_cell: Option<(usize, usize)>,

@@ -38,6 +38,10 @@ files:
   or: "または"
   drop_file_here: "ここにファイルをドロップ"
   file_info: "%{ecu} • %{channels} ch • %{points} pts"
+  time_unit_note: "ファイルに時間の単位がありません: %{unit}として読み取りました"
+  time_unit_switch: "時間列を秒またはミリ秒として読み取ります。ログの長さが1000倍ずれて見える場合に使用してください。"
+  time_unit_seconds: "秒"
+  time_unit_milliseconds: "ミリ秒"
 
 # Channels panel (src/ui/channels_panel.rs)
 channels:
@@ -210,6 +214,7 @@ update:
 toast:
   file_already_loaded: "ファイルは既に読み込まれています"
   file_loaded: "ファイルの読み込みに成功しました"
+  time_unit_assumed: "ファイルを読み込みました。時間の単位が指定されていないため、時間を%{unit}として読み取りました。長さがおかしい場合は、ファイルパネルで切り替えてください。"
   max_channels: "チャンネルの上限（10個）に達しました"
   channel_already_selected: "チャンネルは既に選択されています"
   channel_from_active_tab: "チャンネルはアクティブなタブのファイルから選択してください"

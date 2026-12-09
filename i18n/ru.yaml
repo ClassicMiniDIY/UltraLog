@@ -38,6 +38,10 @@ files:
   or: "или"
   drop_file_here: "Перетащите файл сюда"
   file_info: "%{ecu} • %{channels} кан. • %{points} точек"
+  time_unit_note: "Единица времени не указана в файле, принято: %{unit}"
+  time_unit_switch: "Читать столбец времени в секундах или миллисекундах. Используйте это, если длительность лога выглядит неверной в 1000 раз."
+  time_unit_seconds: "секунды"
+  time_unit_milliseconds: "миллисекунды"
 
 # Channels panel (src/ui/channels_panel.rs)
 channels:
@@ -210,6 +214,7 @@ update:
 toast:
   file_already_loaded: "Файл уже загружен"
   file_loaded: "Файл успешно загружен"
+  time_unit_assumed: "Файл загружен. В нём не указана единица времени, поэтому время прочитано как: %{unit}. Если длительность выглядит неверной, переключите единицу в панели «Файлы»."
   max_channels: "Достигнут максимум в 10 каналов"
   channel_already_selected: "Канал уже выбран"
   channel_from_active_tab: "Канал должен быть из файла активной вкладки"

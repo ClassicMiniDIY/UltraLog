@@ -38,6 +38,10 @@ files:
   or: "or"
   drop_file_here: "Drop file here"
   file_info: "%{ecu} • %{channels} ch • %{points} pts"
+  time_unit_note: "Time unit not in file: read as %{unit}"
+  time_unit_switch: "Read the time column as seconds or milliseconds. Use this if the log's duration looks wrong by a factor of 1000."
+  time_unit_seconds: "seconds"
+  time_unit_milliseconds: "milliseconds"
 
 # Channels panel (src/ui/channels_panel.rs)
 channels:
@@ -210,6 +214,7 @@ update:
 toast:
   file_already_loaded: "File already loaded"
   file_loaded: "File loaded successfully"
+  time_unit_assumed: "File loaded. It names no time unit, so time was read as %{unit}. Switch it in the Files panel if the duration looks wrong."
   max_channels: "Maximum 10 channels reached"
   channel_already_selected: "Channel already selected"
   channel_from_active_tab: "Channel must be from the active tab's file"

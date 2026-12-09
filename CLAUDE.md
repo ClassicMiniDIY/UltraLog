@@ -641,8 +641,8 @@ fallback is `Generic`, `EcuType::Generic` ("Generic CSV", badge `CSV`).
   recognise this file" error.
 - **Time column by name, then the first strictly increasing column**; none is an error, never a
   row index. **Unit from the header suffix or units row, else seconds** with
-  `GenericMeta::time_unit_assumed = true` (the issue #80 / #95 class; nothing shows it in the UI
-  yet). `HH:MM:SS` clocks are seconds and step forward across midnight. Times are forced monotonic
+  `GenericMeta::time_unit_assumed = true` (the issue #80 / #95 class; see the Assumed Time Unit
+  contract). `HH:MM:SS` clocks are seconds and step forward across midnight. Times are forced monotonic
   and start at 0. Note the RomRaider catch-all reads a bare first-column `Time` as ms, while the
   fallback (which only sees time columns RomRaider did not claim) assumes seconds.
 - **It must stay last.** It accepts almost any table, so a named parser added later goes above
@@ -853,6 +853,29 @@ A cache that holds derived **colours** has a second key: `UltraLogApp::theme_gen
 increments on every theme install. The Track Map's coloured-polyline cache stores it
 (`theme_generation` in `state.rs`) and rebuilds when it differs, so a change of intensity, Color
 blind mode or High contrast never leaves the old palette on screen.
+
+### Assumed Time Unit Contract (src/state.rs `TimeUnit`, `UltraLogApp::set_assumed_time_unit`)
+
+Two parsers guess a time unit when the file names none: the generic fallback assumes seconds
+(`GenericMeta::time_unit_assumed`) and the RomRaider catch-all assumes milliseconds for a bare
+`Time` header (`RomRaiderMeta::time_unit_assumed`). `TimeUnit::assumed_by(&log.meta)` maps
+those flags to `LoadedFile::assumed_time_unit` at load; a parser that adds a guess must set a
+meta flag and add an arm there, or the user is never told.
+
+- **Told on load, switched in the Files panel.** A guessed file gets a warning toast
+  (`toast.time_unit_assumed`) instead of the success toast, and its file card shows the note and
+  an `s | ms` segmented control.
+- **The switch rescales in place, no reload.** It divides or multiplies `log.times` by 1000
+  (a round trip is exact to within 1 ulp), then: re-evaluates computed channels whose formula
+  has a time shift (`@-0.5s`); drops the file's `analysis_results`, its events from every
+  table-generator accumulator (by `load_id`) and the run reports; clears the downsample, min/max
+  and scatter caches and `chart_last_x_bounds`; and, in every tab where the file is log A or B,
+  resets the compare offset to 0 (an alignment does not survive a rescale) and cancels a pending
+  Align-at-cursor pick, drops the track-map cache and laps when the file is log A (lap times and
+  the GPS jump filter use time), recomputes the time range, puts log A's cursor back on the same
+  record and resets `chart_interacted` so the initial zoom applies. Analysis-derived computed channels are kept as
+  they are (they are index-aligned; a time-based filter in one would need re-running by hand).
+- Session-only: the choice is not persisted, and reloading the file guesses again.
 
 ### Log Compare Contract (issue #98)
 

@@ -38,6 +38,10 @@ files:
   or: "या"
   drop_file_here: "फ़ाइल यहाँ छोड़ें"
   file_info: "%{ecu} • %{channels} चैनल • %{points} अंक"
+  time_unit_note: "फ़ाइल में समय की इकाई नहीं है: %{unit} के रूप में पढ़ा गया"
+  time_unit_switch: "समय कॉलम को सेकंड या मिलीसेकंड में पढ़ें। यदि लॉग की अवधि 1000 गुना गलत दिखे तो इसका उपयोग करें।"
+  time_unit_seconds: "सेकंड"
+  time_unit_milliseconds: "मिलीसेकंड"
 
 # Channels panel (src/ui/channels_panel.rs)
 channels:
@@ -210,6 +214,7 @@ update:
 toast:
   file_already_loaded: "फ़ाइल पहले से लोड है"
   file_loaded: "फ़ाइल सफलतापूर्वक लोड हुई"
+  time_unit_assumed: "फ़ाइल लोड हो गई। इसमें समय की इकाई नहीं दी गई है, इसलिए समय को %{unit} के रूप में पढ़ा गया। अवधि गलत दिखे तो फ़ाइल पैनल में इसे बदलें।"
   max_channels: "अधिकतम 10 चैनल तक पहुँच गए"
   channel_already_selected: "चैनल पहले से चयनित है"
   channel_from_active_tab: "चैनल सक्रिय टैब की फ़ाइल से होना चाहिए"
