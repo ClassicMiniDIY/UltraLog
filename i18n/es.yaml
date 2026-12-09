@@ -50,6 +50,27 @@ channels:
   with_data: "Con Datos (%{count})"
   empty: "Vacios (%{count})"
 
+# Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+layouts:
+  title: "Diseños de gráficos"
+  none_saved: "Aún no hay diseños guardados. Configure sus gráficos y guárdelos aquí."
+  choose: "Elegir un diseño"
+  apply: "Aplicar"
+  apply_hint: "Reemplaza los canales y gráficos de esta pestaña."
+  delete: "Eliminar"
+  name_hint: "Nombre del diseño"
+  save: "Guardar"
+  save_hint: "Guarda los gráficos, alturas y canales de esta pestaña. Un diseño con el mismo nombre se reemplaza."
+  name_required: "Escriba un nombre para el diseño."
+  nothing_to_save: "Seleccione canales antes de guardar un diseño."
+  saved: "Diseño «%{name}» guardado"
+  replaced: "Diseño «%{name}» reemplazado"
+  deleted: "Diseño «%{name}» eliminado"
+  save_failed: "No se pudieron guardar los diseños: %{error}"
+  applied: "«%{name}» aplicado: %{added} de %{total} canales."
+  missing: "No están en este registro: %{names}."
+  over_capacity: "%{count} omitidos (gráfico lleno)."
+
 # Panel de configuracion (src/ui/settings_panel.rs)
 settings:
   language: "Idioma"

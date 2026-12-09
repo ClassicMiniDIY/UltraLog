@@ -72,6 +72,27 @@ compare:
   align_pick_rest: "Esc cancels."
   align_cancel: "Cancel"
 
+# Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+layouts:
+  title: "Plot layouts"
+  none_saved: "No saved layouts yet. Set up your plots, then save them here."
+  choose: "Choose a layout"
+  apply: "Apply"
+  apply_hint: "Replaces the channels and plots in this tab."
+  delete: "Delete"
+  name_hint: "Layout name"
+  save: "Save"
+  save_hint: "Saves this tab's plots, heights and channels. A layout with the same name is replaced."
+  name_required: "Enter a name for the layout."
+  nothing_to_save: "Select channels before you save a layout."
+  saved: "Saved layout “%{name}”"
+  replaced: "Replaced layout “%{name}”"
+  deleted: "Deleted layout “%{name}”"
+  save_failed: "Could not save plot layouts: %{error}"
+  applied: "Applied “%{name}”: %{added} of %{total} channels."
+  missing: "Not in this log: %{names}."
+  over_capacity: "%{count} skipped (plot full)."
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "Language"

@@ -72,6 +72,27 @@ compare:
   align_pick_rest: "Esc bricht ab."
   align_cancel: "Abbrechen"
 
+# Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+layouts:
+  title: "Plot-Layouts"
+  none_saved: "Noch keine gespeicherten Layouts. Richten Sie Ihre Plots ein und speichern Sie sie hier."
+  choose: "Layout wählen"
+  apply: "Anwenden"
+  apply_hint: "Ersetzt die Kanäle und Plots in diesem Tab."
+  delete: "Löschen"
+  name_hint: "Layout-Name"
+  save: "Speichern"
+  save_hint: "Speichert die Plots, Höhen und Kanäle dieses Tabs. Ein Layout mit demselben Namen wird ersetzt."
+  name_required: "Geben Sie einen Namen für das Layout ein."
+  nothing_to_save: "Wählen Sie Kanäle aus, bevor Sie ein Layout speichern."
+  saved: "Layout „%{name}“ gespeichert"
+  replaced: "Layout „%{name}“ ersetzt"
+  deleted: "Layout „%{name}“ gelöscht"
+  save_failed: "Plot-Layouts konnten nicht gespeichert werden: %{error}"
+  applied: "„%{name}“ angewendet: %{added} von %{total} Kanälen."
+  missing: "Nicht in diesem Log: %{names}."
+  over_capacity: "%{count} übersprungen (Plot voll)."
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "Sprache"

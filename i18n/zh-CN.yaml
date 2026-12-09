@@ -50,6 +50,27 @@ channels:
   with_data: "有数据 (%{count})"
   empty: "无数据 (%{count})"
 
+# Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+layouts:
+  title: "绘图布局"
+  none_saved: "尚无已保存的布局。设置好绘图后在此保存。"
+  choose: "选择布局"
+  apply: "应用"
+  apply_hint: "替换此标签页中的通道和绘图。"
+  delete: "删除"
+  name_hint: "布局名称"
+  save: "保存"
+  save_hint: "保存此标签页的绘图、高度和通道。同名布局将被替换。"
+  name_required: "请输入布局名称。"
+  nothing_to_save: "保存布局前请先选择通道。"
+  saved: "已保存布局“%{name}”"
+  replaced: "已替换布局“%{name}”"
+  deleted: "已删除布局“%{name}”"
+  save_failed: "无法保存绘图布局：%{error}"
+  applied: "已应用“%{name}”：%{added}/%{total} 个通道。"
+  missing: "此日志中没有：%{names}。"
+  over_capacity: "已跳过 %{count} 个（绘图已满）。"
+
 # 设置面板 (src/ui/settings_panel.rs)
 settings:
   language: "语言"

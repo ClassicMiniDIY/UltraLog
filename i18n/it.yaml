@@ -72,6 +72,27 @@ compare:
   align_pick_rest: "Esc annulla."
   align_cancel: "Annulla"
 
+# Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+layouts:
+  title: "Layout dei grafici"
+  none_saved: "Nessun layout salvato. Imposta i grafici, poi salvali qui."
+  choose: "Scegli un layout"
+  apply: "Applica"
+  apply_hint: "Sostituisce i canali e i grafici di questa scheda."
+  delete: "Elimina"
+  name_hint: "Nome del layout"
+  save: "Salva"
+  save_hint: "Salva grafici, altezze e canali di questa scheda. Un layout con lo stesso nome viene sostituito."
+  name_required: "Inserisci un nome per il layout."
+  nothing_to_save: "Seleziona dei canali prima di salvare un layout."
+  saved: "Layout “%{name}” salvato"
+  replaced: "Layout “%{name}” sostituito"
+  deleted: "Layout “%{name}” eliminato"
+  save_failed: "Impossibile salvare i layout: %{error}"
+  applied: "“%{name}” applicato: %{added} canali su %{total}."
+  missing: "Non presenti in questo log: %{names}."
+  over_capacity: "%{count} saltati (grafico pieno)."
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "Lingua"

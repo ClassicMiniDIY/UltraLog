@@ -72,6 +72,27 @@ compare:
   align_pick_rest: "Échap annule."
   align_cancel: "Annuler"
 
+# Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+layouts:
+  title: "Dispositions de graphiques"
+  none_saved: "Aucune disposition enregistrée. Configurez vos graphiques, puis enregistrez-les ici."
+  choose: "Choisir une disposition"
+  apply: "Appliquer"
+  apply_hint: "Remplace les canaux et les graphiques de cet onglet."
+  delete: "Supprimer"
+  name_hint: "Nom de la disposition"
+  save: "Enregistrer"
+  save_hint: "Enregistre les graphiques, hauteurs et canaux de cet onglet. Une disposition du même nom est remplacée."
+  name_required: "Saisissez un nom pour la disposition."
+  nothing_to_save: "Sélectionnez des canaux avant d'enregistrer une disposition."
+  saved: "Disposition « %{name} » enregistrée"
+  replaced: "Disposition « %{name} » remplacée"
+  deleted: "Disposition « %{name} » supprimée"
+  save_failed: "Impossible d'enregistrer les dispositions : %{error}"
+  applied: "« %{name} » appliquée : %{added} canaux sur %{total}."
+  missing: "Absents de ce journal : %{names}."
+  over_capacity: "%{count} ignorés (graphique plein)."
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "Langue"

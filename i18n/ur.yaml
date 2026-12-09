@@ -73,6 +73,27 @@ compare:
   align_pick_rest: "Esc منسوخ کرتا ہے۔"
   align_cancel: "منسوخ کریں"
 
+# Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+layouts:
+  title: "پلاٹ لے آؤٹس"
+  none_saved: "ابھی کوئی محفوظ لے آؤٹ نہیں۔ اپنے پلاٹس ترتیب دیں، پھر یہاں محفوظ کریں۔"
+  choose: "لے آؤٹ منتخب کریں"
+  apply: "لاگو کریں"
+  apply_hint: "اس ٹیب کے چینلز اور پلاٹس کو بدل دیتا ہے۔"
+  delete: "حذف کریں"
+  name_hint: "لے آؤٹ کا نام"
+  save: "محفوظ کریں"
+  save_hint: "اس ٹیب کے پلاٹس، اونچائیاں اور چینلز محفوظ کرتا ہے۔ اسی نام کا لے آؤٹ بدل دیا جاتا ہے۔"
+  name_required: "لے آؤٹ کا نام درج کریں۔"
+  nothing_to_save: "لے آؤٹ محفوظ کرنے سے پہلے چینلز منتخب کریں۔"
+  saved: "لے آؤٹ \"%{name}\" محفوظ ہو گیا"
+  replaced: "لے آؤٹ \"%{name}\" بدل دیا گیا"
+  deleted: "لے آؤٹ \"%{name}\" حذف ہو گیا"
+  save_failed: "پلاٹ لے آؤٹس محفوظ نہیں ہو سکے: %{error}"
+  applied: "\"%{name}\" لاگو ہو گیا: %{total} میں سے %{added} چینلز۔"
+  missing: "اس لاگ میں نہیں: %{names}۔"
+  over_capacity: "%{count} چھوڑ دیے گئے (پلاٹ بھرا ہوا)۔"
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "زبان"

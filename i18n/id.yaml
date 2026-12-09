@@ -72,6 +72,27 @@ compare:
   align_pick_rest: "Esc membatalkan."
   align_cancel: "Batal"
 
+# Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+layouts:
+  title: "Tata letak plot"
+  none_saved: "Belum ada tata letak tersimpan. Atur plot Anda, lalu simpan di sini."
+  choose: "Pilih tata letak"
+  apply: "Terapkan"
+  apply_hint: "Mengganti kanal dan plot di tab ini."
+  delete: "Hapus"
+  name_hint: "Nama tata letak"
+  save: "Simpan"
+  save_hint: "Menyimpan plot, tinggi, dan kanal tab ini. Tata letak dengan nama yang sama akan diganti."
+  name_required: "Masukkan nama untuk tata letak."
+  nothing_to_save: "Pilih kanal sebelum menyimpan tata letak."
+  saved: "Tata letak “%{name}” disimpan"
+  replaced: "Tata letak “%{name}” diganti"
+  deleted: "Tata letak “%{name}” dihapus"
+  save_failed: "Tidak dapat menyimpan tata letak plot: %{error}"
+  applied: "“%{name}” diterapkan: %{added} dari %{total} kanal."
+  missing: "Tidak ada di log ini: %{names}."
+  over_capacity: "%{count} dilewati (plot penuh)."
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "Bahasa"
