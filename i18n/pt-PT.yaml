@@ -72,6 +72,29 @@ compare:
   align_pick_rest: "Esc cancela."
   align_cancel: "Cancelar"
 
+# Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+layouts:
+  title: "Esquemas de gráficos"
+  none_saved: "Ainda não há esquemas guardados. Configure os gráficos e guarde-os aqui."
+  choose: "Escolher um esquema"
+  apply: "Aplicar"
+  apply_hint: "Substitui os canais e gráficos deste separador."
+  delete: "Eliminar"
+  confirm_delete: "Clique novamente para eliminar"
+  name_hint: "Nome do esquema"
+  save: "Guardar"
+  save_hint: "Guarda os gráficos, alturas e canais deste separador. Um esquema com o mesmo nome é substituído."
+  name_required: "Introduza um nome para o esquema."
+  nothing_to_save: "Selecione canais antes de guardar um esquema."
+  saved: "Esquema “%{name}” guardado"
+  replaced: "Esquema “%{name}” substituído"
+  deleted: "Esquema “%{name}” eliminado"
+  save_failed: "Não foi possível guardar os esquemas: %{error}"
+  applied: "“%{name}” aplicado: %{added} de %{total} canais."
+  missing: "Não existem neste registo: %{names}."
+  over_capacity: "%{count} ignorados (gráfico cheio)."
+  load_problem: "Esquemas de gráficos: %{details}"
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "Idioma"

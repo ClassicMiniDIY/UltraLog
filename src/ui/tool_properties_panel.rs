@@ -74,6 +74,12 @@ impl UltraLogApp {
             ui.separator();
             ui.add_space(8.0);
 
+            self.render_plot_layouts(ui, tab_idx);
+
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(8.0);
+
             self.render_compare_row(ui, tab_idx);
 
             // The list shows log A's channels, or log B's with the A | B switch on B.
@@ -179,6 +185,121 @@ impl UltraLogApp {
                         .color(self.tokens.ink_subtle),
                 );
             });
+        }
+    }
+
+    /// Plot layouts (issue #124): pick a saved layout and apply or delete it, or save this
+    /// tab's plots and channels under a name.
+    fn render_plot_layouts(&mut self, ui: &mut egui::Ui, tab_idx: usize) {
+        ui.label(egui::RichText::new(t!("layouts.title")).heading().strong());
+        ui.add_space(4.0);
+
+        // Forget a pick whose layout is gone (deleted, or a different file on disk).
+        if let Some(name) = &self.selected_plot_layout
+            && self.plot_layouts.find(name).is_none()
+        {
+            self.selected_plot_layout = None;
+        }
+
+        let mut apply: Option<String> = None;
+        let mut delete: Option<String> = None;
+        if self.plot_layouts.layouts.is_empty() {
+            ui.label(
+                egui::RichText::new(t!("layouts.none_saved"))
+                    .small()
+                    .color(self.tokens.ink_subtle),
+            );
+        } else {
+            let selected_text = self
+                .selected_plot_layout
+                .clone()
+                .unwrap_or_else(|| t!("layouts.choose").to_string());
+            let names: Vec<String> = self
+                .plot_layouts
+                .layouts
+                .iter()
+                .map(|l| l.name.clone())
+                .collect();
+            egui::ComboBox::from_id_salt(("plot_layout", self.tabs[tab_idx].id))
+                .selected_text(selected_text)
+                .width(ui.available_width() - space::SPACE_2)
+                .show_ui(ui, |ui| {
+                    for name in &names {
+                        let on = self.selected_plot_layout.as_deref() == Some(name.as_str());
+                        if ui.selectable_label(on, name).clicked() {
+                            self.selected_plot_layout = Some(name.clone());
+                        }
+                    }
+                });
+            ui.add_space(4.0);
+            let picked = self.selected_plot_layout.clone();
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(picked.is_some(), |ui| {
+                    if components::button_sm(ui, Kind::Secondary, None, t!("layouts.apply"))
+                        .on_hover_text(t!("layouts.apply_hint"))
+                        .clicked()
+                    {
+                        apply = picked.clone();
+                    }
+                    // Delete takes two clicks: it is permanent and sits next to Apply.
+                    let armed = picked.is_some() && self.confirm_delete_layout == picked;
+                    let (kind, label) = if armed {
+                        (Kind::Danger, t!("layouts.confirm_delete"))
+                    } else {
+                        (Kind::Ghost, t!("layouts.delete"))
+                    };
+                    if components::button_sm(ui, kind, Some(icon::TRASH), label).clicked() {
+                        if armed {
+                            delete = picked.clone();
+                        } else {
+                            self.confirm_delete_layout = picked.clone();
+                        }
+                    }
+                });
+            });
+        }
+
+        ui.add_space(6.0);
+        let mut save = false;
+        ui.horizontal(|ui| {
+            let field = ui.add(
+                egui::TextEdit::singleline(&mut self.plot_layout_name)
+                    .hint_text(t!("layouts.name_hint"))
+                    .desired_width(ui.available_width() - 72.0),
+            );
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let has_name = !self.plot_layout_name.trim().is_empty();
+            let clicked = ui
+                .add_enabled_ui(has_name, |ui| {
+                    components::button_sm(
+                        ui,
+                        Kind::Secondary,
+                        Some(icon::FLOPPY_DISK),
+                        t!("layouts.save"),
+                    )
+                    .on_hover_text(t!("layouts.save_hint"))
+                    .clicked()
+                })
+                .inner;
+            save = has_name && (clicked || enter);
+        });
+
+        // A pending delete is cancelled by picking another layout or doing anything else here.
+        if self.confirm_delete_layout != self.selected_plot_layout || apply.is_some() || save {
+            self.confirm_delete_layout = None;
+        }
+        if let Some(name) = apply {
+            self.apply_saved_plot_layout(&name);
+        }
+        if let Some(name) = delete {
+            self.confirm_delete_layout = None;
+            self.delete_plot_layout(&name);
+        }
+        if save {
+            let name = self.plot_layout_name.clone();
+            if self.save_plot_layout(&name) {
+                self.plot_layout_name.clear();
+            }
         }
     }
 

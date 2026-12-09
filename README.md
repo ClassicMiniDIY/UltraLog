@@ -6,7 +6,7 @@ A high-performance, cross-platform ECU log viewer written in Rust.
 
 ![CI](https://github.com/ClassicMiniDIY/UltraLog/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)
-![Version](https://img.shields.io/badge/version-3.2.0-green.svg)
+![Version](https://img.shields.io/badge/version-3.3.0-green.svg)
 
 ---
 
@@ -50,6 +50,7 @@ UltraLog is an **independent, open-source** desktop application designed for aut
 - **Values at the pointer** - Move the mouse over the chart for a line and a box with every channel's value at that point, without clicking (turn it off in Settings → Display)
 - **High-performance rendering** - LTTB (Largest Triangle Three Buckets) algorithm reduces millions of points to 2,000 while preserving visual fidelity
 - **Stacked plot areas** - Split the chart into up to 10 independent vertically-stacked panels, each with its own Y-axis and channel set — ideal for comparing channels with wildly different scales
+- **Plot layouts** - Save the plot mode, plot areas, their heights and channels under a name, then apply that layout to any log in one click. Channels match by name, so a layout made on one log works on the next
 
 ### Timeline and Playback
 - **Interactive timeline** - Click anywhere on the chart or use the scrubber to navigate

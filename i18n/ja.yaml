@@ -72,6 +72,29 @@ compare:
   align_pick_rest: "Esc でキャンセル。"
   align_cancel: "キャンセル"
 
+# Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+layouts:
+  title: "プロットレイアウト"
+  none_saved: "保存されたレイアウトはまだありません。プロットを設定してここで保存してください。"
+  choose: "レイアウトを選択"
+  apply: "適用"
+  apply_hint: "このタブのチャンネルとプロットを置き換えます。"
+  delete: "削除"
+  confirm_delete: "もう一度クリックで削除"
+  name_hint: "レイアウト名"
+  save: "保存"
+  save_hint: "このタブのプロット、高さ、チャンネルを保存します。同じ名前のレイアウトは置き換えられます。"
+  name_required: "レイアウト名を入力してください。"
+  nothing_to_save: "レイアウトを保存する前にチャンネルを選択してください。"
+  saved: "レイアウト「%{name}」を保存しました"
+  replaced: "レイアウト「%{name}」を置き換えました"
+  deleted: "レイアウト「%{name}」を削除しました"
+  save_failed: "プロットレイアウトを保存できませんでした: %{error}"
+  applied: "「%{name}」を適用しました: %{total} チャンネル中 %{added}。"
+  missing: "このログにありません: %{names}。"
+  over_capacity: "%{count} 件をスキップしました (プロットが満杯)。"
+  load_problem: "プロットレイアウト: %{details}"
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "言語"

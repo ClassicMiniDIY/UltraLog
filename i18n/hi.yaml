@@ -72,6 +72,29 @@ compare:
   align_pick_rest: "Esc रद्द करता है।"
   align_cancel: "रद्द करें"
 
+# Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+layouts:
+  title: "प्लॉट लेआउट"
+  none_saved: "अभी तक कोई सहेजा गया लेआउट नहीं। अपने प्लॉट सेट करें, फिर उन्हें यहाँ सहेजें।"
+  choose: "लेआउट चुनें"
+  apply: "लागू करें"
+  apply_hint: "इस टैब के चैनल और प्लॉट बदल देता है।"
+  delete: "हटाएँ"
+  confirm_delete: "हटाने के लिए फिर से क्लिक करें"
+  name_hint: "लेआउट का नाम"
+  save: "सहेजें"
+  save_hint: "इस टैब के प्लॉट, ऊँचाई और चैनल सहेजता है। समान नाम वाला लेआउट बदल दिया जाता है।"
+  name_required: "लेआउट के लिए नाम दर्ज करें।"
+  nothing_to_save: "लेआउट सहेजने से पहले चैनल चुनें।"
+  saved: "लेआउट \"%{name}\" सहेजा गया"
+  replaced: "लेआउट \"%{name}\" बदला गया"
+  deleted: "लेआउट \"%{name}\" हटाया गया"
+  save_failed: "प्लॉट लेआउट सहेजे नहीं जा सके: %{error}"
+  applied: "\"%{name}\" लागू किया गया: %{total} में से %{added} चैनल।"
+  missing: "इस लॉग में नहीं: %{names}।"
+  over_capacity: "%{count} छोड़े गए (प्लॉट भरा है)।"
+  load_problem: "प्लॉट लेआउट: %{details}"
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "भाषा"

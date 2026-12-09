@@ -40,6 +40,7 @@ pub mod expression;
 pub mod i18n;
 pub mod ipc;
 pub mod laps;
+pub mod layouts;
 pub mod mcp;
 pub mod normalize;
 pub mod parsers;

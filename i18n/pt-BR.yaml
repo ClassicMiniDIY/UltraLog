@@ -50,6 +50,29 @@ channels:
   with_data: "Com Dados (%{count})"
   empty: "Vazios (%{count})"
 
+# Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+layouts:
+  title: "Layouts de gráficos"
+  none_saved: "Nenhum layout salvo ainda. Configure seus gráficos e salve-os aqui."
+  choose: "Escolher um layout"
+  apply: "Aplicar"
+  apply_hint: "Substitui os canais e gráficos desta aba."
+  delete: "Excluir"
+  confirm_delete: "Clique de novo para excluir"
+  name_hint: "Nome do layout"
+  save: "Salvar"
+  save_hint: "Salva os gráficos, alturas e canais desta aba. Um layout com o mesmo nome é substituído."
+  name_required: "Digite um nome para o layout."
+  nothing_to_save: "Selecione canais antes de salvar um layout."
+  saved: "Layout “%{name}” salvo"
+  replaced: "Layout “%{name}” substituído"
+  deleted: "Layout “%{name}” excluído"
+  save_failed: "Não foi possível salvar os layouts: %{error}"
+  applied: "“%{name}” aplicado: %{added} de %{total} canais."
+  missing: "Não estão neste log: %{names}."
+  over_capacity: "%{count} ignorados (gráfico cheio)."
+  load_problem: "Layouts de gráficos: %{details}"
+
 # Painel de configurações (src/ui/settings_panel.rs)
 settings:
   language: "Idioma"

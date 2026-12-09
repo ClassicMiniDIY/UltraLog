@@ -72,6 +72,29 @@ compare:
   align_pick_rest: "Esc বাতিল করে।"
   align_cancel: "বাতিল"
 
+# Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+layouts:
+  title: "প্লট লেআউট"
+  none_saved: "এখনও কোনো সংরক্ষিত লেআউট নেই। আপনার প্লট সাজিয়ে এখানে সংরক্ষণ করুন।"
+  choose: "একটি লেআউট বেছে নিন"
+  apply: "প্রয়োগ করুন"
+  apply_hint: "এই ট্যাবের চ্যানেল ও প্লট প্রতিস্থাপন করে।"
+  delete: "মুছুন"
+  confirm_delete: "মুছতে আবার ক্লিক করুন"
+  name_hint: "লেআউটের নাম"
+  save: "সংরক্ষণ"
+  save_hint: "এই ট্যাবের প্লট, উচ্চতা ও চ্যানেল সংরক্ষণ করে। একই নামের লেআউট প্রতিস্থাপিত হয়।"
+  name_required: "লেআউটের জন্য একটি নাম লিখুন।"
+  nothing_to_save: "লেআউট সংরক্ষণের আগে চ্যানেল নির্বাচন করুন।"
+  saved: "লেআউট \"%{name}\" সংরক্ষিত হয়েছে"
+  replaced: "লেআউট \"%{name}\" প্রতিস্থাপিত হয়েছে"
+  deleted: "লেআউট \"%{name}\" মুছে ফেলা হয়েছে"
+  save_failed: "প্লট লেআউট সংরক্ষণ করা যায়নি: %{error}"
+  applied: "\"%{name}\" প্রয়োগ হয়েছে: %{total}টির মধ্যে %{added}টি চ্যানেল।"
+  missing: "এই লগে নেই: %{names}।"
+  over_capacity: "%{count}টি বাদ দেওয়া হয়েছে (প্লট পূর্ণ)।"
+  load_problem: "প্লট লেআউট: %{details}"
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "ভাষা"

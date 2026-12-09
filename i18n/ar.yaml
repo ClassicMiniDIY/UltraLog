@@ -72,6 +72,29 @@ compare:
   align_pick_rest: "Esc للإلغاء."
   align_cancel: "إلغاء"
 
+# Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+layouts:
+  title: "تخطيطات الرسوم"
+  none_saved: "لا توجد تخطيطات محفوظة بعد. اضبط الرسوم ثم احفظها هنا."
+  choose: "اختر تخطيطًا"
+  apply: "تطبيق"
+  apply_hint: "يستبدل القنوات والرسوم في علامة التبويب هذه."
+  delete: "حذف"
+  confirm_delete: "انقر مرة أخرى للحذف"
+  name_hint: "اسم التخطيط"
+  save: "حفظ"
+  save_hint: "يحفظ رسوم علامة التبويب هذه وارتفاعاتها وقنواتها. يُستبدل التخطيط الذي يحمل الاسم نفسه."
+  name_required: "أدخل اسمًا للتخطيط."
+  nothing_to_save: "اختر القنوات قبل حفظ التخطيط."
+  saved: "تم حفظ التخطيط «%{name}»"
+  replaced: "تم استبدال التخطيط «%{name}»"
+  deleted: "تم حذف التخطيط «%{name}»"
+  save_failed: "تعذّر حفظ تخطيطات الرسوم: %{error}"
+  applied: "تم تطبيق «%{name}»: %{added} من %{total} قناة."
+  missing: "غير موجودة في هذا السجل: %{names}."
+  over_capacity: "تم تخطي %{count} (الرسم ممتلئ)."
+  load_problem: "تخطيطات الرسوم: %{details}"
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "اللغة"

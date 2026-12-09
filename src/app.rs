@@ -18,6 +18,7 @@ use crate::analytics;
 use crate::computed::{ComputedChannel, ComputedChannelLibrary, FormulaEditorState};
 use crate::i18n::Language;
 use crate::ipc::IpcServer;
+use crate::layouts::{ApplyReport, LayoutChannel, LayoutPlot, PlotLayout, PlotLayoutLibrary};
 use crate::mcp::{DEFAULT_MCP_PORT, McpServerHandle, start_mcp_server};
 use crate::parsers::{
     Aim, BlueDriver, DynamicEfi, EcuMaster, EcuType, Emerald, Haltech, Link, Locomotive,
@@ -204,6 +205,16 @@ pub struct UltraLogApp {
     pub(crate) show_analysis_panel: bool,
     /// Selected category in analysis panel (None = show all)
     pub(crate) analysis_selected_category: Option<String>,
+    // === Plot Layouts (issue #124) ===
+    /// Saved plot layouts, written to `plot_layouts.json` on every change. In memory until
+    /// `new` loads it, so tests never touch the user's file.
+    pub(crate) plot_layouts: PlotLayoutLibrary,
+    /// Layout picked in the Plot layouts section
+    pub(crate) selected_plot_layout: Option<String>,
+    /// Name field of the Plot layouts section
+    pub(crate) plot_layout_name: String,
+    /// Layout whose Delete was clicked once; a second click deletes it
+    pub(crate) confirm_delete_layout: Option<String>,
     /// Table generator window state (lambda delay / accel enrichment tables)
     pub(crate) table_generator: TableGeneratorState,
     // === Track Map / Data Panel Preferences ===
@@ -307,6 +318,10 @@ impl Default for UltraLogApp {
             analysis_results: HashMap::new(),
             show_analysis_panel: false,
             analysis_selected_category: None,
+            plot_layouts: PlotLayoutLibrary::default(),
+            selected_plot_layout: None,
+            plot_layout_name: String::new(),
+            confirm_delete_layout: None,
             table_generator: TableGeneratorState::default(),
             tile_provider: TileProviderId::default(),
             tile_cache_max_mb: 256,
@@ -357,6 +372,7 @@ impl UltraLogApp {
             tile_grayscale: user_settings.tile_grayscale,
             tile_privacy_notice_seen: user_settings.tile_privacy_notice_seen,
             hidden_widgets: user_settings.hidden_widgets.clone(),
+            plot_layouts: PlotLayoutLibrary::load(),
             ..Self::default()
         };
 
@@ -392,6 +408,10 @@ impl UltraLogApp {
                     tracing::warn!("Failed to start MCP HTTP server: {}", e);
                 }
             }
+        }
+
+        if let Some(warning) = app.plot_layouts.take_load_warning() {
+            app.show_toast_warning(&t!("layouts.load_problem", details = warning));
         }
 
         app.sync_fonts(&cc.egui_ctx);
@@ -1974,6 +1994,296 @@ impl UltraLogApp {
     }
 
     // ============================================================================
+    // Plot Layouts (issue #124, docs/plans/2026-12-08-plot-layouts.md)
+    // ============================================================================
+
+    /// The tab's view as a layout called `name`: plot mode, plot areas, and the log-A channels
+    /// by name (log B follows from pairing, D8). Single-plot mode records every selected log-A
+    /// channel, since that mode draws them all whatever plot area they are in.
+    pub(crate) fn capture_plot_layout(&self, tab_idx: usize, name: &str) -> PlotLayout {
+        let tab = &self.tabs[tab_idx];
+        let entry = |idx: usize| {
+            let c = tab.selected_channels.get(idx)?;
+            (tab.log_role(c) == LogRole::A).then(|| LayoutChannel {
+                name: c.channel.name(),
+                computed: c.channel.is_computed(),
+            })
+        };
+        let plots = if tab.stacked_mode {
+            tab.plot_areas
+                .iter()
+                .map(|p| LayoutPlot {
+                    name: p.name.clone(),
+                    height_px: p.height_pixels,
+                    collapsed: p.collapsed,
+                    channels: p.channel_indices.iter().filter_map(|&i| entry(i)).collect(),
+                })
+                .collect()
+        } else {
+            let first = tab.plot_areas.first();
+            vec![LayoutPlot {
+                name: first.map_or_else(|| "Plot 1".to_string(), |p| p.name.clone()),
+                height_px: first.map_or(300.0, |p| p.height_pixels),
+                collapsed: false,
+                channels: (0..tab.selected_channels.len()).filter_map(entry).collect(),
+            }]
+        };
+        PlotLayout {
+            name: name.to_string(),
+            stacked: tab.stacked_mode,
+            plots,
+        }
+    }
+
+    /// Save the active tab's view as layout `name`, replacing a layout of that name (D8).
+    /// Returns `true` once the layout is in the library (even if writing the file failed).
+    pub fn save_plot_layout(&mut self, name: &str) -> bool {
+        let name = name.trim();
+        let Some(tab_idx) = self.active_tab else {
+            self.show_toast_warning(&t!("toast.no_active_tab"));
+            return false;
+        };
+        if name.is_empty() {
+            self.show_toast_warning(&t!("layouts.name_required"));
+            return false;
+        }
+        let layout = self.capture_plot_layout(tab_idx, name);
+        if layout.channel_count() == 0 {
+            self.show_toast_warning(&t!("layouts.nothing_to_save"));
+            return false;
+        }
+        self.plot_layouts.refresh();
+        let replaced = self.plot_layouts.upsert(layout);
+        self.selected_plot_layout = Some(name.to_string());
+        if let Err(e) = self.plot_layouts.save() {
+            self.show_toast_error(&t!("layouts.save_failed", error = e));
+        } else if replaced {
+            self.show_toast_success(&t!("layouts.replaced", name = name));
+        } else {
+            self.show_toast_success(&t!("layouts.saved", name = name));
+        }
+        true
+    }
+
+    /// Delete the saved layout `name`.
+    pub fn delete_plot_layout(&mut self, name: &str) {
+        self.plot_layouts.refresh();
+        if !self.plot_layouts.remove(name) {
+            return;
+        }
+        if self.selected_plot_layout.as_deref() == Some(name) {
+            self.selected_plot_layout = None;
+        }
+        if let Err(e) = self.plot_layouts.save() {
+            self.show_toast_error(&t!("layouts.save_failed", error = e));
+        } else {
+            self.show_toast_success(&t!("layouts.deleted", name = name));
+        }
+    }
+
+    /// Apply the saved layout `name` to the active tab and say what matched (D7).
+    pub fn apply_saved_plot_layout(&mut self, name: &str) {
+        let Some(tab_idx) = self.active_tab else {
+            self.show_toast_warning(&t!("toast.no_active_tab"));
+            return;
+        };
+        let Some(layout) = self.plot_layouts.find(name).cloned() else {
+            return;
+        };
+        let report = self.apply_plot_layout(tab_idx, &layout);
+        // An entry that named an already-added channel is not a channel the log lacks.
+        let total = layout.channel_count() - report.duplicates;
+        let mut message = t!(
+            "layouts.applied",
+            name = name,
+            added = report.added,
+            total = total
+        )
+        .to_string();
+        if !report.missing.is_empty() {
+            const SHOWN: usize = 5;
+            let mut names = report.missing[..report.missing.len().min(SHOWN)].join(", ");
+            if report.missing.len() > SHOWN {
+                names.push_str(&format!(", +{}", report.missing.len() - SHOWN));
+            }
+            message.push(' ');
+            message.push_str(&t!("layouts.missing", names = names));
+        }
+        if report.over_capacity > 0 {
+            message.push(' ');
+            message.push_str(&t!("layouts.over_capacity", count = report.over_capacity));
+        }
+        if report.added == total {
+            self.show_toast_success(&message);
+        } else {
+            self.show_toast_warning(&message);
+        }
+    }
+
+    /// Replace tab `tab_idx`'s channels, plot areas and plot mode with `layout` (D5). Channel
+    /// names resolve against the tab's own file (D4); log-B partners are re-added by
+    /// `insert_channel` as usual. The caps of D6 apply.
+    pub(crate) fn apply_plot_layout(&mut self, tab_idx: usize, layout: &PlotLayout) -> ApplyReport {
+        const MAX_PLOT_AREAS: usize = 10;
+        let mut report = ApplyReport::default();
+        let file_index = self.tabs[tab_idx].file_index;
+
+        // Single-plot mode has one plot area holding every channel.
+        let plots: Vec<LayoutPlot> = if layout.stacked {
+            layout.plots.iter().take(MAX_PLOT_AREAS).cloned().collect()
+        } else {
+            let first = layout.plots.first();
+            vec![LayoutPlot {
+                name: first.map_or_else(String::new, |p| p.name.clone()),
+                height_px: first.map_or(300.0, |p| p.height_px),
+                collapsed: false,
+                channels: layout
+                    .plots
+                    .iter()
+                    .flat_map(|p| p.channels.iter().cloned())
+                    .collect(),
+            }]
+        };
+        report.over_capacity += layout
+            .plots
+            .iter()
+            .skip(MAX_PLOT_AREAS)
+            .filter(|_| layout.stacked)
+            .map(|p| p.channels.len())
+            .sum::<usize>();
+
+        let tab = &mut self.tabs[tab_idx];
+        for idx in (0..tab.selected_channels.len()).rev() {
+            tab.remove_selected_channel(idx);
+        }
+        tab.stacked_mode = layout.stacked;
+        tab.plot_areas = plots
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let name = if p.name.trim().is_empty() {
+                    format!("Plot {}", i + 1)
+                } else {
+                    p.name.clone()
+                };
+                let mut area = PlotArea::new(i, name);
+                if p.height_px.is_finite() {
+                    area.height_pixels = p.height_px.max(MIN_PLOT_HEIGHT);
+                }
+                area.collapsed = layout.stacked && p.collapsed;
+                area
+            })
+            .collect();
+        if tab.plot_areas.is_empty() {
+            tab.plot_areas.push(PlotArea::new(0, "Plot 1".to_string()));
+        }
+        tab.next_plot_area_id = tab.plot_areas.len();
+
+        let total_cap = if layout.stacked {
+            MAX_TOTAL_CHANNELS
+        } else {
+            MAX_CHANNELS
+        };
+        for (plot_idx, plot) in plots.iter().enumerate() {
+            for entry in &plot.channels {
+                let resolved = if entry.computed {
+                    self.resolve_layout_computed(file_index, &entry.name)
+                } else {
+                    self.resolve_layout_channel(file_index, &entry.name)
+                };
+                let Some(channel_index) = resolved else {
+                    report.missing.push(entry.name.clone());
+                    continue;
+                };
+                let tab = &self.tabs[tab_idx];
+                if tab
+                    .selected_channels
+                    .iter()
+                    .any(|c| c.file_index == file_index && c.channel_index == channel_index)
+                {
+                    report.duplicates += 1; // two entries name this channel
+                    continue;
+                }
+                if tab.channel_units(&tab.plot_areas[plot_idx].channel_indices)
+                    >= MAX_CHANNELS_PER_PLOT
+                    || tab.total_channel_units() >= total_cap
+                {
+                    report.over_capacity += 1;
+                    continue;
+                }
+                if entry.computed {
+                    self.insert_computed_channel(tab_idx, file_index, channel_index, plot_idx);
+                } else {
+                    self.insert_channel(tab_idx, file_index, channel_index, Some(plot_idx));
+                }
+                report.added += 1;
+            }
+        }
+        report
+    }
+
+    /// The log channel of `file_index` a layout entry called `name` means (D4): exact name,
+    /// then case-insensitive, then the same `pair_key` (normalized display name).
+    fn resolve_layout_channel(&self, file_index: usize, name: &str) -> Option<usize> {
+        let channels = &self.files.get(file_index)?.log.channels;
+        let names: Vec<String> = channels.iter().map(|c| c.name()).collect();
+        let lower = name.to_lowercase();
+        names
+            .iter()
+            .position(|n| n == name)
+            .or_else(|| names.iter().position(|n| n.to_lowercase() == lower))
+            .or_else(|| self.matching_channel(file_index, name))
+    }
+
+    /// The virtual channel index of the computed channel called `name` already applied to
+    /// `file_index`. Layouts never create computed channels (D4).
+    fn resolve_layout_computed(&self, file_index: usize, name: &str) -> Option<usize> {
+        let regular = self.files.get(file_index)?.log.channels.len();
+        self.file_computed_channels
+            .get(&file_index)?
+            .iter()
+            .position(|c| c.template.name == name)
+            .map(|i| regular + i)
+    }
+
+    /// Push the computed channel at virtual index `channel_index` into plot area `plot_idx`.
+    /// Computed channels are never paired (R3).
+    fn insert_computed_channel(
+        &mut self,
+        tab_idx: usize,
+        file_index: usize,
+        channel_index: usize,
+        plot_idx: usize,
+    ) {
+        let regular = self.files[file_index].log.channels.len();
+        let Some(computed) = self
+            .file_computed_channels
+            .get(&file_index)
+            .and_then(|c| c.get(channel_index - regular))
+        else {
+            return;
+        };
+        let channel =
+            crate::parsers::Channel::Computed(crate::parsers::types::ComputedChannelInfo {
+                name: computed.template.name.clone(),
+                formula: computed.template.formula.clone(),
+                unit: computed.template.unit.clone(),
+            });
+        let color_index = self.new_color_index(tab_idx);
+        let tab = &mut self.tabs[tab_idx];
+        tab.selected_channels.push(SelectedChannel {
+            file_index,
+            channel_index,
+            channel,
+            color_index,
+        });
+        let new_idx = tab.selected_channels.len() - 1;
+        if let Some(plot) = tab.plot_areas.get_mut(plot_idx) {
+            plot.channel_indices.push(new_idx);
+        }
+    }
+
+    // ============================================================================
 
     /// Switch to a tab for the given file, creating one if it doesn't exist
     pub fn switch_to_file_tab(&mut self, file_index: usize) {
@@ -3406,5 +3716,207 @@ mod tests {
         assert!(matches!(ecu, EcuType::MotorsportElectronics));
         assert_eq!(log.times.len(), 17_140);
         assert!((log.times.last().unwrap() - 1878.31).abs() < 1e-6);
+    }
+
+    // === Plot layouts (issue #124) ===
+
+    fn names_in_plot(app: &UltraLogApp, tab: usize, plot: usize) -> Vec<String> {
+        let t = &app.tabs[tab];
+        t.plot_areas[plot]
+            .channel_indices
+            .iter()
+            .map(|&i| t.selected_channels[i].channel.name())
+            .collect()
+    }
+
+    #[test]
+    fn a_layout_applies_to_another_log_by_name() {
+        let mut app = pairing_app();
+        app.toggle_stacked_mode();
+        app.create_plot_area("Boost".to_string());
+        let p2 = app.tabs[0].plot_areas[1].id;
+        app.add_channel_to_plot(0, 0, 0); // RPM
+        app.add_channel_to_plot(0, 1, p2); // Boost
+        app.tabs[0].plot_areas[1].height_pixels = 180.0;
+        app.tabs[0].plot_areas[1].collapsed = true;
+        let layout = app.capture_plot_layout(0, "pull");
+
+        // File 1 spells RPM `engine/rpm`; normalization maps both to RPM (D4).
+        app.tabs.push(Tab::new(1, "b.csv".to_string()));
+        let report = app.apply_plot_layout(1, &layout);
+
+        assert_eq!(report.added, 2);
+        assert!(report.missing.is_empty());
+        let tab = &app.tabs[1];
+        assert!(tab.stacked_mode);
+        assert_eq!(tab.plot_areas.len(), 2);
+        assert_eq!(tab.plot_areas[1].name, "Boost");
+        assert_eq!(tab.plot_areas[1].height_pixels, 180.0);
+        assert!(tab.plot_areas[1].collapsed);
+        assert_eq!(tab.next_plot_area_id, 2);
+        assert_eq!(names_in_plot(&app, 1, 0), ["engine/rpm"]);
+        assert_eq!(names_in_plot(&app, 1, 1), ["Boost"]);
+    }
+
+    #[test]
+    fn applying_replaces_the_view_and_reports_missing_channels() {
+        let mut app = pairing_app();
+        app.add_channel(0, 2); // IAT, which log B does not have
+        app.add_channel(0, 1); // Boost
+        let layout = app.capture_plot_layout(0, "single");
+        assert!(!layout.stacked);
+
+        app.tabs.push(Tab::new(1, "b.csv".to_string()));
+        app.tabs[1].stacked_mode = true;
+        app.active_tab = Some(1);
+        app.add_channel(1, 2); // EGT: applying clears it
+        let report = app.apply_plot_layout(1, &layout);
+
+        assert_eq!(report.added, 1);
+        assert_eq!(report.missing, ["IAT"]);
+        assert!(!app.tabs[1].stacked_mode);
+        assert_eq!(app.tabs[1].plot_areas.len(), 1);
+        assert_eq!(names_in_plot(&app, 1, 0), ["Boost"]);
+    }
+
+    #[test]
+    fn names_match_case_insensitively() {
+        let mut app = pairing_app();
+        app.field_normalization = false;
+        let layout = PlotLayout {
+            name: "x".into(),
+            stacked: false,
+            plots: vec![LayoutPlot {
+                name: String::new(),
+                height_px: f32::NAN,
+                collapsed: true,
+                channels: vec![LayoutChannel {
+                    name: "boost".into(),
+                    computed: false,
+                }],
+            }],
+        };
+        let report = app.apply_plot_layout(0, &layout);
+        assert_eq!(report.added, 1);
+        let plot = &app.tabs[0].plot_areas[0];
+        assert_eq!(plot.name, "Plot 1", "a blank name gets the default");
+        assert_eq!(
+            plot.height_pixels, 300.0,
+            "a non-finite height keeps the default"
+        );
+        assert!(!plot.collapsed, "single-plot mode is never collapsed");
+    }
+
+    #[test]
+    fn a_layout_keeps_log_a_only_and_pairs_again_on_apply() {
+        let mut app = pairing_app();
+        app.choose_compare_file(0, Some(1));
+        app.add_channel(0, 0); // RPM brings engine/rpm from log B
+        assert_eq!(app.tabs[0].selected_channels.len(), 2);
+        let layout = app.capture_plot_layout(0, "cmp");
+        assert_eq!(layout.channel_count(), 1, "log B follows from pairing (D8)");
+
+        let report = app.apply_plot_layout(0, &layout);
+        assert_eq!(report.added, 1);
+        let tab = &app.tabs[0];
+        assert_eq!(tab.selected_channels.len(), 2);
+        assert_eq!(tab.partner(0), Some(1));
+        assert_eq!(tab.compare_file(), Some(1), "log B stays chosen (D5)");
+    }
+
+    #[test]
+    fn apply_respects_the_channel_caps() {
+        let names: Vec<String> = (0..12).map(|i| format!("ch{i}")).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut app = UltraLogApp::default();
+        app.files.push(file_with_channels("a.csv", &refs));
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        app.active_tab = Some(0);
+        let mut channels: Vec<LayoutChannel> = names
+            .iter()
+            .map(|n| LayoutChannel {
+                name: n.clone(),
+                computed: false,
+            })
+            .collect();
+        channels.push(channels[0].clone()); // a repeated name is skipped, not counted
+        let layout = PlotLayout {
+            name: "big".into(),
+            stacked: false,
+            plots: vec![LayoutPlot {
+                name: "Plot 1".into(),
+                height_px: 300.0,
+                collapsed: false,
+                channels,
+            }],
+        };
+        let report = app.apply_plot_layout(0, &layout);
+        assert_eq!(report.added, MAX_CHANNELS);
+        assert_eq!(report.over_capacity, 2);
+        assert_eq!(report.duplicates, 1);
+        assert_eq!(app.tabs[0].selected_channels.len(), MAX_CHANNELS);
+    }
+
+    #[test]
+    fn computed_entries_resolve_only_to_applied_computed_channels() {
+        use crate::computed::{ComputedChannel, ComputedChannelTemplate};
+        let mut app = pairing_app();
+        let layout = PlotLayout {
+            name: "c".into(),
+            stacked: true,
+            plots: vec![LayoutPlot {
+                name: "P".into(),
+                height_px: 300.0,
+                collapsed: false,
+                channels: vec![LayoutChannel {
+                    name: "Boost psi".into(),
+                    computed: true,
+                }],
+            }],
+        };
+        assert_eq!(app.apply_plot_layout(0, &layout).missing, ["Boost psi"]);
+
+        let mut c = ComputedChannel::from_template(ComputedChannelTemplate::new(
+            "Boost psi".into(),
+            "Boost * 0.145".into(),
+            "psi".into(),
+            String::new(),
+        ));
+        c.cached_data = Some(vec![0.0; 11]);
+        app.add_computed_channel(c);
+        let report = app.apply_plot_layout(0, &layout);
+        assert_eq!(report.added, 1);
+        let selected = &app.tabs[0].selected_channels[0];
+        assert!(selected.channel.is_computed());
+        assert_eq!(
+            selected.channel_index, 3,
+            "virtual index past the 3 log channels"
+        );
+        assert_eq!(app.tabs[0].plot_areas[0].channel_indices, vec![0]);
+
+        let saved = app.capture_plot_layout(0, "again");
+        assert!(saved.plots[0].channels[0].computed);
+    }
+
+    #[test]
+    fn saving_refuses_an_empty_view_and_replaces_by_name() {
+        let mut app = pairing_app();
+        assert!(!app.save_plot_layout("empty"), "no channels selected");
+        app.add_channel(0, 0);
+        assert!(!app.save_plot_layout("   "), "blank name");
+        assert!(app.save_plot_layout(" pull "));
+        app.add_channel(0, 1);
+        assert!(app.save_plot_layout("pull"));
+        assert_eq!(app.plot_layouts.layouts.len(), 1);
+        assert_eq!(
+            app.plot_layouts.layouts[0].name, "pull",
+            "the name is trimmed"
+        );
+        assert_eq!(app.plot_layouts.layouts[0].channel_count(), 2);
+        assert_eq!(app.selected_plot_layout.as_deref(), Some("pull"));
+
+        app.delete_plot_layout("pull");
+        assert!(app.plot_layouts.layouts.is_empty());
+        assert_eq!(app.selected_plot_layout, None);
     }
 }
