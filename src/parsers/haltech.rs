@@ -288,15 +288,23 @@ impl Haltech {
     /// must be recognised on its own: the `%DataLog%` marker near the top, or
     /// the `Channel :` / `Type :` definition block for an export without it.
     pub fn detect(contents: &str) -> bool {
+        // `Key : Value` with any spacing round the colon, as the parser's own
+        // regex accepts
+        fn is_key(line: &str, key: &str) -> bool {
+            line.strip_prefix(key)
+                .is_some_and(|rest| rest.trim_start().starts_with(':'))
+        }
+
         let mut saw_channel = false;
-        for (i, line) in contents.lines().take(60).enumerate() {
-            let line = line.trim();
+        // Blank lines are skipped, so they do not count toward the limits
+        let lines = contents.lines().map(str::trim).filter(|l| !l.is_empty());
+        for (i, line) in lines.take(60).enumerate() {
             if i < 5 && line == "%DataLog%" {
                 return true;
             }
-            if line.starts_with("Channel :") {
+            if is_key(line, "Channel") {
                 saw_channel = true;
-            } else if saw_channel && line.starts_with("Type :") {
+            } else if saw_channel && is_key(line, "Type") {
                 return true;
             }
         }

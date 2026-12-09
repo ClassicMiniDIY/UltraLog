@@ -632,13 +632,19 @@ fallback is `Generic`, `EcuType::Generic` ("Generic CSV", badge `CSV`).
   `.msq`, MaxxECU `.MaxxECU-save`, DTAfast `DTAMAPVER` maps, MegaJolt `.mjlj` and other XML/HTML.
   The negative fixtures in `exampleLogs/not-a-log/` pin each message.
 - **Layout is sniffed, not assumed:** delimiter (`,` `;` tab `|`), a header row in the first 50
-  lines (at most a third of its fields numeric), an optional units row, then rows that fit the
-  header width and are at least half numeric. Fewer than two such rows is the "does not
+  lines (at most a third of its fields numeric), an optional units row (no time-named cell, at
+  least half its cells unit-like), then rows that fit the header width and are at least half
+  numeric. The header or its units row must be followed directly by a data row, so a preamble
+  line with the header's width (`Log Date,2026-05-11,`) is never taken as the header. A trailing
+  `(...)` / `[...]` is split off as the unit only when it looks like one (`MAP (kPa)`, not
+  `Lambda (Bank 1)`). Fewer than two such rows is the "does not
   recognise this file" error.
 - **Time column by name, then the first strictly increasing column**; none is an error, never a
   row index. **Unit from the header suffix or units row, else seconds** with
   `GenericMeta::time_unit_assumed = true` (the issue #80 / #95 class; nothing shows it in the UI
-  yet). `HH:MM:SS` clocks are seconds. Times are forced monotonic and start at 0.
+  yet). `HH:MM:SS` clocks are seconds and step forward across midnight. Times are forced monotonic
+  and start at 0. Note the RomRaider catch-all reads a bare first-column `Time` as ms, while the
+  fallback (which only sees time columns RomRaider did not claim) assumes seconds.
 - **It must stay last.** It accepts almost any table, so a named parser added later goes above
   it. `tests/integration/fallback_tests.rs::test_fixtures_keep_their_detected_format` loads real
   fixtures through `UltraLogApp::load_file_sync` and fails if one starts landing in `Generic`.
@@ -931,8 +937,9 @@ channels. Design: `docs/plans/2026-12-08-plot-layouts.md` (decisions D1-D8). UI:
 `file_load_failed` fires from the loader thread (`start_loading_file`) whenever
 `load_file_sync` returns an error, so the formats people try and fail to open can be counted.
 It sends exactly three properties beside the common ones: `extension` (lowercase, `[a-z0-9_-]`,
-at most 12 characters, else `other`; `none` if absent), `magic_hex` (the first 8 bytes as hex)
-and `file_size_kb`. Never the path, the file name, the error message or more content.
+at most 12 characters, else `other`; `none` if absent), `magic_hex` (the first 8 bytes as hex
+for a binary file; `text`, `utf16-text` or `empty` otherwise, because the first bytes of a text
+file are the user's own data, see `magic_summary`) and `file_size_kb`. Never the path, the file name, the error message or more content.
 `failed_load_payload_has_no_path_or_name` pins the key set; adding a property means changing that
 test on purpose. UltraLog has no analytics opt-out setting; every event, this one included, is
 sent unconditionally.

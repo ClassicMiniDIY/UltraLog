@@ -670,6 +670,11 @@ fn test_haltech_detect_requires_marker_or_channel_block() {
     assert!(Haltech::detect(
         "DataLogVersion : 1.1\nChannel : RPM\nID : 1\nType : EngineSpeed\n"
     ));
+    // Leading blank lines and no space before the colon
+    assert!(Haltech::detect(
+        "\n\n\n\n\n\n%DataLog%\nChannel: RPM\nType: EngineSpeed\n"
+    ));
+    assert!(Haltech::detect("Channel: RPM\nID: 1\nType: EngineSpeed\n"));
     assert!(!Haltech::detect("Time,RPM\n0,1000\n"));
     assert!(!Haltech::detect("mapBins=1,2,3\n"));
     assert!(!Haltech::detect(""));

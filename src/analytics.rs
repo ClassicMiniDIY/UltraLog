@@ -250,22 +250,48 @@ pub fn sanitize_extension(path: &std::path::Path) -> String {
     }
 }
 
+/// Hex of the leading bytes of a binary file, or a fixed word for text.
+///
+/// The first bytes of a text file are the start of the user's own data (a VIN
+/// column, a name in a preamble), so text is reported only as `text` or
+/// `utf16-text`. Binary files keep their hex: that is the format's magic number.
+pub fn magic_summary(magic: &[u8]) -> String {
+    if magic.is_empty() {
+        return "empty".to_string();
+    }
+    if magic.starts_with(&[0xFF, 0xFE]) || magic.starts_with(&[0xFE, 0xFF]) {
+        return "utf16-text".to_string();
+    }
+    let body = magic.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(magic);
+    // A multi-byte character may be cut off at the end of the sample
+    let valid = match std::str::from_utf8(body) {
+        Ok(s) => Some(s),
+        Err(e) if e.error_len().is_none() => std::str::from_utf8(&body[..e.valid_up_to()]).ok(),
+        Err(_) => None,
+    };
+    if let Some(text) = valid
+        && text
+            .chars()
+            .all(|c| !c.is_control() || matches!(c, '\t' | '\n' | '\r'))
+    {
+        return "text".to_string();
+    }
+    magic.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// The properties of a `file_load_failed` event, apart from the common ones.
 ///
 /// Only three things are sent: the sanitized extension, the first
-/// [`MAGIC_BYTES_LEN`] bytes as lowercase hex (the format's magic number, so
-/// unsupported formats can be counted), and the size in KB. Never the path,
+/// [`MAGIC_BYTES_LEN`] bytes as lowercase hex for a binary file (the format's
+/// magic number, so unsupported formats can be counted) or `text` for text
+/// (see [`magic_summary`]), and the size in KB. Never the path,
 /// the file name, the error message or any other content.
 pub fn file_load_failed_properties(
     extension: &str,
     magic: &[u8],
     file_size_bytes: u64,
 ) -> HashMap<String, serde_json::Value> {
-    let magic_hex: String = magic
-        .iter()
-        .take(MAGIC_BYTES_LEN)
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let magic_hex = magic_summary(&magic[..magic.len().min(MAGIC_BYTES_LEN)]);
     let mut props = HashMap::new();
     props.insert(
         "extension".to_string(),
@@ -319,6 +345,17 @@ mod tests {
         assert_eq!(props["magic_hex"], "454d4552414c4400");
         assert_eq!(props["extension"], "daq");
         assert_eq!(props["file_size_kb"], 2);
+    }
+
+    #[test]
+    fn text_files_send_no_content() {
+        assert_eq!(magic_summary(b"VIN,WBA3"), "text");
+        assert_eq!(magic_summary(b"\xEF\xBB\xBFTime,R"), "text");
+        assert_eq!(magic_summary("Zeit;Dré".as_bytes()), "text");
+        assert_eq!(magic_summary(&"Zeit;Dré".as_bytes()[..7]), "text");
+        assert_eq!(magic_summary(b"\xFF\xFET\x00i\x00m\x00"), "utf16-text");
+        assert_eq!(magic_summary(b"HEPS\x01\x00\x00\x00"), "4845505301000000");
+        assert_eq!(magic_summary(b""), "empty");
     }
 
     #[test]
