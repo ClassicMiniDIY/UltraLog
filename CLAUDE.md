@@ -648,9 +648,9 @@ fallback is `Generic`, `EcuType::Generic` ("Generic CSV", badge `CSV`).
 - **It must stay last.** It accepts almost any table, so a named parser added later goes above
   it. `tests/integration/fallback_tests.rs::test_fixtures_keep_their_detected_format` loads real
   fixtures through `UltraLogApp::load_file_sync` and fails if one starts landing in `Generic`.
-- `src/bin/test_parser` has its own, shorter detection chain (no ME, RomRaider, DynamicEFI, HEPS
-  or AiM steps), so it reports some fixtures as Generic that the app does not. Test detection
-  through `load_file_sync`, not the CLI.
+- `src/bin/test_parser` calls `UltraLogApp::load_file_sync`, so it reports exactly what the app
+  detects. Until 2026-12 it had its own, shorter chain (no ME, RomRaider, DynamicEFI, HEPS or AiM
+  steps) and reported some fixtures as Generic. Never give it a detection chain of its own again.
 
 **RomRaider time-column unit contract** (`src/parsers/romraider.rs`):
 
