@@ -49,6 +49,10 @@ pub enum IpcCommand {
     /// Close a loaded file
     CloseFile { file_id: String },
 
+    /// Re-read the times of a file whose time unit was assumed (`"s"` or
+    /// `"ms"`). Same rescale as the Files panel switch.
+    SetTimeUnit { file_id: String, unit: String },
+
     /// List all channels in a loaded file
     ListChannels { file_id: String },
 
@@ -286,6 +290,12 @@ pub struct FileInfo {
     pub duration: f64,
     /// Sample rate (records per second)
     pub sample_rate: f64,
+    /// `"s"` or `"ms"` when the file named no time unit and the parser
+    /// guessed this one, so `duration` and every time may be 1000x off.
+    /// `None` when the file states its unit. Correct a wrong guess with
+    /// `SetTimeUnit`.
+    #[serde(default)]
+    pub time_unit_assumed: Option<String>,
 }
 
 /// Information about a channel
@@ -623,6 +633,7 @@ mod tests {
                 record_count: 10000,
                 duration: 120.5,
                 sample_rate: 100.0,
+                time_unit_assumed: Some("ms".to_string()),
             }],
             active_file: Some("0".to_string()),
             selected_channels: vec![SelectedChannelInfo {

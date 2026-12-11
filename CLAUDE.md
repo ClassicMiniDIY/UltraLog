@@ -876,6 +876,9 @@ meta flag and add an arm there, or the user is never told.
   the GPS jump filter use time), recomputes the time range, puts log A's cursor back on the same
   record and resets `chart_interacted` so the initial zoom applies. Analysis-derived computed channels are kept as
   they are (they are index-aligned; a time-based filter in one would need re-running by hand).
+- **MCP sees it too.** `FileInfo::time_unit_assumed` (`get_state`, `load_file`) is `"s"` / `"ms"`
+  for a guessed file and `null` otherwise. The `set_time_unit` tool (`IpcCommand::SetTimeUnit`)
+  calls the same `set_assumed_time_unit` as the switch and refuses a file that states its unit.
 - Session-only: the choice is not persisted, and reloading the file guesses again.
 
 ### Log Compare Contract (issue #98)
