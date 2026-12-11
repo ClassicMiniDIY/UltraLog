@@ -24,6 +24,8 @@ impl UltraLogApp {
 
             IpcCommand::CloseFile { file_id } => self.handle_close_file(&file_id),
 
+            IpcCommand::SetTimeUnit { file_id, unit } => self.handle_set_time_unit(&file_id, &unit),
+
             IpcCommand::ListChannels { file_id } => self.handle_list_channels(&file_id),
 
             IpcCommand::GetChannelData {
@@ -187,6 +189,35 @@ impl UltraLogApp {
             }
             _ => IpcResponse::error(format!("Invalid file ID: {}", file_id)),
         }
+    }
+
+    fn handle_set_time_unit(&mut self, file_id: &str, unit: &str) -> IpcResponse {
+        use crate::state::TimeUnit;
+
+        let idx = match file_id.parse::<usize>() {
+            Ok(idx) if idx < self.files.len() => idx,
+            _ => return IpcResponse::error(format!("Invalid file ID: {}", file_id)),
+        };
+        let unit = match unit.trim().to_ascii_lowercase().as_str() {
+            "s" | "sec" | "seconds" => TimeUnit::Seconds,
+            "ms" | "msec" | "milliseconds" => TimeUnit::Milliseconds,
+            other => {
+                return IpcResponse::error(format!(
+                    "Unknown time unit '{}': use \"s\" or \"ms\"",
+                    other
+                ));
+            }
+        };
+        if self.files[idx].assumed_time_unit.is_none() {
+            return IpcResponse::error(format!(
+                "File {} states its time unit; only an assumed unit can be changed",
+                file_id
+            ));
+        }
+        // No change when the unit is already the one asked for.
+        self.set_assumed_time_unit(idx, unit);
+        let info = self.file_to_info(idx, &self.files[idx]);
+        IpcResponse::ok_with_data(ResponseData::FileLoaded(info))
     }
 
     fn handle_list_channels(&self, file_id: &str) -> IpcResponse {
@@ -929,6 +960,7 @@ impl UltraLogApp {
             record_count: file.log.data.len(),
             duration,
             sample_rate,
+            time_unit_assumed: file.assumed_time_unit.map(|u| u.label().to_string()),
         }
     }
 
@@ -1258,5 +1290,66 @@ mod tests {
             );
         }
         assert_eq!(app.tabs[0].scatter_plot_state.left.z, ScatterZ::Hits);
+    }
+
+    fn file_info(response: IpcResponse) -> FileInfo {
+        match response {
+            IpcResponse::Ok(Some(ResponseData::FileLoaded(info))) => info,
+            other => panic!("expected FileLoaded, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn set_time_unit_reports_and_corrects_an_assumed_unit() {
+        use crate::state::TimeUnit;
+
+        let mut app = UltraLogApp::default();
+        // 0..=20 read as seconds (no unit in the file); really milliseconds
+        let mut assumed = timed_file("guess.csv", 20);
+        assumed.assumed_time_unit = Some(TimeUnit::Seconds);
+        app.files.push(assumed);
+        app.files.push(timed_file("stated.csv", 20));
+
+        let IpcResponse::Ok(Some(ResponseData::State(state))) =
+            app.handle_ipc_command(IpcCommand::GetState)
+        else {
+            panic!("expected State");
+        };
+        assert_eq!(state.files[0].time_unit_assumed.as_deref(), Some("s"));
+        assert_eq!(state.files[1].time_unit_assumed, None);
+
+        let info = file_info(app.handle_ipc_command(IpcCommand::SetTimeUnit {
+            file_id: "0".into(),
+            unit: "ms".into(),
+        }));
+        assert_eq!(info.time_unit_assumed.as_deref(), Some("ms"));
+        assert!((info.duration - 0.02).abs() < 1e-9, "{}", info.duration);
+        assert!((app.files[0].log.times[10] - 0.001).abs() < 1e-12);
+
+        // Same unit again: no change, still succeeds
+        let info = file_info(app.handle_ipc_command(IpcCommand::SetTimeUnit {
+            file_id: "0".into(),
+            unit: "milliseconds".into(),
+        }));
+        assert!((info.duration - 0.02).abs() < 1e-9);
+
+        for (file_id, unit) in [("0", "minutes"), ("1", "ms"), ("7", "s")] {
+            assert!(
+                matches!(
+                    app.handle_ipc_command(IpcCommand::SetTimeUnit {
+                        file_id: file_id.into(),
+                        unit: unit.into(),
+                    }),
+                    IpcResponse::Error { .. }
+                ),
+                "file {} unit {} must be refused",
+                file_id,
+                unit
+            );
+        }
+        assert!(
+            (app.files[1].log.times[10] - 1.0).abs() < 1e-12,
+            "stated file untouched"
+        );
     }
 }

@@ -232,6 +232,14 @@ pub struct LoadFileRequest {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct SetTimeUnitRequest {
+    #[schemars(description = "ID of the loaded file (use get_state to see loaded files)")]
+    pub file_id: String,
+    #[schemars(description = "Unit to read the file's time column as: \"s\" or \"ms\"")]
+    pub unit: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct FileIdRequest {
     #[schemars(description = "ID of the loaded file (use get_state to see loaded files)")]
     pub file_id: String,
@@ -376,7 +384,7 @@ pub struct EmptyRequest {}
 #[tool_router]
 impl UltraLogMcpServer {
     #[tool(
-        description = "Get the current state of UltraLog including loaded files, selected channels, cursor position, and view mode."
+        description = "Get the current state of UltraLog including loaded files, selected channels, cursor position, and view mode. A file whose time_unit_assumed is \"s\" or \"ms\" named no time unit, so its times may be 1000x off; check duration against the drive and correct it with set_time_unit."
     )]
     async fn get_state(
         &self,
@@ -406,6 +414,26 @@ impl UltraLogMcpServer {
                     "File is being loaded. Use get_state to check when ready.",
                 )]))
             }
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Change the time unit of a file whose unit was assumed (time_unit_assumed in get_state is not null). Rescales every time in the file, the same as the s | ms switch in the Files panel, and returns the updated file info. Refused for a file that states its unit."
+    )]
+    async fn set_time_unit(
+        &self,
+        Parameters(req): Parameters<SetTimeUnitRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::SetTimeUnit {
+                file_id: req.file_id,
+                unit: req.unit,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::FileLoaded(info))) => Self::json_result(&info),
             IpcResponse::Error { message } => Err(Self::mcp_error(message)),
             _ => Err(Self::mcp_error("Unexpected response")),
         }
