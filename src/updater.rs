@@ -295,21 +295,34 @@ pub fn winget_upgrade_command() -> String {
 /// started as `ultralog` from a terminal). The in-app swap works there, but winget then refuses
 /// `winget upgrade` as "modified" until the user adds `--force`, so a winget install is updated
 /// through winget only. Verified on a Windows runner (packaging/winget/README.md).
+///
+/// Matches the `\WinGet\Packages\` and `\WinGet\Links\` segments under any root: user scope
+/// (`%LOCALAPPDATA%\Microsoft\WinGet\...`), machine scope (`C:\Program Files\WinGet\...`) and
+/// 8.3 short paths (`MICROS~1`; the three matched names never shorten). It also matches a parent
+/// folder named `ClassicMiniDIY.UltraLog_<source>`, winget's package folder name under a custom
+/// `portablePackageUserRoot` / `portablePackageMachineRoot`. `--location` installs are not detected.
 #[cfg(any(target_os = "windows", test))]
 fn is_winget_path(exe: &std::path::Path) -> bool {
     let path = exe
         .to_string_lossy()
         .to_ascii_lowercase()
         .replace('/', "\\");
-    path.contains("\\microsoft\\winget\\packages\\")
-        || path.contains("\\microsoft\\winget\\links\\")
+    // Split on `\` ourselves: on the macOS/Linux test host `Path` does not treat it as a separator.
+    let prefix = format!("{}_", WINGET_PACKAGE_ID.to_ascii_lowercase());
+    let package_folder = path
+        .rsplit('\\')
+        .nth(1)
+        .is_some_and(|folder| folder.starts_with(&prefix));
+    path.contains("\\winget\\packages\\") || path.contains("\\winget\\links\\") || package_folder
 }
 
 /// Whether this copy was installed by winget, so the update dialog offers `winget upgrade`
 /// instead of downloading and swapping the binary.
 #[cfg(target_os = "windows")]
 pub fn installed_by_winget() -> bool {
-    std::env::current_exe().is_ok_and(|p| is_winget_path(&p))
+    // The answer cannot change while the app runs, and the dialog asks every frame.
+    static WINGET: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *WINGET.get_or_init(|| std::env::current_exe().is_ok_and(|p| is_winget_path(&p)))
 }
 
 /// Whether this copy was installed by winget. Always false off Windows.
@@ -717,11 +730,27 @@ mod tests {
         assert!(is_winget_path(Path::new(
             r"C:\Users\cole\AppData\Local\microsoft\winget\links\ULTRALOG.EXE"
         )));
+        // Machine scope (--scope machine), from the community source.
+        assert!(is_winget_path(Path::new(
+            r"C:\Program Files\WinGet\Packages\ClassicMiniDIY.UltraLog_Microsoft.Winget.Source_8wekyb3d8bbwe\ultralog.exe"
+        )));
+        assert!(is_winget_path(Path::new(
+            r"C:\Program Files\WinGet\Links\ultralog.exe"
+        )));
+        // 8.3 short path for Microsoft.
+        assert!(is_winget_path(Path::new(
+            r"C:\Users\cole\AppData\Local\MICROS~1\WinGet\Links\ultralog.exe"
+        )));
+        // Custom portablePackageUserRoot: only the package folder name says winget.
+        assert!(is_winget_path(Path::new(
+            r"D:\Apps\ClassicMiniDIY.UltraLog_Microsoft.Winget.Source_8wekyb3d8bbwe\ultralog.exe"
+        )));
         // A zip the user extracted anywhere else stays on the in-app updater.
         for p in [
             r"C:\Users\cole\Downloads\ultralog-windows\ultralog.exe",
             r"C:\Tools\WinGet-stuff\ultralog.exe",
             r"D:\Microsoft\WinGetPackages\ultralog.exe",
+            r"C:\Tools\ClassicMiniDIY.UltraLog\ultralog.exe",
         ] {
             assert!(!is_winget_path(Path::new(p)), "{p}");
         }

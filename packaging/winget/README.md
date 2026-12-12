@@ -14,22 +14,21 @@ that, winget-pkgs is the source of truth and this folder is not updated per rele
 `wingetcreate update` and every release automation need a version already in winget-pkgs, so the
 first one is a manual pull request.
 
-1. On Windows, check the manifest and test the install in the sandbox:
+1. **Submit 3.5.2 or later, not 3.5.1:** only builds from 3.5.2 send a winget copy to
+   `winget upgrade` (see "The in-app updater under winget" below). The committed folder is
+   `3.5.1`, so after the release is published, rename it to the new version and update
+   `PackageVersion` (all three files), the `InstallerUrl` tag, `InstallerSha256` (the GitHub asset
+   digest, upper case), `ReleaseDate` and `ReleaseNotesUrl`. winget-pkgs rejects a folder name
+   that differs from `PackageVersion`.
+2. Validate it (on Windows, or on a `windows-latest` runner as `ci/winget-updater-test` does):
 
    ```powershell
-   winget validate --manifest packaging\winget\manifests\c\ClassicMiniDIY\UltraLog\3.5.1
-   winget settings --enable LocalManifestFiles
-   winget install --manifest packaging\winget\manifests\c\ClassicMiniDIY\UltraLog\3.5.1
-   ultralog
+   winget validate --manifest packaging\winget\manifests\c\ClassicMiniDIY\UltraLog\<version>
    ```
-
-   **Submit 3.5.2 or later, not 3.5.1:** only builds from 3.5.2 send a winget copy to
-   `winget upgrade` (see "The in-app updater under winget" below). Change `PackageVersion`, the URL, `InstallerSha256` (the
-   GitHub asset digest, upper case), `ReleaseDate` and `ReleaseNotesUrl` first.
-2. Submit: `wingetcreate submit packaging\winget\manifests\c\ClassicMiniDIY\UltraLog\3.5.1`
+3. Submit: `wingetcreate submit packaging\winget\manifests\c\ClassicMiniDIY\UltraLog\<version>`
    (it forks winget-pkgs and opens the PR), or copy the folder into a winget-pkgs fork and open
    the PR by hand.
-3. Answer the moderator if the antivirus scan flags the unsigned binary (label
+4. Answer the moderator if the antivirus scan flags the unsigned binary (label
    `Binary-Validation-Error`): submit the file to Microsoft as a false positive and ask for a re-run.
 
 ## Every release after that (automatic)
@@ -52,7 +51,9 @@ Tested on a GitHub `windows-latest` runner (winget 1.11) on 2026-12-12, branch
 the updater's batch script does:
 
 - winget puts the exe in
-  `%LOCALAPPDATA%\Microsoft\WinGet\Packages\ClassicMiniDIY.UltraLog__DefaultSource\ultralog.exe`
+  `%LOCALAPPDATA%\Microsoft\WinGet\Packages\ClassicMiniDIY.UltraLog_<source>\ultralog.exe`
+  (`__DefaultSource` for the local-manifest test; `_Microsoft.Winget.Source_8wekyb3d8bbwe` from
+  the community repo; `C:\Program Files\WinGet\...` with `--scope machine`)
   and adds `%LOCALAPPDATA%\Microsoft\WinGet\Links\ultralog.exe`, a real symbolic link to it.
 - Started as `ultralog` from a terminal, `std::env::current_exe()` returns the **link** path.
 - `copy /Y` onto the link follows it: the link stays, the package file is replaced. So the swap
@@ -61,6 +62,6 @@ the updater's batch script does:
   "Unable to remove Portable package as it has been modified; to override this check use --force".
 
 So a winget copy must be updated through winget. `src/updater.rs` (`installed_by_winget`) detects
-either path, and the update dialog shows `winget upgrade ClassicMiniDIY.UltraLog` with a Copy
+the package folder or the link, user or machine scope or a custom root, and the update dialog shows `winget upgrade ClassicMiniDIY.UltraLog` with a Copy
 button instead of Download & Install. Apps from 3.5.1 and older do not have this check: a user
 who installs one of them through winget and updates in-app needs `winget upgrade --force` once.

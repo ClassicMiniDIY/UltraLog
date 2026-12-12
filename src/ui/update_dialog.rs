@@ -93,12 +93,21 @@ impl UltraLogApp {
 
             ui.add_space(10.0);
 
-            // Download size
-            let size_mb = info.download_size as f64 / (1024.0 * 1024.0);
-            ui.label(
-                egui::RichText::new(t!("update.download_size", size = format!("{:.1}", size_mb)))
+            // A winget install updates through winget: swapping the file in place makes
+            // `winget upgrade` refuse the package as modified (packaging/winget/README.md).
+            let winget = crate::updater::installed_by_winget();
+
+            // Download size (a winget copy downloads nothing here)
+            if !winget {
+                let size_mb = info.download_size as f64 / (1024.0 * 1024.0);
+                ui.label(
+                    egui::RichText::new(t!(
+                        "update.download_size",
+                        size = format!("{:.1}", size_mb)
+                    ))
                     .color(self.tokens.ink_subtle),
-            );
+                );
+            }
 
             ui.add_space(10.0);
 
@@ -118,9 +127,6 @@ impl UltraLogApp {
             ui.add_space(15.0);
 
             // Action buttons
-            // A winget install updates through winget: swapping the file in place makes
-            // `winget upgrade` refuse the package as modified (packaging/winget/README.md).
-            let winget = crate::updater::installed_by_winget();
             if winget {
                 ui.label(t!("update.winget_installed"));
                 ui.add_space(5.0);
