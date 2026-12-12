@@ -1181,7 +1181,7 @@ impl UltraLogApp {
                 max_value,
                 &t!("histogram.comparison_histogram"),
                 font_13,
-                Some(&hit_counts),
+                Some(hit_counts),
                 min_hits_filter,
             );
 
@@ -2200,7 +2200,7 @@ impl UltraLogApp {
             let x_bin = calculate_data_bin(x_data[i], x_min, x_range, grid_cols);
             let y_bin = calculate_data_bin(y_data[i], y_min, y_range, grid_rows);
             hit_counts[y_bin][x_bin] += 1;
-            if let Some(ref z) = z_data {
+            if let Some(z) = z_data {
                 z_sums[y_bin][x_bin] += z[i];
             }
         }
@@ -2321,7 +2321,7 @@ impl UltraLogApp {
             let x_bin = calculate_data_bin(x_data[i], x_min, x_range, grid_cols);
             let y_bin = calculate_data_bin(y_data[i], y_min, y_range, grid_rows);
             hit_counts[y_bin][x_bin] += 1;
-            if let Some(ref z) = z_data {
+            if let Some(z) = z_data {
                 z_sums[y_bin][x_bin] += z[i];
             }
         }

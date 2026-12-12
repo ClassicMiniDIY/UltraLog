@@ -393,8 +393,8 @@ impl UltraLogApp {
             Some((lo, hi)) if hi > lo => (lo, hi),
             _ => finite_bounds(data).unwrap_or((0.0, 1.0)),
         };
-        let (x_min, x_max) = bounds(config.custom_x_range, &x_data);
-        let (y_min, y_max) = bounds(config.custom_y_range, &y_data);
+        let (x_min, x_max) = bounds(config.custom_x_range, x_data);
+        let (y_min, y_max) = bounds(config.custom_y_range, y_data);
         let (x_range, y_range) = (nonzero(x_max - x_min), nonzero(y_max - y_min));
 
         let filters: Vec<_> = config
