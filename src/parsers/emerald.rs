@@ -11,7 +11,8 @@
 //! The channel IDs map to specific ECU parameters (RPM, TPS, temperatures, etc.)
 //!
 //! LG1 values are stored as the logger's display value times a fixed factor
-//! (TPS 0-1000 for 0-100.0 %), not as raw ECU bytes. Pressure is the exception:
+//! (TPS 0-1000 for 0-100.0 %, AFR as (AFR - 9) x 100), not as raw ECU
+//! bytes. Pressure is the exception:
 //! the `[ValU]` section of the LG2 records the pressure unit the logger was set
 //! to, and MAP is stored in that unit (see `PressureUnit`).
 
@@ -93,14 +94,17 @@ const MAX_LOG_SPAN_DAYS: f64 = 1.0;
 /// Get channel definition for a known channel ID
 fn get_channel_definition(id: u8) -> ChannelDefinition {
     match id {
-        // "AFR/Lambda" in EM Soft: the K6's own lambda input, a 0-1 V
-        // narrowband signal stored in mV (every log tops out at 900). The
-        // name says "Voltage" so the table generators never take it as lambda.
+        // "AFR/Lambda" in EM Soft, shown as AFR = 9 + raw / 100 (raw 0-900,
+        // stored in steps of 10, so 9.0-18.0 AFR in 0.1 steps). Fitted
+        // against the issue #93 reporter's EM Soft export of the boost run
+        // log: every row EM Soft exported matches exactly (1873 of the 1895
+        // records the parser keeps). Before 3.6.0 it was read as a 0-1 V
+        // narrowband input ("Lambda Sensor Voltage").
         1 => ChannelDefinition {
-            name: "Lambda Sensor Voltage",
-            unit: "V",
-            scale: 0.001,
-            offset: 0.0,
+            name: "AFR",
+            unit: "AFR",
+            scale: 0.01,
+            offset: 9.0,
         },
         2 => ChannelDefinition {
             name: "Air Temp",
@@ -237,8 +241,9 @@ fn get_channel_definition(id: u8) -> ChannelDefinition {
         },
         // "Ign Adv" in EM Soft. Stored in 0.5° steps with a +50° offset:
         // 555 at idle -> 5.5°, 850 at light-load cruise -> 35°, 640-675 at
-        // 230 kPa boost -> 14-17.5°. The offset is inferred from those
-        // values, not from Emerald documentation.
+        // 230 kPa boost -> 14-17.5°. The value is raw * 0.1 - 50, confirmed
+        // against the issue #93 reporter's EM Soft export: it matches every
+        // row EM Soft exported (1873 of the 1895 records the parser keeps).
         24 => ChannelDefinition {
             name: "Ignition Advance",
             unit: "°",
@@ -353,8 +358,8 @@ fn get_channel_definition(id: u8) -> ChannelDefinition {
 
 /// Append the channel ID to repeated names.
 ///
-/// Several IDs share a name (21 and 24 are both ignition advance, 45 and 46
-/// are both AFR), and name lookups return the first match, so a repeat would
+/// Several IDs share a name (21 and 24 are both ignition advance; 1, 45 and
+/// 46 are all AFR), and name lookups return the first match, so a repeat would
 /// be unreachable by name. A confirmed ID keeps the plain name whatever slot
 /// it is in; the others get ` (ID n)`.
 fn disambiguate_names(channels: &mut [EmeraldChannel]) {
@@ -850,11 +855,13 @@ mod tests {
         assert_eq!(coolant.name, "Coolant Temp");
         assert_eq!(coolant.unit, "°C");
 
-        // Issue #93: ID 41 is Throttle Pos and ID 1 is the lambda input
+        // Issue #93: ID 41 is Throttle Pos and ID 1 is EM Soft's AFR/Lambda
         let tps = get_channel_definition(41);
         assert_eq!(tps.name, "TPS");
         assert_eq!(tps.unit, "%");
-        assert_eq!(get_channel_definition(1).name, "Lambda Sensor Voltage");
+        let afr = get_channel_definition(1);
+        assert_eq!(afr.name, "AFR");
+        assert_eq!(afr.unit, "AFR");
 
         // Test unknown channel
         let unknown = get_channel_definition(255);
@@ -958,7 +965,7 @@ mod tests {
             [
                 "RPM",
                 "TPS",
-                "Lambda Sensor Voltage",
+                "AFR",
                 "MAP",
                 "Ignition Advance",
                 "Inj Duration",
@@ -970,7 +977,7 @@ mod tests {
         // Raw first record: 3732, 580, 430, 150, 745, 210, 286, 11
         assert_channel(&record, "RPM", "RPM", 3732.0);
         assert_channel(&record, "TPS", "%", 58.0);
-        assert_channel(&record, "Lambda Sensor Voltage", "V", 0.43);
+        assert_channel(&record, "AFR", "AFR", 13.3);
         assert_channel(&record, "MAP", "kPa", 150.0);
         assert_channel(&record, "Ignition Advance", "°", 24.5);
         assert_channel(&record, "Inj Duration", "%", 21.0);
@@ -985,6 +992,83 @@ mod tests {
                 .iter()
                 .all(|v| (0.0..=15.0).contains(v))
         );
+    }
+
+    /// EM Soft readings of the issue #93 boost run log: wall-clock time,
+    /// AFR, ignition advance. The first four are the values the reporter read
+    /// off the EM Soft log screen; the rest come from the EM Soft export
+    /// (`270626.xlsx` on the issue), spread over the log and including its
+    /// AFR minimum (10.5) and maximum (17.9). Every time here is held by
+    /// exactly one record, so no tie decides which record is read.
+    const ISSUE_93_EM_SOFT: [(&str, f64, f64); 28] = [
+        ("08:24:12.403", 11.6, 18.0),
+        ("08:18:06.356", 13.5, 25.0),
+        ("08:18:24.653", 13.2, 27.5),
+        ("08:28:56.590", 10.8, 16.0),
+        ("08:18:04.153", 13.3, 24.5),
+        ("08:18:25.090", 13.0, 26.5),
+        ("08:20:07.012", 13.0, 25.0),
+        ("08:20:43.950", 12.8, 21.0),
+        ("08:23:26.934", 12.1, 14.5),
+        ("08:23:29.918", 11.3, 15.5),
+        ("08:23:31.121", 10.5, 17.5),
+        ("08:23:34.153", 11.5, 18.0),
+        ("08:24:01.387", 13.0, 24.5),
+        ("08:24:04.278", 12.2, 15.0),
+        ("08:24:07.262", 11.2, 16.0),
+        ("08:24:11.200", 11.1, 17.5),
+        ("08:25:22.200", 17.9, 28.5),
+        ("08:26:51.215", 12.0, 15.0),
+        ("08:26:54.043", 11.8, 17.5),
+        ("08:26:57.606", 11.4, 17.5),
+        ("08:27:56.106", 12.7, 20.0),
+        ("08:27:58.871", 11.1, 14.5),
+        ("08:28:03.090", 11.9, 17.0),
+        ("08:28:06.043", 11.1, 16.5),
+        ("08:28:48.481", 12.9, 17.5),
+        ("08:28:51.559", 12.1, 15.5),
+        ("08:28:55.293", 12.0, 15.0),
+        ("08:29:09.825", 12.3, 19.5),
+    ];
+
+    /// Seconds since midnight of an `HH:MM:SS.mmm` time
+    fn clock_seconds(clock: &str) -> f64 {
+        let parts: Vec<f64> = clock.split(':').map(|p| p.parse().unwrap()).collect();
+        parts[0] * 3600.0 + parts[1] * 60.0 + parts[2]
+    }
+
+    #[test]
+    fn test_issue_93_afr_and_advance_match_em_soft() {
+        let path = Path::new("exampleLogs/emerald/EM Log MG ZS Turbo boost run.lg1");
+        let log = Emerald::parse_file(path).expect("Should parse successfully");
+        let afr = log.channel(2).unwrap();
+        let advance = log.channel(4).unwrap();
+        assert_eq!(log.channels[2].name(), "AFR");
+        assert_eq!(log.channels[4].name(), "Ignition Advance");
+
+        // The first record is at 08:18:04.137
+        let start = clock_seconds("08:18:04.137");
+        for (clock, em_afr, em_advance) in ISSUE_93_EM_SOFT {
+            let t = clock_seconds(clock) - start;
+            let i = log
+                .times
+                .iter()
+                .position(|&x| (x - t).abs() < 0.0005)
+                .unwrap_or_else(|| panic!("no record at {clock}"));
+            assert!(
+                (afr[i] - em_afr).abs() < 1e-9,
+                "AFR at {clock}: {} vs EM Soft {em_afr}",
+                afr[i]
+            );
+            assert!(
+                (advance[i] - em_advance).abs() < 1e-9,
+                "advance at {clock}: {} vs EM Soft {em_advance}",
+                advance[i]
+            );
+        }
+
+        // EM Soft's AFR range: 9.0 (raw 0) to 18.0 (raw 900)
+        assert!(afr.iter().all(|v| (9.0..=18.0).contains(v)));
     }
 
     /// One LG1 record whose 8 slot values are `values`
@@ -1037,6 +1121,31 @@ mod tests {
             .map(|c| c.name())
             .collect();
         assert_eq!(names, ["AFR", "AFR (ID 46)"]);
+
+        // The confirmed ID 1 owns "AFR" over 45 and 46 in either slot order.
+        // The "short drive" fixture logs IDs 1 and 45, and they read about
+        // 3 AFR apart, so they are not the same signal.
+        for channels in [vec![(1, 45), (2, 1)], vec![(1, 1), (2, 46)]] {
+            let config = Lg2Config {
+                channels,
+                pressure_unit: PressureUnit::Mbar,
+            };
+            let log = parse_config(&config, &record([0; 8]));
+            let plain = log
+                .channels
+                .iter()
+                .find(|c| c.name() == "AFR")
+                .expect("plain name kept");
+            let Channel::Emerald(ch) = plain else {
+                panic!("not an Emerald channel")
+            };
+            assert_eq!(ch.channel_id, 1);
+            assert!(
+                log.channels
+                    .iter()
+                    .any(|c| c.name().starts_with("AFR (ID 4"))
+            );
+        }
     }
 
     #[test]
@@ -1159,7 +1268,7 @@ mod tests {
         let log = Emerald::parse_file(path).expect("Should parse successfully");
         let record = first_record(&log);
         assert_channel(&record, "MAP", "kPa", 58.6);
-        assert_channel(&record, "Lambda Sensor Voltage", "V", 0.52);
+        assert_channel(&record, "AFR", "AFR", 14.2);
         assert_channel(&record, "Load Site", "", 0.0);
     }
 }
