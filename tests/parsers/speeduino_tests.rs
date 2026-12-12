@@ -165,7 +165,7 @@ fn test_speeduino_example_file() {
     eprintln!(
         "Speeduino log: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -202,18 +202,13 @@ fn test_speeduino_data_integrity() {
     let log = Speeduino::parse_binary(&data).expect("Should parse");
 
     // Verify times and data match
-    assert_eq!(log.times.len(), log.data.len());
+    assert_eq!(log.times.len(), log.record_count());
 
     // Verify each record has correct channel count
     let channel_count = log.channels.len();
-    for (i, record) in log.data.iter().enumerate() {
-        assert_eq!(
-            record.len(),
-            channel_count,
-            "Record {} should have {} values",
-            i,
-            channel_count
-        );
+    assert_eq!(log.columns.channel_count(), channel_count);
+    for c in 0..log.columns.channel_count() {
+        assert_eq!(log.channel(c).map_or(0, <[f64]>::len), log.record_count());
     }
 }
 
@@ -246,7 +241,7 @@ fn test_rusefi_example_file() {
     eprintln!(
         "rusEFI log: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -269,7 +264,7 @@ fn test_rusefi_log1_file() {
     eprintln!(
         "rusEFI Log1: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -381,7 +376,7 @@ fn test_speeduino_channel_data_extraction() {
         let channel_data = log.get_channel_data(idx);
         assert_eq!(
             channel_data.len(),
-            log.data.len(),
+            log.record_count(),
             "Channel {} data length should match record count",
             idx
         );
@@ -459,7 +454,7 @@ fn test_megasquirt_gps_log_supports_hex_bitfield_and_consistent_offsets() {
     let log = Speeduino::parse_binary(&data).expect("Should parse MegaSquirt GPS MLG");
     assert!(log.find_channel_index("GPS Latitude").is_some());
     assert!(log.find_channel_index("GPS Longitude").is_some());
-    assert_eq!(log.times.len(), log.data.len());
+    assert_eq!(log.times.len(), log.record_count());
 }
 
 // ============================================
@@ -477,9 +472,8 @@ fn test_speeduino_values_are_reasonable() {
     let log = Speeduino::parse_binary(&data).expect("Should parse");
 
     // Check that values are within reasonable ranges (not corrupted)
-    for record in &log.data {
-        for value in record {
-            let v = value.as_f64();
+    for c in 0..log.columns.channel_count() {
+        for &v in log.channel(c).unwrap() {
             assert!(v.is_finite(), "All values should be finite");
             // Most ECU values should be within reasonable bounds
             // (this is a sanity check, not a strict requirement)
@@ -505,7 +499,7 @@ fn test_speeduino_large_file_performance() {
     let log = Speeduino::parse_binary(&data).expect("Should parse large file");
     let elapsed = start.elapsed();
 
-    eprintln!("Parsed {} records in {:?}", log.data.len(), elapsed);
+    eprintln!("Parsed {} records in {:?}", log.record_count(), elapsed);
 
     // Should complete in reasonable time (less than 10 seconds)
     assert!(

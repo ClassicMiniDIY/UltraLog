@@ -844,7 +844,7 @@ mod tests {
     fn file(name: &str, secs: usize, f: impl Fn(f64) -> f64) -> crate::state::LoadedFile {
         use crate::parsers::aim::AimChannel;
         use crate::parsers::types::Meta;
-        use crate::parsers::{Channel, EcuType, Log, Value};
+        use crate::parsers::{Channel, ColumnStore, EcuType, Log, Value};
         let times: Vec<f64> = (0..=secs * 10).map(|i| i as f64 * 0.1).collect();
         let log = Log {
             meta: Meta::Empty,
@@ -852,7 +852,12 @@ mod tests {
                 name: "MAP".to_string(),
                 unit: String::new(),
             })],
-            data: times.iter().map(|&t| vec![Value::Float(f(t))]).collect(),
+            columns: ColumnStore::from(
+                times
+                    .iter()
+                    .map(|&t| vec![Value::Float(f(t))])
+                    .collect::<Vec<_>>(),
+            ),
             times,
         };
         crate::state::LoadedFile::new(
@@ -867,7 +872,7 @@ mod tests {
     fn scatter_file(z_name: &str, z: impl Fn(f64) -> f64) -> crate::state::LoadedFile {
         use crate::parsers::aim::AimChannel;
         use crate::parsers::types::Meta;
-        use crate::parsers::{Channel, EcuType, Log, Value};
+        use crate::parsers::{Channel, ColumnStore, EcuType, Log, Value};
         let times: Vec<f64> = (0..=100).map(|i| i as f64 * 0.1).collect();
         let log = Log {
             meta: Meta::Empty,
@@ -880,16 +885,18 @@ mod tests {
                     })
                 })
                 .collect(),
-            data: times
-                .iter()
-                .map(|&t| {
-                    vec![
-                        Value::Float(1000.0 + 500.0 * t),
-                        Value::Float(30.0 + 10.0 * t),
-                        Value::Float(z(t)),
-                    ]
-                })
-                .collect(),
+            columns: ColumnStore::from(
+                times
+                    .iter()
+                    .map(|&t| {
+                        vec![
+                            Value::Float(1000.0 + 500.0 * t),
+                            Value::Float(30.0 + 10.0 * t),
+                            Value::Float(z(t)),
+                        ]
+                    })
+                    .collect::<Vec<_>>(),
+            ),
             times,
         };
         crate::state::LoadedFile::new(
@@ -1016,7 +1023,7 @@ mod tests {
     fn csv_app() -> UltraLogApp {
         use crate::parsers::aim::AimChannel;
         use crate::parsers::types::Meta;
-        use crate::parsers::{Channel, EcuType, Log, Value};
+        use crate::parsers::{Channel, ColumnStore, EcuType, Log, Value};
         let times: Vec<f64> = (0..=100).map(|i| i as f64 * 0.1).collect();
         let log = Log {
             meta: Meta::Empty,
@@ -1030,10 +1037,12 @@ mod tests {
                     unit: "K".to_string(),
                 }),
             ],
-            data: times
-                .iter()
-                .map(|&t| vec![Value::Float(t), Value::Float(363.15)])
-                .collect(),
+            columns: ColumnStore::from(
+                times
+                    .iter()
+                    .map(|&t| vec![Value::Float(t), Value::Float(363.15)])
+                    .collect::<Vec<_>>(),
+            ),
             times,
         };
         let mut app = UltraLogApp::default();
@@ -1089,11 +1098,14 @@ mod tests {
 
     #[test]
     fn csv_skips_a_misaligned_channel_and_counts_it() {
-        use crate::parsers::Value;
         let mut app = csv_app();
         // A ragged log: record 50 lacks the coolant column, so that column is one short and
         // misaligned from record 50 on. It must be left out, not written shifted.
-        app.files[0].log.data[50] = vec![Value::Float(5.0)];
+        let columns = &mut app.files[0].log.columns;
+        columns.column_mut(0).unwrap()[50] = 5.0;
+        for c in 1..columns.channel_count() {
+            columns.column_vec_mut(c).unwrap().remove(50);
+        }
         let mut buf = Vec::new();
         let skipped = app.write_channels_csv(&mut buf, CsvRange::Full).unwrap();
         assert_eq!(skipped, 1);

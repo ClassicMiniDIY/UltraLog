@@ -4,7 +4,6 @@
 //! the application, including loaded files, selected channels, and color palettes.
 
 use std::path::PathBuf;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::analysis::tables::GeneratorKind;
@@ -120,21 +119,17 @@ pub struct LoadedFile {
     /// user can be told and can switch it (`UltraLogApp::set_assumed_time_unit`).
     /// `None` when the file stated its unit. Changes when the user switches.
     pub assumed_time_unit: Option<TimeUnit>,
-    /// Lazy column-major view of `log.data` as `Vec<Vec<f64>>`. Built on first
-    /// access so the chart hot path can borrow `&[f64]` for a channel instead
-    /// of re-collecting an owned `Vec<f64>` from the row-major store on every
-    /// frame.
-    channel_columns: OnceLock<Vec<Vec<f64>>>,
 }
 
 impl LoadedFile {
     /// Create a new LoadedFile, computing channel data flags
     pub fn new(path: PathBuf, name: String, ecu_type: EcuType, log: Log) -> Self {
-        // Pre-compute which channels have data (any non-zero values)
+        // Pre-compute which channels have data (any non-zero values). Runs on
+        // the loader thread and borrows each column, so nothing is copied.
         let channels_with_data: Vec<bool> = (0..log.channels.len())
             .map(|idx| {
-                let data = log.get_channel_data(idx);
-                data.iter().any(|&v| v.abs() > 0.0001)
+                log.channel(idx)
+                    .is_some_and(|data| data.iter().any(|&v| v.abs() > 0.0001))
             })
             .collect();
         let assumed_time_unit = TimeUnit::assumed_by(&log.meta);
@@ -147,7 +142,6 @@ impl LoadedFile {
             log,
             channels_with_data,
             load_id: NEXT_LOAD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
-            channel_columns: OnceLock::new(),
         }
     }
 
@@ -160,15 +154,11 @@ impl LoadedFile {
             .unwrap_or(false)
     }
 
-    /// Borrow a regular channel's f64 data without copying. Lazily transposes
-    /// `log.data` into column-major form on first call.
+    /// Borrow a regular channel's f64 data without copying. The log is stored
+    /// column-major, so this is a direct borrow of `log.columns`.
+    #[inline]
     pub fn get_channel_column(&self, channel_index: usize) -> Option<&[f64]> {
-        let cols = self.channel_columns.get_or_init(|| {
-            (0..self.log.channels.len())
-                .map(|i| self.log.get_channel_data(i))
-                .collect()
-        });
-        cols.get(channel_index).map(Vec::as_slice)
+        self.log.channel(channel_index)
     }
 }
 

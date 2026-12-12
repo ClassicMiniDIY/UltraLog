@@ -1327,7 +1327,7 @@ mod tests {
     }
     use crate::parsers::aim::AimChannel;
     use crate::parsers::types::Meta;
-    use crate::parsers::{Channel, EcuType, Log, Value};
+    use crate::parsers::{Channel, ColumnStore, EcuType, Log, Value};
     use crate::state::{LoadedFile, Tab, TileProviderId};
 
     fn app_with_active_tile_map() -> UltraLogApp {
@@ -1344,7 +1344,7 @@ mod tests {
                 }),
             ],
             times: vec![0.0],
-            data: vec![vec![Value::Float(43.1), Value::Float(131.9)]],
+            columns: ColumnStore::from(vec![vec![Value::Float(43.1), Value::Float(131.9)]]),
         };
 
         let mut app = UltraLogApp::default();
@@ -1377,10 +1377,10 @@ mod tests {
                 }),
             ],
             times: vec![0.0, 1.0],
-            data: vec![
+            columns: ColumnStore::from(vec![
                 vec![Value::Float(4807.038), Value::Float(1131.324)],
                 vec![Value::Float(4807.040), Value::Float(1131.326)],
-            ],
+            ]),
         };
 
         let mut app = UltraLogApp::default();

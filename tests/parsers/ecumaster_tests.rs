@@ -95,7 +95,7 @@ fn test_parse_ecumaster_minimal() {
         .expect("Should parse minimal ECUMaster");
 
     assert_eq!(log.channels.len(), 1);
-    assert_eq!(log.data.len(), 2);
+    assert_eq!(log.record_count(), 2);
     assert_eq!(log.times.len(), 2);
 }
 
@@ -107,10 +107,11 @@ fn test_parse_ecumaster_multiple_channels() {
     let log = parser.parse(sample).expect("Should parse multi-channel");
 
     assert_eq!(log.channels.len(), 3);
-    assert_eq!(log.data.len(), 3);
+    assert_eq!(log.record_count(), 3);
 
-    for record in &log.data {
-        assert_eq!(record.len(), 3);
+    assert_eq!(log.columns.channel_count(), 3);
+    for c in 0..3 {
+        assert_eq!(log.channel(c).map_or(0, <[f64]>::len), log.record_count());
     }
 }
 
@@ -122,7 +123,7 @@ fn test_parse_ecumaster_tab_delimiter() {
     let log = parser.parse(sample).expect("Should parse tab-delimited");
 
     assert_eq!(log.channels.len(), 2);
-    assert_eq!(log.data.len(), 2);
+    assert_eq!(log.record_count(), 2);
 }
 
 // ============================================
@@ -166,11 +167,12 @@ fn test_ecumaster_sparse_data_interpolation() {
     let parser = EcuMaster;
     let log = parser.parse(sample).expect("Should parse sparse data");
 
-    assert_eq!(log.data.len(), 3);
+    assert_eq!(log.record_count(), 3);
 
     // All records should have 2 values
-    for record in &log.data {
-        assert_eq!(record.len(), 2);
+    assert_eq!(log.columns.channel_count(), 2);
+    for c in 0..2 {
+        assert_eq!(log.channel(c).map_or(0, <[f64]>::len), log.record_count());
     }
 
     // Sparse values should be filled (either with last value or 0)
@@ -187,7 +189,7 @@ fn test_ecumaster_all_sparse_column() {
         .expect("Should parse all-sparse column");
 
     // Should handle column where all values are sparse
-    assert_eq!(log.data.len(), 3);
+    assert_eq!(log.record_count(), 3);
 }
 
 #[test]
@@ -198,7 +200,7 @@ fn test_ecumaster_trailing_empty_values() {
     let log = parser.parse(sample).expect("Should parse trailing empty");
 
     assert_eq!(log.channels.len(), 3);
-    assert_eq!(log.data.len(), 3);
+    assert_eq!(log.record_count(), 3);
 }
 
 // ============================================
@@ -287,7 +289,7 @@ fn test_ecumaster_standard_example_file() {
     eprintln!(
         "ECUMaster standard log: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -318,7 +320,7 @@ fn test_ecumaster_large_example_file() {
     eprintln!(
         "ECUMaster large log: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -332,7 +334,7 @@ fn test_ecumaster_empty_file() {
     let result = parser.parse("");
 
     match result {
-        Ok(log) => assert!(log.data.is_empty()),
+        Ok(log) => assert!(log.record_count() == 0),
         Err(_) => { /* Also acceptable */ }
     }
 }
@@ -346,7 +348,7 @@ fn test_ecumaster_header_only() {
 
     assert!(result.is_ok());
     let log = result.unwrap();
-    assert!(log.data.is_empty());
+    assert!(log.record_count() == 0);
 }
 
 #[test]
@@ -356,7 +358,7 @@ fn test_ecumaster_negative_values() {
     let parser = EcuMaster;
     let log = parser.parse(sample).expect("Should parse negative values");
 
-    assert!(log.data[0][0].as_f64() < 0.0);
+    assert!(log.value(0, 0).unwrap() < 0.0);
 }
 
 #[test]
@@ -366,7 +368,7 @@ fn test_ecumaster_decimal_precision() {
     let parser = EcuMaster;
     let log = parser.parse(sample).expect("Should parse decimals");
 
-    assert_approx_eq(log.data[0][0].as_f64(), 12.3456789, 0.0000001);
+    assert_approx_eq(log.value(0, 0).unwrap(), 12.3456789, 0.0000001);
 }
 
 #[test]
@@ -390,7 +392,7 @@ fn test_ecumaster_many_channels() {
     let log = parser.parse(&sample).expect("Should parse many channels");
 
     assert_eq!(log.channels.len(), 50);
-    assert_eq!(log.data[0].len(), 50);
+    assert_eq!(log.columns.channel_count(), 50);
 }
 
 #[test]
@@ -419,13 +421,13 @@ fn test_ecumaster_data_alignment() {
     let log = parser.parse(sample).expect("Should parse");
 
     // Verify data alignment
-    assert_approx_eq(log.data[0][0].as_f64(), 1.0, DEFAULT_TOLERANCE);
-    assert_approx_eq(log.data[0][1].as_f64(), 2.0, DEFAULT_TOLERANCE);
-    assert_approx_eq(log.data[0][2].as_f64(), 3.0, DEFAULT_TOLERANCE);
+    assert_approx_eq(log.value(0, 0).unwrap(), 1.0, DEFAULT_TOLERANCE);
+    assert_approx_eq(log.value(0, 1).unwrap(), 2.0, DEFAULT_TOLERANCE);
+    assert_approx_eq(log.value(0, 2).unwrap(), 3.0, DEFAULT_TOLERANCE);
 
-    assert_approx_eq(log.data[2][0].as_f64(), 7.0, DEFAULT_TOLERANCE);
-    assert_approx_eq(log.data[2][1].as_f64(), 8.0, DEFAULT_TOLERANCE);
-    assert_approx_eq(log.data[2][2].as_f64(), 9.0, DEFAULT_TOLERANCE);
+    assert_approx_eq(log.value(2, 0).unwrap(), 7.0, DEFAULT_TOLERANCE);
+    assert_approx_eq(log.value(2, 1).unwrap(), 8.0, DEFAULT_TOLERANCE);
+    assert_approx_eq(log.value(2, 2).unwrap(), 9.0, DEFAULT_TOLERANCE);
 }
 
 #[test]

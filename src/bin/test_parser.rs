@@ -40,7 +40,7 @@ fn main() {
     println!("\n=== Parse Results ===");
     println!("ECU Type: {}", ecu_type.name());
     println!("Channels: {}", log.channels.len());
-    println!("Data points: {}", log.data.len());
+    println!("Data points: {}", log.record_count());
     println!(
         "Time range: {:.3} to {:.3} seconds",
         log.times.first().unwrap_or(&0.0),
@@ -83,13 +83,14 @@ fn main() {
     println!("  Time      | {}", header.join(" | "));
     println!("  ----------+-{}", ["-------------"; 8].join("-+-"));
 
-    for (time, row) in log.times.iter().zip(log.data.iter()).take(5) {
-        let values: Vec<String> = row
+    for (record, time) in log.times.iter().enumerate().take(5) {
+        let values: Vec<String> = log
+            .channels
             .iter()
-            .zip(log.channels.iter())
+            .enumerate()
             .take(8)
-            .map(|(v, c)| {
-                let val = v.as_f64();
+            .filter_map(|(i, c)| log.value(record, i).map(|v| (v, c)))
+            .map(|(val, c)| {
                 let unit = c.unit();
                 if unit.is_empty() {
                     format!("{:>12.2}", val)
@@ -103,7 +104,7 @@ fn main() {
 
     // Show some key channels with values
     println!("\n=== Key Channel Values (first data point) ===");
-    if let Some(first_row) = log.data.first() {
+    if log.record_count() > 0 {
         for (i, channel) in log.channels.iter().enumerate() {
             let name = channel.name().to_lowercase();
             // Show specific interesting channels
@@ -122,10 +123,10 @@ fn main() {
                 || name.contains("angle")
                 || name.contains("speed")
                 || name.contains("temp"))
-                && let Some(value) = first_row.get(i)
+                && let Some(value) = log.value(0, i)
             {
                 let unit = channel.unit();
-                println!("  {}: {:.2} {}", channel.name(), value.as_f64(), unit);
+                println!("  {}: {:.2} {}", channel.name(), value, unit);
             }
         }
     }

@@ -75,7 +75,9 @@ cargo fmt --all -- --check
 # Run clippy lints
 cargo clippy -- -D warnings
 
-# Frame-time harness on a generated ~500 MB CSV (temp dir, never committed)
+# Frame-time and memory harness on a generated ~500 MB CSV (temp dir, never committed).
+# Prints load time, per-view frame times and heap live/peak from a counting allocator
+# (judge memory on heap: macOS compresses idle pages, so RSS reads low; RSS max counts the mmap)
 cargo test --release --lib large_log_bench -- --ignored --nocapture
 ```
 
@@ -136,7 +138,7 @@ src/
 │   └── server.rs       # Embedded MCP HTTP server (rmcp + axum) for Claude Desktop integration
 ├── parsers/
 │   ├── mod.rs                     # Parser module exports
-│   ├── types.rs                   # Core parser types (Log, Channel, Value, EcuType, etc.)
+│   ├── types.rs                   # Core parser types (Log, ColumnStore, Channel, Value, EcuType, etc.)
 │   ├── haltech.rs                 # Haltech ECU log parser
 │   ├── ecumaster.rs               # ECUMaster EMU Pro CSV parser
 │   ├── romraider.rs               # RomRaider CSV parser
@@ -445,8 +447,8 @@ low cells are never interpolated and export blank.
   math, and a window with >10 % masked lambda rejects as `InvalidSamples`. Haltech sentinels never
   get this far: the Haltech parser fills them (see its load-bearing behaviors), so a Haltech wideband
   dropout reaches the generators as a held value and is caught by steadiness / band gating instead.
-- **Alignment** (`tables::mapped_column`) - `Log::get_channel_data` drops ragged rows, so a column
-  can be shorter than `times`; the generators refuse with `ComputationError` rather than index
+- **Alignment** (`tables::mapped_column`) - in a ragged log a column can be shorter than `times`
+  (see the Column Store Contract); the generators refuse with `ComputationError` rather than index
   misaligned pairs (same contract as `channel_series` in the IPC handler).
 - **Log identity** - accumulated events key on `LoadedFile::load_id`, a per-load nonce, never the
   file index (shifts when a tab closes) or the bare file name (every rusEFI install has a
@@ -528,9 +530,9 @@ series — but it holds the same invariant by calling `compute_stats` *before*
 downsampled series would silently compute statistics over 2000 samples instead of 178,000.
 
 `channel_series` also enforces that `times` and `values` are the same length
-(`require_aligned`). `Log::get_channel_data` is a `filter_map` that drops a row missing
-the column, and an analysis-derived `cached_data` is only as long as the algorithm made
-it, so a ragged log yields a pair that is *misaligned*, not merely short — and
+(`require_aligned`). In a ragged log a column is short (a row missing the column added no
+value to it; see the Column Store Contract), and an analysis-derived `cached_data` is only as
+long as the algorithm made it, so a ragged log yields a pair that is *misaligned*, not merely short — and
 `downsample_lttb` indexes `values` off `times.len()`, which panics on the GUI thread.
 `src/ui/chart.rs` refuses to plot that case; the data API refuses to serve it.
 
@@ -862,7 +864,7 @@ preferences convert them.
 **File Loading and Visualization:**
 
 1. Files are loaded asynchronously via `start_loading_file()` → background thread
-2. Parser converts file (CSV or binary) to `Log` struct with channels, times, and data vectors
+2. Parser converts file (CSV or binary) to `Log` struct with channels, times and a `ColumnStore` (one `Vec<f64>` per channel, the only copy of the values)
 3. Field normalization optionally applied using spec-driven or custom mappings to standardize channel names
 4. User selects channels (raw or computed) → added to `selected_channels` with unique color assignment
 5. Computed channels evaluate formulas across all records with time-shifting support
@@ -892,6 +894,34 @@ from.
 - **Defaults for new fields must match the in-app default, not the type default.** `serde(default)` on a `u8` gives 0; `ultra_intensity` uses `default_ultra_intensity`, which returns `theme::DEFAULT_INTENSITY` (0, Stealth), so a 2.x settings file opens at the same level as a new install (`test_settings_from_before_3_0_open_at_stealth`). `DEFAULT_INTENSITY` is the default only; the Night Drive anchor that `tokens_at` blends around is `NIGHT_DRIVE_INTENSITY` (35).
 - **Load-bearing invariant:** because the sync is manual field-by-field (not `#[derive]` magic), **any new persisted preference must be added in three places**: the field on the `UserSettings` struct, the copy in `UltraLogApp::new`, and the reconstruction in `eframe::App::save` in `src/app.rs`. Missing any one of the three means the preference silently resets on restart or never saves at all.
 
+### Column Store Contract (src/parsers/types.rs `ColumnStore`)
+
+Since 3.6.0 a `Log` holds its values column-major: `Log::columns` is a `ColumnStore`, one
+`Vec<f64>` per channel. It replaced `Log::data: Vec<Vec<Value>>` (one heap row per record) and
+the lazy `OnceLock` transpose `LoadedFile::channel_columns`, which built a second copy of every
+channel on the UI thread the first time any channel was read (599 ms and +840 MB on an
+830,000 × 100 CSV). Design: `docs/plans/2026-12-12-columnar-store.md`.
+
+- **One copy, borrowed.** `Log::channel(i)`, `LoadedFile::get_channel_column(i)` and
+  `UltraLogApp::get_channel_data_ref` all borrow the stored column. Never add a second
+  transposed or cached copy of a whole column; `Log::get_channel_data` (owned) is for callers
+  that really need a `Vec`. `Log::record_count()` is the record count (it was `data.len()`).
+- **Ragged rows keep the old meaning.** `push_row` writes `row[i]` to column `i` for each `i`
+  the row has, so a short row leaves later columns one short: exactly what the old
+  `filter_map` over rows returned, so every fixture is bit-identical. A ragged column is
+  *misaligned* with `times`, and every consumer that pairs them checks lengths
+  (`channel_series`, `tables::mapped_column`, the chart, CSV export). Values past the channel
+  count are dropped. `Log::value(record, i)` reads position `record` of the column, which for a
+  ragged log is not the value from row `record` of the file.
+- **The expression engine takes `&ColumnStore`** (`evaluate_all_records*`, `generate_preview`,
+  `compute_*_statistics`; pass `&log.columns`). The record count is `ColumnStore::len()`.
+- **Parsers** end in a `ColumnStore` sized to `channels.len()`. In 3.6.0 work in progress most
+  still build rows and convert with `ColumnStore::from_rows` (frees each row as it goes); the
+  follow-up PRs move them to `push_row`. Building a `Log` in a test: `columns: rows.into()`
+  (`From<Vec<Vec<Value>>>`, as wide as the widest row).
+- **AiM is parsed from the loader's bytes** (`Aim::parse_bytes`), not re-read from disk.
+  `Advice::Sequential` on the map was measured and gave no gain, so it is not used.
+
 ### Chart/Scatter Cache Invalidation Contract
 
 Several `UltraLogApp` fields cache expensive per-file, per-channel computations across frames:
@@ -900,6 +930,9 @@ Several `UltraLogApp` fields cache expensive per-file, per-channel computations 
 - **`minmax_cache`** (`CacheKey -> Option<ChannelExtrema>`) - Per-channel min and max of the *finite* values with the record of each (first minimum, last maximum). It feeds the chart's y scale, the selected-channel cards and the histogram's Auto-range defaults, so none of them scans a whole column per frame. `None` is cached for a non-empty channel with no finite value; an empty slice (an unevaluated computed channel) is never cached. Read it through `get_channel_extrema` / `get_channel_min_max`.
 - **`histogram_grid_cache`** (`HistogramCacheKey -> Arc<HistogramBins>`) - binned histogram grids (`ui::histogram::bin_histogram`). The key holds every input besides the data: file, X, Y, Z (none in Hit Count mode), grid size, custom ranges and enabled sample filters (floats by bits). Cleared at `HISTOGRAM_CACHE_MAX_ENTRIES` and **wherever `scatter_histogram_cache` is cleared**.
 - **`scatter_histogram_cache`** (keyed by `ScatterCacheKey { file, x, y, z }`) - binned `ScatterGrid`s (or the `ScatterError` that refused one) for the scatter view (`src/ui/scatter_plot.rs`). The Z statistic and colour range are applied at draw time, so they are not in the key. Cleared when it reaches `SCATTER_CACHE_MAX_ENTRIES` (a 512² grid with Z planes is ~5 MiB).
+
+None of these caches holds a copy of a whole raw column: raw channels are borrowed from
+`log.columns` (Column Store Contract), so loading or reading a channel invalidates nothing.
 
 **Load-bearing invariant:** these caches are keyed by index (file index / channel index), not by identity. Any code path that mutates or reindexes channel data — removing a file, or removing/editing a computed channel (which shifts later computed channels' indices down) — **must clear the relevant caches**, or stale entries will silently render the wrong data against a different channel's index. See `remove_computed_channel` and the file-removal path in `src/app.rs`, and `handle_delete_computed_channel` in `src/ipc/handler.rs`, for the current call sites (`self.downsample_cache.clear()`, `self.minmax_cache.clear()`, `self.scatter_histogram_cache.clear()`, `self.histogram_grid_cache.clear()`). The assumed-time-unit switch clears them too, because it re-evaluates time-shifted computed channels in place. Both computed-channel removals also call `remap_selections_after_computed_removed`, because scatter and histogram selections are channel indices too: a selection of the removed channel is cleared and later indices shift down. For a scatter plot that is X, Y and Z (Z falls back to Hits; `ScatterPlotConfig::remap_after_channel_removed`). For the histogram of every tab whose own file lost the channel it is X, Y, Z and each sample filter's channel (a filter on the removed channel is dropped, and the selected cell is cleared; `HistogramConfig::remap_after_channel_removed`). Until 2026-12 the histogram was not remapped and silently binned whatever channel took the old index. A new view that stores channel indices must join this function.
 

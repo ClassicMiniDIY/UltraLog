@@ -45,7 +45,7 @@ fn test_load_haltech_complete_cycle() {
     // Access data
     for idx in 0..log.channels.len() {
         let data = log.get_channel_data(idx);
-        assert_eq!(data.len(), log.data.len());
+        assert_eq!(data.len(), log.record_count());
     }
 }
 
@@ -72,7 +72,7 @@ fn test_load_ecumaster_complete_cycle() {
     // Access data
     for idx in 0..log.channels.len() {
         let data = log.get_channel_data(idx);
-        assert_eq!(data.len(), log.data.len());
+        assert_eq!(data.len(), log.record_count());
     }
 }
 
@@ -122,7 +122,7 @@ fn test_load_speeduino_complete_cycle() {
     // Access data
     for idx in 0..log.channels.len() {
         let channel_data = log.get_channel_data(idx);
-        assert_eq!(channel_data.len(), log.data.len());
+        assert_eq!(channel_data.len(), log.record_count());
     }
 }
 
@@ -178,7 +178,7 @@ fn test_load_empty_text_file() {
 
     // Should return error or empty log
     match result {
-        Ok(log) => assert!(log.data.is_empty()),
+        Ok(log) => assert!(log.record_count() == 0),
         Err(_) => { /* Expected */ }
     }
 }
@@ -188,7 +188,7 @@ fn test_load_empty_binary_file() {
     let result = Speeduino::parse_binary(b"");
 
     match result {
-        Ok(log) => assert!(log.data.is_empty()),
+        Ok(log) => assert!(log.record_count() == 0),
         Err(_) => { /* Expected */ }
     }
 }
@@ -242,7 +242,7 @@ fn test_load_large_haltech_file() {
 
     eprintln!(
         "Large Haltech: {} records, read: {:?}, parse: {:?}",
-        log.data.len(),
+        log.record_count(),
         read_time,
         parse_time
     );
@@ -269,7 +269,7 @@ fn test_load_large_ecumaster_file() {
 
     eprintln!(
         "Large ECUMaster: {} records, read: {:?}, parse: {:?}",
-        log.data.len(),
+        log.record_count(),
         read_time,
         parse_time
     );

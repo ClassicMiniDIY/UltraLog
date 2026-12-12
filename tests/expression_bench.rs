@@ -23,7 +23,7 @@ fn bench_evaluate_large_log() {
         .unwrap_or_else(|e| panic!("failed to read '{LOG_PATH}': {e}"));
     let log = Haltech.parse(&content).expect("should parse Haltech log");
     let available_channels: Vec<String> = log.channels.iter().map(|c| c.name()).collect();
-    let num_records = log.data.len();
+    let num_records = log.record_count();
     eprintln!(
         "parsed {num_records} records, {} channels",
         available_channels.len()
@@ -41,7 +41,7 @@ fn bench_evaluate_large_log() {
         ("z-score", "(RPM - _mean_RPM) / _stdev_RPM", true),
     ];
 
-    let statistics = compute_all_channel_statistics(&available_channels, &log.data);
+    let statistics = compute_all_channel_statistics(&available_channels, &log.columns);
 
     for (label, formula, needs_stats) in formulas {
         let refs = extract_channel_references(formula);
@@ -56,12 +56,12 @@ fn bench_evaluate_large_log() {
                 evaluate_all_records_with_stats(
                     formula,
                     &bindings,
-                    &log.data,
+                    &log.columns,
                     &log.times,
                     Some(&statistics),
                 )
             } else {
-                evaluate_all_records(formula, &bindings, &log.data, &log.times)
+                evaluate_all_records(formula, &bindings, &log.columns, &log.times)
             }
             .unwrap_or_else(|e| panic!("evaluate '{formula}': {e}"));
             let elapsed = start.elapsed().as_secs_f64();

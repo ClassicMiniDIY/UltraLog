@@ -260,6 +260,7 @@ impl Parseable for Woolich {
             data.len()
         );
 
+        let n_channels = channels.len();
         Ok(Log {
             meta: Meta::Woolich(WoolichMeta {
                 channel_count: channels.len(),
@@ -267,7 +268,7 @@ impl Parseable for Woolich {
             }),
             channels,
             times,
-            data,
+            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
         })
     }
 }
@@ -310,7 +311,7 @@ mod tests {
 
         // 8 channels (trailing empty column dropped, Log Time excluded).
         assert_eq!(log.channels.len(), 8);
-        assert_eq!(log.data.len(), 3);
+        assert_eq!(log.record_count(), 3);
         assert_eq!(log.times.len(), 3);
 
         assert_eq!(log.channels[0].name(), "RPM");
@@ -323,12 +324,12 @@ mod tests {
         assert!((log.times[2] - 0.12).abs() < 1e-3);
 
         // RPM column alignment.
-        assert!((log.data[1][0].as_f64() - 1224.0).abs() < 1e-9);
-        assert!((log.data[2][0].as_f64() - 3065.0).abs() < 1e-9);
+        assert!((log.value(1, 0).unwrap() - 1224.0).abs() < 1e-9);
+        assert!((log.value(2, 0).unwrap() - 3065.0).abs() < 1e-9);
 
         // Boolean Clutch In maps to 1.0 / 0.0.
-        assert!((log.data[0][5].as_f64() - 0.0).abs() < 1e-9);
-        assert!((log.data[1][5].as_f64() - 1.0).abs() < 1e-9);
+        assert!((log.value(0, 5).unwrap() - 0.0).abs() < 1e-9);
+        assert!((log.value(1, 5).unwrap() - 1.0).abs() < 1e-9);
     }
 
     #[test]
@@ -384,7 +385,7 @@ mod tests {
         let log = Woolich.parse(&with_bom).expect("should parse with BOM");
         assert_eq!(log.channels.len(), 8);
         assert_eq!(log.channels[0].name(), "RPM");
-        assert_eq!(log.data.len(), 3);
+        assert_eq!(log.record_count(), 3);
     }
 
     #[test]
@@ -398,7 +399,7 @@ mod tests {
             .parse("Log Time,RPM,TPS,IAP,AFR,Gear,Clutch In,Coolant Temp,IAT,")
             .expect("header only parse");
         assert_eq!(log.channels.len(), 8);
-        assert_eq!(log.data.len(), 0);
+        assert_eq!(log.record_count(), 0);
         assert_eq!(log.times.len(), 0);
     }
 }

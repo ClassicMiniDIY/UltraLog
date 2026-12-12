@@ -37,7 +37,7 @@ pub use romraider::RomRaider;
 pub use speeduino::Speeduino;
 pub use tactrix::Tactrix;
 pub use torque::Torque;
-pub use types::{Channel, EcuType, Log, Parseable, Value};
+pub use types::{Channel, ColumnStore, EcuType, Log, Parseable, Value};
 pub use woolich::Woolich;
 
 /// Drop a leading block of `#`-prefixed comment lines so the real CSV header

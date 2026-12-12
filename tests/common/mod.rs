@@ -184,23 +184,21 @@ pub mod assertions {
     pub fn assert_valid_log_structure(log: &Log) {
         assert!(!log.channels.is_empty(), "Log should have channels");
         assert!(!log.times.is_empty(), "Log should have timestamps");
-        assert!(!log.data.is_empty(), "Log should have data records");
+        assert!(log.record_count() > 0, "Log should have data records");
 
         assert_eq!(
             log.times.len(),
-            log.data.len(),
+            log.record_count(),
             "Times and data should have same length"
         );
 
         let channel_count = log.channels.len();
-        for (i, record) in log.data.iter().enumerate() {
+        assert_eq!(log.columns.channel_count(), channel_count);
+        for c in 0..log.columns.channel_count() {
             assert_eq!(
-                record.len(),
-                channel_count,
-                "Record {} should have {} values, got {}",
-                i,
-                channel_count,
-                record.len()
+                log.channel(c).map_or(0, <[f64]>::len),
+                log.record_count(),
+                "column {c} should have a value for every record"
             );
         }
     }
@@ -221,9 +219,8 @@ pub mod assertions {
 
     /// Assert that all data values are finite (not NaN or Infinity)
     pub fn assert_finite_values(log: &Log) {
-        for (row_idx, row) in log.data.iter().enumerate() {
-            for (col_idx, value) in row.iter().enumerate() {
-                let f = value.as_f64();
+        for col_idx in 0..log.columns.channel_count() {
+            for (row_idx, &f) in log.channel(col_idx).unwrap_or(&[]).iter().enumerate() {
                 assert!(
                     f.is_finite(),
                     "Value at row {}, col {} should be finite, got {}",
@@ -238,10 +235,10 @@ pub mod assertions {
     /// Assert that a log has at least the minimum expected records
     pub fn assert_minimum_records(log: &Log, min_records: usize) {
         assert!(
-            log.data.len() >= min_records,
+            log.record_count() >= min_records,
             "Expected at least {} records, got {}",
             min_records,
-            log.data.len()
+            log.record_count()
         );
     }
 

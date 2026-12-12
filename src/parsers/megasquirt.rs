@@ -216,6 +216,7 @@ impl Parseable for MegaSquirt {
             data.len()
         );
 
+        let n_channels = channels.len();
         Ok(Log {
             meta: Meta::MegaSquirt(MegaSquirtMeta {
                 tune_file,
@@ -225,7 +226,7 @@ impl Parseable for MegaSquirt {
             }),
             channels,
             times,
-            data,
+            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
         })
     }
 }
@@ -304,7 +305,7 @@ mod tests {
         assert_eq!(log.channels[3].unit(), "C");
 
         assert_eq!(log.times.len(), 5);
-        assert_eq!(log.data.len(), 5);
+        assert_eq!(log.record_count(), 5);
 
         // Times should be normalized to start at 0
         assert!((log.times[0] - 0.0).abs() < 0.001);
@@ -312,9 +313,9 @@ mod tests {
         assert!((log.times[4] - 2.0).abs() < 0.001);
 
         // Check data values
-        assert_eq!(log.data[0][0].as_f64(), 1800.0); // RPM
-        assert_eq!(log.data[0][1].as_f64(), 311.0); // MAP
-        assert_eq!(log.data[4][0].as_f64(), 2000.0); // RPM last row
+        assert_eq!(log.value(0, 0).unwrap(), 1800.0); // RPM
+        assert_eq!(log.value(0, 1).unwrap(), 311.0); // MAP
+        assert_eq!(log.value(4, 0).unwrap(), 2000.0); // RPM last row
     }
 
     #[test]
@@ -336,8 +337,8 @@ mod tests {
         assert!((log.times[1] - 0.0).abs() < 0.001);
         assert!((log.times[2] - 0.5).abs() < 0.001);
 
-        assert_eq!(log.data.len(), 3);
-        assert_eq!(log.data[0][0].as_f64(), 1800.0);
+        assert_eq!(log.record_count(), 3);
+        assert_eq!(log.value(0, 0).unwrap(), 1800.0);
     }
 
     #[test]
@@ -354,8 +355,8 @@ mod tests {
         let log = parser.parse(sample).unwrap();
 
         // Boolean text values: OFF -> 0.0, ON -> 1.0
-        assert_eq!(log.data[0][1].as_f64(), 0.0);
-        assert_eq!(log.data[1][1].as_f64(), 1.0);
+        assert_eq!(log.value(0, 1).unwrap(), 0.0);
+        assert_eq!(log.value(1, 1).unwrap(), 1.0);
     }
 
     #[test]
@@ -369,7 +370,7 @@ mod tests {
         assert_eq!(log.channels.len(), 21);
 
         // Should have all data rows
-        assert_eq!(log.data.len(), 7977); // 7976 frames + 1 (0-indexed)
+        assert_eq!(log.record_count(), 7977); // 7976 frames + 1 (0-indexed)
 
         // Times should start at 0
         assert!((log.times[0] - 0.0).abs() < 0.001);

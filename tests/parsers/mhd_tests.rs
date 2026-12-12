@@ -34,12 +34,13 @@ fn test_parse_mhd_example_file() {
             .any(|c| c.name().to_lowercase().ends_with(".bin")),
         "the tune file column must not become a channel"
     );
-    assert_eq!(log.data.len(), 228, "Expected 228 data rows");
-    assert_eq!(log.times.len(), log.data.len());
+    assert_eq!(log.record_count(), 228, "Expected 228 data rows");
+    assert_eq!(log.times.len(), log.record_count());
 
     // Every row is aligned with the channel list
-    for row in &log.data {
-        assert_eq!(row.len(), log.channels.len());
+    assert_eq!(log.columns.channel_count(), log.channels.len());
+    for c in 0..log.channels.len() {
+        assert_eq!(log.channel(c).unwrap().len(), log.record_count());
     }
 
     // Times are relative to the first sample and monotonically increasing
@@ -93,9 +94,9 @@ fn test_mhd_values_align_with_channels() {
     };
 
     // First data row: ...,89 coolant,...,1346 rpm,...
-    assert_eq!(log.data[0][index_of("Coolant")].as_f64(), 89.0);
-    assert_eq!(log.data[0][index_of("RPM")].as_f64(), 1346.0);
-    assert_eq!(log.data[0][index_of("Gear")].as_f64(), 2.0);
+    assert_eq!(log.value(0, index_of("Coolant")).unwrap(), 89.0);
+    assert_eq!(log.value(0, index_of("RPM")).unwrap(), 1346.0);
+    assert_eq!(log.value(0, index_of("Gear")).unwrap(), 2.0);
 }
 
 #[test]

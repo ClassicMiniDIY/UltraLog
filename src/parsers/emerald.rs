@@ -747,11 +747,12 @@ impl Emerald {
             sample_rate
         );
 
+        let n_channels = channels.len();
         Ok(Log {
             meta: Meta::Emerald(meta),
             channels: channels.into_iter().map(Channel::Emerald).collect(),
             times,
-            data: data_matrix,
+            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data_matrix),
         })
     }
 }
@@ -894,7 +895,7 @@ mod tests {
         // Verify structure
         assert_eq!(log.channels.len(), 8, "Should have 8 channels");
         assert!(!log.times.is_empty(), "Should have time data");
-        assert!(!log.data.is_empty(), "Should have data records");
+        assert!(log.record_count() > 0, "Should have data records");
 
         // Verify channel names
         for channel in &log.channels {
@@ -911,15 +912,15 @@ mod tests {
             eprintln!("Sample rate: {:.1} Hz", meta.sample_rate_hz);
         }
 
-        eprintln!("Parsed {} data records", log.data.len());
+        eprintln!("Parsed {} data records", log.record_count());
     }
 
     /// First-record values as a (name, unit, value) list
     fn first_record(log: &Log) -> Vec<(String, String, f64)> {
         log.channels
             .iter()
-            .zip(&log.data[0])
-            .map(|(ch, v)| (ch.name(), ch.unit().to_string(), v.as_f64()))
+            .enumerate()
+            .filter_map(|(i, ch)| Some((ch.name(), ch.unit().to_string(), log.value(0, i)?)))
             .collect()
     }
 
@@ -942,7 +943,7 @@ mod tests {
         let log = Emerald::parse_file(path).expect("Should parse successfully");
         // 105 of the 2000 records are zero-timestamp filler. Before they were
         // skipped, each one put a time ~4e9 s before the log start.
-        assert_eq!(log.data.len(), 1895);
+        assert_eq!(log.record_count(), 1895);
         assert_eq!(log.times.len(), 1895);
         assert_eq!(log.times[0], 0.0);
         assert!(log.times.windows(2).all(|w| w[0] <= w[1]));
@@ -978,9 +979,10 @@ mod tests {
         // Load site is a 0-15 map row index for the whole log
         let slot = names.iter().position(|n| *n == "Load Site").unwrap();
         assert!(
-            log.data
+            log.channel(slot)
+                .unwrap()
                 .iter()
-                .all(|r| (0.0..=15.0).contains(&r[slot].as_f64()))
+                .all(|v| (0.0..=15.0).contains(v))
         );
     }
 
@@ -1044,7 +1046,9 @@ mod tests {
         assert_eq!(config.channels, [(1, 20), (3, 41), (4, 19)]);
 
         let log = parse_config(&config, &record([3000, 999, 500, 90, 0, 0, 0, 0]));
-        let values: Vec<f64> = log.data[0].iter().map(|v| v.as_f64()).collect();
+        let values: Vec<f64> = (0..log.columns.channel_count())
+            .filter_map(|c| log.value(0, c))
+            .collect();
         assert_eq!(values, [3000.0, 50.0, 90.0]);
     }
 
@@ -1057,7 +1061,7 @@ mod tests {
 
         // Parsing the last record must not read past the end of the data
         let data = [record([1; 8]), record([2; 8])].concat();
-        assert_eq!(parse_config(&config, &data).data.len(), 2);
+        assert_eq!(parse_config(&config, &data).record_count(), 2);
     }
 
     #[test]
@@ -1107,7 +1111,7 @@ mod tests {
         ]
         .concat();
         let log = parse_config(&config, &data);
-        let rpm: Vec<f64> = log.data.iter().map(|r| r[0].as_f64()).collect();
+        let rpm: Vec<f64> = log.get_channel_data(0);
         assert_eq!(rpm, [1000.0, 2000.0, 2500.0, 4000.0]);
         assert_eq!(log.times.len(), 4);
         assert_eq!(log.times[0], 0.0);
@@ -1143,7 +1147,7 @@ mod tests {
                 pressure_unit: unit,
             };
             let log = parse_config(&config, &record([150, 0, 0, 0, 0, 0, 0, 0]));
-            assert_eq!(log.data[0][0].as_f64(), expected);
+            assert_eq!(log.value(0, 0).unwrap(), expected);
         }
     }
 

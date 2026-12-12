@@ -320,12 +320,12 @@ fn test_emerald_parse_via_lg2_file() {
     let log = Emerald::parse_file(Path::new(lg2_path)).expect("Should parse from LG2 path");
 
     assert_eq!(log.channels.len(), 8, "Should have 8 channels");
-    assert!(!log.data.is_empty(), "Should have data records");
+    assert!(log.record_count() > 0, "Should have data records");
 
     eprintln!(
         "Parsed via LG2: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -363,7 +363,7 @@ fn test_emerald_idle_and_rev_file() {
     eprintln!(
         "Emerald idle/rev log: {} channels, {} records, {:.1}s duration",
         log.channels.len(),
-        log.data.len(),
+        log.record_count(),
         log.times.last().unwrap_or(&0.0)
     );
 }
@@ -396,7 +396,7 @@ fn test_emerald_short_drive_file() {
     eprintln!(
         "Emerald short drive log: {} channels, {} records, {:.1}s duration",
         log.channels.len(),
-        log.data.len(),
+        log.record_count(),
         log.times.last().unwrap_or(&0.0)
     );
 }
@@ -434,7 +434,7 @@ fn test_emerald_diff_channels_file() {
     eprintln!(
         "Emerald diff channels log: {} channels, {} records, {:.1}s duration",
         log.channels.len(),
-        log.data.len(),
+        log.record_count(),
         log.times.last().unwrap_or(&0.0)
     );
 }
@@ -520,7 +520,7 @@ fn test_emerald_channel_data_extraction() {
         let channel_data = log.get_channel_data(idx);
         assert_eq!(
             channel_data.len(),
-            log.data.len(),
+            log.record_count(),
             "Channel {} data length should match record count",
             idx
         );
@@ -659,17 +659,16 @@ fn test_emerald_data_structure() {
     let log = Emerald::parse_file(Path::new(EMERALD_IDLE_REV)).expect("Should parse");
 
     // Verify times and data match
-    assert_eq!(log.times.len(), log.data.len());
+    assert_eq!(log.times.len(), log.record_count());
 
     // Verify each record has correct channel count
     let channel_count = log.channels.len();
-    for (i, record) in log.data.iter().enumerate() {
+    assert_eq!(log.columns.channel_count(), channel_count);
+    for c in 0..log.columns.channel_count() {
         assert_eq!(
-            record.len(),
-            channel_count,
-            "Record {} should have {} values",
-            i,
-            channel_count
+            log.channel(c).map_or(0, <[f64]>::len),
+            log.record_count(),
+            "column {c} should have a value for every record"
         );
     }
 }
@@ -768,13 +767,13 @@ fn test_emerald_all_example_files() {
             "{} should have 8 channels",
             file_path
         );
-        assert!(!log.data.is_empty(), "{} should have data", file_path);
+        assert!(log.record_count() > 0, "{} should have data", file_path);
 
         eprintln!(
             "{}: {} channels, {} records, {:.1}s",
             file_path,
             log.channels.len(),
-            log.data.len(),
+            log.record_count(),
             log.times.last().unwrap_or(&0.0)
         );
     }
@@ -823,7 +822,7 @@ fn test_emerald_parse_performance() {
     let log = Emerald::parse_file(Path::new(EMERALD_SHORT_DRIVE)).expect("Should parse");
     let elapsed = start.elapsed();
 
-    eprintln!("Parsed {} records in {:?}", log.data.len(), elapsed);
+    eprintln!("Parsed {} records in {:?}", log.record_count(), elapsed);
 
     // Should complete in reasonable time (well under 1 second for small files)
     assert!(

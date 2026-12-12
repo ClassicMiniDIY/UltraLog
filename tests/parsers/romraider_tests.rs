@@ -265,7 +265,7 @@ fn test_romraider_minimal_log() {
     let log = parser.parse(sample).expect("Should parse minimal");
 
     assert_eq!(log.channels.len(), 1);
-    assert_eq!(log.data.len(), 1);
+    assert_eq!(log.record_count(), 1);
 }
 
 #[test]
@@ -280,10 +280,11 @@ fn test_romraider_multiple_channels() {
     let log = parser.parse(sample).expect("Should parse");
 
     assert_eq!(log.channels.len(), 4);
-    assert_eq!(log.data.len(), 4);
+    assert_eq!(log.record_count(), 4);
 
-    for record in &log.data {
-        assert_eq!(record.len(), 4);
+    assert_eq!(log.columns.channel_count(), 4);
+    for c in 0..log.columns.channel_count() {
+        assert_eq!(log.channel(c).map_or(0, <[f64]>::len), log.record_count());
     }
 }
 
@@ -294,10 +295,10 @@ fn test_romraider_data_values() {
     let parser = RomRaider;
     let log = parser.parse(sample).expect("Should parse");
 
-    assert_approx_eq(log.data[0][0].as_f64(), 1000.0, DEFAULT_TOLERANCE);
-    assert_approx_eq(log.data[0][1].as_f64(), 50.0, DEFAULT_TOLERANCE);
-    assert_approx_eq(log.data[1][0].as_f64(), 2000.0, DEFAULT_TOLERANCE);
-    assert_approx_eq(log.data[1][1].as_f64(), 75.0, DEFAULT_TOLERANCE);
+    assert_approx_eq(log.value(0, 0).unwrap(), 1000.0, DEFAULT_TOLERANCE);
+    assert_approx_eq(log.value(0, 1).unwrap(), 50.0, DEFAULT_TOLERANCE);
+    assert_approx_eq(log.value(1, 0).unwrap(), 2000.0, DEFAULT_TOLERANCE);
+    assert_approx_eq(log.value(1, 1).unwrap(), 75.0, DEFAULT_TOLERANCE);
 }
 
 // ============================================
@@ -310,7 +311,7 @@ fn test_romraider_empty_file() {
     let result = parser.parse("");
 
     match result {
-        Ok(log) => assert!(log.data.is_empty()),
+        Ok(log) => assert!(log.record_count() == 0),
         Err(_) => { /* Also acceptable */ }
     }
 }
@@ -324,7 +325,7 @@ fn test_romraider_header_only() {
 
     assert!(result.is_ok());
     let log = result.unwrap();
-    assert!(log.data.is_empty());
+    assert!(log.record_count() == 0);
 }
 
 #[test]
@@ -334,7 +335,7 @@ fn test_romraider_negative_values() {
     let parser = RomRaider;
     let log = parser.parse(sample).expect("Should parse negative values");
 
-    assert!(log.data[0][0].as_f64() < 0.0);
+    assert!(log.value(0, 0).unwrap() < 0.0);
 }
 
 #[test]
@@ -344,7 +345,7 @@ fn test_romraider_decimal_precision() {
     let parser = RomRaider;
     let log = parser.parse(sample).expect("Should parse decimals");
 
-    assert_approx_eq(log.data[0][0].as_f64(), 12.345678, 0.000001);
+    assert_approx_eq(log.value(0, 0).unwrap(), 12.345678, 0.000001);
 }
 
 #[test]
@@ -359,8 +360,9 @@ fn test_romraider_missing_values() {
     let log = result.unwrap();
 
     // All records should have 3 values (filled with 0 or skipped)
-    for record in &log.data {
-        assert_eq!(record.len(), 3);
+    assert_eq!(log.columns.channel_count(), 3);
+    for c in 0..log.columns.channel_count() {
+        assert_eq!(log.channel(c).map_or(0, <[f64]>::len), log.record_count());
     }
 }
 
@@ -382,7 +384,7 @@ fn test_romraider_large_values() {
     let parser = RomRaider;
     let log = parser.parse(sample).expect("Should parse large values");
 
-    assert_approx_eq(log.data[0][0].as_f64(), 999999999.0, 1.0);
+    assert_approx_eq(log.value(0, 0).unwrap(), 999999999.0, 1.0);
 }
 
 // ============================================
@@ -502,12 +504,12 @@ fn test_romraider_parse_european_locale() {
     let log = parser.parse(sample).expect("Should parse European locale");
 
     assert_eq!(log.channels.len(), 3);
-    assert_eq!(log.data.len(), 3);
+    assert_eq!(log.record_count(), 3);
 
     // Check first row values (European decimals converted)
-    assert_approx_eq(log.data[0][0].as_f64(), 14.0, DEFAULT_TOLERANCE);
-    assert_approx_eq(log.data[0][1].as_f64(), 860.0, DEFAULT_TOLERANCE);
-    assert_approx_eq(log.data[0][2].as_f64(), 0.38, 0.001);
+    assert_approx_eq(log.value(0, 0).unwrap(), 14.0, DEFAULT_TOLERANCE);
+    assert_approx_eq(log.value(0, 1).unwrap(), 860.0, DEFAULT_TOLERANCE);
+    assert_approx_eq(log.value(0, 2).unwrap(), 0.38, 0.001);
 
     // Check relative timestamps (converted from ms to seconds)
     let times = log.get_times_as_f64();
@@ -565,7 +567,7 @@ fn test_romraider_european_example_file() {
     eprintln!(
         "RomRaider European log: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 

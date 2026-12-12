@@ -586,12 +586,12 @@ impl UltraLogApp {
         // Evaluate the formula (with or without statistics)
         let cached_data = if needs_statistics {
             // Compute statistics for all channels
-            let statistics = compute_all_channel_statistics(&available_channels, &file.log.data);
+            let statistics = compute_all_channel_statistics(&available_channels, &file.log.columns);
 
             match evaluate_all_records_with_stats(
                 &template.formula,
                 &bindings,
-                &file.log.data,
+                &file.log.columns,
                 &file.log.times,
                 Some(&statistics),
             ) {
@@ -605,7 +605,7 @@ impl UltraLogApp {
             match evaluate_all_records(
                 &template.formula,
                 &bindings,
-                &file.log.data,
+                &file.log.columns,
                 &file.log.times,
             ) {
                 Ok(data) => Some(data),

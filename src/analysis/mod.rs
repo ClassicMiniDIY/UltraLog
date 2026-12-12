@@ -173,14 +173,7 @@ impl LogDataAccess for Log {
             .iter()
             .position(|c| c.name().eq_ignore_ascii_case(name))?;
 
-        // Extract values from the data matrix
-        let values: Vec<f64> = self
-            .data
-            .iter()
-            .filter_map(|row| row.get(channel_idx).map(|v| v.as_f64()))
-            .collect();
-
-        Some(values)
+        Some(self.get_channel_data(channel_idx))
     }
 
     fn has_channel(&self, name: &str) -> bool {

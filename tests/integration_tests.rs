@@ -37,24 +37,20 @@ fn test_haltech_example_log_parsing() {
     // Verify structure
     assert!(!log.channels.is_empty(), "Should have channels");
     assert!(!log.times.is_empty(), "Should have timestamps");
-    assert!(!log.data.is_empty(), "Should have data records");
+    assert!(log.record_count() > 0, "Should have data records");
 
     // Verify data integrity
     assert_eq!(
         log.times.len(),
-        log.data.len(),
+        log.record_count(),
         "Times and data should have same length"
     );
 
     // All records should have same number of values as channels
     let channel_count = log.channels.len();
-    for record in &log.data {
-        assert_eq!(
-            record.len(),
-            channel_count,
-            "Each record should have {} values",
-            channel_count
-        );
+    assert_eq!(log.columns.channel_count(), channel_count);
+    for c in 0..log.columns.channel_count() {
+        assert_eq!(log.channel(c).map_or(0, <[f64]>::len), log.record_count());
     }
 
     // Timestamps should be monotonically increasing (relative to first)
@@ -69,7 +65,7 @@ fn test_haltech_example_log_parsing() {
     eprintln!(
         "Haltech log: {} channels, {} records, time range: {:.2}s to {:.2}s",
         log.channels.len(),
-        log.data.len(),
+        log.record_count(),
         times.first().unwrap_or(&0.0),
         times.last().unwrap_or(&0.0)
     );
@@ -87,12 +83,12 @@ fn test_haltech_multi_log_file() {
         .expect("Should parse multi-log Haltech file");
 
     assert!(!log.channels.is_empty(), "Should have channels");
-    assert!(!log.data.is_empty(), "Should have data records");
+    assert!(log.record_count() > 0, "Should have data records");
 
     eprintln!(
         "Haltech multi-log: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -116,19 +112,19 @@ fn test_ecumaster_example_log_parsing() {
 
     assert!(!log.channels.is_empty(), "Should have channels");
     assert!(!log.times.is_empty(), "Should have timestamps");
-    assert!(!log.data.is_empty(), "Should have data records");
+    assert!(log.record_count() > 0, "Should have data records");
 
     // Verify data integrity
     assert_eq!(
         log.times.len(),
-        log.data.len(),
+        log.record_count(),
         "Times and data should have same length"
     );
 
     eprintln!(
         "ECUMaster log: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -150,12 +146,12 @@ fn test_ecumaster_large_file() {
         .expect("Should parse large ECUMaster log");
 
     assert!(!log.channels.is_empty(), "Should have channels");
-    assert!(!log.data.is_empty(), "Should have data records");
+    assert!(log.record_count() > 0, "Should have data records");
 
     eprintln!(
         "ECUMaster large log: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -216,7 +212,7 @@ fn test_romraider_parsing() {
     // Verify structure
     assert_eq!(log.channels.len(), 4, "Should have 4 channels");
     assert_eq!(log.times.len(), 4, "Should have 4 timestamps");
-    assert_eq!(log.data.len(), 4, "Should have 4 data records");
+    assert_eq!(log.record_count(), 4, "Should have 4 data records");
 
     // Verify channel names (units should be stripped)
     assert_eq!(log.channels[0].name(), "Engine Speed");
@@ -240,31 +236,26 @@ fn test_romraider_parsing() {
     );
 
     // Verify data values
-    assert_eq!(log.data[0][0].as_f64(), 850.0);
-    assert_eq!(log.data[3][0].as_f64(), 1000.0);
+    assert_eq!(log.value(0, 0).unwrap(), 850.0);
+    assert_eq!(log.value(3, 0).unwrap(), 1000.0);
 
     // Verify data integrity
     assert_eq!(
         log.times.len(),
-        log.data.len(),
+        log.record_count(),
         "Times and data should have same length"
     );
 
     let channel_count = log.channels.len();
-    for (i, record) in log.data.iter().enumerate() {
-        assert_eq!(
-            record.len(),
-            channel_count,
-            "Record {} should have {} values",
-            i,
-            channel_count
-        );
+    assert_eq!(log.columns.channel_count(), channel_count);
+    for c in 0..log.columns.channel_count() {
+        assert_eq!(log.channel(c).map_or(0, <[f64]>::len), log.record_count());
     }
 
     eprintln!(
         "RomRaider log: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -283,31 +274,26 @@ fn test_speeduino_mlg_parsing() {
 
     assert!(!log.channels.is_empty(), "Should have channels");
     assert!(!log.times.is_empty(), "Should have timestamps");
-    assert!(!log.data.is_empty(), "Should have data records");
+    assert!(log.record_count() > 0, "Should have data records");
 
     // Verify data integrity
     assert_eq!(
         log.times.len(),
-        log.data.len(),
+        log.record_count(),
         "Times and data should have same length"
     );
 
     // Verify all records have correct number of values
     let channel_count = log.channels.len();
-    for (i, record) in log.data.iter().enumerate() {
-        assert_eq!(
-            record.len(),
-            channel_count,
-            "Record {} should have {} values",
-            i,
-            channel_count
-        );
+    assert_eq!(log.columns.channel_count(), channel_count);
+    for c in 0..log.columns.channel_count() {
+        assert_eq!(log.channel(c).map_or(0, <[f64]>::len), log.record_count());
     }
 
     eprintln!(
         "Speeduino log: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -322,15 +308,18 @@ fn test_rusefi_mlg_parsing() {
 
     assert!(!log.channels.is_empty(), "Should have channels");
     assert!(!log.times.is_empty(), "Should have timestamps");
-    assert!(!log.data.is_empty(), "Should have data records");
+    assert!(log.record_count() > 0, "Should have data records");
 
     // rusEFI logs can be large - verify we parsed a reasonable amount
-    assert!(log.data.len() > 100, "Should have substantial data records");
+    assert!(
+        log.record_count() > 100,
+        "Should have substantial data records"
+    );
 
     eprintln!(
         "rusEFI log: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -411,7 +400,7 @@ fn test_channel_data_extraction() {
         let data = log.get_channel_data(idx);
         assert_eq!(
             data.len(),
-            log.data.len(),
+            log.record_count(),
             "Channel {} ({}) data length should match record count",
             idx,
             channel.name()
@@ -485,9 +474,8 @@ fn test_data_values_are_finite() {
     let log = parser.parse(&content).expect("Should parse log");
 
     // Verify all data values are finite (not NaN or Infinity)
-    for (row_idx, row) in log.data.iter().enumerate() {
-        for (col_idx, value) in row.iter().enumerate() {
-            let f = value.as_f64();
+    for col_idx in 0..log.columns.channel_count() {
+        for (row_idx, &f) in log.channel(col_idx).unwrap_or(&[]).iter().enumerate() {
             assert!(
                 f.is_finite(),
                 "Value at row {}, col {} should be finite, got {}",

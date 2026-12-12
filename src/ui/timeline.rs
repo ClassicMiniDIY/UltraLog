@@ -222,7 +222,7 @@ impl UltraLogApp {
             {
                 let file_index = self.tabs[tab_idx].file_index;
                 if file_index < self.files.len() {
-                    let total_records = self.files[file_index].log.data.len();
+                    let total_records = self.files[file_index].log.record_count();
                     ui.label(
                         egui::RichText::new(t!(
                             "timeline.record",

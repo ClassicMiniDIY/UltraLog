@@ -67,7 +67,7 @@ impl UltraLogApp {
                     file.ecu_type.short_code(),
                     file.ecu_type.name().to_string(),
                     file.log.channels.len(),
-                    file.log.data.len(),
+                    file.log.record_count(),
                 )
             })
             .collect();

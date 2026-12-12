@@ -330,6 +330,163 @@ impl Serialize for Value {
     }
 }
 
+/// Column-major sample storage: one `Vec<f64>` per channel.
+///
+/// This is the only copy of a log's values. Readers borrow a whole channel
+/// with [`ColumnStore::column`]; nothing transposes rows.
+///
+/// **Ragged rows.** [`ColumnStore::push_row`] writes `row[i]` to column `i` for
+/// every `i` the row has, so a row shorter than the channel count leaves the
+/// later columns one value short. That is the same result the old row store
+/// gave through `Log::get_channel_data` (a `filter_map` over rows), so a
+/// ragged log stays *misaligned*: `column(i).len()` can be less than
+/// [`ColumnStore::len`] (and `times.len()`), and every consumer that pairs a
+/// column with `times` must check the lengths (`channel_series`,
+/// `tables::mapped_column`, the chart). Values past the channel count are
+/// dropped; no channel could read them.
+#[derive(Clone, Debug, Default)]
+pub struct ColumnStore {
+    columns: Vec<Vec<f64>>,
+    /// Number of rows pushed (records), whatever their width.
+    records: usize,
+}
+
+impl ColumnStore {
+    /// An empty store with `channels` columns.
+    pub fn new(channels: usize) -> Self {
+        Self::with_capacity(channels, 0)
+    }
+
+    /// An empty store with room for `records` values in every column. Unused
+    /// capacity is only virtual memory until written, so an upper bound such
+    /// as a line count is fine; call [`ColumnStore::finish`] after the last row.
+    pub fn with_capacity(channels: usize, records: usize) -> Self {
+        Self {
+            columns: (0..channels).map(|_| Vec::with_capacity(records)).collect(),
+            records: 0,
+        }
+    }
+
+    /// Build a store from row-major rows, freeing each row as it is copied, so
+    /// the peak stays near one copy of the data.
+    pub fn from_rows(channels: usize, rows: Vec<Vec<Value>>) -> Self {
+        let mut store = Self::with_capacity(channels, rows.len());
+        for row in rows {
+            store.push_value_row(&row);
+        }
+        store.finish();
+        store
+    }
+
+    /// Build a store from whole columns. `records` is the record count; a
+    /// column shorter than it is ragged (see the type docs), a longer one is
+    /// cut to it.
+    pub fn from_columns(records: usize, columns: Vec<Vec<f64>>) -> Self {
+        let mut store = Self {
+            columns: Vec::with_capacity(columns.len()),
+            records,
+        };
+        for column in columns {
+            store.push_column(column);
+        }
+        store
+    }
+
+    /// Append a whole channel (synthetic logs, analysis output). Cut to the
+    /// record count if longer.
+    pub fn push_column(&mut self, mut column: Vec<f64>) {
+        column.truncate(self.records);
+        self.columns.push(column);
+    }
+
+    /// Append one record.
+    #[inline]
+    pub fn push_row(&mut self, row: &[f64]) {
+        for (column, &v) in self.columns.iter_mut().zip(row) {
+            column.push(v);
+        }
+        self.records += 1;
+    }
+
+    /// Append one record of [`Value`]s.
+    #[inline]
+    pub fn push_value_row(&mut self, row: &[Value]) {
+        for (column, v) in self.columns.iter_mut().zip(row) {
+            column.push(v.as_f64());
+        }
+        self.records += 1;
+    }
+
+    /// The owned column, for tests that build ragged logs by hand.
+    #[cfg(test)]
+    pub(crate) fn column_vec_mut(&mut self, channel: usize) -> Option<&mut Vec<f64>> {
+        self.columns.get_mut(channel)
+    }
+
+    /// Release spare capacity once the last row is pushed.
+    pub fn finish(&mut self) {
+        for column in &mut self.columns {
+            column.shrink_to_fit();
+        }
+    }
+
+    /// Number of records (rows pushed).
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.records
+    }
+
+    /// True when no record has been pushed.
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.records == 0
+    }
+
+    /// Number of columns.
+    #[inline]
+    pub fn channel_count(&self) -> usize {
+        self.columns.len()
+    }
+
+    /// Borrow one channel's values. Shorter than [`ColumnStore::len`] only
+    /// for a ragged log (see the type docs).
+    #[inline]
+    pub fn column(&self, channel: usize) -> Option<&[f64]> {
+        self.columns.get(channel).map(Vec::as_slice)
+    }
+
+    /// Mutably borrow one channel's values (synthetic logs, tests).
+    #[inline]
+    pub fn column_mut(&mut self, channel: usize) -> Option<&mut [f64]> {
+        self.columns.get_mut(channel).map(Vec::as_mut_slice)
+    }
+
+    /// The value of `channel` at `record`, or `None` past the column's end.
+    /// For a ragged log this is position `record` in the column, not the
+    /// value that sat in row `record` of the file.
+    #[inline]
+    pub fn value(&self, record: usize, channel: usize) -> Option<f64> {
+        self.columns.get(channel)?.get(record).copied()
+    }
+
+    /// Bytes of sample data held, by length (not capacity).
+    pub fn data_bytes(&self) -> usize {
+        self.columns
+            .iter()
+            .map(|c| c.len() * std::mem::size_of::<f64>())
+            .sum()
+    }
+}
+
+/// Rows to columns, as wide as the widest row. For tests and fixtures; a
+/// parser knows its channel count and calls [`ColumnStore::from_rows`].
+impl From<Vec<Vec<Value>>> for ColumnStore {
+    fn from(rows: Vec<Vec<Value>>) -> Self {
+        let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+        Self::from_rows(width, rows)
+    }
+}
+
 /// Parsed log file structure
 #[derive(Clone, Debug, Default)]
 pub struct Log {
@@ -338,16 +495,35 @@ pub struct Log {
     pub channels: Vec<Channel>,
     /// Time values stored directly as f64 (seconds) for efficiency
     pub times: Vec<f64>,
-    pub data: Vec<Vec<Value>>,
+    /// Sample values, one column per entry of `channels`.
+    pub columns: ColumnStore,
 }
 
 impl Log {
-    /// Get data for a specific channel by index
+    /// Borrow a channel's values without copying.
+    #[inline]
+    pub fn channel(&self, channel_index: usize) -> Option<&[f64]> {
+        self.columns.column(channel_index)
+    }
+
+    /// Number of records in the log.
+    #[inline]
+    pub fn record_count(&self) -> usize {
+        self.columns.len()
+    }
+
+    /// One value, or `None` past the column's end (see [`ColumnStore::value`]).
+    #[inline]
+    pub fn value(&self, record: usize, channel_index: usize) -> Option<f64> {
+        self.columns.value(record, channel_index)
+    }
+
+    /// Owned copy of a channel's values. Prefer [`Log::channel`], which
+    /// borrows. Empty for an unknown channel.
     pub fn get_channel_data(&self, channel_index: usize) -> Vec<f64> {
-        self.data
-            .iter()
-            .filter_map(|row| row.get(channel_index).map(|v| v.as_f64()))
-            .collect()
+        self.channel(channel_index)
+            .map(<[f64]>::to_vec)
+            .unwrap_or_default()
     }
 
     /// Get time values as f64 slice (seconds) - no parsing needed, stored directly
@@ -462,6 +638,81 @@ impl EcuType {
 mod tests {
     use super::*;
 
+    fn rows(r: &[&[f64]]) -> Vec<Vec<Value>> {
+        r.iter()
+            .map(|row| row.iter().map(|&v| Value::Float(v)).collect())
+            .collect()
+    }
+
+    #[test]
+    fn column_store_transposes_rows() {
+        let store = ColumnStore::from_rows(2, rows(&[&[1.0, 10.0], &[2.0, 20.0], &[3.0, 30.0]]));
+        assert_eq!(store.len(), 3);
+        assert_eq!(store.channel_count(), 2);
+        assert_eq!(store.column(0), Some(&[1.0, 2.0, 3.0][..]));
+        assert_eq!(store.column(1), Some(&[10.0, 20.0, 30.0][..]));
+        assert_eq!(store.value(2, 1), Some(30.0));
+        assert_eq!(store.value(3, 0), None);
+        assert_eq!(store.column(2), None);
+        assert_eq!(store.data_bytes(), 6 * 8);
+    }
+
+    #[test]
+    fn column_store_keeps_the_ragged_row_behaviour() {
+        // Row 1 lacks channel 1, as the old row store's filter_map dropped it.
+        let store = ColumnStore::from_rows(2, rows(&[&[1.0, 10.0], &[2.0], &[3.0, 30.0, 99.0]]));
+        assert_eq!(store.len(), 3);
+        assert_eq!(store.column(0), Some(&[1.0, 2.0, 3.0][..]));
+        // One short, and misaligned from record 1 on.
+        assert_eq!(store.column(1), Some(&[10.0, 30.0][..]));
+        // The extra value past the channel count is dropped.
+        assert_eq!(store.channel_count(), 2);
+    }
+
+    #[test]
+    fn column_store_empty_and_whole_columns() {
+        let empty = ColumnStore::new(3);
+        assert!(empty.is_empty());
+        assert_eq!(empty.column(0), Some(&[][..]));
+
+        let mut store = ColumnStore::from_columns(2, vec![vec![1.0, 2.0, 3.0]]);
+        store.push_column(vec![5.0]);
+        assert_eq!(store.len(), 2);
+        assert_eq!(
+            store.column(0),
+            Some(&[1.0, 2.0][..]),
+            "cut to the record count"
+        );
+        assert_eq!(
+            store.column(1),
+            Some(&[5.0][..]),
+            "short column stays ragged"
+        );
+        store.column_mut(1).unwrap()[0] = 6.0;
+        assert_eq!(store.value(0, 1), Some(6.0));
+    }
+
+    #[test]
+    fn column_store_from_rows_is_as_wide_as_the_widest_row() {
+        let store: ColumnStore = rows(&[&[1.0], &[2.0, 3.0]]).into();
+        assert_eq!(store.channel_count(), 2);
+        assert_eq!(store.column(1), Some(&[3.0][..]));
+    }
+
+    #[test]
+    fn log_accessors_read_columns() {
+        let log = Log {
+            times: vec![0.0, 0.1],
+            columns: rows(&[&[1.0, 10.0], &[2.0, 20.0]]).into(),
+            ..Default::default()
+        };
+        assert_eq!(log.record_count(), 2);
+        assert_eq!(log.channel(1), Some(&[10.0, 20.0][..]));
+        assert_eq!(log.value(1, 0), Some(2.0));
+        assert_eq!(log.get_channel_data(0), vec![1.0, 2.0]);
+        assert!(log.get_channel_data(5).is_empty());
+    }
+
     // ============================================
     // Value Tests
     // ============================================
@@ -526,7 +777,7 @@ mod tests {
         let log = Log::default();
         assert!(log.channels.is_empty());
         assert!(log.times.is_empty());
-        assert!(log.data.is_empty());
+        assert!(log.record_count() == 0);
     }
 
     #[test]
@@ -535,11 +786,11 @@ mod tests {
             meta: Meta::Empty,
             channels: vec![],
             times: vec![0.0, 1.0, 2.0],
-            data: vec![
+            columns: ColumnStore::from(vec![
                 vec![Value::Float(100.0), Value::Float(200.0)],
                 vec![Value::Float(110.0), Value::Float(210.0)],
                 vec![Value::Float(120.0), Value::Float(220.0)],
-            ],
+            ]),
         };
 
         let channel0 = log.get_channel_data(0);
@@ -555,7 +806,7 @@ mod tests {
             meta: Meta::Empty,
             channels: vec![],
             times: vec![0.0, 1.0],
-            data: vec![vec![Value::Float(100.0)], vec![Value::Float(110.0)]],
+            columns: ColumnStore::from(vec![vec![Value::Float(100.0)], vec![Value::Float(110.0)]]),
         };
 
         // Out of bounds should return empty
@@ -569,7 +820,7 @@ mod tests {
             meta: Meta::Empty,
             channels: vec![],
             times: vec![0.0, 0.5, 1.0, 1.5, 2.0],
-            data: vec![],
+            columns: ColumnStore::from(vec![]),
         };
 
         let times = log.get_times_as_f64();
@@ -609,7 +860,7 @@ mod tests {
                 }),
             ],
             times: vec![],
-            data: vec![],
+            columns: ColumnStore::default(),
         };
 
         assert_eq!(log.find_channel_index("RPM"), Some(0));

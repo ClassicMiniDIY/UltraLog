@@ -1199,7 +1199,7 @@ mod tests {
     use crate::app::UltraLogApp;
     use crate::parsers::aim::AimChannel;
     use crate::parsers::types::Meta;
-    use crate::parsers::{Channel, EcuType, Log, Value};
+    use crate::parsers::{Channel, ColumnStore, EcuType, Log, Value};
     use crate::state::{LoadedFile, Tab};
 
     /// One "Boost" channel at 10 Hz for `secs` seconds, value `f(t)`.
@@ -1211,7 +1211,12 @@ mod tests {
                 name: "Boost".to_string(),
                 unit: String::new(),
             })],
-            data: times.iter().map(|&t| vec![Value::Float(f(t))]).collect(),
+            columns: ColumnStore::from(
+                times
+                    .iter()
+                    .map(|&t| vec![Value::Float(f(t))])
+                    .collect::<Vec<_>>(),
+            ),
             times,
         };
         LoadedFile::new(PathBuf::from(name), name.to_string(), EcuType::Aim, log)
