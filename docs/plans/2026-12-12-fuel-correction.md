@@ -168,6 +168,13 @@ trim −1.3 % when lean, −8.5 % when rich), so positive = more fuel there, and
 exactly 0 whenever `O2 Control State` ≠ 0 (inhibited). Folding is safe on Haltech without the
 state channel.
 
+> **AS-BUILT (PR B):** the sign is read from the controller's direction first (Pearson r of the
+> raw trim against λm/λt − 1, |r| ≥ 0.1 decides), and the spread test is only the fallback, with
+> a 20 % margin. On the Haltech multi-log the spread test alone chose "negative adds fuel"
+> (6.73 % vs 7.58 %): the STFT sits pegged at −10 % in rich cells, where it cancels no swing.
+> The correlation gives r = +0.34 over 48k kept samples, the right convention. A mapped channel
+> named `total` (rusEFI `Fuel: Total correction`) is never folded.
+
 v1's *Exclude closed loop* mode (drop samples where trim moved) is **removed**: it kept only the
 cells that were already right. If a user wants to exclude closed loop, they do it by state, with
 the expression filter (PR D). `O2 Control State` is a bit field; the preset decodes it.
