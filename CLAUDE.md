@@ -1080,6 +1080,12 @@ and the release notes' "Requires glibc" line together. The way to lower the floo
 runner images behind (`cargo-zigbuild` against `x86_64-unknown-linux-gnu.2.31`) is in
 `docs/plans/2026-11-17-linux-glibc-floor.md`. This matters more now that the Linux updater really
 installs: a build that cannot load would replace a working binary.
+- **A winget install is never swapped in place.** `installed_by_winget()` matches `current_exe()`
+  under `\Microsoft\WinGet\Packages\` or `\Microsoft\WinGet\Links\` (started as `ultralog`,
+  `current_exe()` is the Links symlink). The dialog then shows `winget upgrade
+  ClassicMiniDIY.UltraLog` instead of Download & Install, and `install_windows` refuses. A swap
+  works, but winget then fails every `winget upgrade` with "Portable package ... has been
+  modified" until `--force` (tested on a Windows runner; `packaging/winget/README.md`).
 
 ### Map Tile Fetching Contract (src/tiles.rs)
 

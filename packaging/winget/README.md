@@ -23,7 +23,8 @@ first one is a manual pull request.
    ultralog
    ```
 
-   If a newer release exists by then, change `PackageVersion`, the URL, `InstallerSha256` (the
+   **Submit 3.5.2 or later, not 3.5.1:** only builds from 3.5.2 send a winget copy to
+   `winget upgrade` (see "The in-app updater under winget" below). Change `PackageVersion`, the URL, `InstallerSha256` (the
    GitHub asset digest, upper case), `ReleaseDate` and `ReleaseNotesUrl` first.
 2. Submit: `wingetcreate submit packaging\winget\manifests\c\ClassicMiniDIY\UltraLog\3.5.1`
    (it forks winget-pkgs and opens the PR), or copy the folder into a winget-pkgs fork and open
@@ -44,19 +45,22 @@ expired token gives 401) fails the job, which is `continue-on-error`, so the rel
 failed. wingetcreate is pinned to v1.28.1.0 and hash-checked; to upgrade it, change the URL and the
 SHA-256 (the GitHub asset digest) together.
 
-## Test before the first submission: the in-app updater
+## The in-app updater under winget
 
-winget installs a portable package into
-`%LOCALAPPDATA%\Microsoft\WinGet\Packages\ClassicMiniDIY.UltraLog_*\` and links `ultralog` from
-`%LOCALAPPDATA%\Microsoft\WinGet\Links`. The in-app updater replaces the running exe in place.
-Untested; check these in Windows Sandbox with an older version installed through winget:
+Tested on a GitHub `windows-latest` runner (winget 1.11) on 2026-12-12, branch
+`ci/winget-updater-test`, by installing 3.5.0 from a local manifest and swapping in 3.5.1 the way
+the updater's batch script does:
 
-1. Started from the Start menu or the package folder, the in-app update replaces the package file.
-   Expected side effect: `winget list` shows the old version until `winget upgrade` runs.
-2. Started as `ultralog` from a terminal (through the link), `current_exe()` may return the link,
-   and the update may write onto the link instead of the package file.
-3. After an in-app update, `winget upgrade` and `winget uninstall` may refuse the changed file as
-   modified (needing `--force`).
+- winget puts the exe in
+  `%LOCALAPPDATA%\Microsoft\WinGet\Packages\ClassicMiniDIY.UltraLog__DefaultSource\ultralog.exe`
+  and adds `%LOCALAPPDATA%\Microsoft\WinGet\Links\ultralog.exe`, a real symbolic link to it.
+- Started as `ultralog` from a terminal, `std::env::current_exe()` returns the **link** path.
+- `copy /Y` onto the link follows it: the link stays, the package file is replaced. So the swap
+  itself works from either path.
+- After that, `winget list` still shows the old version, and `winget upgrade` fails with
+  "Unable to remove Portable package as it has been modified; to override this check use --force".
 
-If 2 or 3 is real, the updater should detect a path under `\Microsoft\WinGet\` and tell the user
-to run `winget upgrade` instead of swapping the file. That is an app change in `src/updater.rs`.
+So a winget copy must be updated through winget. `src/updater.rs` (`installed_by_winget`) detects
+either path, and the update dialog shows `winget upgrade ClassicMiniDIY.UltraLog` with a Copy
+button instead of Download & Install. Apps from 3.5.1 and older do not have this check: a user
+who installs one of them through winget and updates in-app needs `winget upgrade --force` once.
