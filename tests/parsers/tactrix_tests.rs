@@ -66,7 +66,8 @@ fn test_tactrix_issue_132_log_reads_its_time_column() {
     assert_eq!(unit("ECT"), "°C");
     assert_eq!(unit("MAP"), "kPa");
     assert_eq!(unit("VSS"), "km/h");
-    assert_eq!(unit("LAMBDA_ACT"), "lambda");
+    assert_eq!(unit("LAMBDA_ACT"), "λ");
+    assert_eq!(unit("BARO"), "kPa");
     assert_eq!(unit("FUELSYS"), "");
 
     // Row 10 (time 61.800) is the first with engine speed

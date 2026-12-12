@@ -742,18 +742,27 @@ preferences convert them.
 **Tactrix parser load-bearing behaviors** (`src/parsers/tactrix.rs`, issue #132):
 
 - **Detection is the header pair `sample,time`** (first two fields, case-insensitive) plus a first
-  data row with an integer sample and a numeric time. It is dispatched just before Woolich and
-  Haltech, so it runs before the generic fallback, which until then claimed these files with an
-  *assumed* seconds unit and kept `sample` as a channel. Before 3.4.0 the time was not read at all.
-- **`time` is seconds since the logger powered up**, so it is a stated unit (no
-  `time_unit_assumed`, no toast). It is rebased to 0; `TactrixMeta::start_time_s` keeps the
-  original. A step back continues from the last row at the last step (times must increase).
+  data row with an integer sample and a time with **exactly three decimals** (`60.300`), which is
+  what the logger writes. A DIY `sample,time` log with integer milliseconds must not match: it
+  falls through to the generic fallback, which marks the unit as assumed and offers the s | ms
+  switch, while Tactrix states seconds. Dispatched just before Woolich and Haltech, so before the
+  generic fallback, which until then claimed these files with an *assumed* seconds unit and kept
+  `sample` as a channel. Before 3.4.0 the time was not read at all.
+- **`time` is seconds since the logger powered up**, a stated unit (no `time_unit_assumed`, no
+  toast), rebased to 0; `TactrixMeta::start_time_s` keeps the original. Times stay strictly
+  increasing: a repeated time or a step back of 1 s or less is jitter and the row is dropped; a
+  bigger step back (clock restart) continues from the last row at the last step.
 - **`sample` is a row counter and is never a channel.** A row whose width differs from the
   header, or whose sample is not an integer (a repeated header), is skipped and counted in
-  `TactrixMeta::skipped_rows`; blank cells carry the last value.
+  `TactrixMeta::skipped_rows`; blank cells carry the last value. A trailing comma is accepted,
+  and a parameter name listed twice gets ` (2)`.
 - **Units come only from the standard Mazda MZR parameter names** (`infer_unit`), checked against
-  the issue #132 MX-5 NC log (ECT 95 at warm idle, BARO 101, VSS to 109 km/h). The columns are
-  scaled by the user's own `logcfg.txt`, so any other name gets no unit rather than a guess.
+  the issue #132 MX-5 NC log (ECT 95 at warm idle, BARO 101, VSS to 109 km/h). Lambda is `λ`,
+  the spelling `UnitPreferences` converts to AFR. The columns are scaled by the user's own
+  `logcfg.txt`, so `plausible` drops a `°C` or `kPa` the values do not fit (ECT above 150 is °F;
+  BARO outside 60-110 is psi or inHg), so the unit preferences never convert a value twice. Any
+  other name gets no unit. `VSS` cannot be checked this way: a logcfg that scales it to mph is
+  still labelled km/h.
 
 **TunerStudio MSL parser load-bearing behaviors** (`src/parsers/msl.rs`):
 

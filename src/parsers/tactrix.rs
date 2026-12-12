@@ -58,9 +58,10 @@ impl TactrixChannel {
 }
 
 /// Units for the standard Mazda MZR `logcfg.txt` parameter names. Spellings are the
-/// ones `UnitPreferences` converts (`°C`, `kPa`, `km/h`). Every value range was
-/// checked against the issue #132 log (an MX-5 NC): ECT 95 at warm idle, BARO 101,
-/// VSS up to 109, LAMBDA_ACT about 1.
+/// ones `UnitPreferences` converts (`°C`, `kPa`, `km/h`, `λ`) or keeps as they are.
+/// Every value range was checked against the issue #132 log (an MX-5 NC): ECT 95 at
+/// warm idle, BARO 101, VSS up to 109, LAMBDA_ACT about 1. The temperature and
+/// pressure units are then checked against the data (`plausible`).
 fn infer_unit(name: &str) -> &'static str {
     match name.to_ascii_uppercase().as_str() {
         "RPM" => "rpm",
@@ -68,7 +69,7 @@ fn infer_unit(name: &str) -> &'static str {
         "ETC_DSD_DEG" | "ETC_ACT_DEG" | "SPARKADV" | "KNOCKR" | "VCT_ACT" => "°",
         "MAF" => "g/s",
         "MAP" | "BARO" => "kPa",
-        "LAMBDA_ACT" | "LAMBDA_CMD" => "lambda",
+        "LAMBDA_ACT" | "LAMBDA_CMD" => "λ",
         "FUEL_PW" => "ms",
         "ECT" | "IAT" => "°C",
         "VSS" => "km/h",
@@ -76,19 +77,60 @@ fn infer_unit(name: &str) -> &'static str {
     }
 }
 
+/// Whether a column's values fit the unit `infer_unit` gave it. The user's `logcfg.txt`
+/// can scale ECT to °F or BARO to psi, and a wrong `°C` / `kPa` label would make the
+/// unit preferences convert the value a second time, so a column that does not fit
+/// loses its unit instead.
+fn plausible(unit: &str, name: &str, values: impl Iterator<Item = f64>) -> bool {
+    let max = values.fold(f64::NEG_INFINITY, f64::max);
+    match (unit, name.to_ascii_uppercase().as_str()) {
+        // A warm engine in °F reads about 190-220
+        ("°C", _) => max <= 150.0,
+        // Sea level is 101 kPa; psi (14.7) and inHg (29.9) are far below
+        ("kPa", "BARO") => (60.0..=110.0).contains(&max),
+        // Key-on or full throttle reaches near barometric pressure
+        ("kPa", _) => (60.0..=400.0).contains(&max),
+        _ => true,
+    }
+}
+
+/// The logger writes `time` with exactly three decimals (`60.300`). Requiring that in
+/// detection keeps a DIY `sample,time` log with integer milliseconds out: it falls
+/// through to the generic fallback, which marks the unit as assumed and offers the
+/// s | ms switch.
+fn is_logger_time(cell: &str) -> bool {
+    let Some((whole, frac)) = cell.split_once('.') else {
+        return false;
+    };
+    !whole.is_empty()
+        && whole.bytes().all(|b| b.is_ascii_digit())
+        && frac.len() == 3
+        && frac.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Header fields, without a trailing empty field (a line that ends in `,`).
+fn header_fields(header: &str) -> Vec<&str> {
+    let mut fields: Vec<&str> = header.split(',').map(str::trim).collect();
+    while fields.last().is_some_and(|f| f.is_empty()) {
+        fields.pop();
+    }
+    fields
+}
+
 /// Tactrix OpenPort 2.0 standalone log parser
 pub struct Tactrix;
 
 impl Tactrix {
     /// A header whose first two fields are exactly `sample` and `time`, at least one
-    /// parameter after them, and a first data row with an integer sample and a numeric
-    /// time. The pair is what the logger writes; no other supported format starts so.
+    /// parameter after them, and a first data row with an integer sample and a time
+    /// with three decimals. That is what the logger writes; no other supported format
+    /// starts so.
     pub fn detect(contents: &str) -> bool {
         let mut lines = contents.lines().filter(|l| !l.trim().is_empty());
         let Some(header) = lines.next() else {
             return false;
         };
-        let fields: Vec<&str> = header.split(',').map(str::trim).collect();
+        let fields = header_fields(header);
         if fields.len() < 3
             || !fields[0].eq_ignore_ascii_case("sample")
             || !fields[1].eq_ignore_ascii_case("time")
@@ -100,7 +142,7 @@ impl Tactrix {
         };
         let mut cells = row.split(',').map(str::trim);
         let sample_ok = cells.next().is_some_and(|s| s.parse::<u64>().is_ok());
-        let time_ok = cells.next().is_some_and(|t| t.parse::<f64>().is_ok());
+        let time_ok = cells.next().is_some_and(is_logger_time);
         sample_ok && time_ok
     }
 }
@@ -109,14 +151,25 @@ impl Parseable for Tactrix {
     fn parse(&self, file_contents: &str) -> Result<Log, Box<dyn Error>> {
         let mut lines = file_contents.lines().filter(|l| !l.trim().is_empty());
         let header = lines.next().ok_or("Empty file: no header found")?;
-        let names: Vec<&str> = header.split(',').map(str::trim).collect();
+        let names = header_fields(header);
         if names.len() < 3 {
             return Err("Tactrix log has no parameter columns after sample and time".into());
         }
         let width = names.len();
-        let channels: Vec<Channel> = names[2..]
+        // A name listed twice in logcfg.txt gets a counter, so a lookup by name
+        // always finds one channel.
+        let mut seen = std::collections::HashMap::<String, usize>::new();
+        let mut channels: Vec<TactrixChannel> = names[2..]
             .iter()
-            .map(|n| Channel::Tactrix(TactrixChannel::from_header(n)))
+            .map(|n| {
+                let mut c = TactrixChannel::from_header(n);
+                let count = seen.entry(c.name.to_ascii_lowercase()).or_insert(0);
+                *count += 1;
+                if *count > 1 {
+                    c.name = format!("{} ({})", c.name, count);
+                }
+                c
+            })
             .collect();
 
         let estimated = file_contents.len() / (width * 6).max(1);
@@ -130,10 +183,13 @@ impl Parseable for Tactrix {
         let mut start: Option<f64> = None;
         let mut offset = 0.0;
         let mut prev_raw: Option<f64> = None;
-        let mut last_step = 0.0;
+        let mut last_step: f64 = 0.0;
 
         for line in lines {
-            let cells: Vec<&str> = line.split(',').map(str::trim).collect();
+            let mut cells: Vec<&str> = line.split(',').map(str::trim).collect();
+            if cells.len() > width && cells[width..].iter().all(|c| c.is_empty()) {
+                cells.truncate(width); // trailing comma
+            }
             // A repeated header (logger restarted into the same file) or a cut-off
             // last line has the wrong width or no numbers: skip it.
             if cells.len() != width || cells[0].parse::<u64>().is_err() {
@@ -149,13 +205,17 @@ impl Parseable for Tactrix {
                 continue;
             }
 
-            // Keep `times` increasing: computed-channel time shifts binary-search it.
-            // A step back (the logger clock restarted) continues from the last row
-            // at the last step instead of being written through.
+            // Keep `times` strictly increasing: computed-channel time shifts
+            // binary-search it. A repeated time or a step back of 1 s or less is
+            // jitter, and the row is dropped. A bigger step back (the logger clock
+            // restarted) continues from the last row at the last step.
             if let Some(prev) = prev_raw {
                 let step = raw - prev;
-                if step <= 0.0 {
-                    offset += prev - raw + last_step;
+                if (-1.0..=0.0).contains(&step) {
+                    skipped_rows += 1;
+                    continue;
+                } else if step < 0.0 {
+                    offset += prev - raw + last_step.max(0.001);
                 } else {
                     last_step = step;
                 }
@@ -186,6 +246,15 @@ impl Parseable for Tactrix {
             return Err("Tactrix log has a header but no data rows".into());
         }
 
+        for (i, c) in channels.iter_mut().enumerate() {
+            if !c.unit.is_empty()
+                && !plausible(&c.unit, &c.name, data.iter().map(|r| r[i].as_f64()))
+            {
+                c.unit.clear();
+            }
+        }
+        let channels: Vec<Channel> = channels.into_iter().map(Channel::Tactrix).collect();
+
         Ok(Log {
             meta: Meta::Tactrix(TactrixMeta {
                 start_time_s: start.unwrap_or(0.0),
@@ -212,7 +281,13 @@ mod tests {
     #[test]
     fn detects_only_the_sample_time_pair() {
         assert!(Tactrix::detect(SAMPLE));
-        assert!(Tactrix::detect("Sample, Time ,RPM\n0,1.5,800\n"));
+        assert!(Tactrix::detect("Sample, Time ,RPM,\n0,1.500,800,\n"));
+        // A DIY log with integer milliseconds stays with the generic fallback,
+        // which marks the unit as assumed and offers the s | ms switch
+        assert!(!Tactrix::detect(
+            "sample,time,RPM\n0,1000,800\n1,1150,810\n"
+        ));
+        assert!(!Tactrix::detect("sample,time,RPM\n0,1.5,800\n"));
         assert!(!Tactrix::detect("time,sample,RPM\n0,1,800\n"));
         assert!(!Tactrix::detect("sample,time\n0,1\n"), "no parameters");
         assert!(!Tactrix::detect("sample,time,RPM\n"), "no data row");
@@ -262,5 +337,34 @@ mod tests {
         };
         assert_eq!(meta.skipped_rows, 2);
         assert!(Tactrix.parse("sample,time,RPM\n").is_err());
+    }
+
+    #[test]
+    fn a_repeated_time_is_dropped_not_shifted() {
+        let log = Tactrix
+            .parse("sample,time,RPM\n0,1.000,1\n1,1.150,2\n2,1.150,3\n3,1.300,4\n")
+            .unwrap();
+        assert_eq!(log.times, vec![0.0, 0.15, 0.3]);
+        assert_eq!(log.get_channel_data(0), vec![1.0, 2.0, 4.0]);
+    }
+
+    #[test]
+    fn trailing_commas_and_repeated_names_load() {
+        let log = Tactrix
+            .parse("sample,time,RPM,RPM,\n0,1.000,800,801,\n1,1.150,810,811,\n")
+            .unwrap();
+        let names: Vec<String> = log.channels.iter().map(|c| c.name()).collect();
+        assert_eq!(names, ["RPM", "RPM (2)"]);
+        assert_eq!(log.times.len(), 2);
+    }
+
+    #[test]
+    fn a_unit_that_does_not_fit_the_values_is_dropped() {
+        // ECT scaled to °F and BARO to psi by the user's logcfg.txt
+        let log = Tactrix
+            .parse("sample,time,ECT,BARO,IAT,LAMBDA_ACT\n0,1.000,195,14.7,30,1.0\n")
+            .unwrap();
+        let units: Vec<&str> = log.channels.iter().map(|c| c.unit()).collect();
+        assert_eq!(units, ["", "", "°C", "λ"]);
     }
 }
