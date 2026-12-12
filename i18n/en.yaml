@@ -209,6 +209,9 @@ update:
   update_error: "Update Error"
   close: "Close"
   update_saved: "Update saved to your temp folder."
+  winget_installed: "UltraLog was installed with winget. Close UltraLog, then run this in a terminal:"
+  copy_command: "Copy command"
+  command_copied: "Command copied"
 
 # Toast messages (src/app.rs)
 toast:
