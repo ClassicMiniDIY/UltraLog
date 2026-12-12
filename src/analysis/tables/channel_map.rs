@@ -58,6 +58,16 @@ pub enum ChannelRole {
     /// ECU acceleration-enrichment activity (Haltech `Transient Throttle Load
     /// Derivative`, rusEFI `Fuel: TPS AE Active`, Speeduino `Accel Enrich`).
     AeActive,
+    /// Long-term fuel trim, folded into the fuel correction with the short-term trim.
+    LongTermTrim,
+    /// Ignition / fuel cut from a limiter, launch control, flat shift or traction control.
+    CutActive,
+    /// Highest injector duty cycle (%).
+    InjectorDuty,
+    /// Measured fuel pressure.
+    FuelPressure,
+    /// The ECU's expected fuel pressure, compared with [`Self::FuelPressure`].
+    FuelPressureExpected,
 }
 
 impl ChannelRole {
@@ -75,6 +85,11 @@ impl ChannelRole {
             Self::CoolantTemp => "Coolant temperature",
             Self::Clutch => "Clutch state",
             Self::AeActive => "ECU accel enrichment",
+            Self::LongTermTrim => "Long-term fuel trim",
+            Self::CutActive => "Limiter / launch cut",
+            Self::InjectorDuty => "Injector duty",
+            Self::FuelPressure => "Fuel pressure",
+            Self::FuelPressureExpected => "Expected fuel pressure",
         }
     }
 
@@ -106,6 +121,21 @@ impl ChannelRole {
             Self::AeActive => {
                 "ECU accel-enrichment activity. Optional: suggestions become 'additional to' the ECU's current value."
             }
+            Self::LongTermTrim => {
+                "Long-term fuel trim. Optional: folded into the correction with the short-term trim."
+            }
+            Self::CutActive => {
+                "Cut from a rev limiter, launch, flat shift or traction control. Optional: samples during a cut are rejected."
+            }
+            Self::InjectorDuty => {
+                "Highest injector duty cycle (%). Optional: cells above 85 % are flagged, not copied."
+            }
+            Self::FuelPressure => {
+                "Measured fuel pressure. Optional: with the expected pressure, cells with low fuel pressure are flagged."
+            }
+            Self::FuelPressureExpected => {
+                "The ECU's expected fuel pressure. Optional: compared with the measured fuel pressure."
+            }
         }
     }
 
@@ -132,6 +162,11 @@ impl ChannelRole {
             Self::CoolantTemp => &["Coolant Temp"],
             Self::Clutch => &[],
             Self::AeActive => &[],
+            Self::LongTermTrim
+            | Self::CutActive
+            | Self::InjectorDuty
+            | Self::FuelPressure
+            | Self::FuelPressureExpected => &[],
         }
     }
 
@@ -151,6 +186,10 @@ impl ChannelRole {
                 "tps ae active",
                 "accel enrich",
             ],
+            Self::LongTermTrim => &["long term fuel trim", "ltft"],
+            Self::CutActive => &["cut percentage"],
+            Self::InjectorDuty => &["highest duty cycle", "injector duty"],
+            Self::FuelPressureExpected => &["fuel pressure expected", "expected fuel pressure"],
             _ => &[],
         }
     }
@@ -204,6 +243,18 @@ impl ChannelRole {
                 "acceleration enrichment",
                 "ae active",
             ],
+            Self::LongTermTrim => &["long term fuel trim", "ltft", "long term trim"],
+            Self::CutActive => &[
+                "cut percentage",
+                "launch",
+                "flat shift",
+                "traction",
+                "rev limit",
+                "limiter",
+            ],
+            Self::InjectorDuty => &["duty cycle", "injector duty", "inj duty", "idc"],
+            Self::FuelPressure => &["fuel pressure", "fuel press"],
+            Self::FuelPressureExpected => &["fuel pressure expected", "expected fuel pressure"],
         }
     }
 
@@ -307,6 +358,24 @@ impl ChannelRole {
                 "start load",
                 "add fuel",
             ],
+            // Haltech logs `Knock Control Bank 1 Long Term Trim` (ignition) beside the fuel
+            // trims, and rusEFI `LTFT correcting` / `LTFT learning` (0/1 flags).
+            Self::LongTermTrim => &[
+                "idle",
+                "boost",
+                "target",
+                "error",
+                "knock",
+                "ignition",
+                "spark",
+                "timing",
+                "correcting",
+                "learning",
+            ],
+            Self::CutActive => &["function", "rpm", "target", "speed", "timing"],
+            Self::InjectorDuty => &["boost", "idle", "solenoid", "pump", "fan", "stage 2", "vvt"],
+            Self::FuelPressure => &["expected", "target", "error", "differential", "raw"],
+            Self::FuelPressureExpected => &["error", "raw"],
         }
     }
 
@@ -323,7 +392,13 @@ impl ChannelRole {
             Self::TpsRate => &[ChannelCategory::DriverInput],
             Self::CoolantTemp => &[ChannelCategory::Temperature],
             Self::ClosedLoopState => &[ChannelCategory::Correction],
-            Self::FuelCut | Self::Clutch | Self::AeActive => &[],
+            Self::LongTermTrim => &[ChannelCategory::Correction],
+            Self::FuelPressure | Self::FuelPressureExpected => &[ChannelCategory::Pressure],
+            Self::FuelCut
+            | Self::Clutch
+            | Self::AeActive
+            | Self::CutActive
+            | Self::InjectorDuty => &[],
         }
     }
 
@@ -340,6 +415,7 @@ impl ChannelRole {
                 Some((0.5..=1.6).contains(&med) || (7.0..=24.0).contains(&med))
             }
             Self::CoolantTemp => Some((-40.0..=400.0).contains(&med)),
+            Self::InjectorDuty => Some((0.0..=100.0).contains(&med)),
             _ => None,
         }
     }

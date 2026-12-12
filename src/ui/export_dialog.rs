@@ -121,7 +121,9 @@ impl UltraLogApp {
             ActiveTool::LogViewer => t!("export.title_chart"),
             ActiveTool::ScatterPlot => t!("export.title_scatter"),
             ActiveTool::Histogram => t!("export.title_histogram"),
-            ActiveTool::LambdaDelay | ActiveTool::AccelEnrich => t!("export.title_table"),
+            ActiveTool::LambdaDelay | ActiveTool::AccelEnrich | ActiveTool::FuelCorrection => {
+                t!("export.title_table")
+            }
         }
         .to_string()
     }
