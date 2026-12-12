@@ -761,8 +761,12 @@ preferences convert them.
   the spelling `UnitPreferences` converts to AFR. The columns are scaled by the user's own
   `logcfg.txt`, so `plausible` drops a `°C` or `kPa` the values do not fit (ECT above 150 is °F;
   BARO outside 60-110 is psi or inHg), so the unit preferences never convert a value twice. Any
-  other name gets no unit. `VSS` cannot be checked this way: a logcfg that scales it to mph is
-  still labelled km/h.
+  other name gets no unit. A name that states its unit wins (`VSS_MPH`, `ECT_F`, `BARO_PSI`,
+  ...): that is how a logcfg that scales `VSS` to mph is labelled right, because the values alone
+  cannot tell mph from km/h. A plain `VSS` is km/h, the ECU's own unit (OBD-II PID 0x0D).
+- **The MCP `load_file` description names every format with a parser.**
+  `mcp::server::tests::load_file_description_names_every_supported_format` has an exhaustive
+  match on `EcuType`, so a new variant does not compile until it is classified there.
 
 **TunerStudio MSL parser load-bearing behaviors** (`src/parsers/msl.rs`):
 

@@ -63,7 +63,24 @@ impl TactrixChannel {
 /// warm idle, BARO 101, VSS up to 109, LAMBDA_ACT about 1. The temperature and
 /// pressure units are then checked against the data (`plausible`).
 fn infer_unit(name: &str) -> &'static str {
-    match name.to_ascii_uppercase().as_str() {
+    let upper = name.to_ascii_uppercase();
+    // A name that states its unit (`VSS_MPH`, `ECT_F`, `BARO_PSI`) wins over the
+    // standard one: the user's logcfg.txt scaled that parameter on purpose.
+    if let Some((base, suffix)) = upper.rsplit_once('_') {
+        let stated = match (base, suffix) {
+            ("VSS", "MPH") => Some("mph"),
+            ("VSS", "KPH" | "KMH") => Some("km/h"),
+            ("ECT" | "IAT", "F" | "DEGF") => Some("°F"),
+            ("ECT" | "IAT", "C" | "DEGC") => Some("°C"),
+            ("MAP" | "BARO", "PSI") => Some("psi"),
+            ("MAP" | "BARO", "KPA") => Some("kPa"),
+            _ => None,
+        };
+        if let Some(unit) = stated {
+            return unit;
+        }
+    }
+    match upper.as_str() {
         "RPM" => "rpm",
         "APP" | "TP" | "FT_SHORT" | "FT_LONG" => "%",
         "ETC_DSD_DEG" | "ETC_ACT_DEG" | "SPARKADV" | "KNOCKR" | "VCT_ACT" => "°",
@@ -366,5 +383,14 @@ mod tests {
             .unwrap();
         let units: Vec<&str> = log.channels.iter().map(|c| c.unit()).collect();
         assert_eq!(units, ["", "", "°C", "λ"]);
+    }
+
+    #[test]
+    fn a_unit_in_the_name_wins() {
+        let log = Tactrix
+            .parse("sample,time,VSS_MPH,ECT_F,BARO_PSI,VSS\n0,1.000,60,195,14.7,97\n")
+            .unwrap();
+        let units: Vec<&str> = log.channels.iter().map(|c| c.unit()).collect();
+        assert_eq!(units, ["mph", "°F", "psi", "km/h"]);
     }
 }

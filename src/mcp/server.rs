@@ -398,7 +398,7 @@ impl UltraLogMcpServer {
     }
 
     #[tool(
-        description = "Load an ECU log file. Supports Haltech CSV, ECUMaster CSV, RomRaider CSV, Speeduino/rusEFI MLG, AiM XRK/DRK, Link LLG, and Woolich Racing Tuned CSV formats."
+        description = "Load an ECU log file. The format is detected from the contents. Supported: Haltech NSP CSV, ECUMaster CSV, RomRaider CSV (also generic Time-first OBD-II CSVs such as OBDLink), Speeduino/rusEFI MLG, AiM XRK/DRK, Link LLG, Emerald LG1/LG2, MegaSquirt TunerStudio CSV, TunerStudio MSL, MHD CSV, Motorsport Electronics ME Tuner CSV, RaceChrono CSV v3, Tactrix OpenPort standalone CSV, Torque Pro trackLog CSV, BlueDriver CSV, DynamicEFI CSV, Locomotive CSV and Woolich Racing Tuned CSV. Any other delimited text log loads as Generic CSV. Tune and project files (.msq, .mjlj, MaxxECU saves, DTAfast maps) are refused."
     )]
     async fn load_file(
         &self,
@@ -906,5 +906,77 @@ impl ServerHandler for UltraLogMcpServer {
                 .to_string(),
         );
         info
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::parsers::types::EcuType;
+
+    /// Every format with a parser must be named in the `load_file` tool description,
+    /// so Claude Desktop is told what it can open. The match is exhaustive on purpose:
+    /// a new `EcuType` variant does not compile until it is classified here.
+    #[test]
+    fn load_file_description_names_every_supported_format() {
+        let source = include_str!("server.rs");
+        let start = source.find("Load an ECU log file.").unwrap();
+        let description = &source[start..start + source[start..].find("\")]").unwrap()];
+        let lower = description.to_lowercase();
+        let all = [
+            EcuType::Haltech,
+            EcuType::Aim,
+            EcuType::BlueDriver,
+            EcuType::DynamicEfi,
+            EcuType::Tactrix,
+            EcuType::Emerald,
+            EcuType::EcuMaster,
+            EcuType::Generic,
+            EcuType::MegaSquirt,
+            EcuType::Mhd,
+            EcuType::MotorsportElectronics,
+            EcuType::Msl,
+            EcuType::RaceChrono,
+            EcuType::Aem,
+            EcuType::MaxxEcu,
+            EcuType::MotEc,
+            EcuType::Link,
+            EcuType::Locomotive,
+            EcuType::RomRaider,
+            EcuType::Speeduino,
+            EcuType::TorquePro,
+            EcuType::Woolich,
+            EcuType::Unknown,
+        ];
+        for ecu in all {
+            let has_parser = match ecu {
+                EcuType::Aem | EcuType::MaxxEcu | EcuType::MotEc | EcuType::Unknown => false,
+                EcuType::Haltech
+                | EcuType::Aim
+                | EcuType::BlueDriver
+                | EcuType::DynamicEfi
+                | EcuType::Tactrix
+                | EcuType::Emerald
+                | EcuType::EcuMaster
+                | EcuType::Generic
+                | EcuType::MegaSquirt
+                | EcuType::Mhd
+                | EcuType::MotorsportElectronics
+                | EcuType::Msl
+                | EcuType::RaceChrono
+                | EcuType::Link
+                | EcuType::Locomotive
+                | EcuType::RomRaider
+                | EcuType::Speeduino
+                | EcuType::TorquePro
+                | EcuType::Woolich => true,
+            };
+            if has_parser {
+                assert!(
+                    lower.contains(&ecu.name().to_lowercase()),
+                    "load_file description does not name {}",
+                    ecu.name()
+                );
+            }
+        }
     }
 }
