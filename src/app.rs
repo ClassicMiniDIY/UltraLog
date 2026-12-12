@@ -2656,8 +2656,9 @@ impl UltraLogApp {
     }
 
     /// After computed channel `computed_idx` of file `file_idx` is removed, fix every scatter
-    /// plot that reads that file (its channel indices shift down one past the removed one).
-    pub(crate) fn remap_scatter_after_computed_removed(
+    /// plot and histogram that reads that file (its channel indices shift down one past the
+    /// removed one).
+    pub(crate) fn remap_selections_after_computed_removed(
         &mut self,
         file_idx: usize,
         computed_idx: usize,
@@ -2676,6 +2677,12 @@ impl UltraLogApp {
                     config.remap_after_channel_removed(removed);
                 }
             }
+            // The histogram always reads the tab's own file (log A)
+            if tab_file == file_idx {
+                tab.histogram_state
+                    .config
+                    .remap_after_channel_removed(removed);
+            }
         }
     }
 
@@ -2687,7 +2694,7 @@ impl UltraLogApp {
                 && index < channels.len()
             {
                 channels.remove(index);
-                self.remap_scatter_after_computed_removed(file_idx, index);
+                self.remap_selections_after_computed_removed(file_idx, index);
                 // Later computed channels shift down one index, so cached
                 // downsampled points, min/max and scatter grids no longer line up.
                 self.downsample_cache.clear();
@@ -3506,7 +3513,7 @@ mod tests {
     }
 
     #[test]
-    fn removing_a_computed_channel_clears_scatter_grids_and_remaps_selections() {
+    fn removing_a_computed_channel_clears_scatter_grids_and_remaps_scatter_and_histogram() {
         use crate::analysis::scatter::ZStat;
         use crate::computed::{ComputedChannel, ComputedChannelTemplate};
         use crate::state::{ScatterCacheKey, ScatterZ};
@@ -3544,8 +3551,22 @@ mod tests {
         };
         let grid = app.build_scatter_grid(0, 0, 2, Some(1), 8);
         app.scatter_histogram_cache.insert(key, grid);
+        let histogram = &mut app.tabs[0].histogram_state.config;
+        histogram.x_channel = Some(1);
+        histogram.y_channel = Some(2);
 
         app.remove_computed_channel(0);
+
+        let histogram = &app.tabs[0].histogram_state.config;
+        assert_eq!(
+            histogram.x_channel, None,
+            "the removed histogram axis is cleared"
+        );
+        assert_eq!(
+            histogram.y_channel,
+            Some(1),
+            "\"second\" moved down to index 1"
+        );
 
         assert!(app.scatter_histogram_cache.is_empty());
         let left = &app.tabs[0].scatter_plot_state.left;
