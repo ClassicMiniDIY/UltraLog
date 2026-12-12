@@ -175,7 +175,7 @@ impl Parseable for Woolich {
         let file_contents = file_contents.trim_start_matches('\u{FEFF}');
         // Estimate row count from byte length (rows are ~50 bytes) to size the
         // output buffers without a second full pass over the file.
-        let estimated_rows = (file_contents.len() / 50).max(16);
+        let estimated_rows = crate::parsers::types::line_count(file_contents);
 
         let mut lines = file_contents.lines();
         let header = lines.next().ok_or("Empty file: no header found")?;
@@ -206,7 +206,8 @@ impl Parseable for Woolich {
         }
 
         let mut times: Vec<f64> = Vec::with_capacity(estimated_rows);
-        let mut data: Vec<Vec<Value>> = Vec::with_capacity(estimated_rows);
+        let mut store =
+            crate::parsers::types::ColumnStore::with_capacity(channels.len(), estimated_rows);
         let mut first_time: Option<f64> = None;
         // `Log Time` is a wall-clock time-of-day, so a session that crosses
         // midnight wraps from ~86400 back to 0. Track the previous in-day value
@@ -251,24 +252,24 @@ impl Parseable for Woolich {
                 let value = fields.get(col).map(|f| parse_field(f)).unwrap_or(0.0);
                 row.push(Value::Float(value));
             }
-            data.push(row);
+            store.push_value_row(&row);
         }
 
         tracing::info!(
             "Parsed Woolich log: {} channels, {} data points",
             channels.len(),
-            data.len()
+            store.len()
         );
 
-        let n_channels = channels.len();
+        store.finish();
         Ok(Log {
             meta: Meta::Woolich(WoolichMeta {
                 channel_count: channels.len(),
-                data_points: data.len(),
+                data_points: store.len(),
             }),
             channels,
             times,
-            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
+            columns: store,
         })
     }
 }

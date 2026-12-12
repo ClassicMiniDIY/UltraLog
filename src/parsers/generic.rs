@@ -581,7 +581,8 @@ impl Parseable for Generic {
         // Values carry the last value through blanks. A row with no time value
         // is skipped.
         let mut times = Vec::with_capacity(rows.len());
-        let mut data = Vec::with_capacity(rows.len());
+        let mut store =
+            crate::parsers::types::ColumnStore::with_capacity(channels.len(), rows.len());
         let mut offset = 0.0;
         let mut prev_raw: Option<f64> = None;
         let mut last_t = f64::NEG_INFINITY;
@@ -616,7 +617,7 @@ impl Parseable for Generic {
                     Value::Float(last[j])
                 })
                 .collect();
-            data.push(row);
+            store.push_value_row(&row);
         }
         if times.len() < MIN_DATA_ROWS {
             return Err("The time column has fewer than two numeric values.".into());
@@ -640,12 +641,12 @@ impl Parseable for Generic {
             dropped_columns: dropped,
         };
 
-        let n_channels = channels.len();
+        store.finish();
         Ok(Log {
             meta: Meta::Generic(meta),
             channels,
             times,
-            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
+            columns: store,
         })
     }
 }

@@ -191,7 +191,8 @@ impl Parseable for Tactrix {
 
         let estimated = file_contents.len() / (width * 6).max(1);
         let mut times: Vec<f64> = Vec::with_capacity(estimated);
-        let mut data: Vec<Vec<Value>> = Vec::with_capacity(estimated);
+        let mut store =
+            crate::parsers::types::ColumnStore::with_capacity(channels.len(), estimated);
         // Blank or unreadable cells carry the last value forward (0.0 before the
         // first), so a column never shifts; same rule as the Haltech and MSL parsers.
         let mut last: Vec<f64> = vec![0.0; width - 2];
@@ -256,33 +257,37 @@ impl Parseable for Tactrix {
                 })
                 .collect();
             times.push(t);
-            data.push(row);
+            store.push_value_row(&row);
         }
 
-        if data.is_empty() {
+        if store.is_empty() {
             return Err("Tactrix log has a header but no data rows".into());
         }
 
         for (i, c) in channels.iter_mut().enumerate() {
             if !c.unit.is_empty()
-                && !plausible(&c.unit, &c.name, data.iter().map(|r| r[i].as_f64()))
+                && !plausible(
+                    &c.unit,
+                    &c.name,
+                    store.column(i).unwrap_or_default().iter().copied(),
+                )
             {
                 c.unit.clear();
             }
         }
         let channels: Vec<Channel> = channels.into_iter().map(Channel::Tactrix).collect();
 
-        let n_channels = channels.len();
+        store.finish();
         Ok(Log {
             meta: Meta::Tactrix(TactrixMeta {
                 start_time_s: start.unwrap_or(0.0),
                 channel_count: channels.len(),
-                data_points: data.len(),
+                data_points: store.len(),
                 skipped_rows,
             }),
             channels,
             times,
-            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
+            columns: store,
         })
     }
 }

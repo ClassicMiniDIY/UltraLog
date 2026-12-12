@@ -289,7 +289,6 @@ impl Parseable for RomRaider {
 
         let mut channels: Vec<Channel> = Vec::with_capacity(50);
         let mut times: Vec<f64> = Vec::with_capacity(estimated_data_rows);
-        let mut data: Vec<Vec<Value>> = Vec::with_capacity(estimated_data_rows);
 
         let mut lines = file_contents.lines();
 
@@ -324,6 +323,9 @@ impl Parseable for RomRaider {
             let channel = RomRaiderChannel::from_header(name);
             channels.push(Channel::RomRaider(channel));
         }
+
+        let mut store =
+            crate::parsers::types::ColumnStore::with_capacity(channels.len(), estimated_data_rows);
 
         // Track first timestamp for relative time calculation
         let mut first_time: Option<f64> = None;
@@ -370,7 +372,7 @@ impl Parseable for RomRaider {
                     row_values.push(Value::Float(0.0));
                 }
 
-                data.push(row_values);
+                store.push_value_row(&row_values);
             }
         }
 
@@ -378,19 +380,19 @@ impl Parseable for RomRaider {
             "Parsed RomRaider log ({:?} delimiter): {} channels, {} data points",
             delimiter,
             channels.len(),
-            data.len()
+            store.len()
         );
 
-        let n_channels = channels.len();
+        store.finish();
         Ok(Log {
             meta: Meta::RomRaider(RomRaiderMeta {
                 channel_count: channels.len(),
-                data_points: data.len(),
+                data_points: store.len(),
                 time_unit_assumed,
             }),
             channels,
             times,
-            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
+            columns: store,
         })
     }
 }

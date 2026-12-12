@@ -118,7 +118,6 @@ impl Parseable for DynamicEfi {
 
         let mut channels: Vec<Channel> = Vec::with_capacity(50);
         let mut times: Vec<f64> = Vec::with_capacity(estimated_data_rows);
-        let mut data: Vec<Vec<Value>> = Vec::with_capacity(estimated_data_rows);
 
         let mut lines = file_contents.lines();
 
@@ -183,6 +182,9 @@ impl Parseable for DynamicEfi {
             }
         }
 
+        let mut store =
+            crate::parsers::types::ColumnStore::with_capacity(channels.len(), raw_rows.len());
+
         // Distribute sub-second timestamps evenly within each second group.
         // The RUNTIME column only has 1-second resolution but data is sampled
         // much faster, so we interpolate to preserve ordering.
@@ -219,7 +221,7 @@ impl Parseable for DynamicEfi {
                         0.0
                     };
                     times.push((raw_time + fractional) - first_time + time_offset);
-                    data.push(row.values.clone());
+                    store.push_value_row(&row.values);
                 }
             }
         }
@@ -227,18 +229,18 @@ impl Parseable for DynamicEfi {
         tracing::info!(
             "Parsed DynamicEFI log: {} channels, {} data points",
             channels.len(),
-            data.len()
+            store.len()
         );
 
-        let n_channels = channels.len();
+        store.finish();
         Ok(Log {
             meta: Meta::DynamicEfi(DynamicEfiMeta {
                 channel_count: channels.len(),
-                data_points: data.len(),
+                data_points: store.len(),
             }),
             channels,
             times,
-            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
+            columns: store,
         })
     }
 }

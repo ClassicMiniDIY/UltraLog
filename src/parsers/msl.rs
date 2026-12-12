@@ -254,9 +254,10 @@ impl Parseable for Msl {
             channels.push(Channel::Msl(MslChannel::new(name, unit)));
         }
 
-        let estimated_rows = file_contents[data_offset..].len() / 128;
+        let estimated_rows = crate::parsers::types::line_count(&file_contents[data_offset..]);
         let mut times: Vec<f64> = Vec::with_capacity(estimated_rows);
-        let mut data: Vec<Vec<Value>> = Vec::with_capacity(estimated_rows);
+        let mut store =
+            crate::parsers::types::ColumnStore::with_capacity(channels.len(), estimated_rows);
 
         // Last successfully parsed value per channel, for substitution.
         let mut last_values: Vec<f64> = vec![0.0; channels.len()];
@@ -307,29 +308,29 @@ impl Parseable for Msl {
                 row.push(Value::Float(last_values[row.len()]));
             }
 
-            data.push(row);
+            store.push_value_row(&row);
         }
 
-        if data.is_empty() {
+        if store.is_empty() {
             return Err("No data rows found in MSL log".into());
         }
 
         tracing::info!(
             "Parsed MSL log: {} channels, {} data points",
             channels.len(),
-            data.len()
+            store.len()
         );
 
-        let n_channels = channels.len();
+        store.finish();
         Ok(Log {
             meta: Meta::Msl(MslMeta {
                 header_lines: preamble,
                 channel_count: channels.len(),
-                data_points: data.len(),
+                data_points: store.len(),
             }),
             channels,
             times,
-            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
+            columns: store,
         })
     }
 }

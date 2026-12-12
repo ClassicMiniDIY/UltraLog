@@ -127,7 +127,10 @@ impl Parseable for BlueDriver {
 
         // Parse data rows
         let mut times: Vec<f64> = Vec::new();
-        let mut data: Vec<Vec<Value>> = Vec::new();
+        let mut store = crate::parsers::types::ColumnStore::with_capacity(
+            channel_count,
+            crate::parsers::types::line_count(file_contents),
+        );
 
         for line in lines {
             let line = line.trim();
@@ -167,7 +170,7 @@ impl Parseable for BlueDriver {
                 times.push(time);
                 // Truncate to expected channel count
                 row_values.truncate(channel_count);
-                data.push(row_values);
+                store.push_value_row(&row_values);
             }
         }
 
@@ -186,11 +189,11 @@ impl Parseable for BlueDriver {
             data_points
         );
 
-        let n_channels = channels.len();
+        store.finish();
         Ok(Log {
             channels,
             times,
-            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
+            columns: store,
             meta,
         })
     }
