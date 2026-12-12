@@ -23,7 +23,7 @@ use crate::mcp::{DEFAULT_MCP_PORT, McpServerHandle, start_mcp_server};
 use crate::parsers::{
     Aim, BlueDriver, DynamicEfi, EcuMaster, EcuType, Emerald, Generic, Haltech, Link, Locomotive,
     MegaSquirt, Mhd, MotorsportElectronics, Msl, Parseable, RaceChrono, RomRaider, Speeduino,
-    Torque, Woolich,
+    Tactrix, Torque, Woolich,
 };
 use crate::settings::UserSettings;
 use crate::state::{
@@ -858,6 +858,18 @@ impl UltraLogApp {
                 Ok(l) => Ok((l, EcuType::DynamicEfi)),
                 Err(e) => Err(LoadResult::Error(format!(
                     "Failed to parse DynamicEFI file: {}",
+                    e
+                ))),
+            }
+        } else if Tactrix::detect(contents) {
+            // Tactrix OpenPort 2.0 standalone (SD card) log: `sample,time,...`
+            // (issue #132). Before this the generic fallback read it, with an
+            // assumed time unit and the sample counter as a channel.
+            let parser = Tactrix;
+            match parser.parse(contents) {
+                Ok(l) => Ok((l, EcuType::Tactrix)),
+                Err(e) => Err(LoadResult::Error(format!(
+                    "Failed to parse Tactrix log: {}",
                     e
                 ))),
             }

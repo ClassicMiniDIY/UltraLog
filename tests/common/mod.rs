@@ -130,6 +130,9 @@ pub mod example_files {
     // Torque Pro trackLog files
     pub const TORQUE_SYNTHETIC_TWO_SESSIONS: &str =
         "exampleLogs/torque/trackLog_synthetic_two_sessions.csv";
+
+    // Tactrix OpenPort 2.0 standalone SD log (issue #132, MX-5 NC; first 600 rows)
+    pub const TACTRIX_ISSUE_132: &str = "exampleLogs/tactrix/log0105_issue132_excerpt.csv";
     pub const TORQUE_HEADER_ONLY_ISSUE_97: &str =
         "exampleLogs/torque/trackLog_header_only_issue97.csv";
 

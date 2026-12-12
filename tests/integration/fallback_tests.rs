@@ -94,6 +94,7 @@ fn test_fixtures_keep_their_detected_format() {
             "exampleLogs/torque/trackLog_synthetic_two_sessions.csv",
             EcuType::TorquePro,
         ),
+        (TACTRIX_ISSUE_132, EcuType::Tactrix),
         (SPEEDUINO_MLG, EcuType::Speeduino),
         (LINK_STANDARD, EcuType::Link),
         (AIM_GENERIC, EcuType::Aim),
