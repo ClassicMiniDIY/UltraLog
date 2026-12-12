@@ -1204,13 +1204,22 @@ Histogram (`HistogramConfig::expression_filter`) and Fuel Correction
 - **Fuel Correction:** the mask reaches the generator as `GeneratorContext::keep`; a sample it
   drops is `RejectReason::Filtered`, checked first, after the hold-off state updates (so a
   filtered fuel cut still holds off the samples after it). It ends a visit like any reject.
-  Events already in the accumulator keep the filter they were run with.
+  Events already in the accumulator keep the filter they were run with; `RunReport::filter`
+  records it, a run whose filter differs from a log already in the table gets a "mixes formula
+  filters" warning, and the table export names every filter used. `analyze` refuses a mask that
+  is not one entry per record.
 - **Presets** (`filter::presets`) appear only when their channel resolves: throttle, fuel cut and
   coolant through `suggest_mapping`; the coolant threshold (70 °C) is written in the channel's own
   unit (Haltech Kelvin gives `> 343.15`). Haltech `O2 Control State` is a bitmask of the reasons
   closed loop is inhibited, so `== 0` is closed loop active: on the 224k-row multi-log the STFT
   is non-zero in 99 % of state-0 samples and exactly 0 at every other state. Presets are built
-  only while their menu is open (the suggestion scans channel medians).
+  once per load when their menu first opens and kept in egui temp memory keyed on `load_id`
+  (the popup body runs every frame it is open, and the suggestion copies and sorts columns).
+  `channel_ref` quotes a reserved name (a channel called `e` would read the constant) and
+  leaves out a name with a `"`, which no formula can reference.
+- **Histogram mask length:** the mask is per record; `bin_histogram` refuses it only when it is
+  shorter than X, so a short analysis-derived X/Y/Z still bins. The export names the filter on
+  the same condition the bins applied it (`histogram_filter_mask`).
 - `get_shifted_value` clamps at the log edges, so `TPS@-0.2s` reads the first sample for the
   first 0.2 s; harmless for a filter.
 

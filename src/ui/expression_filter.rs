@@ -4,20 +4,29 @@
 use eframe::egui;
 use rust_i18n::t;
 
-use crate::expression::filter::{ExpressionFilter, presets};
+use std::sync::Arc;
+
+use crate::expression::filter::{ExpressionFilter, FilterPreset, presets};
 use crate::expression::validate_formula;
 use crate::parsers::types::Log;
+use crate::state::LoadedFile;
 use crate::ui::fonts::{self, style};
 use crate::ui::formula_syntax;
 use crate::ui::theme;
 
-/// Draw the editor for `filter` against `log`. Returns `true` when the filter changed.
+/// Draw the editor for `filter` against `file`'s log. Returns `true` when the filter changed.
 ///
 /// The error shown here is a compile-time check (unknown channel, parse error); it is cheap
-/// enough for every frame. Presets are built only while their menu is open, because the
-/// suggestion scans channel medians.
-pub fn editor(ui: &mut egui::Ui, id_salt: &str, filter: &mut ExpressionFilter, log: &Log) -> bool {
+/// enough for every frame. Presets scan channel medians, so they are built once per log when the
+/// menu first opens and kept in egui temp memory (the popup body runs every frame it is open).
+pub fn editor(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    filter: &mut ExpressionFilter,
+    file: &LoadedFile,
+) -> bool {
     let t = theme::current(ui.ctx());
+    let log = &file.log;
     let mut changed = false;
     ui.horizontal(|ui| {
         changed |= ui
@@ -27,17 +36,17 @@ pub fn editor(ui: &mut egui::Ui, id_salt: &str, filter: &mut ExpressionFilter, l
         egui::ComboBox::from_id_salt((id_salt, "filter_presets"))
             .selected_text(t!("filter.presets"))
             .show_ui(ui, |ui| {
-                let list = presets(log);
+                let list = cached_presets(ui.ctx(), id_salt, file);
                 if list.is_empty() {
                     ui.label(t!("filter.no_presets"));
                 }
-                for p in list {
+                for p in list.iter() {
                     if ui
                         .selectable_label(false, t!(format!("filter.{}", p.key)))
                         .on_hover_text(&p.formula)
                         .clicked()
                     {
-                        filter.formula = p.formula;
+                        filter.formula = p.formula.clone();
                         filter.enabled = true;
                         changed = true;
                     }
@@ -66,6 +75,20 @@ pub fn editor(ui: &mut egui::Ui, id_salt: &str, filter: &mut ExpressionFilter, l
         ui.label(egui::RichText::new(e).color(t.danger).small());
     }
     changed
+}
+
+/// The presets for `file`, computed once per load (keyed on `load_id`, the per-load nonce) and
+/// editor.
+fn cached_presets(ctx: &egui::Context, id_salt: &str, file: &LoadedFile) -> Arc<Vec<FilterPreset>> {
+    let id = egui::Id::unique((id_salt, "filter_presets_cache"));
+    if let Some((k, list)) = ctx.data(|d| d.get_temp::<(u64, Arc<Vec<FilterPreset>>)>(id))
+        && k == file.load_id
+    {
+        return list;
+    }
+    let list = Arc::new(presets(&file.log));
+    ctx.data_mut(|d| d.insert_temp(id, (file.load_id, Arc::clone(&list))));
+    list
 }
 
 /// The compile-time check the editor shows.

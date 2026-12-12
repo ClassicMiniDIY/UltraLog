@@ -654,6 +654,14 @@ impl TableAnalyzer for FuelCorrectionGenerator {
             AnalysisError::ComputationError("log has no usable time axis".to_string())
         })?;
         let mut warnings = Vec::new();
+        if let Some(k) = ctx.keep
+            && k.len() != n
+        {
+            return Err(AnalysisError::ComputationError(format!(
+                "the filter mask has {} entries for {n} records",
+                k.len()
+            )));
+        }
 
         let rpm = mask_invalid(
             &required_column(log, mapping, ChannelRole::Rpm)?,
@@ -1878,6 +1886,16 @@ mod tests {
         assert!(
             accepted > 0 && accepted < all.accepted_count(),
             "{accepted}"
+        );
+        // A mask that is not one entry per record is an error, not a panic.
+        let short = vec![true; n - 1];
+        let ctx = GeneratorContext {
+            keep: Some(&short),
+            ..Default::default()
+        };
+        assert!(
+            g.analyze(&d.log.log, "synthetic", &m, &axes(), &ctx)
+                .is_err()
         );
     }
 

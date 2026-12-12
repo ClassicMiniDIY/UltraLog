@@ -71,17 +71,22 @@ pub struct FilterPreset {
     pub formula: String,
 }
 
-/// A channel reference for a formula: bare when it is a plain identifier, else quoted.
-pub fn channel_ref(name: &str) -> String {
+/// A channel reference for a formula: bare when it is a plain identifier that is not a function
+/// or constant name (a channel called `e` or `max` must be quoted), else quoted. `None` for a
+/// name with a `"`, which no formula can reference.
+pub fn channel_ref(name: &str) -> Option<String> {
+    if name.contains('"') {
+        return None;
+    }
     let mut chars = name.chars();
     let plain = chars
         .next()
         .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_');
-    if plain {
-        name.to_string()
+    if plain && !super::is_reserved_name(name) {
+        Some(name.to_string())
     } else {
-        format!("\"{name}\"")
+        Some(format!("\"{name}\""))
     }
 }
 
@@ -107,20 +112,21 @@ pub fn presets(log: &Log) -> Vec<FilterPreset> {
     ];
     let mapping = suggest_mapping(log, &specs, None).mapping;
     let mut out = Vec::new();
-    if let Some(tps) = mapping.get(ChannelRole::Tps) {
-        let r = channel_ref(tps);
+    if let Some(r) = mapping.get(ChannelRole::Tps).and_then(channel_ref) {
         out.push(FilterPreset {
             key: "preset_steady_throttle",
             formula: format!("abs({r} - {r}@-0.2s) < 2"),
         });
     }
-    if let Some(cut) = mapping.get(ChannelRole::FuelCut) {
+    if let Some(r) = mapping.get(ChannelRole::FuelCut).and_then(channel_ref) {
         out.push(FilterPreset {
             key: "preset_no_fuel_cut",
-            formula: format!("{} == 0", channel_ref(cut)),
+            formula: format!("{r} == 0"),
         });
     }
-    if let Some(clt) = mapping.get(ChannelRole::CoolantTemp) {
+    if let Some(clt) = mapping.get(ChannelRole::CoolantTemp)
+        && let Some(r) = channel_ref(clt)
+    {
         let unit = log
             .channels
             .iter()
@@ -130,16 +136,16 @@ pub fn presets(log: &Log) -> Vec<FilterPreset> {
         let t = coolant_threshold(&unit, 70.0);
         out.push(FilterPreset {
             key: "preset_engine_warm",
-            formula: format!("{} > {}", channel_ref(clt), format_number(t)),
+            formula: format!("{r} > {}", format_number(t)),
         });
     }
-    if let Some(state) = log
+    if let Some(r) = log
         .channels
         .iter()
         .map(|c| c.name())
         .find(|n| n.eq_ignore_ascii_case("O2 Control State"))
+        .and_then(|n| channel_ref(&n))
     {
-        let r = channel_ref(&state);
         out.push(FilterPreset {
             key: "preset_closed_loop",
             formula: format!("{r} == 0"),
@@ -196,9 +202,16 @@ mod tests {
 
     #[test]
     fn channel_refs_quote_names_with_spaces() {
-        assert_eq!(channel_ref("RPM"), "RPM");
-        assert_eq!(channel_ref("Throttle Position"), "\"Throttle Position\"");
-        assert_eq!(channel_ref("2Step"), "\"2Step\"");
+        assert_eq!(channel_ref("RPM").unwrap(), "RPM");
+        assert_eq!(
+            channel_ref("Throttle Position").unwrap(),
+            "\"Throttle Position\""
+        );
+        assert_eq!(channel_ref("2Step").unwrap(), "\"2Step\"");
+        // Reserved names read the constant or function unless quoted.
+        assert_eq!(channel_ref("e").unwrap(), "\"e\"");
+        assert_eq!(channel_ref("MAX").unwrap(), "\"MAX\"");
+        assert_eq!(channel_ref("say \"hi\""), None);
     }
 
     #[test]

@@ -554,7 +554,7 @@ impl UltraLogApp {
                 ui,
                 "fuel_correction",
                 &mut self.table_generator.fuel_filter,
-                &self.files[file_index].log,
+                &self.files[file_index],
             );
             ui.add_space(6.0);
             ui.label(egui::RichText::new(t!("fuel.table")).strong());
@@ -902,9 +902,27 @@ impl UltraLogApp {
             .accumulators
             .get(&kind)
             .is_some_and(|a| a.axes == state.axes && !a.logs.is_empty());
+        let filter_text = keep
+            .is_some()
+            .then(|| self.table_generator.fuel_filter.formula.trim().to_string());
         let result = generator.analyze(&file.log, &file.name, &state.mapping, &state.axes, &ctx);
         match result {
-            Ok((mut events, report)) => {
+            Ok((mut events, mut report)) => {
+                report.filter = filter_text;
+                // One table, one filter: say so when this run's filter differs from a log
+                // already in the table (the earlier events keep the filter they were run with).
+                if axes_match
+                    && let Some(acc) = self.table_generator.accumulators.get(&kind)
+                    && acc.logs.iter().any(|l| l.report.filter != report.filter)
+                {
+                    report.warnings.push(
+                        t!(
+                            "filter.mixed",
+                            filter = report.filter.as_deref().unwrap_or("none")
+                        )
+                        .to_string(),
+                    );
+                }
                 for e in &mut events {
                     e.log_id = file.load_id;
                 }

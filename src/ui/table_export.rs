@@ -170,7 +170,25 @@ pub fn table_sheet(
     };
     Ok(Sheet {
         title: title.to_string(),
-        meta: vec![logs.join(", "), coverage],
+        meta: {
+            let mut meta = vec![logs.join(", "), coverage];
+            // Name each filter used (Fuel Correction), so an export of a filtered table says so.
+            let mut filters: Vec<String> = acc
+                .logs
+                .iter()
+                .map(|l| {
+                    l.report
+                        .filter
+                        .clone()
+                        .unwrap_or_else(|| "none".to_string())
+                })
+                .collect();
+            filters.dedup();
+            if acc.logs.iter().any(|l| l.report.filter.is_some()) {
+                meta.push(format!("filter: {}", filters.join(" | ")));
+            }
+            meta
+        },
         body: Body::Grids(vec![GridModel {
             caption: None,
             x_title: grid.x_axis.header(),

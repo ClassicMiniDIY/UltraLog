@@ -633,12 +633,13 @@ impl UltraLogApp {
             format!("{cols} \u{00D7} {rows}"),
             format!("{} samples", group_thousands(samples)),
         ];
-        // The expression filter changes which samples are counted, so the sheet names it (only
-        // when it is valid, since an invalid one filters nothing).
-        let expr = &config.expression_filter;
-        if expr.is_active() && crate::ui::expression_filter::check(&expr.formula, &file.log).is_ok()
-        {
-            meta.push(format!("filter: {}", expr.formula.trim()));
+        // The expression filter changes which samples are counted, so the sheet names it, on
+        // the same condition the bins applied it (an invalid one filters nothing).
+        if self.histogram_filter_mask(tab_idx).is_some() {
+            meta.push(format!(
+                "filter: {}",
+                config.expression_filter.formula.trim()
+            ));
         }
         Ok(Sheet {
             title: file.name.clone(),

@@ -177,6 +177,9 @@ pub struct RunReport {
     /// Running samples rejected, by the first gate they failed.
     #[serde(default)]
     pub sample_rejects: BTreeMap<RejectReason, usize>,
+    /// The expression filter this run used, if any. Logs in one accumulator can differ.
+    #[serde(default)]
+    pub filter: Option<String>,
 }
 
 impl RunReport {

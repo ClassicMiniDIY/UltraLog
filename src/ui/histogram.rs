@@ -294,8 +294,9 @@ impl HistogramBins {
 }
 
 /// Bin every sample of `x` / `y` (and `z`) that passes `filters` (and `keep`, the expression
-/// filter's mask) onto the given axes. `None` when `x` is empty or `y`, `z` or `keep` differs
-/// from `x` in length.
+/// filter's mask, one entry per record) onto the given axes. `None` when `x` is empty, `y` or
+/// `z` differs from `x` in length, or `keep` is shorter than `x`. A short analysis-derived
+/// column is shorter than the record-indexed mask, which is fine: index `i` is record `i`.
 pub(crate) fn bin_histogram(
     x: &[f64],
     y: &[f64],
@@ -308,7 +309,7 @@ pub(crate) fn bin_histogram(
     if x.is_empty()
         || x.len() != y.len()
         || z.is_some_and(|z| z.len() != x.len())
-        || keep.is_some_and(|k| k.len() != x.len())
+        || keep.is_some_and(|k| k.len() < x.len())
     {
         return None;
     }
@@ -398,17 +399,7 @@ impl UltraLogApp {
             .map(|f| (f, self.get_channel_data_ref(file_idx, f.channel_idx)))
             .collect();
         // An invalid formula filters nothing; the editor shows its error.
-        let keep = config
-            .expression_filter
-            .is_active()
-            .then(|| {
-                crate::expression::filter::evaluate_filter(
-                    &config.expression_filter.formula,
-                    &self.files[file_idx].log,
-                )
-                .ok()
-            })
-            .flatten();
+        let keep = self.histogram_filter_mask(tab_idx);
         bin_histogram(
             x,
             y,
@@ -419,6 +410,24 @@ impl UltraLogApp {
             y_axis,
         )
         .ok_or_else(|| "No data available".to_string())
+    }
+
+    /// The tab's expression-filter mask, or `None` when the filter is off or does not evaluate
+    /// (then it filters nothing). The export names the filter only when this is `Some`.
+    pub(crate) fn histogram_filter_mask(&self, tab_idx: usize) -> Option<Vec<bool>> {
+        let config = &self.tabs[tab_idx].histogram_state.config;
+        let file = self.files.get(self.tabs[tab_idx].file_index)?;
+        config
+            .expression_filter
+            .is_active()
+            .then(|| {
+                crate::expression::filter::evaluate_filter(
+                    &config.expression_filter.formula,
+                    &file.log,
+                )
+                .ok()
+            })
+            .flatten()
     }
 
     /// Main entry point: render the histogram view
@@ -974,7 +983,7 @@ impl UltraLogApp {
                 ui,
                 "histogram",
                 &mut expression,
-                &self.files[file_idx].log,
+                &self.files[file_idx],
             ) {
                 new_expression_filter = Some(expression);
             }
@@ -2891,6 +2900,37 @@ mod tests {
         app.tabs[0].histogram_state.config.expression_filter =
             crate::expression::filter::ExpressionFilter::new("Boost > 1");
         assert_eq!(app.histogram_bins(0).unwrap().samples, 4);
+    }
+
+    #[test]
+    fn a_short_column_still_bins_under_a_record_mask() {
+        // An analysis-derived channel can be shorter than the log; the mask is per record.
+        let x = [0.0, 1.0, 2.0];
+        let keep = [true, false, true, true];
+        let b = bin_histogram(
+            &x,
+            &x,
+            None,
+            &[],
+            Some(&keep),
+            HistAxis::uniform(None, &x, 2),
+            HistAxis::uniform(None, &x, 2),
+        )
+        .expect("a mask longer than x is fine");
+        assert_eq!(b.samples, 2);
+        assert!(
+            bin_histogram(
+                &x,
+                &x,
+                None,
+                &[],
+                Some(&keep[..2]),
+                HistAxis::uniform(None, &x, 2),
+                HistAxis::uniform(None, &x, 2),
+            )
+            .is_none(),
+            "a mask shorter than x is refused"
+        );
     }
 
     #[test]

@@ -618,3 +618,4 @@ filter:
   preset_closed_loop: "Closed loop active"
   preset_open_loop: "Open loop"
   blocked: "Formula filter: %{error}. Fix or turn off the filter to run."
+  mixed: "This table now mixes formula filters: this log used %{filter}, an earlier log in the table used another. Clear the table to start again with one filter."
