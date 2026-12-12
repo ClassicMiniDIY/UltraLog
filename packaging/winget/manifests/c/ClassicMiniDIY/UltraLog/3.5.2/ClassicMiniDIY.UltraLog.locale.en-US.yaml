@@ -1,7 +1,7 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.12.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 
 PackageIdentifier: ClassicMiniDIY.UltraLog
-PackageVersion: 3.5.1
+PackageVersion: 3.5.2
 PackageLocale: en-US
 Publisher: Classic Mini DIY
 PublisherUrl: https://ultralog.co
@@ -28,9 +28,9 @@ Tags:
 - megasquirt
 - rusefi
 - speeduino
-ReleaseNotesUrl: https://github.com/ClassicMiniDIY/UltraLog/releases/tag/v3.5.1
+ReleaseNotesUrl: https://github.com/ClassicMiniDIY/UltraLog/releases/tag/v3.5.2
 Documentations:
 - DocumentLabel: Documentation
   DocumentUrl: https://ultralog.co/docs
 ManifestType: defaultLocale
-ManifestVersion: 1.12.0
+ManifestVersion: 1.28.0
