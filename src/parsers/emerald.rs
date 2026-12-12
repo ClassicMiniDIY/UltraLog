@@ -87,6 +87,9 @@ const SLOTS: u8 = 8;
 /// Plausible OLE record timestamps: days since 1899-12-30, ~1995 to ~2050
 const OLE_DATE_RANGE: std::ops::RangeInclusive<f64> = 35000.0..=55000.0;
 
+/// Longest plausible log, in days after its first record (the `detect` tolerance)
+const MAX_LOG_SPAN_DAYS: f64 = 1.0;
+
 /// Get channel definition for a known channel ID
 fn get_channel_definition(id: u8) -> ChannelDefinition {
     match id {
@@ -474,7 +477,9 @@ impl Emerald {
 
             // Second timestamp should be close to first (within 1 day). A zero
             // is EM Soft filler (see parse_binary_with_channels), not a mismatch.
-            if timestamp2 != 0.0 && (timestamp2 - timestamp).abs() > 1.0 {
+            if timestamp2 != 0.0
+                && (!timestamp2.is_finite() || (timestamp2 - timestamp).abs() > MAX_LOG_SPAN_DAYS)
+            {
                 return false;
             }
         }
@@ -669,8 +674,14 @@ impl Emerald {
             // EM Soft writes filler records with a zero timestamp (5 % of the
             // issue #93 log) that repeat the previous values. Skip them, and
             // any backwards timestamp, so times stay monotonic: a zero would
-            // otherwise land ~4e9 s before the log start.
-            if !OLE_DATE_RANGE.contains(&ole_timestamp) || ole_timestamp < last_timestamp {
+            // otherwise land ~4e9 s before the log start. A record more than
+            // MAX_LOG_SPAN_DAYS after the first is corrupt too; keeping it
+            // would raise last_timestamp and drop every real record after it.
+            let too_late = first_timestamp.is_some_and(|f| ole_timestamp > f + MAX_LOG_SPAN_DAYS);
+            if !OLE_DATE_RANGE.contains(&ole_timestamp)
+                || ole_timestamp < last_timestamp
+                || too_late
+            {
                 skipped += 1;
                 continue;
             }
@@ -929,9 +940,14 @@ mod tests {
         // BoostPWM, Load site.
         let path = Path::new("exampleLogs/emerald/EM Log MG ZS Turbo boost run.lg1");
         let log = Emerald::parse_file(path).expect("Should parse successfully");
-        // 105 of the 2000 records are zero-timestamp filler
+        // 105 of the 2000 records are zero-timestamp filler. Before they were
+        // skipped, each one put a time ~4e9 s before the log start.
         assert_eq!(log.data.len(), 1895);
+        assert_eq!(log.times.len(), 1895);
+        assert_eq!(log.times[0], 0.0);
         assert!(log.times.windows(2).all(|w| w[0] <= w[1]));
+        let span = log.times[log.times.len() - 1];
+        assert!((666.0..667.0).contains(&span), "span {span}");
 
         let record = first_record(&log);
         let names: Vec<&str> = record.iter().map(|(n, _, _)| n.as_str()).collect();
@@ -1060,32 +1076,62 @@ mod tests {
         );
     }
 
+    /// One LG1 record at `days` (OLE date) with `rpm` in slot 1
+    fn record_at(days: f64, rpm: u16) -> Vec<u8> {
+        let mut r = record([rpm, 0, 0, 0, 0, 0, 0, 0]);
+        r[0..8].copy_from_slice(&days.to_le_bytes());
+        r
+    }
+
     #[test]
     fn test_zero_and_backwards_timestamps_are_skipped() {
         let config = Lg2Config {
             channels: vec![(1, 20)],
             pressure_unit: PressureUnit::Mbar,
         };
-        let at = |days: f64, rpm: u16| {
-            let mut r = record([rpm, 0, 0, 0, 0, 0, 0, 0]);
-            r[0..8].copy_from_slice(&days.to_le_bytes());
-            r
-        };
         let second = 1.0 / 86_400.0;
         let data = [
-            at(46022.5, 1000),
-            at(0.0, 1000),
-            at(46022.5 + second, 2000),
-            at(46022.5 + second / 2.0, 3000),
-            at(46022.5 + 2.0 * second, 4000),
+            record_at(46022.5, 1000),
+            // EM Soft filler: zero timestamp, previous values
+            record_at(0.0, 1000),
+            record_at(46022.5 + second, 2000),
+            // Same timer tick as the previous record: a real sample, kept
+            record_at(46022.5 + second, 2500),
+            // Backwards
+            record_at(46022.5 + second / 2.0, 3000),
+            // Outside OLE_DATE_RANGE
+            record_at(100_000.0, 3500),
+            // In range but 8 days ahead: corrupt, and must not hide what follows
+            record_at(46030.5, 3700),
+            record_at(46022.5 + 2.0 * second, 4000),
         ]
         .concat();
         let log = parse_config(&config, &data);
         let rpm: Vec<f64> = log.data.iter().map(|r| r[0].as_f64()).collect();
-        assert_eq!(rpm, [1000.0, 2000.0, 4000.0]);
-        assert!((log.times[2] - 2.0).abs() < 1e-6);
-        if let Meta::Emerald(meta) = &log.meta {
-            assert_eq!(meta.record_count, 3);
+        assert_eq!(rpm, [1000.0, 2000.0, 2500.0, 4000.0]);
+        assert_eq!(log.times.len(), 4);
+        assert_eq!(log.times[0], 0.0);
+        assert_eq!(log.times[1], log.times[2]);
+        assert!((log.times[3] - 2.0).abs() < 1e-6);
+        let Meta::Emerald(meta) = &log.meta else {
+            panic!("not Emerald meta");
+        };
+        assert_eq!(meta.record_count, 4);
+        assert!((meta.duration_seconds - 2.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_detect_accepts_zero_second_timestamp() {
+        let data = [record_at(46022.5, 1000), record_at(0.0, 1000)].concat();
+        assert!(Emerald::detect(&data));
+        // A filler first record is not accepted: the first timestamp is the
+        // format fingerprint
+        let data = [record_at(0.0, 1000), record_at(46022.5, 1000)].concat();
+        assert!(!Emerald::detect(&data));
+        // A second timestamp a day away is still a mismatch, and so is NaN
+        for second in [46024.5, f64::NAN] {
+            let data = [record_at(46022.5, 1000), record_at(second, 1000)].concat();
+            assert!(!Emerald::detect(&data));
         }
     }
 

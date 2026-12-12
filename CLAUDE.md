@@ -830,9 +830,18 @@ preferences convert them.
 - **EM Soft shows MAP as gauge bar, UltraLog shows absolute kPa** - with `[ValU]` pressure code
   `1`, raw 215 is 215 kPa absolute and EM Soft displays 1.15 Bar. Both are correct.
 - **Zero-timestamp records are filler and are skipped** - EM Soft writes records with an OLE
-  timestamp of 0 that repeat the previous values (105 of 2000 in the issue #93 log).
-  `parse_binary_with_channels` drops records outside `OLE_DATE_RANGE` or earlier than the last
-  kept record, so `times` stays monotonic, and `detect` accepts a zero second record.
+  timestamp of 0 that repeat the previous values (105 of 2000 in the issue #93 log). Up to
+  3.5.0 each one put a time about 4e9 s before the log start, so `times` was not monotonic.
+  `parse_binary_with_channels` drops records outside `OLE_DATE_RANGE`, earlier than the last
+  kept record, or more than `MAX_LOG_SPAN_DAYS` after the first (one corrupt in-range date
+  would otherwise drop the rest of the log), and `detect` accepts a zero second record (the
+  first must be a real date). In that log the filler comes in 21 runs of 5, each followed by
+  one real record and then a real time gap of 1-160 s: it most likely marks a pause in
+  triggered logging. Those gaps are in the data, not a parser bug.
+- **Equal timestamps are real samples and are kept** - the OLE clock ticks in about 15.6 ms
+  steps while records come every 15-31 ms, so about 2-5 % of records in every fixture share the
+  previous record's timestamp exactly, mostly with different values. `times` is therefore
+  non-decreasing, not strictly increasing. Do not drop ties to make it strict: that loses data.
 
 **Haltech parser load-bearing behaviors** (`src/parsers/haltech.rs`, added for wall-clock-timestamped exports):
 
