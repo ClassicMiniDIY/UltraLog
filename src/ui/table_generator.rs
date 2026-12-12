@@ -307,6 +307,9 @@ impl UltraLogApp {
             Some(&self.custom_normalizations),
         );
         let mut mapping = suggestion.mapping;
+        if kind == GeneratorKind::FuelCorrection {
+            fc::prefer_channels(&file.log, &mut mapping);
+        }
         if keep_overrides && let Some(prev) = self.table_generator.mappings.get(&kind) {
             // Keep explicit choices that still exist in this log.
             let names: Vec<String> = file.log.channels.iter().map(|c| c.name()).collect();
@@ -329,7 +332,7 @@ impl UltraLogApp {
         };
         self.table_generator.mappings.insert(kind, state);
         if kind == GeneratorKind::FuelCorrection && self.table_generator.fuel.grid.is_some() {
-            self.apply_fuel_axes();
+            self.resuggest_fuel_load_map(file_index);
         }
     }
 
@@ -359,25 +362,14 @@ impl UltraLogApp {
         }
     }
 
-    /// Paste a fuel table from the clipboard (strict parse), guess its layout and the load
-    /// axis unit, and put the tool on its breakpoints.
-    fn paste_fuel_table(&mut self, file_index: usize) {
-        let Some(text) = arboard::Clipboard::new()
-            .ok()
-            .and_then(|mut c| c.get_text().ok())
-        else {
-            self.show_toast_error(&t!("fuel.clipboard_empty"));
-            return;
-        };
-        let grid = match parse_table(&text) {
-            Ok(g) => g,
-            Err(e) => {
-                self.show_toast_error(&format!("{}: {e}", t!("fuel.paste_failed")));
-                return;
-            }
-        };
-        let load_across_top = fc::guess_load_across_top(&grid);
-        let load_bps = if load_across_top {
+    /// Suggest the load-axis unit map again for the pasted table's load breakpoints against the
+    /// mapped load channel, then put the tool on the table's axes. Runs after a paste, a change
+    /// of layout, of MAP / TPS, or of the load channel (same rule as the histogram's paste); a
+    /// map the user picks by hand is kept until one of those changes.
+    fn resuggest_fuel_load_map(&mut self, file_index: usize) -> Option<AxisUnitMap> {
+        let fuel = &self.table_generator.fuel;
+        let grid = fuel.grid.as_ref()?;
+        let load_bps = if fuel.layout.load_across_top {
             grid.x_breakpoints()
         } else {
             grid.y_breakpoints()
@@ -396,13 +388,32 @@ impl UltraLogApp {
                 .flatten()
             })
             .and_then(|load| AxisUnitMap::suggest(load_bps, &load));
-        self.table_generator.fuel.layout = PastedLayout {
-            load_map: suggestion.unwrap_or_default(),
-            load_across_top,
+        self.table_generator.fuel.layout.load_map = suggestion.unwrap_or_default();
+        self.apply_fuel_axes();
+        suggestion
+    }
+
+    /// Paste a fuel table from the clipboard (strict parse), guess its layout and the load
+    /// axis unit, and put the tool on its breakpoints.
+    fn paste_fuel_table(&mut self, file_index: usize) {
+        let Some(text) = arboard::Clipboard::new()
+            .ok()
+            .and_then(|mut c| c.get_text().ok())
+        else {
+            self.show_toast_error(&t!("fuel.clipboard_empty"));
+            return;
         };
+        let grid = match parse_table(&text) {
+            Ok(g) => g,
+            Err(e) => {
+                self.show_toast_error(&format!("{}: {e}", t!("fuel.paste_failed")));
+                return;
+            }
+        };
+        self.table_generator.fuel.layout.load_across_top = fc::guess_load_across_top(&grid);
         let (cols, rows) = grid.size();
         self.table_generator.fuel.grid = Some(grid);
-        self.apply_fuel_axes();
+        let suggestion = self.resuggest_fuel_load_map(file_index);
         self.table_generator.selected_cell = None;
         match suggestion {
             Some(map) => self.show_toast_warning(&t!(
@@ -489,6 +500,11 @@ impl UltraLogApp {
                         }
                     });
                     if let Some(new) = changed {
+                        if matches!(spec.role, ChannelRole::Map | ChannelRole::Tps) {
+                            ui.ctx().data_mut(|d| {
+                                d.insert_temp(egui::Id::unique("fuel_resuggest"), true)
+                            });
+                        }
                         state.mapping.set(spec.role, new);
                         state.ambiguous.retain(|r| *r != spec.role);
                     }
@@ -518,6 +534,8 @@ impl UltraLogApp {
                 ui.selectable_value(&mut lk, LoadKind::Tps, LoadKind::Tps.label());
                 if lk != state.mapping.load_kind {
                     state.mapping.load_kind = lk;
+                    ui.ctx()
+                        .data_mut(|d| d.insert_temp(egui::Id::unique("fuel_resuggest"), true));
                     ui.ctx()
                         .data_mut(|d| d.insert_temp(egui::Id::unique("table_gen_reaxis"), true));
                 }
@@ -564,6 +582,10 @@ impl UltraLogApp {
                             }
                         });
                 });
+                if layout.load_across_top != fuel.layout.load_across_top {
+                    ui.ctx()
+                        .data_mut(|d| d.insert_temp(egui::Id::unique("fuel_resuggest"), true));
+                }
                 if layout != fuel.layout {
                     fuel.layout = layout;
                     ui.ctx()
@@ -794,6 +816,10 @@ impl UltraLogApp {
             .ctx()
             .data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("fuel_clear")))
             .unwrap_or(false);
+        let fuel_resuggest = ui
+            .ctx()
+            .data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("fuel_resuggest")))
+            .unwrap_or(false);
         if fuel_paste {
             self.paste_fuel_table(file_index);
         } else if fuel_clear {
@@ -808,6 +834,8 @@ impl UltraLogApp {
         }
         if redetect {
             self.suggest_table_mapping(kind, file_index, false);
+        } else if fuel_resuggest && fuel_pasted {
+            self.resuggest_fuel_load_map(file_index);
         } else if reaxis && fuel_pasted {
             self.apply_fuel_axes();
         } else if reaxis && let Some(state) = self.table_generator.mappings.get_mut(&kind) {

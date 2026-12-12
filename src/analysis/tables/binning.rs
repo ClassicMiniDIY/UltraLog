@@ -446,7 +446,9 @@ impl TableGrid {
     ) {
         for (r, row) in self.cells.iter_mut().enumerate() {
             for (c, cell) in row.iter_mut().enumerate() {
-                let Some(p) = primary.cell(r, c) else {
+                // No primary value (no target channel, so no correction): keep the measure's own
+                // tier, or measured lambda would show data under an Empty tier.
+                let Some(p) = primary.cell(r, c).filter(|p| !p.is_empty()) else {
                     continue;
                 };
                 let dwell_s = dwell.and_then(|d| d.cell(r, c)).map_or(f64::INFINITY, |d| {

@@ -1125,8 +1125,9 @@ framework above (`TableAnalyzer`, accumulator, inspector, export).
   ±50), multiplier (0.6-1.5, median 0.8-1.2). Anything else is not folded and the report says
   why. A mapped channel whose name contains `total` (rusEFI `Fuel: Total correction`) is never
   folded: it multiplies in CLT/IAT corrections that stay applied after the table changes. An
-  unmapped or `NaN` trim is 0, never clamped (`f64::max(NaN, x)` is `x`; that once turned "no
-  trim" into −90 %).
+  unmapped or `NaN` trim is 0 (`f64::max(NaN, x)` is `x`; a clamp on the raw value once turned
+  "no trim" into −90 %). The clamp is on each multiplier *after* the sign (`1 + s·d ≥ 0.1`), so
+  a large trim read with the other sign can never zero or flip the correction.
 - **Trim sign: the controller's direction first.** Pearson r between the raw trim and
   `λm/λt − 1` over kept samples with a non-zero trim (at least 200); |r| ≥ 0.1 decides
   (`r > 0` = positive adds fuel). Only then the sign with the lower relative within-cell spread,
@@ -1136,12 +1137,16 @@ framework above (`TableAnalyzer`, accumulator, inspector, export).
   user can override both scale and sign in the parameters.
 - **Gates per sample, each with a hold-off** (`RunReport::sample_rejects` counts them by
   reason, shown as "22 % of running samples used; rejected: 61 % unsteady, ..."): engine running
-  < 20 s, coolant < 70 °C, clutch, fuel cut (+1 s), limiter/launch cut (+0.5 s), ECU AE (+0.3 s;
+  < 20 s, coolant < 70 °C (converted from the channel unit first: Haltech stores Kelvin, so a
+  raw compare never fired on a cold engine), clutch, fuel cut (+1 s), limiter/launch cut (+0.5 s), ECU AE (+0.3 s;
   off when the mapped channel is a `derivative`; a channel idling at 90-110 is a Speeduino-style
-  percentage), gear shift, TPS / MAP / target rate (+0.3 s), pulse width under 15 % of its
+  percentage; `prefer_channels` maps Haltech's `Transient Throttle Fuel Peak Synchronous Output`
+  over the shared suggestion's `Transient Throttle Load Derivative`, in the UI and the tests), gear shift, TPS / MAP / target rate (+0.3 s), pulse width under 15 % of its
   running median, lambda invalid (outside 0.6-1.35), stale (no update for 2 × its interval) or
   flat for 2 s (sensor not ready), out of axis. MAP rate is relative to absolute MAP; a log whose
-  MAP p5 is below −5 is gauge (Haltech) and gets 101.325 added for that test.
+  MAP p5 is below −5 % of an atmosphere is gauge (Haltech) and gets one atmosphere added, in the
+  channel's unit (kPa, psi or bar). The session Lambda Delay cell is looked up with that table's
+  own load (its Y axis label, MAP or TPS), not this tool's.
 - **Visits, not samples.** A visit is a run of consecutive kept samples in one cell; under
   0.3 s or 3 lambda updates it is a `TooShort` event. Each visit is one `TableEvent` whose values
   are medians over the visit, so one long cruise is one vote. On breakpoint (pasted) axes, data
@@ -1149,8 +1154,9 @@ framework above (`TableAnalyzer`, accumulator, inspector, export).
   breakpoint counts toward the first column, as the ECU's lookup does.
 - **Absolute confidence** (`binning::AbsoluteRule`, applied by `TableAccumulator::grid` to every
   measure from the correction measure and the dwell measure): Low under 3 visits, 2 s dwell or
-  MAD over 3 %; High at 6 visits, 5 s and MAD ≤ 1.5 %; Medium between. A new generator can opt
-  in through `ConfidenceRule::absolute`.
+  MAD over 3 %; High at 6 visits, 5 s and MAD ≤ 1.5 %; Medium between. A cell with no primary
+  value (no target, so no correction) keeps the measure's own tier, so measured lambda never
+  shows data under Empty. A new generator can opt in through `ConfidenceRule::absolute`.
 - **Lean-out protection never clamps, it keeps.** `cell_flags`: |correction| > 15 %, removing
   fuel at a target richer than 0.90 λ, injector duty > 85 %, or fuel pressure more than 5 % below
   expected in any visit. A flagged, Low or empty cell keeps its pasted value in *Copy corrected
@@ -1158,7 +1164,9 @@ framework above (`TableAnalyzer`, accumulator, inspector, export).
   shown unclamped with a ⚠ on the heatmap and the reasons in the inspector.
 - **The pasted fuel table is the axes.** *Paste fuel table* parses strictly (Pasted Table
   Contract), guesses the layout (`guess_load_across_top`: rows reach 2000+ and columns stay
-  under 1000) and suggests the load-axis `AxisUnitMap` from the mapped load channel; the run
+  under 1000) and suggests the load-axis `AxisUnitMap` from the mapped load channel, again on a
+  layout change, a MAP/TPS switch, a new load channel or a new file (`resuggest_fuel_load_map`;
+  a stale gauge map on a TPS axis clamped every sample into one row); the run
   bins on the breakpoints. *Copy corrected table* renders through `PastedGrid::render`, so the
   copy is in the pasted layout, and refuses when the accumulator's axes no longer equal the
   pasted ones (a new paste, a layout or unit change) instead of resampling. *Copy correction*

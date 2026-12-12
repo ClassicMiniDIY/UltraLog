@@ -60,6 +60,8 @@ const RATE_WINDOW_S: f64 = 0.1;
 const FLAT_SENSOR_S: f64 = 2.0;
 /// Below this RPM the engine is not running.
 const RUNNING_RPM: f64 = 300.0;
+/// Smallest trim multiplier used, after the sign.
+const MIN_TRIM_MULT: f64 = 0.1;
 /// Samples needed before the trim sign is read from the data.
 const MIN_SIGN_SAMPLES: usize = 200;
 /// |r| between trim and lambda error that decides the sign.
@@ -86,6 +88,23 @@ pub fn absolute_rule() -> AbsoluteRule {
         good_count: 6,
         good_dwell_s: 5.0,
         high_mad: 1.5,
+    }
+}
+
+/// Channel names this tool prefers over the shared suggestion (design 4.2). Haltech logs both a
+/// `Transient Throttle Load Derivative` (which the shared hints pick for ECU AE, and which is a
+/// rate, not the enrichment) and the enrichment itself.
+const PREFERRED_AE: &[&str] = &["transient throttle fuel peak synchronous output"];
+
+/// Apply this tool's own channel preferences to a suggested mapping. Call it on a fresh
+/// suggestion only, so a channel the user chose is kept.
+pub fn prefer_channels(log: &Log, mapping: &mut ChannelMapping) {
+    if let Some(c) = log
+        .channels
+        .iter()
+        .find(|c| PREFERRED_AE.contains(&c.name().to_lowercase().as_str()))
+    {
+        mapping.set(ChannelRole::AeActive, Some(c.name()));
     }
 }
 
@@ -358,6 +377,16 @@ fn lagged(times: &[f64], values: &[f64], window_s: f64) -> Vec<f64> {
     out
 }
 
+/// A temperature in °C from a channel in `unit` (K, °F, else °C).
+fn to_celsius(unit: &str, v: f64) -> f64 {
+    let u = unit.trim().trim_start_matches('°').to_lowercase();
+    match u.as_str() {
+        "k" | "kelvin" => v - 273.15,
+        "f" | "fahrenheit" | "degf" => (v - 32.0) / 1.8,
+        _ => v,
+    }
+}
+
 /// Pearson correlation of `(x, y)` pairs, 0 when either does not vary.
 fn pearson(pairs: &[(f64, f64)]) -> f64 {
     let n = pairs.len() as f64;
@@ -417,8 +446,11 @@ struct Kept {
 }
 
 impl Kept {
+    /// Each trim's multiplier, clamped to at least 0.1 after the sign: a +100 % trim read as
+    /// "negative adds fuel" would otherwise zero the correction (or flip its sign).
     fn trim_mult(&self, sign: f64) -> f64 {
-        (1.0 + sign * self.trim.0) * (1.0 + sign * self.trim.1)
+        (1.0 + sign * self.trim.0).max(MIN_TRIM_MULT)
+            * (1.0 + sign * self.trim.1).max(MIN_TRIM_MULT)
     }
 
     fn correction(&self, sign: f64) -> f64 {
@@ -674,10 +706,20 @@ impl TableAnalyzer for FuelCorrectionGenerator {
         };
         let map = mapped_column(log, mapping, ChannelRole::Map)?
             .map(|m| mask_invalid(&m, Some((-110.0, 600.0))));
+        // Gauge MAP (Haltech) gets one atmosphere added for the relative-rate test, in the
+        // channel's own unit.
+        let map_unit = channel_unit(log, mapping, ChannelRole::Map).to_lowercase();
+        let atmosphere = if map_unit.contains("psi") {
+            14.696
+        } else if map_unit == "bar" {
+            1.013_25
+        } else {
+            ATMOSPHERE_KPA
+        };
         let map_gauge = map
             .as_ref()
             .and_then(|m| percentile(m, 5.0))
-            .is_some_and(|p5| p5 < -5.0);
+            .is_some_and(|p5| p5 < -0.05 * atmosphere);
         let map_rate = map.as_ref().map(|m| rate(times, m, RATE_WINDOW_S));
         let rpm_rate = rate(times, &rpm, RATE_WINDOW_S);
         let rpm_lag = lagged(times, &rpm, 0.2);
@@ -689,7 +731,13 @@ impl TableAnalyzer for FuelCorrectionGenerator {
         let fuel_cut = flag(ChannelRole::FuelCut)?;
         let cut = flag(ChannelRole::CutActive)?;
         let clutch = flag(ChannelRole::Clutch)?;
-        let coolant = flag(ChannelRole::CoolantTemp)?;
+        // In °C whatever the log's unit: Haltech stores Kelvin, so a cold engine read 293.
+        let coolant_unit = channel_unit(log, mapping, ChannelRole::CoolantTemp);
+        let coolant = flag(ChannelRole::CoolantTemp)?.map(|v| {
+            v.into_iter()
+                .map(|x| to_celsius(&coolant_unit, x))
+                .collect::<Vec<_>>()
+        });
         let duty = flag(ChannelRole::InjectorDuty)?;
         let fuel_pressure = flag(ChannelRole::FuelPressure)?;
         let fuel_pressure_expected = flag(ChannelRole::FuelPressureExpected)?;
@@ -722,12 +770,18 @@ impl TableAnalyzer for FuelCorrectionGenerator {
                 .collect();
             median(&running).map(|m| m * self.low_pw_frac)
         });
-        let load_for_delay = map.clone().or_else(|| {
+        // The Lambda Delay table's own load: its Y axis is labelled with its `LoadKind`.
+        let tps_for_delay = || {
             mapped_column(log, mapping, ChannelRole::Tps)
                 .ok()
                 .flatten()
                 .map(|t| mask_invalid(&t, Some((-5.0, 105.0))))
-        });
+        };
+        let load_for_delay = match ctx.delay_table {
+            Some(g) if g.y_axis.label == LoadKind::Tps.label() => tps_for_delay(),
+            Some(_) => map.clone(),
+            None => None,
+        };
 
         // When the lambda reading last changed value, per sample.
         let mut last_update = vec![f64::NAN; n];
@@ -779,11 +833,11 @@ impl TableAnalyzer for FuelCorrectionGenerator {
         let mut last_cut = f64::NEG_INFINITY;
         let mut last_ae = f64::NEG_INFINITY;
         let at = |v: &Option<Vec<f64>>, i: usize| v.as_ref().map_or(f64::NAN, |v| v[i]);
-        // An unmapped or unreadable trim is no trim (`NaN.max(x)` is `x`, so clamp only finite
-        // values). A trim below -90 % is not a trim the ECU can apply.
+        // An unmapped or unreadable trim is no trim. The clamp is in `Kept::trim_mult`, after
+        // the sign (`NaN.max(x)` is `x`, so a clamp here once turned "no trim" into -90 %).
         let trim_at = |v: &Option<Vec<f64>>, i: usize| {
             let d = at(v, i);
-            if d.is_finite() { d.max(-0.9) } else { 0.0 }
+            if d.is_finite() { d } else { 0.0 }
         };
 
         for i in 0..n {
@@ -813,9 +867,9 @@ impl TableAnalyzer for FuelCorrectionGenerator {
             if shift {
                 last_shift = t;
             }
-            let abs_map = at(&map, i) + if map_gauge { ATMOSPHERE_KPA } else { 0.0 };
+            let abs_map = at(&map, i) + if map_gauge { atmosphere } else { 0.0 };
             let unsteady = at(&tps_rate, i).abs() > self.max_tps_rate
-                || at(&map_rate, i).abs() > self.max_map_rate_frac * abs_map.max(20.0)
+                || at(&map_rate, i).abs() > self.max_map_rate_frac * abs_map.max(0.2 * atmosphere)
                 || at(&target_rate, i).abs() > self.max_target_rate;
             if unsteady {
                 last_unsteady = t;
@@ -1311,19 +1365,26 @@ pub struct CopyStats {
     pub low_kept: usize,
 }
 
-/// Per-cell flags of an accumulator, `[row][col]`, from the correction measure.
+/// Per-cell flags of an accumulator, `[row][col]`, from the correction measure. One pass over
+/// the events (this runs every frame the tool is shown).
 pub fn grid_flags(acc: &TableAccumulator) -> Vec<Vec<CellFlags>> {
     let grid = acc.grid(measure::CORRECTION);
+    let mut visits: Vec<Vec<Vec<&TableEvent>>> = vec![vec![Vec::new(); grid.cols()]; grid.rows()];
+    for e in acc.accepted() {
+        if let (Some(c), Some(r)) = (
+            acc.axes.0.bin_index(e.rpm),
+            acc.axes.1.bin_index(e.axis_value),
+        ) && let Some(cell) = visits.get_mut(r).and_then(|row| row.get_mut(c))
+        {
+            cell.push(e);
+        }
+    }
     (0..grid.rows())
         .map(|r| {
             (0..grid.cols())
-                .map(|c| {
-                    let cell = grid.cell(r, c).expect("in range");
-                    if cell.is_empty() {
-                        CellFlags::default()
-                    } else {
-                        cell_flags(cell.median, &acc.events_in_cell(r, c))
-                    }
+                .map(|c| match grid.cell(r, c) {
+                    Some(cell) if !cell.is_empty() => cell_flags(cell.median, &visits[r][c]),
+                    _ => CellFlags::default(),
                 })
                 .collect()
         })
@@ -1760,6 +1821,89 @@ mod tests {
         // 2 s of cut plus the 1 s hold-off at 50 Hz, less what other gates took first.
         let cut = report.sample_rejects[&RejectReason::FuelCut];
         assert!((100..=150).contains(&cut), "{cut}");
+    }
+
+    #[test]
+    fn coolant_in_kelvin_is_gated_as_celsius() {
+        use crate::parsers::types::Channel;
+        let mut d = drive(3, 5.0, |_| 0.0, 1.0, 0.0, 11);
+        // Haltech stores Kelvin: 40 °C for the first 60 s, then 90 °C.
+        let clt: Vec<f64> = d
+            .log
+            .times
+            .iter()
+            .map(|&t| if t < 60.0 { 313.15 } else { 363.15 })
+            .collect();
+        d.log.add("CLT", clt);
+        if let Some(Channel::Speeduino(c)) = d.log.log.channels.last_mut() {
+            c.unit = "K".into();
+        }
+        let mut m = mapping(false, true);
+        m.set(ChannelRole::CoolantTemp, Some("CLT".into()));
+        let (_, report) = run(&d, &FuelCorrectionGenerator::default(), &m);
+        let cold = report.sample_rejects[&RejectReason::ColdEngine];
+        // 20 s to 60 s at 50 Hz, less the samples the warm-up gate takes first.
+        assert!((1900..=2000).contains(&cold), "{cold}");
+        assert!((to_celsius("°F", 212.0) - 100.0).abs() < 1e-9);
+        assert_eq!(to_celsius("°C", 85.0), 85.0);
+    }
+
+    #[test]
+    fn trim_multiplier_is_clamped_after_the_sign() {
+        let k = Kept {
+            i: 0,
+            col: 0,
+            row: 0,
+            lambda: 1.0,
+            lambda_idx: 0,
+            target: 1.0,
+            trim: (1.0, 0.0),
+            delay_ms: 0.0,
+            duty: f64::NAN,
+            fp_deficit_pct: f64::NAN,
+        };
+        assert!((k.trim_mult(1.0) - 2.0).abs() < 1e-12);
+        assert!(
+            (k.trim_mult(-1.0) - MIN_TRIM_MULT).abs() < 1e-12,
+            "never 0 or negative"
+        );
+    }
+
+    #[test]
+    fn low_cells_keep_the_pasted_value_in_the_copy() {
+        // One pass: every cell is Low, so the copy is the pasted table unchanged.
+        let d = drive(1, 5.0, |_| 0.0, 1.0, 0.0, 12);
+        let (acc, _) = run(
+            &d,
+            &FuelCorrectionGenerator::default(),
+            &mapping(false, true),
+        );
+        let text = "\t1500\t2500\t3500\n80\t50.0\t60.0\t70.0\n40\t30.0\t40.0\t50.0\n";
+        let grid = parse_table(text).unwrap();
+        let (out, s) = corrected_table(
+            &acc,
+            &grid,
+            LoadKind::Map,
+            PastedLayout::default(),
+            ApplyOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(out, text);
+        assert_eq!(s.changed, 0);
+        assert!(s.low_kept >= 6, "{s:?}");
+    }
+
+    #[test]
+    fn without_a_target_measured_lambda_keeps_its_own_tier() {
+        let d = drive(8, 5.0, |_| 0.0, 1.0, 0.0, 13);
+        let (acc, _) = run(
+            &d,
+            &FuelCorrectionGenerator::default(),
+            &mapping(false, false),
+        );
+        let cell = acc.grid(measure::MEASURED).cell(1, 1).cloned().unwrap();
+        assert!(!cell.is_empty());
+        assert_ne!(cell.confidence, Confidence::Empty);
     }
 
     #[test]

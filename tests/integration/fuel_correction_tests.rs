@@ -25,6 +25,7 @@ fn run_with(
     let generator = FuelCorrectionGenerator::default();
     let suggestion = suggest_mapping(&file.log, &generator.roles(), None);
     let mut mapping = suggestion.mapping;
+    ultralog::analysis::tables::fuel_correction::prefer_channels(&file.log, &mut mapping);
     for (role, name) in overrides {
         mapping.set(*role, Some((*name).to_string()));
     }
