@@ -74,6 +74,9 @@ cargo fmt --all -- --check
 
 # Run clippy lints
 cargo clippy -- -D warnings
+
+# Frame-time harness on a generated ~500 MB CSV (temp dir, never committed)
+cargo test --release --lib large_log_bench -- --ignored --nocapture
 ```
 
 ## Architecture
@@ -147,6 +150,7 @@ src/
 │   ├── msl.rs                      # TunerStudio MSL (legacy ASCII, tab-delimited) parser
 │   ├── motorsport_electronics.rs   # Motorsport Electronics ME221/ME442 (ME Tuner) CSV parser
 │   ├── racechrono.rs               # RaceChrono CSV v3 session export parser (GPS + sensors + OBD/CAN)
+│   ├── tactrix.rs                  # Tactrix OpenPort 2.0 standalone (SD card) CSV parser
 │   ├── torque.rs                   # Torque Pro (Android OBD-II app) trackLog CSV parser
 │   ├── bluedriver.rs               # BlueDriver OBD-II scan tool CSV parser
 │   ├── dynamicefi.rs               # DynamicEFI EBL WhatsUp (GM TBI) CSV parser
@@ -579,6 +583,7 @@ The parser system uses a trait-based design for supporting multiple ECU formats:
 - **`parsers/racechrono.rs`** - RaceChrono CSV v3 session export parser (lap-timing app; GPS + phone sensors + OBD/CAN merged on a unix-time base)
 - **`parsers/bluedriver.rs`** - BlueDriver OBD-II scan tool CSV parser (UTF-16 with BOM)
 - **`parsers/dynamicefi.rs`** - DynamicEFI EBL WhatsUp CSV parser (modified GM TBI systems)
+- **`parsers/tactrix.rs`** - Tactrix OpenPort 2.0 standalone log parser (`sample,time,...` CSV from the logger's SD card; issue #132)
 - **`parsers/torque.rs`** - Torque Pro trackLog CSV parser (Android OBD-II app; phone GPS + accelerometer + OBD-II/custom PIDs)
 
 Note: `EcuType` also reserves `Aem`, `MaxxEcu`, and `MotEc` variants for formats without an implemented parser yet (no `detect()`/`Parseable` wiring in `app.rs`) — don't assume these are supported just because the enum has a slot for them.
@@ -601,6 +606,7 @@ Note: `EcuType` also reserves `Aem`, `MaxxEcu`, and `MotEc` variants for formats
 - Woolich Racing Tuned (WRT CSV export — motorcycle ECUs)
 - BlueDriver (OBD-II scan tool CSV export)
 - DynamicEFI EBL WhatsUp (modified GM TBI CSV export)
+- Tactrix OpenPort 2.0 standalone logging (SD card CSV)
 - Torque Pro (Android OBD-II app trackLog CSV)
 - Locomotive datalogger (CSV export)
 
@@ -733,6 +739,35 @@ preferences convert them.
   map in `normalize.rs` runs before the spec map, so adding them there would rename those
   parsers' channels too.
 
+**Tactrix parser load-bearing behaviors** (`src/parsers/tactrix.rs`, issue #132):
+
+- **Detection is the header pair `sample,time`** (first two fields, case-insensitive) plus a first
+  data row with an integer sample and a time with **exactly three decimals** (`60.300`), which is
+  what the logger writes. A DIY `sample,time` log with integer milliseconds must not match: it
+  falls through to the generic fallback, which marks the unit as assumed and offers the s | ms
+  switch, while Tactrix states seconds. Dispatched just before Woolich and Haltech, so before the
+  generic fallback, which until then claimed these files with an *assumed* seconds unit and kept
+  `sample` as a channel. Before 3.4.0 the time was not read at all.
+- **`time` is seconds since the logger powered up**, a stated unit (no `time_unit_assumed`, no
+  toast), rebased to 0; `TactrixMeta::start_time_s` keeps the original. Times stay strictly
+  increasing: a repeated time or a step back of 1 s or less is jitter and the row is dropped; a
+  bigger step back (clock restart) continues from the last row at the last step.
+- **`sample` is a row counter and is never a channel.** A row whose width differs from the
+  header, or whose sample is not an integer (a repeated header), is skipped and counted in
+  `TactrixMeta::skipped_rows`; blank cells carry the last value. A trailing comma is accepted,
+  and a parameter name listed twice gets ` (2)`.
+- **Units come only from the standard Mazda MZR parameter names** (`infer_unit`), checked against
+  the issue #132 MX-5 NC log (ECT 95 at warm idle, BARO 101, VSS to 109 km/h). Lambda is `λ`,
+  the spelling `UnitPreferences` converts to AFR. The columns are scaled by the user's own
+  `logcfg.txt`, so `plausible` drops a `°C` or `kPa` the values do not fit (ECT above 150 is °F;
+  BARO outside 60-110 is psi or inHg), so the unit preferences never convert a value twice. Any
+  other name gets no unit. A name that states its unit wins (`VSS_MPH`, `ECT_F`, `BARO_PSI`,
+  ...): that is how a logcfg that scales `VSS` to mph is labelled right, because the values alone
+  cannot tell mph from km/h. A plain `VSS` is km/h, the ECU's own unit (OBD-II PID 0x0D).
+- **The MCP `load_file` description names every format with a parser.**
+  `mcp::server::tests::load_file_description_names_every_supported_format` has an exhaustive
+  match on `EcuType`, so a new variant does not compile until it is classified there.
+
 **TunerStudio MSL parser load-bearing behaviors** (`src/parsers/msl.rs`):
 
 - **Detection requires the header/units row *pair*** - `.msl` is tab-delimited with `Time` as
@@ -845,10 +880,11 @@ from.
 Several `UltraLogApp` fields cache expensive per-file, per-channel computations across frames:
 
 - **`downsample_cache`** (`(file_index, channel_index) -> (DownsampleViewKey, Vec<[f64; 2]>)`) - LTTB-downsampled chart points, tagged with the view key (zoom/bucket state) they were computed for. Read/written in `src/ui/chart.rs`.
-- **`minmax_cache`** (`CacheKey -> (f64, f64)`) - Per-channel min/max for the legend overlay.
+- **`minmax_cache`** (`CacheKey -> Option<ChannelExtrema>`) - Per-channel min and max of the *finite* values with the record of each (first minimum, last maximum). It feeds the chart's y scale, the selected-channel cards and the histogram's Auto-range defaults, so none of them scans a whole column per frame. `None` is cached for a non-empty channel with no finite value; an empty slice (an unevaluated computed channel) is never cached. Read it through `get_channel_extrema` / `get_channel_min_max`.
+- **`histogram_grid_cache`** (`HistogramCacheKey -> Arc<HistogramBins>`) - binned histogram grids (`ui::histogram::bin_histogram`). The key holds every input besides the data: file, X, Y, Z (none in Hit Count mode), grid size, custom ranges and enabled sample filters (floats by bits). Cleared at `HISTOGRAM_CACHE_MAX_ENTRIES` and **wherever `scatter_histogram_cache` is cleared**.
 - **`scatter_histogram_cache`** (keyed by `ScatterCacheKey { file, x, y, z }`) - binned `ScatterGrid`s (or the `ScatterError` that refused one) for the scatter view (`src/ui/scatter_plot.rs`). The Z statistic and colour range are applied at draw time, so they are not in the key. Cleared when it reaches `SCATTER_CACHE_MAX_ENTRIES` (a 512² grid with Z planes is ~5 MiB).
 
-**Load-bearing invariant:** these caches are keyed by index (file index / channel index), not by identity. Any code path that mutates or reindexes channel data — removing a file, or removing/editing a computed channel (which shifts later computed channels' indices down) — **must clear the relevant caches**, or stale entries will silently render the wrong data against a different channel's index. See `remove_computed_channel` and the file-removal path in `src/app.rs`, and `handle_delete_computed_channel` in `src/ipc/handler.rs`, for the current call sites (`self.downsample_cache.clear()`, `self.minmax_cache.clear()`, `self.scatter_histogram_cache.clear()`). Both computed-channel removals also call `remap_scatter_after_computed_removed`, because scatter selections (X, Y, Z) are channel indices too: a selection of the removed channel is cleared (Z falls back to Hits) and later indices shift down (`ScatterPlotConfig::remap_after_channel_removed`).
+**Load-bearing invariant:** these caches are keyed by index (file index / channel index), not by identity. Any code path that mutates or reindexes channel data — removing a file, or removing/editing a computed channel (which shifts later computed channels' indices down) — **must clear the relevant caches**, or stale entries will silently render the wrong data against a different channel's index. See `remove_computed_channel` and the file-removal path in `src/app.rs`, and `handle_delete_computed_channel` in `src/ipc/handler.rs`, for the current call sites (`self.downsample_cache.clear()`, `self.minmax_cache.clear()`, `self.scatter_histogram_cache.clear()`, `self.histogram_grid_cache.clear()`). The assumed-time-unit switch clears them too, because it re-evaluates time-shifted computed channels in place. Both computed-channel removals also call `remap_selections_after_computed_removed`, because scatter and histogram selections are channel indices too: a selection of the removed channel is cleared and later indices shift down. For a scatter plot that is X, Y and Z (Z falls back to Hits; `ScatterPlotConfig::remap_after_channel_removed`). For the histogram of every tab whose own file lost the channel it is X, Y, Z and each sample filter's channel (a filter on the removed channel is dropped, and the selected cell is cleared; `HistogramConfig::remap_after_channel_removed`). Until 2026-12 the histogram was not remapped and silently binned whatever channel took the old index. A new view that stores channel indices must join this function.
 
 A cache that holds derived **colours** has a second key: `UltraLogApp::theme_generation`, which
 increments on every theme install. The Track Map's coloured-polyline cache stores it
@@ -1155,7 +1191,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 
 ## Key Features
 
-- **Multi-ECU Support** - Haltech, ECUMaster, RomRaider, Speeduino, rusEFI, AiM, Link, Emerald, MegaSquirt, TunerStudio MSL, MHD Tuning, Motorsport Electronics, RaceChrono, Torque Pro, Woolich Racing Tuned, BlueDriver, DynamicEFI, and Locomotive log formats
+- **Multi-ECU Support** - Haltech, ECUMaster, RomRaider, Speeduino, rusEFI, AiM, Link, Emerald, MegaSquirt, TunerStudio MSL, MHD Tuning, Motorsport Electronics, RaceChrono, Tactrix OpenPort, Torque Pro, Woolich Racing Tuned, BlueDriver, DynamicEFI, and Locomotive log formats
 - **Computed Channels** - Create virtual channels from mathematical formulas with time-shifting (e.g., `RPM[-1]`, `Boost@-0.5s`)
 - **Analysis Algorithms** - AFR/Lambda drift and zone detection, derived metrics (VE, injector duty cycle), signal filters, and descriptive statistics (`src/analysis/`)
 - **Table Generators** - Lambda delay and acceleration enrichment tuning tables mined from one or more logs, each a top-level tool beside Histogram, with auto-suggested channel roles, confidence-tiered cells, an event inspector, and CSV/clipboard/PNG/PDF export (`src/analysis/tables/`, `src/ui/table_generator.rs`, `src/ui/table_export.rs`)
@@ -1260,6 +1296,7 @@ Example log files are in `exampleLogs/` organized by ECU type:
 - `exampleLogs/bluedriver/` - BlueDriver OBD-II CSV exports
 - `exampleLogs/obdlink/` - OBDLink (iOS) OBD-II CSV exports (parsed by the RomRaider chain)
 - `exampleLogs/dynamicEFI/` - DynamicEFI EBL WhatsUp CSV exports
+- `exampleLogs/tactrix/` - Tactrix OpenPort 2.0 standalone log: `log0105_issue132_excerpt.csv` is the first 600 rows (90 s, engine start and pull-away) of the issue #132 reporter's MX-5 NC log, unchanged
 - `exampleLogs/torque/` - Torque Pro trackLogs: `trackLog_header_only_issue97.csv` is the issue #97 reporter's file (a header row and no data; it carries the full "log all PIDs" header). `trackLog_synthetic_two_sessions.csv` is synthetic rows on that header (generated, fake GPS loop) with a repeated header after a 30 s restart
 - `exampleLogs/locomotive/` - Locomotive datalogger CSV exports
 - `exampleLogs/rusefi/`, `exampleLogs/speeduino/` - MLG binary logs

@@ -6,7 +6,7 @@ A high-performance, cross-platform ECU log viewer written in Rust.
 
 ![CI](https://github.com/ClassicMiniDIY/UltraLog/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)
-![Version](https://img.shields.io/badge/version-3.4.0-green.svg)
+![Version](https://img.shields.io/badge/version-3.5.0-green.svg)
 
 ---
 
@@ -237,6 +237,12 @@ Configurable units for 8 measurement categories:
 - **Features:** Millisecond `Device Time` base (falls back to the clock part when Excel re-saved the column as `mm:ss.0` or the phone wrote a non-English month name, and to `GPS Time` last); a phone clock that steps back (time-zone crossing, DST) does not drop rows; `-` readings carry the last value forward; PID columns the car never answered are hidden, so a "log all PIDs" session shows only real data; a header row repeated after a logging restart starts a new section in the same log; GPS Track Map works out of the box
 - **Supported data:** Phone GPS (latitude, longitude, speed, altitude, bearing) and accelerometer, plus every OBD-II and custom PID Torque logged (RPM, coolant and intake temperatures, fuel trims, O2 sensors, boost, and more)
 - **Note:** A file that holds only the header row means Torque recorded no samples in that session. UltraLog reports this instead of opening an empty log
+
+### Tactrix OpenPort 2.0 (standalone logging) - Full Support
+
+- **File type:** `logNNNN.csv` files that the OpenPort 2.0 writes to its microSD card when a `logcfg.txt` is in the card's root
+- **Features:** Reads the `time` column as seconds and starts the log at 0; leaves out the `sample` row counter; units for the standard Mazda MZR parameter names (`RPM`, `ECT`, `IAT`, `MAP`, `BARO`, `VSS`, `LAMBDA_ACT`, `SPARKADV`, ...)
+- **Supported data:** Every parameter your `logcfg.txt` logs. A parameter name outside the standard MZR set loads with no unit, because the scaling in `logcfg.txt` decides it
 
 ### Other CSV logs - Generic Fallback
 
@@ -698,6 +704,7 @@ UltraLog/
 │   │   ├── bluedriver.rs  # BlueDriver OBD-II parser
 │   │   ├── mhd.rs        # MHD Tuning parser
 │   │   ├── msl.rs         # TunerStudio MSL (legacy ASCII) parser
+│   │   ├── tactrix.rs     # Tactrix OpenPort standalone log parser
 │   │   ├── torque.rs      # Torque Pro trackLog CSV parser
 │   │   └── woolich.rs     # Woolich Racing Tuned CSV parser
 │   ├── analysis/          # Analysis tools
@@ -786,6 +793,8 @@ The following trademarks are the property of their respective owners:
 - **BlueDriver** is a trademark of Lemur Vehicle Monitors
 - **MHD** is a trademark of MHD Tuning LLC
 - **Woolich Racing** and **Woolich Racing Tuned** are trademarks of Woolich Racing
+- **Tactrix** and **OpenPort** are trademarks of Tactrix Inc.
+- **Mazda** and **MX-5** are trademarks of Mazda Motor Corporation
 - **Torque Pro** is a trademark of its owner (torque-bhp.com)
 - **AEM** is a trademark of AEM Performance Electronics
 - **MoTeC** is a trademark of MoTeC Pty Ltd

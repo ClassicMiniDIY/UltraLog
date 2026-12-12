@@ -17,6 +17,7 @@ use super::msl::{MslChannel, MslMeta};
 use super::racechrono::{RaceChronoChannel, RaceChronoMeta};
 use super::romraider::{RomRaiderChannel, RomRaiderMeta};
 use super::speeduino::{SpeeduinoChannel, SpeeduinoMeta};
+use super::tactrix::{TactrixChannel, TactrixMeta};
 use super::torque::{TorqueChannel, TorqueMeta};
 use super::woolich::{WoolichChannel, WoolichMeta};
 use crate::adapters::{ChannelCategory, ChannelMetadata, get_channel_metadata};
@@ -27,6 +28,7 @@ pub enum Meta {
     Aim(AimMeta),
     BlueDriver(BlueDriverMeta),
     DynamicEfi(DynamicEfiMeta),
+    Tactrix(TactrixMeta),
     Emerald(EmeraldMeta),
     Generic(GenericMeta),
     Haltech(HaltechMeta),
@@ -63,6 +65,7 @@ pub enum Channel {
     Aim(AimChannel),
     BlueDriver(BlueDriverChannel),
     DynamicEfi(DynamicEfiChannel),
+    Tactrix(TactrixChannel),
     Emerald(EmeraldChannel),
     Generic(GenericChannel),
     Haltech(HaltechChannel),
@@ -91,6 +94,7 @@ impl Serialize for Channel {
             Channel::Aim(a) => a.serialize(serializer),
             Channel::BlueDriver(b) => b.serialize(serializer),
             Channel::DynamicEfi(d) => d.serialize(serializer),
+            Channel::Tactrix(t) => t.serialize(serializer),
             Channel::Emerald(e) => e.serialize(serializer),
             Channel::Generic(g) => g.serialize(serializer),
             Channel::Haltech(h) => h.serialize(serializer),
@@ -117,6 +121,7 @@ impl Channel {
             Channel::Aim(a) => a.name.clone(),
             Channel::BlueDriver(b) => b.name.clone(),
             Channel::DynamicEfi(d) => d.name.clone(),
+            Channel::Tactrix(t) => t.name.clone(),
             Channel::Emerald(e) => e.name.clone(),
             Channel::Generic(g) => g.name.clone(),
             Channel::Haltech(h) => h.name.clone(),
@@ -142,6 +147,7 @@ impl Channel {
             Channel::Aim(a) => a.name.clone(),
             Channel::BlueDriver(b) => b.name.clone(),
             Channel::DynamicEfi(d) => d.name.clone(),
+            Channel::Tactrix(t) => t.name.clone(),
             Channel::Emerald(e) => e.channel_id.to_string(),
             Channel::Generic(g) => g.name.clone(),
             Channel::Haltech(h) => h.id.clone(),
@@ -166,6 +172,7 @@ impl Channel {
             Channel::Aim(_) => "AIM".to_string(),
             Channel::BlueDriver(_) => "BlueDriver".to_string(),
             Channel::DynamicEfi(_) => "DynamicEFI".to_string(),
+            Channel::Tactrix(_) => "Tactrix".to_string(),
             Channel::Emerald(_) => "Emerald".to_string(),
             Channel::Generic(_) => "Generic".to_string(),
             Channel::Haltech(h) => h.r#type.as_ref().to_string(),
@@ -193,6 +200,7 @@ impl Channel {
             Channel::Aim(_) => None,
             Channel::BlueDriver(_) => None,
             Channel::DynamicEfi(_) => None,
+            Channel::Tactrix(_) => None,
             Channel::Emerald(_) => None,
             Channel::Generic(_) => None,
             Channel::Haltech(h) => h.display_min,
@@ -223,6 +231,7 @@ impl Channel {
             Channel::Aim(_) => None,
             Channel::BlueDriver(_) => None,
             Channel::DynamicEfi(_) => None,
+            Channel::Tactrix(_) => None,
             Channel::Emerald(_) => None,
             Channel::Generic(_) => None,
             Channel::Haltech(h) => h.display_max,
@@ -265,6 +274,7 @@ impl Channel {
             Channel::Aim(a) => a.unit(),
             Channel::BlueDriver(b) => &b.unit,
             Channel::DynamicEfi(d) => d.unit(),
+            Channel::Tactrix(t) => t.unit(),
             Channel::Emerald(e) => e.unit(),
             Channel::Generic(g) => g.unit(),
             Channel::Haltech(h) => h.unit(),
@@ -366,6 +376,7 @@ pub enum EcuType {
     Aim,
     BlueDriver,
     DynamicEfi,
+    Tactrix,
     Emerald,
     EcuMaster,
     /// A delimited text log no named parser claimed (generic fallback)
@@ -394,6 +405,7 @@ impl EcuType {
             EcuType::Aim => "AIM",
             EcuType::BlueDriver => "BlueDriver",
             EcuType::DynamicEfi => "DynamicEFI",
+            EcuType::Tactrix => "Tactrix OpenPort",
             EcuType::Emerald => "Emerald",
             EcuType::Generic => "Generic CSV",
             EcuType::EcuMaster => "ECUMaster",
@@ -422,6 +434,7 @@ impl EcuType {
             EcuType::Aim => "AIM",
             EcuType::BlueDriver => "BLU",
             EcuType::DynamicEfi => "DEF",
+            EcuType::Tactrix => "TAC",
             EcuType::Emerald => "EMR",
             EcuType::Generic => "CSV",
             EcuType::EcuMaster => "EMU",

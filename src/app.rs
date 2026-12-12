@@ -23,12 +23,12 @@ use crate::mcp::{DEFAULT_MCP_PORT, McpServerHandle, start_mcp_server};
 use crate::parsers::{
     Aim, BlueDriver, DynamicEfi, EcuMaster, EcuType, Emerald, Generic, Haltech, Link, Locomotive,
     MegaSquirt, Mhd, MotorsportElectronics, Msl, Parseable, RaceChrono, RomRaider, Speeduino,
-    Torque, Woolich,
+    Tactrix, Torque, Woolich,
 };
 use crate::settings::UserSettings;
 use crate::state::{
-    ActivePanel, ActiveTool, CacheKey, DownsampleCache, FontScale, LoadResult, LoadedFile,
-    LoadingState, LogRole, MAX_CHANNELS, MAX_CHANNELS_PER_PLOT, MAX_TOTAL_CHANNELS,
+    ActivePanel, ActiveTool, CacheKey, ChannelExtrema, DownsampleCache, FontScale, LoadResult,
+    LoadedFile, LoadingState, LogRole, MAX_CHANNELS, MAX_CHANNELS_PER_PLOT, MAX_TOTAL_CHANNELS,
     MIN_PLOT_HEIGHT, PlotArea, ScatterHistogramCache, ScatterPlotConfig, ScatterPlotState,
     SelectedChannel, Tab, TileProviderId, ToastType,
 };
@@ -63,8 +63,10 @@ pub struct UltraLogApp {
     pending_compare: Vec<(PathBuf, u64)>,
     /// Current loading state
     pub(crate) loading_state: LoadingState,
-    /// Cache for channel min/max values (avoids O(n) scans)
-    pub(crate) minmax_cache: HashMap<CacheKey, (f64, f64)>,
+    /// Min/max of each channel's finite values with their records, for the chart's
+    /// y scale and the channel cards. `None` is cached for a non-empty channel with no
+    /// finite value. Keyed by index: see the cache invalidation contract in CLAUDE.md.
+    pub(crate) minmax_cache: HashMap<CacheKey, Option<ChannelExtrema>>,
     /// Last X-axis bounds shown by each plot area. Used to slice raw data to
     /// the visible viewport before LTTB-downsampling, so chart detail scales
     /// with zoom level instead of being fixed at MAX_CHART_POINTS over the
@@ -78,6 +80,9 @@ pub struct UltraLogApp {
     pub(crate) downsample_cache: DownsampleCache,
     /// Cached scatter-plot heatmap histograms. Cleared on file removal.
     pub(crate) scatter_histogram_cache: ScatterHistogramCache,
+    /// Binned histogram grids (`HistogramCacheKey` -> bins). Keyed by channel index:
+    /// cleared wherever `scatter_histogram_cache` is (cache invalidation contract).
+    pub(crate) histogram_grid_cache: crate::state::HistogramGridCache,
     /// Current cursor position in seconds (timeline feature)
     pub(crate) cursor_time: Option<f64>,
     /// Total time range across all loaded files (min, max)
@@ -263,6 +268,7 @@ impl Default for UltraLogApp {
             chart_last_x_bounds: HashMap::new(),
             downsample_cache: DownsampleCache::new(),
             scatter_histogram_cache: ScatterHistogramCache::new(),
+            histogram_grid_cache: crate::state::HistogramGridCache::new(),
             cursor_time: None,
             time_range: None,
             cursor_record: None,
@@ -855,6 +861,18 @@ impl UltraLogApp {
                     e
                 ))),
             }
+        } else if Tactrix::detect(contents) {
+            // Tactrix OpenPort 2.0 standalone (SD card) log: `sample,time,...`
+            // (issue #132). Before this the generic fallback read it, with an
+            // assumed time unit and the sample counter as a channel.
+            let parser = Tactrix;
+            match parser.parse(contents) {
+                Ok(l) => Ok((l, EcuType::Tactrix)),
+                Err(e) => Err(LoadResult::Error(format!(
+                    "Failed to parse Tactrix log: {}",
+                    e
+                ))),
+            }
         } else if Woolich::detect(contents) {
             // Woolich Racing Tuned CSV format detected
             let parser = Woolich;
@@ -1011,7 +1029,7 @@ impl UltraLogApp {
     // ========================================================================
 
     /// Update the total time range based on all loaded files
-    fn update_time_range(&mut self) {
+    pub(crate) fn update_time_range(&mut self) {
         let mut min_time = f64::INFINITY;
         let mut max_time = f64::NEG_INFINITY;
 
@@ -1162,6 +1180,7 @@ impl UltraLogApp {
         self.minmax_cache.clear();
         // Re-evaluated computed channels can be scatter axes
         self.scatter_histogram_cache.clear();
+        self.histogram_grid_cache.clear();
         self.chart_last_x_bounds.clear();
 
         for tab_idx in 0..self.tabs.len() {
@@ -1442,41 +1461,47 @@ impl UltraLogApp {
         }
     }
 
-    /// Get min and max values for a channel across all records (cached, handles computed channels)
+    /// Min and max of a channel's finite values (cached, handles computed channels).
     pub fn get_channel_min_max(
         &mut self,
         file_index: usize,
         channel_index: usize,
     ) -> Option<(f64, f64)> {
+        self.get_channel_extrema(file_index, channel_index)
+            .map(|e| (e.min, e.max))
+    }
+
+    /// Min and max of a channel's finite values with the record of each, cached in
+    /// `minmax_cache` so per-frame callers never scan the column again.
+    pub fn get_channel_extrema(
+        &mut self,
+        file_index: usize,
+        channel_index: usize,
+    ) -> Option<ChannelExtrema> {
         if file_index >= self.files.len() {
             return None;
         }
-
-        // Check cache first
         let cache_key = CacheKey {
             file_index,
             channel_index,
             plot_area_id: 0, // Min/max cache is plot-independent
         };
         if let Some(&cached) = self.minmax_cache.get(&cache_key) {
-            return Some(cached);
+            return cached;
         }
 
-        // Compute min/max (handles both regular and computed channels).
         // Scoped to release the borrow before mutating the cache below.
-        let (min_val, max_val) = {
+        let extrema = {
             let data = self.get_channel_data_ref(file_index, channel_index);
+            // An empty slice is an index with no data yet (an unevaluated computed
+            // channel): cheap to check again, and never cached.
             if data.is_empty() {
                 return None;
             }
-            data.iter()
-                .fold((f64::INFINITY, f64::NEG_INFINITY), |(min, max), &v| {
-                    (min.min(v), max.max(v))
-                })
+            ChannelExtrema::of(data)
         };
-
-        self.minmax_cache.insert(cache_key, (min_val, max_val));
-        Some((min_val, max_val))
+        self.minmax_cache.insert(cache_key, extrema);
+        extrema
     }
 
     // ========================================================================
@@ -1519,6 +1544,7 @@ impl UltraLogApp {
             // histograms are stale.
             self.downsample_cache.clear();
             self.scatter_histogram_cache.clear();
+            self.histogram_grid_cache.clear();
 
             // Clear computed channels for this file and update indices
             self.file_computed_channels.remove(&index);
@@ -2656,8 +2682,9 @@ impl UltraLogApp {
     }
 
     /// After computed channel `computed_idx` of file `file_idx` is removed, fix every scatter
-    /// plot that reads that file (its channel indices shift down one past the removed one).
-    pub(crate) fn remap_scatter_after_computed_removed(
+    /// plot and histogram that reads that file (its channel indices shift down one past the
+    /// removed one).
+    pub(crate) fn remap_selections_after_computed_removed(
         &mut self,
         file_idx: usize,
         computed_idx: usize,
@@ -2676,6 +2703,12 @@ impl UltraLogApp {
                     config.remap_after_channel_removed(removed);
                 }
             }
+            // The histogram always reads the tab's own file (log A)
+            if tab_file == file_idx {
+                tab.histogram_state
+                    .config
+                    .remap_after_channel_removed(removed);
+            }
         }
     }
 
@@ -2687,12 +2720,13 @@ impl UltraLogApp {
                 && index < channels.len()
             {
                 channels.remove(index);
-                self.remap_scatter_after_computed_removed(file_idx, index);
+                self.remap_selections_after_computed_removed(file_idx, index);
                 // Later computed channels shift down one index, so cached
                 // downsampled points, min/max and scatter grids no longer line up.
                 self.downsample_cache.clear();
                 self.minmax_cache.clear();
                 self.scatter_histogram_cache.clear();
+                self.histogram_grid_cache.clear();
             }
         }
     }
@@ -3506,7 +3540,7 @@ mod tests {
     }
 
     #[test]
-    fn removing_a_computed_channel_clears_scatter_grids_and_remaps_selections() {
+    fn removing_a_computed_channel_clears_scatter_grids_and_remaps_scatter_and_histogram() {
         use crate::analysis::scatter::ZStat;
         use crate::computed::{ComputedChannel, ComputedChannelTemplate};
         use crate::state::{ScatterCacheKey, ScatterZ};
@@ -3544,8 +3578,22 @@ mod tests {
         };
         let grid = app.build_scatter_grid(0, 0, 2, Some(1), 8);
         app.scatter_histogram_cache.insert(key, grid);
+        let histogram = &mut app.tabs[0].histogram_state.config;
+        histogram.x_channel = Some(1);
+        histogram.y_channel = Some(2);
 
         app.remove_computed_channel(0);
+
+        let histogram = &app.tabs[0].histogram_state.config;
+        assert_eq!(
+            histogram.x_channel, None,
+            "the removed histogram axis is cleared"
+        );
+        assert_eq!(
+            histogram.y_channel,
+            Some(1),
+            "\"second\" moved down to index 1"
+        );
 
         assert!(app.scatter_histogram_cache.is_empty());
         let left = &app.tabs[0].scatter_plot_state.left;
@@ -4216,5 +4264,94 @@ mod tests {
         app.delete_plot_layout("pull");
         assert!(app.plot_layouts.layouts.is_empty());
         assert_eq!(app.selected_plot_layout, None);
+    }
+
+    #[test]
+    fn channel_extrema_skip_non_finite_and_keep_first_min_last_max() {
+        let e = ChannelExtrema::of(&[
+            f64::NAN,
+            3.0,
+            1.0,
+            f64::INFINITY,
+            1.0,
+            3.0,
+            f64::NEG_INFINITY,
+        ])
+        .unwrap();
+        assert_eq!((e.min, e.min_index), (1.0, 2));
+        assert_eq!((e.max, e.max_index), (3.0, 5));
+        assert_eq!(ChannelExtrema::of(&[f64::NAN, f64::INFINITY]), None);
+        assert_eq!(ChannelExtrema::of(&[]), None);
+    }
+
+    /// RPM is the record index, so the max record and value are `len - 1`.
+    fn computed(name: &str, data: Vec<f64>) -> crate::computed::ComputedChannel {
+        use crate::computed::{ComputedChannel, ComputedChannelTemplate};
+        let mut c = ComputedChannel::from_template(ComputedChannelTemplate::new(
+            name.into(),
+            "RPM".into(),
+            String::new(),
+            String::new(),
+        ));
+        c.cached_data = Some(data);
+        c
+    }
+
+    #[test]
+    fn extrema_cache_follows_file_removal() {
+        let mut app = UltraLogApp::default();
+        app.files.push(file_with_assumed_seconds(
+            "a.csv",
+            (0..5).map(f64::from).collect(),
+        ));
+        app.files.push(file_with_assumed_seconds(
+            "b.csv",
+            (0..10).map(f64::from).collect(),
+        ));
+        assert_eq!(app.get_channel_extrema(0, 0).unwrap().max, 4.0);
+        assert_eq!(app.get_channel_extrema(1, 0).unwrap().max_index, 9);
+
+        app.remove_file(0);
+
+        // b.csv is file 0 now; its cached entry moved with it, a.csv's is gone.
+        assert_eq!(app.minmax_cache.len(), 1);
+        let e = app.get_channel_extrema(0, 0).unwrap();
+        assert_eq!((e.max, e.max_index), (9.0, 9));
+    }
+
+    #[test]
+    fn extrema_cache_is_cleared_when_a_computed_channel_is_removed() {
+        let mut app = UltraLogApp::default();
+        app.files
+            .push(file_with_times("a.csv", (0..4).map(f64::from).collect()));
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        app.active_tab = Some(0);
+        app.add_computed_channel(computed("first", vec![1.0, 2.0, 3.0, 4.0]));
+        app.add_computed_channel(computed("second", vec![-8.0, 0.0, 0.0, 9.0]));
+        assert_eq!(app.get_channel_min_max(0, 1), Some((1.0, 4.0)));
+        assert_eq!(app.get_channel_min_max(0, 2), Some((-8.0, 9.0)));
+
+        app.remove_computed_channel(0);
+
+        // "second" is channel 1 now; a stale entry would still say 1..4.
+        assert_eq!(app.get_channel_min_max(0, 1), Some((-8.0, 9.0)));
+        assert_eq!(app.get_channel_min_max(0, 2), None);
+    }
+
+    #[test]
+    fn extrema_cache_is_cleared_by_a_time_unit_switch() {
+        use crate::state::TimeUnit;
+        let mut app = UltraLogApp::default();
+        app.files.push(file_with_assumed_seconds(
+            "a.csv",
+            (0..5).map(f64::from).collect(),
+        ));
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        app.active_tab = Some(0);
+        app.get_channel_extrema(0, 0);
+        assert!(!app.minmax_cache.is_empty());
+
+        assert!(app.set_assumed_time_unit(0, TimeUnit::Milliseconds));
+        assert!(app.minmax_cache.is_empty());
     }
 }

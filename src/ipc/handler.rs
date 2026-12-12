@@ -5,12 +5,20 @@
 use std::path::PathBuf;
 
 use crate::analysis::scatter::ZStat;
+use crate::analysis::tables::binning::finite_bounds;
 use crate::app::UltraLogApp;
 use crate::computed::{ComputedChannel, ComputedChannelTemplate};
 use crate::expression;
 use crate::state::{ActiveTool, ScatterZ};
 
 use super::commands::*;
+
+/// Min and max of the finite values, as the GUI's channel cards show them. `None` for a
+/// channel with no finite value (before, an all-NaN column reported +inf / -inf, which
+/// JSON writes as null anyway, and one infinite sample hid the real range).
+fn finite_min_max(data: &[f64]) -> (Option<f64>, Option<f64>) {
+    finite_bounds(data).map_or((None, None), |(lo, hi)| (Some(lo), Some(hi)))
+}
 
 impl UltraLogApp {
     /// Handle an incoming IPC command and return a response
@@ -233,14 +241,8 @@ impl UltraLogApp {
             .iter()
             .enumerate()
             .map(|(idx, c)| {
-                let data = file.log.get_channel_data(idx);
-                let (min_val, max_val) = if data.is_empty() {
-                    (None, None)
-                } else {
-                    let min = data.iter().cloned().fold(f64::INFINITY, f64::min);
-                    let max = data.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-                    (Some(min), Some(max))
-                };
+                let (min_val, max_val) =
+                    finite_min_max(file.get_channel_column(idx).unwrap_or(&[]));
 
                 ChannelInfo {
                     name: c.name(),
@@ -256,17 +258,10 @@ impl UltraLogApp {
         // Add computed channels
         if let Some(computed) = self.file_computed_channels.get(&file_idx) {
             for c in computed {
-                let (min_val, max_val) = if let Some(data) = &c.cached_data {
-                    if data.is_empty() {
-                        (None, None)
-                    } else {
-                        let min = data.iter().cloned().fold(f64::INFINITY, f64::min);
-                        let max = data.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-                        (Some(min), Some(max))
-                    }
-                } else {
-                    (None, None)
-                };
+                let (min_val, max_val) = c
+                    .cached_data
+                    .as_deref()
+                    .map_or((None, None), finite_min_max);
 
                 channels.push(ChannelInfo {
                     name: c.name().to_string(),
@@ -309,7 +304,8 @@ impl UltraLogApp {
 
         if let Some(idx) = channel_idx {
             let all_times = file.log.get_times_as_f64().to_vec();
-            let all_values = file.log.get_channel_data(idx);
+            // Same values as `Log::get_channel_data`, copied from the column
+            let all_values = file.get_channel_column(idx).unwrap_or(&[]).to_vec();
             Self::require_aligned(channel_name, &all_times, &all_values)?;
             return Ok(self.filter_by_time_range(all_times, all_values, time_range));
         }
@@ -614,12 +610,13 @@ impl UltraLogApp {
                     .position(|c| c.name().eq_ignore_ascii_case(name))
             {
                 computed.remove(pos);
-                self.remap_scatter_after_computed_removed(file_idx, pos);
+                self.remap_selections_after_computed_removed(file_idx, pos);
                 // Later computed channels shift down one index, so cached
                 // downsampled points, min/max and scatter grids no longer line up.
                 self.downsample_cache.clear();
                 self.minmax_cache.clear();
                 self.scatter_histogram_cache.clear();
+                self.histogram_grid_cache.clear();
             }
         }
 
@@ -1351,5 +1348,50 @@ mod tests {
             (app.files[1].log.times[10] - 1.0).abs() < 1e-12,
             "stated file untouched"
         );
+    }
+
+    #[test]
+    fn finite_min_max_skips_nan_and_infinity() {
+        assert_eq!(
+            finite_min_max(&[f64::NAN, 2.0, f64::INFINITY, -1.0]),
+            (Some(-1.0), Some(2.0))
+        );
+        assert_eq!(finite_min_max(&[f64::NAN, f64::NEG_INFINITY]), (None, None));
+        assert_eq!(finite_min_max(&[]), (None, None));
+    }
+
+    #[test]
+    fn deleting_a_computed_channel_over_ipc_remaps_the_histogram() {
+        let mut app = UltraLogApp::default();
+        // No library on disk: the delete must not match or save a user template
+        app.computed_library = crate::computed::ComputedChannelLibrary::default();
+        app.files.push(file_with_channels("a.csv", &["RPM"]));
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        app.active_tab = Some(0);
+        for name in ["first", "second"] {
+            let mut c = ComputedChannel::from_template(ComputedChannelTemplate::new(
+                name.into(),
+                "RPM".into(),
+                String::new(),
+                String::new(),
+            ));
+            c.cached_data = Some(vec![0.0]);
+            app.add_computed_channel(c);
+        }
+        // Channel 0 is RPM; computed channels are 1 ("first") and 2 ("second").
+        let config = &mut app.tabs[0].histogram_state.config;
+        config.x_channel = Some(0);
+        config.y_channel = Some(2);
+        config.z_channel = Some(1);
+
+        assert!(matches!(
+            app.handle_delete_computed_channel("first"),
+            IpcResponse::Ok(_)
+        ));
+
+        let config = &app.tabs[0].histogram_state.config;
+        assert_eq!(config.x_channel, Some(0));
+        assert_eq!(config.y_channel, Some(1));
+        assert_eq!(config.z_channel, None);
     }
 }

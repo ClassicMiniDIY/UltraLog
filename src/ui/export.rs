@@ -382,10 +382,13 @@ impl UltraLogApp {
             ),
             HistogramMode::HitCount => None,
         };
-        let x_data = self.get_channel_data(file_idx, x_idx);
-        let y_data = self.get_channel_data(file_idx, y_idx);
-        let z_data = z_idx.map(|z| self.get_channel_data(file_idx, z));
-        if x_data.is_empty() || x_data.len() != y_data.len() {
+        let x_data = self.get_channel_data_ref(file_idx, x_idx);
+        let y_data = self.get_channel_data_ref(file_idx, y_idx);
+        let z_data = z_idx.map(|z| self.get_channel_data_ref(file_idx, z));
+        if x_data.is_empty()
+            || x_data.len() != y_data.len()
+            || z_data.is_some_and(|z| z.len() != x_data.len())
+        {
             return Err("No data available".into());
         }
 
@@ -393,15 +396,15 @@ impl UltraLogApp {
             Some((lo, hi)) if hi > lo => (lo, hi),
             _ => finite_bounds(data).unwrap_or((0.0, 1.0)),
         };
-        let (x_min, x_max) = bounds(config.custom_x_range, &x_data);
-        let (y_min, y_max) = bounds(config.custom_y_range, &y_data);
+        let (x_min, x_max) = bounds(config.custom_x_range, x_data);
+        let (y_min, y_max) = bounds(config.custom_y_range, y_data);
         let (x_range, y_range) = (nonzero(x_max - x_min), nonzero(y_max - y_min));
 
         let filters: Vec<_> = config
             .sample_filters
             .iter()
             .filter(|f| f.enabled)
-            .map(|f| (f, self.get_channel_data(file_idx, f.channel_idx)))
+            .map(|f| (f, self.get_channel_data_ref(file_idx, f.channel_idx)))
             .collect();
 
         // Same binning as `render_histogram_grid` (`binning::uniform_bin`).

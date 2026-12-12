@@ -236,6 +236,55 @@ impl ToastType {
     }
 }
 
+/// Minimum and maximum of a channel's finite values, with the record index of each.
+///
+/// Held in `UltraLogApp::minmax_cache` so the channel cards and the chart's y scale
+/// read it instead of scanning the whole column every frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChannelExtrema {
+    pub min: f64,
+    pub max: f64,
+    /// Record of the first occurrence of `min`.
+    pub min_index: usize,
+    /// Record of the last occurrence of `max`.
+    pub max_index: usize,
+}
+
+impl ChannelExtrema {
+    /// One pass over `data`. NaN and infinite values are skipped; `None` when no value
+    /// is finite. Ties keep the first minimum and the last maximum, the same records
+    /// `Iterator::min_by` / `max_by` pick, which is what the cards used before.
+    pub fn of(data: &[f64]) -> Option<Self> {
+        let mut found: Option<Self> = None;
+        for (i, &v) in data.iter().enumerate() {
+            if !v.is_finite() {
+                continue;
+            }
+            match &mut found {
+                None => {
+                    found = Some(Self {
+                        min: v,
+                        max: v,
+                        min_index: i,
+                        max_index: i,
+                    })
+                }
+                Some(e) => {
+                    if v < e.min {
+                        e.min = v;
+                        e.min_index = i;
+                    }
+                    if v >= e.max {
+                        e.max = v;
+                        e.max_index = i;
+                    }
+                }
+            }
+        }
+        found
+    }
+}
+
 /// Cache key for downsampled data, uniquely identifying a channel's data
 #[derive(Hash, Eq, PartialEq, Clone)]
 pub struct CacheKey {
@@ -274,6 +323,69 @@ pub type ScatterHistogramCache = std::collections::HashMap<
 /// Entries kept in [`ScatterHistogramCache`] before it is cleared. A 512² grid with Z
 /// statistics is about 5 MiB, and each tab shows two plots.
 pub const SCATTER_CACHE_MAX_ENTRIES: usize = 8;
+
+/// Everything the histogram's binned grid depends on besides the data itself.
+/// Floats are keyed by their bits, so any edit to a range or filter is a new key.
+#[derive(Hash, Eq, PartialEq, Clone, Debug)]
+pub struct HistogramCacheKey {
+    pub file: usize,
+    pub x: usize,
+    pub y: usize,
+    /// `None` in Hit Count mode, which bins no Z channel.
+    pub z: Option<usize>,
+    pub cols: usize,
+    pub rows: usize,
+    pub custom_x: Option<(u64, u64)>,
+    pub custom_y: Option<(u64, u64)>,
+    /// Enabled sample filters only, in order: (channel, min bits, max bits).
+    pub filters: Vec<(usize, Option<u64>, Option<u64>)>,
+}
+
+impl HistogramCacheKey {
+    pub fn new(
+        file: usize,
+        x: usize,
+        y: usize,
+        z: Option<usize>,
+        (cols, rows): (usize, usize),
+        config: &HistogramConfig,
+    ) -> Self {
+        let range_bits = |r: Option<(f64, f64)>| r.map(|(lo, hi)| (lo.to_bits(), hi.to_bits()));
+        Self {
+            file,
+            x,
+            y,
+            z,
+            cols,
+            rows,
+            custom_x: range_bits(config.custom_x_range),
+            custom_y: range_bits(config.custom_y_range),
+            filters: config
+                .sample_filters
+                .iter()
+                .filter(|f| f.enabled)
+                .map(|f| {
+                    (
+                        f.channel_idx,
+                        f.min_value.map(f64::to_bits),
+                        f.max_value.map(f64::to_bits),
+                    )
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Binned histogram grids, so an idle histogram frame does no per-sample work.
+/// Shared (`Arc`) so a frame can hold one while it borrows the app mutably.
+pub type HistogramGridCache = std::collections::HashMap<
+    HistogramCacheKey,
+    std::sync::Arc<crate::ui::histogram::HistogramBins>,
+>;
+
+/// Entries kept in [`HistogramGridCache`] before it is cleared. A 100x100 grid is
+/// about 400 KiB with its Z statistics.
+pub const HISTOGRAM_CACHE_MAX_ENTRIES: usize = 16;
 
 /// Identifies which viewport a cached set of downsampled chart points was
 /// computed for. The bucketed downsampler anchors bucket boundaries at
@@ -712,6 +824,37 @@ impl HistogramConfig {
         } else {
             let size = self.grid_size.size();
             (size, size)
+        }
+    }
+
+    /// Fix the channel indices after the channel at `removed` (a computed channel of the
+    /// tab's file) is deleted: an axis on that channel is cleared, a sample filter on it is
+    /// dropped, and later indices shift down one, so the histogram never silently bins
+    /// another channel. Same rule as `ScatterPlotConfig::remap_after_channel_removed`.
+    pub fn remap_after_channel_removed(&mut self, removed: usize) {
+        let remap = |idx: Option<usize>| match idx {
+            Some(i) if i == removed => None,
+            Some(i) if i > removed => Some(i - 1),
+            other => other,
+        };
+        let before = (self.x_channel, self.y_channel, self.z_channel);
+        self.x_channel = remap(self.x_channel);
+        self.y_channel = remap(self.y_channel);
+        self.z_channel = remap(self.z_channel);
+        let filters_before = self.sample_filters.len();
+        self.sample_filters
+            .retain_mut(|f| match remap(Some(f.channel_idx)) {
+                Some(i) => {
+                    f.channel_idx = i;
+                    true
+                }
+                None => false,
+            });
+        if (self.x_channel, self.y_channel, self.z_channel) != before
+            || self.sample_filters.len() != filters_before
+        {
+            // The selected cell's statistics came from the old grid
+            self.selected_cell = None;
         }
     }
 }
@@ -1450,5 +1593,52 @@ mod tests {
         let second = Tab::new(0, "second".to_string());
 
         assert_ne!(first.id, second.id);
+    }
+
+    #[test]
+    fn histogram_remap_clears_the_removed_channel_and_shifts_later_ones() {
+        use super::{HistogramConfig, SampleFilter, SelectedHistogramCell};
+        let filter = |channel_idx| SampleFilter {
+            channel_idx,
+            channel_name: String::new(),
+            min_value: Some(1.0),
+            max_value: None,
+            enabled: true,
+        };
+        // Channels 0..3 are raw; 3, 4 and 5 are computed. Channel 4 is removed.
+        let mut config = HistogramConfig {
+            x_channel: Some(3),
+            y_channel: Some(5),
+            z_channel: Some(4),
+            sample_filters: vec![filter(0), filter(4), filter(5)],
+            selected_cell: Some(SelectedHistogramCell::default()),
+            ..Default::default()
+        };
+        config.remap_after_channel_removed(4);
+
+        assert_eq!(config.x_channel, Some(3), "earlier index unchanged");
+        assert_eq!(config.y_channel, Some(4), "later index shifts down");
+        assert_eq!(config.z_channel, None, "the removed channel is cleared");
+        let filtered: Vec<usize> = config
+            .sample_filters
+            .iter()
+            .map(|f| f.channel_idx)
+            .collect();
+        assert_eq!(
+            filtered,
+            vec![0, 4],
+            "its filter is dropped, a later one shifts"
+        );
+        assert!(config.selected_cell.is_none());
+
+        // Removing a channel the histogram does not use keeps the selected cell
+        let mut config = HistogramConfig {
+            x_channel: Some(0),
+            y_channel: Some(1),
+            selected_cell: Some(SelectedHistogramCell::default()),
+            ..Default::default()
+        };
+        config.remap_after_channel_removed(4);
+        assert!(config.selected_cell.is_some());
     }
 }
