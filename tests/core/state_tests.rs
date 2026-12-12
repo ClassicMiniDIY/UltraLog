@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use ultralog::analysis::scatter::ZStat;
 use ultralog::parsers::Channel;
 use ultralog::parsers::haltech::{ChannelType, HaltechChannel};
-use ultralog::parsers::types::{EcuType, Log, Value};
+use ultralog::parsers::types::{ColumnStore, EcuType, Log, Value};
 use ultralog::state::{
     ActiveTool, CacheKey, HistogramConfig, HistogramGridSize, HistogramMode, HistogramState,
     LoadResult, LoadedFile, LoadingState, MAX_CHANNELS, MAX_CHART_POINTS, SUPPORTED_EXTENSIONS,
@@ -184,17 +184,19 @@ fn test_active_tool_names() {
     assert_eq!(ActiveTool::Histogram.name(), "Histogram");
     assert_eq!(ActiveTool::LambdaDelay.name(), "Lambda Delay");
     assert_eq!(ActiveTool::AccelEnrich.name(), "Accel Enrichment");
+    assert_eq!(ActiveTool::FuelCorrection.name(), "Fuel Correction");
 }
 
 #[test]
 fn test_active_tool_all_is_shortcut_order() {
-    // Cmd+1..5 index into this array; the first three must not move.
-    assert_eq!(ActiveTool::ALL.len(), 5);
+    // Cmd+1..6 index into this array; the existing tools must not move.
+    assert_eq!(ActiveTool::ALL.len(), 6);
     assert!(ActiveTool::ALL[0] == ActiveTool::LogViewer);
     assert!(ActiveTool::ALL[1] == ActiveTool::ScatterPlot);
     assert!(ActiveTool::ALL[2] == ActiveTool::Histogram);
     assert!(ActiveTool::ALL[3] == ActiveTool::LambdaDelay);
     assert!(ActiveTool::ALL[4] == ActiveTool::AccelEnrich);
+    assert!(ActiveTool::ALL[5] == ActiveTool::FuelCorrection);
 }
 
 #[test]
@@ -544,11 +546,11 @@ fn create_test_log() -> Log {
             }),
         ],
         times: vec![0.0, 0.1, 0.2],
-        data: vec![
+        columns: ColumnStore::from(vec![
             vec![Value::Float(5000.0), Value::Float(50.0)],
             vec![Value::Float(5100.0), Value::Float(0.0)],
             vec![Value::Float(0.0), Value::Float(0.0)],
-        ],
+        ]),
     }
 }
 
@@ -614,11 +616,11 @@ fn test_loaded_file_all_zero_channel() {
             display_max: Some(100.0),
         })],
         times: vec![0.0, 0.1, 0.2],
-        data: vec![
+        columns: ColumnStore::from(vec![
             vec![Value::Float(0.0)],
             vec![Value::Float(0.0)],
             vec![Value::Float(0.0)],
-        ],
+        ]),
     };
 
     let file = LoadedFile::new(
@@ -645,10 +647,10 @@ fn test_loaded_file_near_zero_channel() {
             display_max: Some(100.0),
         })],
         times: vec![0.0, 0.1],
-        data: vec![
+        columns: ColumnStore::from(vec![
             vec![Value::Float(0.00001)], // Below threshold
             vec![Value::Float(0.00002)], // Below threshold
-        ],
+        ]),
     };
 
     let file = LoadedFile::new(
@@ -734,7 +736,7 @@ fn test_loaded_file_get_channel_column_empty_log() {
         meta: ultralog::parsers::types::Meta::Empty,
         channels: vec![],
         times: vec![],
-        data: vec![],
+        columns: ColumnStore::from(vec![]),
     };
     let file = LoadedFile::new(
         PathBuf::from("/test/path.csv"),

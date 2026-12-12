@@ -175,7 +175,7 @@ impl Parseable for Woolich {
         let file_contents = file_contents.trim_start_matches('\u{FEFF}');
         // Estimate row count from byte length (rows are ~50 bytes) to size the
         // output buffers without a second full pass over the file.
-        let estimated_rows = (file_contents.len() / 50).max(16);
+        let estimated_rows = crate::parsers::types::line_count(file_contents);
 
         let mut lines = file_contents.lines();
         let header = lines.next().ok_or("Empty file: no header found")?;
@@ -206,7 +206,8 @@ impl Parseable for Woolich {
         }
 
         let mut times: Vec<f64> = Vec::with_capacity(estimated_rows);
-        let mut data: Vec<Vec<Value>> = Vec::with_capacity(estimated_rows);
+        let mut store =
+            crate::parsers::types::ColumnStore::with_capacity(channels.len(), estimated_rows);
         let mut first_time: Option<f64> = None;
         // `Log Time` is a wall-clock time-of-day, so a session that crosses
         // midnight wraps from ~86400 back to 0. Track the previous in-day value
@@ -251,23 +252,24 @@ impl Parseable for Woolich {
                 let value = fields.get(col).map(|f| parse_field(f)).unwrap_or(0.0);
                 row.push(Value::Float(value));
             }
-            data.push(row);
+            store.push_value_row(&row);
         }
 
         tracing::info!(
             "Parsed Woolich log: {} channels, {} data points",
             channels.len(),
-            data.len()
+            store.len()
         );
 
+        store.finish();
         Ok(Log {
             meta: Meta::Woolich(WoolichMeta {
                 channel_count: channels.len(),
-                data_points: data.len(),
+                data_points: store.len(),
             }),
             channels,
             times,
-            data,
+            columns: store,
         })
     }
 }
@@ -310,7 +312,7 @@ mod tests {
 
         // 8 channels (trailing empty column dropped, Log Time excluded).
         assert_eq!(log.channels.len(), 8);
-        assert_eq!(log.data.len(), 3);
+        assert_eq!(log.record_count(), 3);
         assert_eq!(log.times.len(), 3);
 
         assert_eq!(log.channels[0].name(), "RPM");
@@ -323,12 +325,12 @@ mod tests {
         assert!((log.times[2] - 0.12).abs() < 1e-3);
 
         // RPM column alignment.
-        assert!((log.data[1][0].as_f64() - 1224.0).abs() < 1e-9);
-        assert!((log.data[2][0].as_f64() - 3065.0).abs() < 1e-9);
+        assert!((log.value(1, 0).unwrap() - 1224.0).abs() < 1e-9);
+        assert!((log.value(2, 0).unwrap() - 3065.0).abs() < 1e-9);
 
         // Boolean Clutch In maps to 1.0 / 0.0.
-        assert!((log.data[0][5].as_f64() - 0.0).abs() < 1e-9);
-        assert!((log.data[1][5].as_f64() - 1.0).abs() < 1e-9);
+        assert!((log.value(0, 5).unwrap() - 0.0).abs() < 1e-9);
+        assert!((log.value(1, 5).unwrap() - 1.0).abs() < 1e-9);
     }
 
     #[test]
@@ -384,7 +386,7 @@ mod tests {
         let log = Woolich.parse(&with_bom).expect("should parse with BOM");
         assert_eq!(log.channels.len(), 8);
         assert_eq!(log.channels[0].name(), "RPM");
-        assert_eq!(log.data.len(), 3);
+        assert_eq!(log.record_count(), 3);
     }
 
     #[test]
@@ -398,7 +400,7 @@ mod tests {
             .parse("Log Time,RPM,TPS,IAP,AFR,Gear,Clutch In,Coolant Temp,IAT,")
             .expect("header only parse");
         assert_eq!(log.channels.len(), 8);
-        assert_eq!(log.data.len(), 0);
+        assert_eq!(log.record_count(), 0);
         assert_eq!(log.times.len(), 0);
     }
 }

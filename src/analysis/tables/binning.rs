@@ -49,6 +49,14 @@ pub struct AxisSpec {
     pub unit: String,
     /// Strictly increasing cell edges. `len() - 1` bins.
     pub edges: Vec<f64>,
+    /// The ECU table breakpoints this axis was built from, one per bin, ascending. Empty for an
+    /// axis built from edges. When set, a bin is labelled with its breakpoint, not its edge.
+    #[serde(default)]
+    pub breakpoints: Vec<f64>,
+    /// Values below the first edge count toward the first bin and values at or above the last
+    /// edge toward the last, as an ECU clamps a table lookup at its outer breakpoints.
+    #[serde(default)]
+    pub open_ends: bool,
 }
 
 impl AxisSpec {
@@ -63,7 +71,62 @@ impl AxisSpec {
             label: label.into(),
             unit: unit.into(),
             edges,
+            breakpoints: Vec::new(),
+            open_ends: false,
         }
+    }
+
+    /// Build an axis centred on ECU table breakpoints (design D1): each breakpoint is the centre
+    /// of one bin, inner edges sit at the midpoints between breakpoints, and the outer edges sit
+    /// half a step outside the first and last breakpoint but are open ([`Self::open_ends`]), so
+    /// data beyond them counts toward the outer bins as the ECU's lookup clamps there.
+    ///
+    /// The breakpoints may be ascending or descending (they are sorted); they must be finite,
+    /// distinct, at least two and at most [`MAX_BINS_PER_AXIS`]. A table that breaks any of
+    /// these is refused rather than truncated, because its values would land in the wrong cells.
+    pub fn from_breakpoints(
+        label: impl Into<String>,
+        unit: impl Into<String>,
+        breakpoints: &[f64],
+    ) -> Result<Self, String> {
+        if breakpoints.len() < 2 {
+            return Err("an axis needs at least two breakpoints".to_string());
+        }
+        if breakpoints.len() > MAX_BINS_PER_AXIS {
+            return Err(format!(
+                "{} breakpoints is more than the {} UltraLog supports per axis",
+                breakpoints.len(),
+                MAX_BINS_PER_AXIS
+            ));
+        }
+        if let Some(bad) = breakpoints.iter().find(|b| !b.is_finite()) {
+            return Err(format!("breakpoint {bad} is not a finite number"));
+        }
+        let mut bps = breakpoints.to_vec();
+        bps.sort_by(|a, b| a.total_cmp(b));
+        if let Some(w) = bps.windows(2).find(|w| w[0] == w[1]) {
+            return Err(format!("breakpoint {} appears twice", w[0]));
+        }
+        let n = bps.len();
+        let mut edges = Vec::with_capacity(n + 1);
+        edges.push(bps[0] - (bps[1] - bps[0]) / 2.0);
+        edges.extend(bps.windows(2).map(|w| (w[0] + w[1]) / 2.0));
+        edges.push(bps[n - 1] + (bps[n - 1] - bps[n - 2]) / 2.0);
+        Ok(Self {
+            label: label.into(),
+            unit: unit.into(),
+            edges,
+            breakpoints: bps,
+            open_ends: true,
+        })
+    }
+
+    /// The value that labels a bin: its breakpoint on a breakpoint axis, else its lower edge.
+    pub fn label_value(&self, bin: usize) -> f64 {
+        self.breakpoints
+            .get(bin)
+            .copied()
+            .unwrap_or_else(|| self.edges[bin])
     }
 
     /// Number of bins.
@@ -83,7 +146,14 @@ impl AxisSpec {
             return None;
         }
         let last = *self.edges.last()?;
-        if value < self.edges[0] || value >= last {
+        if self.open_ends {
+            if value < self.edges[0] {
+                return Some(0);
+            }
+            if value >= last {
+                return Some(self.bins() - 1);
+            }
+        } else if value < self.edges[0] || value >= last {
             return None;
         }
         // partition_point gives the number of edges <= value; subtract one for
@@ -233,6 +303,10 @@ impl Confidence {
 pub struct ConfidenceRule {
     pub min_samples: usize,
     pub good_samples: usize,
+    /// Absolute-spread mode (Fuel Correction). `None`: the relative rule of
+    /// [`Confidence::classify`].
+    #[serde(default)]
+    pub absolute: Option<AbsoluteRule>,
 }
 
 impl Default for ConfidenceRule {
@@ -240,6 +314,44 @@ impl Default for ConfidenceRule {
         Self {
             min_samples: 3,
             good_samples: 8,
+            absolute: None,
+        }
+    }
+}
+
+/// Confidence from the count, total dwell and *absolute* MAD of one primary measure, for a
+/// measure whose value is near zero by design (a correction %), where relative spread is
+/// meaningless. One tier per cell, applied to every measure.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AbsoluteRule {
+    /// Measure index the tiers are computed from.
+    pub primary_measure: usize,
+    /// Measure index summed for the dwell rule (seconds per event), if any.
+    pub dwell_measure: Option<usize>,
+    /// Low below this many events.
+    pub min_count: usize,
+    /// Low below this total dwell (s).
+    pub min_dwell_s: f64,
+    /// Low above this MAD (primary units).
+    pub low_mad: f64,
+    /// High needs this many events...
+    pub good_count: usize,
+    /// ...this total dwell (s)...
+    pub good_dwell_s: f64,
+    /// ...and at most this MAD.
+    pub high_mad: f64,
+}
+
+impl AbsoluteRule {
+    pub fn classify(&self, count: usize, dwell_s: f64, mad: f64) -> Confidence {
+        if count == 0 {
+            Confidence::Empty
+        } else if count < self.min_count || dwell_s < self.min_dwell_s || mad > self.low_mad {
+            Confidence::Low
+        } else if count >= self.good_count && dwell_s >= self.good_dwell_s && mad <= self.high_mad {
+            Confidence::High
+        } else {
+            Confidence::Medium
         }
     }
 }
@@ -321,6 +433,29 @@ impl TableGrid {
             y_axis,
             cells,
             rule,
+        }
+    }
+
+    /// Replace every cell's confidence with the [`AbsoluteRule`] tier of the same cell in
+    /// `primary` (and `dwell`, summed). The grids must share axes.
+    pub fn apply_absolute_confidence(
+        &mut self,
+        primary: &TableGrid,
+        dwell: Option<&TableGrid>,
+        rule: AbsoluteRule,
+    ) {
+        for (r, row) in self.cells.iter_mut().enumerate() {
+            for (c, cell) in row.iter_mut().enumerate() {
+                // No primary value (no target channel, so no correction): keep the measure's own
+                // tier, or measured lambda would show data under an Empty tier.
+                let Some(p) = primary.cell(r, c).filter(|p| !p.is_empty()) else {
+                    continue;
+                };
+                let dwell_s = dwell.and_then(|d| d.cell(r, c)).map_or(f64::INFINITY, |d| {
+                    d.samples.iter().filter(|v| v.is_finite()).sum()
+                });
+                cell.confidence = rule.classify(p.count, dwell_s, p.mad);
+            }
         }
     }
 
@@ -478,5 +613,45 @@ mod tests {
         assert_eq!(grid.cell(1, 1).unwrap().count, 1);
         assert_eq!(grid.coverage(), (2, 0));
         assert_eq!(grid.value_range(), Some((80.0, 110.0)));
+    }
+
+    #[test]
+    fn breakpoint_axis_centres_bins_on_breakpoints() {
+        let a = AxisSpec::from_breakpoints("RPM", "", &[1000.0, 2000.0, 4000.0]).unwrap();
+        assert_eq!(a.edges, vec![500.0, 1500.0, 3000.0, 5000.0]);
+        assert_eq!(a.bins(), 3);
+        assert_eq!(a.label_value(2), 4000.0);
+        // Nearest breakpoint wins; a midpoint goes to the upper bin (lower-edge inclusive).
+        assert_eq!(a.bin_index(1400.0), Some(0));
+        assert_eq!(a.bin_index(1500.0), Some(1));
+        assert_eq!(a.bin_index(3100.0), Some(2));
+        // Open outer edges clamp like the ECU lookup.
+        assert_eq!(a.bin_index(-50.0), Some(0));
+        assert_eq!(a.bin_index(9000.0), Some(2));
+        assert_eq!(a.bin_index(f64::NAN), None);
+    }
+
+    #[test]
+    fn breakpoint_axis_accepts_descending_and_refuses_bad_input() {
+        let a = AxisSpec::from_breakpoints("MAP", "kPa", &[200.0, 100.0, 50.0]).unwrap();
+        assert_eq!(a.breakpoints, vec![50.0, 100.0, 200.0]);
+        assert!(AxisSpec::from_breakpoints("x", "", &[1.0]).is_err());
+        assert!(AxisSpec::from_breakpoints("x", "", &[1.0, 2.0, 1.0]).is_err());
+        assert!(AxisSpec::from_breakpoints("x", "", &[1.0, f64::INFINITY]).is_err());
+        let many: Vec<f64> = (0..=MAX_BINS_PER_AXIS).map(|i| i as f64).collect();
+        assert!(AxisSpec::from_breakpoints("x", "", &many).is_err());
+        let max: Vec<f64> = (0..MAX_BINS_PER_AXIS).map(|i| i as f64).collect();
+        assert_eq!(
+            AxisSpec::from_breakpoints("x", "", &max).unwrap().bins(),
+            MAX_BINS_PER_AXIS
+        );
+    }
+
+    #[test]
+    fn edge_axes_stay_closed_and_label_by_lower_edge() {
+        let a = AxisSpec::new("x", "", vec![0.0, 10.0, 20.0]);
+        assert!(!a.open_ends);
+        assert_eq!(a.bin_index(25.0), None);
+        assert_eq!(a.label_value(1), 10.0);
     }
 }

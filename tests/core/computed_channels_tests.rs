@@ -12,7 +12,7 @@ use ultralog::expression::{
     validate_formula,
 };
 use ultralog::parsers::haltech::Haltech;
-use ultralog::parsers::types::{Parseable, Value};
+use ultralog::parsers::types::{ColumnStore, Parseable, Value};
 
 /// Helper function to read a file, panicking with a clear message if not found.
 fn read_example_file(file_path: &str) -> String {
@@ -248,6 +248,7 @@ fn test_evaluate_simple_addition() {
         vec![Value::Float(200.0), Value::Float(20.0)],
         vec![Value::Float(300.0), Value::Float(30.0)],
     ];
+    let data = ColumnStore::from(data);
     let times = vec![0.0, 0.1, 0.2];
     let mut bindings = HashMap::new();
     bindings.insert("A".to_string(), 0);
@@ -267,6 +268,7 @@ fn test_evaluate_multiplication() {
         vec![Value::Float(2.0), Value::Float(3.0)],
         vec![Value::Float(4.0), Value::Float(5.0)],
     ];
+    let data = ColumnStore::from(data);
     let times = vec![0.0, 0.1];
     let mut bindings = HashMap::new();
     bindings.insert("X".to_string(), 0);
@@ -282,6 +284,7 @@ fn test_evaluate_multiplication() {
 #[test]
 fn test_evaluate_with_constants() {
     let data = vec![vec![Value::Float(100.0)], vec![Value::Float(200.0)]];
+    let data = ColumnStore::from(data);
     let times = vec![0.0, 0.1];
     let mut bindings = HashMap::new();
     bindings.insert("X".to_string(), 0);
@@ -300,6 +303,7 @@ fn test_evaluate_with_math_functions() {
         vec![Value::Float(9.0)],
         vec![Value::Float(16.0)],
     ];
+    let data = ColumnStore::from(data);
     let times = vec![0.0, 0.1, 0.2];
     let mut bindings = HashMap::new();
     bindings.insert("X".to_string(), 0);
@@ -319,6 +323,7 @@ fn test_evaluate_index_offset_previous() {
         vec![Value::Float(2000.0)],
         vec![Value::Float(3000.0)],
     ];
+    let data = ColumnStore::from(data);
     let times = vec![0.0, 0.1, 0.2];
     let mut bindings = HashMap::new();
     bindings.insert("RPM".to_string(), 0);
@@ -339,6 +344,7 @@ fn test_evaluate_index_offset_future() {
         vec![Value::Float(2000.0)],
         vec![Value::Float(3000.0)],
     ];
+    let data = ColumnStore::from(data);
     let times = vec![0.0, 0.1, 0.2];
     let mut bindings = HashMap::new();
     bindings.insert("RPM".to_string(), 0);
@@ -362,6 +368,7 @@ fn test_evaluate_time_offset() {
         vec![Value::Float(400.0)],
         vec![Value::Float(500.0)],
     ];
+    let data = ColumnStore::from(data);
     let times = vec![0.0, 0.1, 0.2, 0.3, 0.4];
     let mut bindings = HashMap::new();
     bindings.insert("X".to_string(), 0);
@@ -384,6 +391,7 @@ fn test_evaluate_handles_nan_and_infinity() {
         vec![Value::Float(0.0)], // Division by zero case
         vec![Value::Float(1.0)],
     ];
+    let data = ColumnStore::from(data);
     let times = vec![0.0, 0.1];
     let mut bindings = HashMap::new();
     bindings.insert("X".to_string(), 0);
@@ -399,6 +407,7 @@ fn test_evaluate_handles_nan_and_infinity() {
 #[test]
 fn test_evaluate_empty_data() {
     let data: Vec<Vec<Value>> = vec![];
+    let data = ColumnStore::from(data);
     let times: Vec<f64> = vec![];
     let bindings = HashMap::new();
 
@@ -424,6 +433,7 @@ fn test_generate_preview() {
         vec![Value::Float(9.0)],
         vec![Value::Float(10.0)],
     ];
+    let data = ColumnStore::from(data);
     let times: Vec<f64> = (0..10).map(|i| i as f64 * 0.1).collect();
     let mut bindings = HashMap::new();
     bindings.insert("X".to_string(), 0);
@@ -724,12 +734,12 @@ fn test_computed_channel_with_haltech_log() {
     let bindings = build_channel_bindings(&refs, &available_channels).unwrap();
 
     // Evaluate the formula
-    let result = evaluate_all_records(&formula, &bindings, &log.data, &log.times).unwrap();
+    let result = evaluate_all_records(&formula, &bindings, &log.columns, &log.times).unwrap();
 
     // Verify results
     assert_eq!(
         result.len(),
-        log.data.len(),
+        log.record_count(),
         "Result should have same length as input data"
     );
 
@@ -772,9 +782,9 @@ fn test_rate_of_change_formula_with_haltech_log() {
 
     let refs = extract_channel_references(&formula);
     let bindings = build_channel_bindings(&refs, &available_channels).unwrap();
-    let result = evaluate_all_records(&formula, &bindings, &log.data, &log.times).unwrap();
+    let result = evaluate_all_records(&formula, &bindings, &log.columns, &log.times).unwrap();
 
-    assert_eq!(result.len(), log.data.len());
+    assert_eq!(result.len(), log.record_count());
 
     // First value should be 0 (current - clamped previous = current - current)
     assert_eq!(result[0], 0.0);
@@ -826,9 +836,9 @@ fn test_multi_channel_formula_with_haltech_log() {
 
     let refs = extract_channel_references(&formula);
     let bindings = build_channel_bindings(&refs, &available_channels).unwrap();
-    let result = evaluate_all_records(&formula, &bindings, &log.data, &log.times).unwrap();
+    let result = evaluate_all_records(&formula, &bindings, &log.columns, &log.times).unwrap();
 
-    assert_eq!(result.len(), log.data.len());
+    assert_eq!(result.len(), log.record_count());
 
     // Verify the average calculation
     let data1 = log.get_channel_data(0);
@@ -888,6 +898,7 @@ fn test_large_index_offset_clamping() {
         vec![Value::Float(2.0)],
         vec![Value::Float(3.0)],
     ];
+    let data = ColumnStore::from(data);
     let times = vec![0.0, 0.1, 0.2];
     let mut bindings = HashMap::new();
     bindings.insert("X".to_string(), 0);
@@ -912,6 +923,7 @@ fn test_time_offset_out_of_range_clamping() {
         vec![Value::Float(200.0)],
         vec![Value::Float(300.0)],
     ];
+    let data = ColumnStore::from(data);
     let times = vec![0.0, 0.5, 1.0];
     let mut bindings = HashMap::new();
     bindings.insert("X".to_string(), 0);
@@ -932,6 +944,7 @@ fn test_time_offset_out_of_range_clamping() {
 #[test]
 fn test_single_record_data() {
     let data = vec![vec![Value::Float(42.0)]];
+    let data = ColumnStore::from(data);
     let times = vec![0.0];
     let mut bindings = HashMap::new();
     bindings.insert("X".to_string(), 0);

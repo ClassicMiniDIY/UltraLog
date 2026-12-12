@@ -280,7 +280,9 @@ impl UltraLogApp {
                 ActiveTool::LogViewer => has_file && has_channels,
                 ActiveTool::ScatterPlot => has_file,
                 ActiveTool::Histogram => has_file,
-                ActiveTool::LambdaDelay | ActiveTool::AccelEnrich => has_table,
+                ActiveTool::LambdaDelay | ActiveTool::AccelEnrich | ActiveTool::FuelCorrection => {
+                    has_table
+                }
             };
 
             ui.add_enabled_ui(can_export_png, |ui| {

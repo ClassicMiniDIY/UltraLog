@@ -385,6 +385,7 @@ fn megasquirt_lambda_delay_table_feeds_accel_enrich() {
     );
     let ctx = GeneratorContext {
         delay_table: Some(&grid),
+        ..Default::default()
     };
     let (events, report) = g
         .analyze(&log, "megasquirt", &s.mapping, &axes, &ctx)

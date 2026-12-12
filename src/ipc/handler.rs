@@ -163,6 +163,7 @@ impl UltraLogApp {
                 ActiveTool::Histogram => "histogram".to_string(),
                 ActiveTool::LambdaDelay => "lambda_delay".to_string(),
                 ActiveTool::AccelEnrich => "accel_enrich".to_string(),
+                ActiveTool::FuelCorrection => "fuel_correction".to_string(),
             },
         };
 
@@ -559,13 +560,13 @@ impl UltraLogApp {
                         let statistics = expression::formula_uses_statistics(&formula).then(|| {
                             expression::compute_all_channel_statistics(
                                 &available_channels,
-                                &file.log.data,
+                                &file.log.columns,
                             )
                         });
                         match expression::evaluate_all_records_with_stats(
                             &formula,
                             &bindings,
-                            &file.log.data,
+                            &file.log.columns,
                             file.log.get_times_as_f64(),
                             statistics.as_ref(),
                         ) {
@@ -670,12 +671,12 @@ impl UltraLogApp {
         // Compute channel statistics first if the formula uses statistical
         // variables (z-scores etc.)
         let statistics = expression::formula_uses_statistics(formula).then(|| {
-            expression::compute_all_channel_statistics(&available_channels, &file.log.data)
+            expression::compute_all_channel_statistics(&available_channels, &file.log.columns)
         });
         let all_values = match expression::evaluate_all_records_with_stats(
             formula,
             &bindings,
-            &file.log.data,
+            &file.log.columns,
             file.log.get_times_as_f64(),
             statistics.as_ref(),
         ) {
@@ -954,7 +955,7 @@ impl UltraLogApp {
             name: file.name.clone(),
             ecu_type: file.ecu_type.name().to_string(),
             channel_count: file.log.channels.len(),
-            record_count: file.log.data.len(),
+            record_count: file.log.record_count(),
             duration,
             sample_rate,
             time_unit_assumed: file.assumed_time_unit.map(|u| u.label().to_string()),
@@ -1132,7 +1133,7 @@ mod tests {
     use super::*;
     use crate::parsers::aim::AimChannel;
     use crate::parsers::types::Meta;
-    use crate::parsers::{Channel, EcuType, Log, Value};
+    use crate::parsers::{Channel, ColumnStore, EcuType, Log, Value};
     use crate::state::{LoadedFile, Tab};
 
     fn file_with_channels(name: &str, channels: &[&str]) -> LoadedFile {
@@ -1148,7 +1149,7 @@ mod tests {
                 })
                 .collect(),
             times: vec![0.0],
-            data: vec![channels.iter().map(|_| Value::Float(0.0)).collect()],
+            columns: ColumnStore::from(vec![channels.iter().map(|_| Value::Float(0.0)).collect()]),
         };
         LoadedFile::new(PathBuf::from(name), name.to_string(), EcuType::Aim, log)
     }
@@ -1162,7 +1163,12 @@ mod tests {
                 name: "RPM".to_string(),
                 unit: String::new(),
             })],
-            data: times.iter().map(|&t| vec![Value::Float(t)]).collect(),
+            columns: ColumnStore::from(
+                times
+                    .iter()
+                    .map(|&t| vec![Value::Float(t)])
+                    .collect::<Vec<_>>(),
+            ),
             times,
         };
         LoadedFile::new(PathBuf::from(name), name.to_string(), EcuType::Aim, log)

@@ -30,12 +30,18 @@ fn test_parse_racechrono_example_file() {
 
     // Header row is `timestamp` plus 34 channel columns
     assert_eq!(log.channels.len(), 34, "Expected 34 channels");
-    assert_eq!(log.data.len(), 400, "Expected 400 data rows");
-    assert_eq!(log.times.len(), log.data.len());
+    assert_eq!(log.record_count(), 400, "Expected 400 data rows");
+    assert_eq!(log.times.len(), log.record_count());
 
     // Every row is aligned with the channel list
-    for row in &log.data {
-        assert_eq!(row.len(), log.channels.len());
+    assert_eq!(log.columns.channel_count(), log.channels.len());
+    assert_eq!(
+        log.columns.dropped_values(),
+        0,
+        "rows wider than the channel list"
+    );
+    for c in 0..log.channels.len() {
+        assert_eq!(log.channel(c).unwrap().len(), log.record_count());
     }
 
     // Times are relative to the first sample and monotonically increasing.
@@ -69,13 +75,13 @@ fn test_racechrono_fragment_boundary_uses_timestamp_not_elapsed_time() {
     let elapsed = index_of("elapsed_time");
 
     // Rows 149/150 straddle the boundary
-    assert_eq!(log.data[149][fragment].as_f64(), 0.0);
-    assert_eq!(log.data[150][fragment].as_f64(), 1.0);
-    assert!((log.data[149][elapsed].as_f64() - 771.45).abs() < 1e-6);
-    assert!((log.data[150][elapsed].as_f64() - 0.002).abs() < 1e-6);
+    assert_eq!(log.value(149, fragment).unwrap(), 0.0);
+    assert_eq!(log.value(150, fragment).unwrap(), 1.0);
+    assert!((log.value(149, elapsed).unwrap() - 771.45).abs() < 1e-6);
+    assert!((log.value(150, elapsed).unwrap() - 0.002).abs() < 1e-6);
 
     // elapsed_time drops across the boundary, the time axis must not
-    assert!(log.data[150][elapsed].as_f64() < log.data[149][elapsed].as_f64());
+    assert!(log.value(150, elapsed).unwrap() < log.value(149, elapsed).unwrap());
     assert!(log.times[150] > log.times[149]);
 }
 
@@ -194,18 +200,18 @@ fn test_racechrono_values_align_with_channels() {
     };
 
     // First data row: parked in the pit lane before the session starts
-    assert_eq!(log.data[0][index_of("fragment_id")].as_f64(), 0.0);
-    assert_eq!(log.data[0][index_of("lap_number")].as_f64(), 0.0);
-    assert!((log.data[0][index_of("latitude")].as_f64() - 44.831825).abs() < 1e-6);
-    assert!((log.data[0][index_of("longitude")].as_f64() - 11.224415).abs() < 1e-6);
-    assert_eq!(log.data[0][index_of("speed (gps)")].as_f64(), 0.0);
+    assert_eq!(log.value(0, index_of("fragment_id")).unwrap(), 0.0);
+    assert_eq!(log.value(0, index_of("lap_number")).unwrap(), 0.0);
+    assert!((log.value(0, index_of("latitude")).unwrap() - 44.831825).abs() < 1e-6);
+    assert!((log.value(0, index_of("longitude")).unwrap() - 11.224415).abs() < 1e-6);
+    assert_eq!(log.value(0, index_of("speed (gps)")).unwrap(), 0.0);
 
     // Row 200 is the first spliced mid-session record: fragment 2, lap 29,
     // on track at 6420 rpm.
-    assert_eq!(log.data[200][index_of("fragment_id")].as_f64(), 2.0);
-    assert_eq!(log.data[200][index_of("lap_number")].as_f64(), 29.0);
-    assert_eq!(log.data[200][index_of("rpm")].as_f64(), 6420.0);
-    assert!((log.data[200][index_of("speed (gps)")].as_f64() - 7.26131).abs() < 1e-6);
+    assert_eq!(log.value(200, index_of("fragment_id")).unwrap(), 2.0);
+    assert_eq!(log.value(200, index_of("lap_number")).unwrap(), 29.0);
+    assert_eq!(log.value(200, index_of("rpm")).unwrap(), 6420.0);
+    assert!((log.value(200, index_of("speed (gps)")).unwrap() - 7.26131).abs() < 1e-6);
 }
 
 #[test]

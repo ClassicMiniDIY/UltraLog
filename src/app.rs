@@ -669,7 +669,7 @@ impl UltraLogApp {
 
         // Check for AIM XRK format - parse using pure Rust implementation
         if Aim::detect(binary_data) {
-            match Aim::parse_file(path) {
+            match Aim::parse_bytes(binary_data) {
                 Ok(l) => return Ok((l, EcuType::Aim)),
                 Err(e) => {
                     return Err(LoadResult::Error(format!(
@@ -1241,11 +1241,11 @@ impl UltraLogApp {
                 continue;
             }
             let stats = formula_uses_statistics(formula)
-                .then(|| compute_all_channel_statistics(&names, &file.log.data));
+                .then(|| compute_all_channel_statistics(&names, &file.log.columns));
             match evaluate_all_records_with_stats(
                 formula,
                 &computed.channel_bindings,
-                &file.log.data,
+                &file.log.columns,
                 &file.log.times,
                 stats.as_ref(),
             ) {
@@ -1378,9 +1378,7 @@ impl UltraLogApp {
 
         if channel_index < regular_count {
             // Regular channel
-            if record < file.log.data.len() && channel_index < file.log.data[record].len() {
-                return Some(file.log.data[record][channel_index].as_f64());
-            }
+            return file.log.value(record, channel_index);
         } else {
             // Computed channel
             let computed_idx = channel_index - regular_count;
@@ -2948,12 +2946,13 @@ impl UltraLogApp {
 
             // ⌘1..5 - Switch tool modes (same order as ActiveTool::ALL)
             if cmd && !shift {
-                const KEYS: [egui::Key; 5] = [
+                const KEYS: [egui::Key; 6] = [
                     egui::Key::Num1,
                     egui::Key::Num2,
                     egui::Key::Num3,
                     egui::Key::Num4,
                     egui::Key::Num5,
+                    egui::Key::Num6,
                 ];
                 for (key, tool) in KEYS.into_iter().zip(ActiveTool::ALL) {
                     if i.key_pressed(key) {
@@ -3359,7 +3358,9 @@ impl eframe::App for UltraLogApp {
                         ui.add_space(10.0);
                         self.render_histogram_view(ui);
                     }
-                    ActiveTool::LambdaDelay | ActiveTool::AccelEnrich => {
+                    ActiveTool::LambdaDelay
+                    | ActiveTool::AccelEnrich
+                    | ActiveTool::FuelCorrection => {
                         ui.add_space(10.0);
                         self.render_table_tool_view(ui);
                     }
@@ -3393,14 +3394,19 @@ mod tests {
     fn file_with_times(name: &str, times: Vec<f64>) -> LoadedFile {
         use crate::parsers::aim::AimChannel;
         use crate::parsers::types::Meta;
-        use crate::parsers::{Channel, Log, Value};
+        use crate::parsers::{Channel, ColumnStore, Log, Value};
         let log = Log {
             meta: Meta::Empty,
             channels: vec![Channel::Aim(AimChannel {
                 name: "RPM".to_string(),
                 unit: String::new(),
             })],
-            data: times.iter().map(|_| vec![Value::Float(0.0)]).collect(),
+            columns: ColumnStore::from(
+                times
+                    .iter()
+                    .map(|_| vec![Value::Float(0.0)])
+                    .collect::<Vec<_>>(),
+            ),
             times,
         };
         LoadedFile::new(PathBuf::from(name), name.to_string(), EcuType::Aim, log)
@@ -3411,7 +3417,7 @@ mod tests {
     fn file_with_assumed_seconds(name: &str, times: Vec<f64>) -> LoadedFile {
         use crate::parsers::generic::{GenericChannel, GenericMeta};
         use crate::parsers::types::Meta;
-        use crate::parsers::{Channel, Log, Value};
+        use crate::parsers::{Channel, ColumnStore, Log, Value};
         let log = Log {
             meta: Meta::Generic(GenericMeta {
                 time_unit_assumed: true,
@@ -3421,9 +3427,11 @@ mod tests {
                 name: "RPM".to_string(),
                 unit: String::new(),
             })],
-            data: (0..times.len())
-                .map(|i| vec![Value::Float(i as f64)])
-                .collect(),
+            columns: ColumnStore::from(
+                (0..times.len())
+                    .map(|i| vec![Value::Float(i as f64)])
+                    .collect::<Vec<_>>(),
+            ),
             times,
         };
         LoadedFile::new(PathBuf::from(name), name.to_string(), EcuType::Generic, log)
@@ -3757,7 +3765,7 @@ mod tests {
     fn file_with_channels(name: &str, channels: &[&str]) -> LoadedFile {
         use crate::parsers::aim::AimChannel;
         use crate::parsers::types::Meta;
-        use crate::parsers::{Channel, Log, Value};
+        use crate::parsers::{Channel, ColumnStore, Log, Value};
         let times: Vec<f64> = (0..=10).map(|i| i as f64 * 0.1).collect();
         let log = Log {
             meta: Meta::Empty,
@@ -3770,10 +3778,12 @@ mod tests {
                     })
                 })
                 .collect(),
-            data: times
-                .iter()
-                .map(|_| vec![Value::Float(1.0); channels.len()])
-                .collect(),
+            columns: ColumnStore::from(
+                times
+                    .iter()
+                    .map(|_| vec![Value::Float(1.0); channels.len()])
+                    .collect::<Vec<_>>(),
+            ),
             times,
         };
         LoadedFile::new(PathBuf::from(name), name.to_string(), EcuType::Aim, log)

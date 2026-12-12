@@ -419,7 +419,8 @@ impl Parseable for RaceChrono {
             .filter(|&&b| b == b'\n')
             .count();
         let mut times: Vec<f64> = Vec::with_capacity(estimated_rows);
-        let mut data: Vec<Vec<Value>> = Vec::with_capacity(estimated_rows);
+        let mut store =
+            crate::parsers::types::ColumnStore::with_capacity(channel_count, estimated_rows);
         let mut last_values: Vec<Value> = vec![Value::Float(0.0); channel_count];
         let mut first_time: Option<f64> = None;
         let mut out_of_order_rows = 0usize;
@@ -473,7 +474,7 @@ impl Parseable for RaceChrono {
             }
 
             times.push(relative_time);
-            data.push(row);
+            store.push_value_row(&row);
         }
 
         if out_of_order_rows > 0 {
@@ -502,11 +503,12 @@ impl Parseable for RaceChrono {
             meta.data_points
         );
 
+        store.finish();
         Ok(Log {
             meta: Meta::RaceChrono(meta),
             channels,
             times,
-            data,
+            columns: store,
         })
     }
 }
@@ -645,8 +647,8 @@ mod tests {
         // Trailing padding columns must not become ghost channels
         let names: Vec<String> = log.channels.iter().map(|c| c.name()).collect();
         assert_eq!(names, vec!["speed", "rpm"]);
-        assert_eq!(log.data.len(), 2);
-        assert_eq!(log.data[1][1].as_f64(), 1100.0);
+        assert_eq!(log.record_count(), 2);
+        assert_eq!(log.value(1, 1).unwrap(), 1100.0);
     }
 
     #[test]
@@ -665,7 +667,7 @@ mod tests {
             }
             other => panic!("expected RaceChrono metadata, got {:?}", other),
         }
-        assert_eq!(log.data.len(), 1);
+        assert_eq!(log.record_count(), 1);
     }
 
     #[test]
@@ -769,14 +771,14 @@ mod tests {
         };
 
         // speed (calc) is blank on the first row -> 0.0 before first sample
-        assert_eq!(log.data[0][index_of("speed (calc)")].as_f64(), 0.0);
+        assert_eq!(log.value(0, index_of("speed (calc)")).unwrap(), 0.0);
         // engine_oil_temp is blank on the second row -> carries 90.0
-        assert_eq!(log.data[1][index_of("engine_oil_temp")].as_f64(), 90.0);
+        assert_eq!(log.value(1, index_of("engine_oil_temp")).unwrap(), 90.0);
         // rpm is blank on the third row -> carries 900.0
-        assert_eq!(log.data[2][index_of("rpm")].as_f64(), 900.0);
+        assert_eq!(log.value(2, index_of("rpm")).unwrap(), 900.0);
         // lap_number is blank until the first lap -> 0.0, then 1.0
-        assert_eq!(log.data[0][index_of("lap_number")].as_f64(), 0.0);
-        assert_eq!(log.data[2][index_of("lap_number")].as_f64(), 1.0);
+        assert_eq!(log.value(0, index_of("lap_number")).unwrap(), 0.0);
+        assert_eq!(log.value(2, index_of("lap_number")).unwrap(), 1.0);
     }
 
     #[test]
@@ -785,8 +787,8 @@ mod tests {
         assert!(RaceChrono::detect(&crlf));
         let log = RaceChrono.parse(&crlf).expect("parse failed");
         assert_eq!(log.channels.len(), 9);
-        assert_eq!(log.data.len(), 3);
-        assert_eq!(log.data[2][8].as_f64(), 900.0);
+        assert_eq!(log.record_count(), 3);
+        assert_eq!(log.value(2, 8).unwrap(), 900.0);
     }
 
     #[test]
@@ -806,8 +808,8 @@ mod tests {
         let log = RaceChrono.parse(contents).expect("parse failed");
         assert_eq!(log.times.len(), 3);
         assert!(log.times.windows(2).all(|w| w[0] <= w[1]));
-        assert_eq!(log.data[2][0].as_f64(), 4.0);
-        assert_eq!(log.data[2][1].as_f64(), 1400.0);
+        assert_eq!(log.value(2, 0).unwrap(), 4.0);
+        assert_eq!(log.value(2, 1).unwrap(), 1400.0);
     }
 
     #[test]
@@ -828,8 +830,8 @@ mod tests {
 
         let log = RaceChrono.parse(contents).expect("parse failed");
         assert_eq!(log.times.len(), 2);
-        assert_eq!(log.data[0][1].as_f64(), 1000.0);
-        assert_eq!(log.data[1][1].as_f64(), 1100.0);
+        assert_eq!(log.value(0, 1).unwrap(), 1000.0);
+        assert_eq!(log.value(1, 1).unwrap(), 1100.0);
     }
 
     #[test]
@@ -847,7 +849,7 @@ mod tests {
         assert_eq!(log.channels.len(), 2);
         assert_eq!(log.channels[0].name(), "speed");
         assert_eq!(log.channels[0].unit(), "");
-        assert_eq!(log.data.len(), 2);
+        assert_eq!(log.record_count(), 2);
     }
 
     #[test]

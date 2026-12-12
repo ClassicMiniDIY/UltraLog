@@ -310,6 +310,9 @@ computed:
   help_basic_math: "Mathematiques de base"
   help_power: "Puissance (ex. : RPM^2)"
   help_grouping: "Groupement"
+  help_compare: "Comparer (1 = vrai, 0 = faux)"
+  help_logic: "Et, ou, non"
+  help_if: "a si c est vrai, sinon b"
   help_functions: "Fonctions"
   help_trig: "Trigonometrie"
   help_sqrt_abs: "Racine carree, valeur absolue"
@@ -324,6 +327,7 @@ computed:
   help_ex_rate: "Variation de RPM par echantillon"
   help_ex_deviation: "Ecart en % de AFR"
   help_ex_zscore: "Score Z"
+  help_ex_conditional: "AFR au-dessus de 3000 tr/min et 80 % de papillon, sinon 0"
 
 # Normalization editor (src/ui/normalization_editor.rs)
 normalization:

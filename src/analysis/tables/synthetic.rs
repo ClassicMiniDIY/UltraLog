@@ -7,7 +7,7 @@
 //! does not need a `rand` dev-dependency.
 
 use crate::parsers::speeduino::SpeeduinoChannel;
-use crate::parsers::types::{Channel, Log, Value};
+use crate::parsers::types::{Channel, ColumnStore, Log};
 
 /// Deterministic xorshift64* generator.
 #[derive(Clone, Debug)]
@@ -58,7 +58,7 @@ impl SyntheticLog {
         let times: Vec<f64> = (0..n).map(|i| i as f64 / rate_hz).collect();
         let log = Log {
             times: times.clone(),
-            data: vec![Vec::new(); n],
+            columns: ColumnStore::from_columns(n, Vec::new()),
             ..Default::default()
         };
         Self { times, log }
@@ -74,9 +74,7 @@ impl SyntheticLog {
             transform: 0.0,
             field_type: 0,
         }));
-        for (row, v) in self.log.data.iter_mut().zip(values) {
-            row.push(Value::Float(v));
-        }
+        self.log.columns.push_column(values);
     }
 
     pub fn index_of(&self, name: &str) -> usize {
@@ -94,9 +92,11 @@ impl SyntheticLog {
     pub fn replace(&mut self, name: &str, values: Vec<f64>) {
         let idx = self.index_of(name);
         assert_eq!(values.len(), self.times.len());
-        for (row, v) in self.log.data.iter_mut().zip(values) {
-            row[idx] = Value::Float(v);
-        }
+        self.log
+            .columns
+            .column_mut(idx)
+            .expect("channel index from index_of")
+            .copy_from_slice(&values);
     }
 
     pub fn scale(&mut self, name: &str, factor: f64) {
@@ -165,6 +165,6 @@ mod tests {
         log.scale("B", 2.0);
         assert_eq!(log.column("B")[3], 6.0);
         assert_eq!(log.log.channels.len(), 2);
-        assert_eq!(log.log.data.len(), 10);
+        assert_eq!(log.log.record_count(), 10);
     }
 }

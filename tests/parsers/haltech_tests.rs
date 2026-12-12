@@ -71,7 +71,7 @@ DisplayMaxMin : 10000, 0
         .expect("Should parse minimal Haltech log");
 
     assert_eq!(log.channels.len(), 1);
-    assert_eq!(log.data.len(), 2);
+    assert_eq!(log.record_count(), 2);
     assert_eq!(log.times.len(), 2);
 }
 
@@ -106,11 +106,17 @@ DisplayMaxMin : 100, 0
         .expect("Should parse multi-channel log");
 
     assert_eq!(log.channels.len(), 3);
-    assert_eq!(log.data.len(), 3);
+    assert_eq!(log.record_count(), 3);
 
     // Verify all records have 3 values
-    for record in &log.data {
-        assert_eq!(record.len(), 3);
+    assert_eq!(log.columns.channel_count(), 3);
+    assert_eq!(
+        log.columns.dropped_values(),
+        0,
+        "rows wider than the channel list"
+    );
+    for c in 0..log.columns.channel_count() {
+        assert_eq!(log.channel(c).map_or(0, <[f64]>::len), log.record_count());
     }
 }
 
@@ -160,7 +166,7 @@ DisplayMaxMin : 10000, 0
     let log = parser.parse(sample).expect("Should parse log");
 
     // RPM should be stored as-is (no conversion)
-    assert_approx_eq(log.data[0][0].as_f64(), 5000.0, DEFAULT_TOLERANCE);
+    assert_approx_eq(log.value(0, 0).unwrap(), 5000.0, DEFAULT_TOLERANCE);
 }
 
 #[test]
@@ -180,7 +186,7 @@ DisplayMaxMin : 100, 0
     let log = parser.parse(sample).expect("Should parse log");
 
     // Percentage is converted (raw/10), so 755 -> 75.5
-    assert_approx_eq(log.data[0][0].as_f64(), 75.5, DEFAULT_TOLERANCE);
+    assert_approx_eq(log.value(0, 0).unwrap(), 75.5, DEFAULT_TOLERANCE);
 }
 
 // ============================================
@@ -278,7 +284,7 @@ fn test_haltech_small_example_file() {
     eprintln!(
         "Haltech small log: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -307,7 +313,7 @@ fn test_haltech_large_multi_log_file() {
     eprintln!(
         "Haltech large log: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -324,7 +330,7 @@ fn test_haltech_empty_file() {
     // Implementation dependent
     match result {
         Ok(log) => {
-            assert!(log.data.is_empty() || log.channels.is_empty());
+            assert!(log.record_count() == 0 || log.channels.is_empty());
         }
         Err(_) => {
             // Also acceptable
@@ -350,7 +356,7 @@ DisplayMaxMin : 10000, 0
     // Header-only file should parse but have no data
     assert!(result.is_ok());
     let log = result.unwrap();
-    assert!(log.data.is_empty());
+    assert!(log.record_count() == 0);
 }
 
 #[test]
@@ -394,7 +400,7 @@ DisplayMaxMin : 200, -50
     let log = parser.parse(sample).expect("Should parse negative values");
 
     // Verify negative values are preserved (Raw type, no conversion)
-    assert!(log.data[0][0].as_f64() < 0.0);
+    assert!(log.value(0, 0).unwrap() < 0.0);
 }
 
 #[test]
@@ -413,7 +419,7 @@ DisplayMaxMin : 1000000000, 0
     let parser = Haltech;
     let log = parser.parse(sample).expect("Should parse large values");
 
-    assert_approx_eq(log.data[0][0].as_f64(), 999999999.0, 1.0);
+    assert_approx_eq(log.value(0, 0).unwrap(), 999999999.0, 1.0);
 }
 
 #[test]
@@ -432,7 +438,7 @@ DisplayMaxMin : 100, 0
     let parser = Haltech;
     let log = parser.parse(sample).expect("Should parse decimal values");
 
-    assert_approx_eq(log.data[0][0].as_f64(), 12.345678, 0.000001);
+    assert_approx_eq(log.value(0, 0).unwrap(), 12.345678, 0.000001);
 }
 
 // ============================================
@@ -553,12 +559,12 @@ DisplayMaxMin : 100, 0
     let parser = Haltech;
     let log = parser.parse(sample).expect("Should parse");
 
-    assert_eq!(log.data.len(), 3);
+    assert_eq!(log.record_count(), 3);
     // Row 1: B is unparseable -> last known (2); C must stay 6, not shift
-    assert_eq!(log.data[1][0].as_f64(), 4.0);
-    assert_eq!(log.data[1][1].as_f64(), 2.0);
-    assert_eq!(log.data[1][2].as_f64(), 6.0);
-    assert_eq!(log.data[2][1].as_f64(), 8.0);
+    assert_eq!(log.value(1, 0).unwrap(), 4.0);
+    assert_eq!(log.value(1, 1).unwrap(), 2.0);
+    assert_eq!(log.value(1, 2).unwrap(), 6.0);
+    assert_eq!(log.value(2, 1).unwrap(), 8.0);
 }
 
 #[test]

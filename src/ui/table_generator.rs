@@ -24,9 +24,11 @@ use rust_i18n::t;
 use crate::analysis::tables::binning::Confidence;
 use crate::analysis::tables::channel_map::Candidate;
 use crate::analysis::tables::export::{DelayUnit, ExportOptions, to_clipboard_tsv, to_csv};
+use crate::analysis::tables::fuel_correction::{self as fc, ApplyOptions, CellFlags, PastedLayout};
+use crate::analysis::tables::paste::{AxisUnitMap, PastedGrid, parse_table};
 use crate::analysis::tables::{
     AxisSpec, ChannelMapping, ChannelRole, GeneratorContext, GeneratorKind, LoadKind, RunReport,
-    TableAccumulator, TableAnalyzer, TableParamKind, suggest_mapping,
+    TableAccumulator, TableAnalyzer, TableParamKind, mapped_column, suggest_mapping,
 };
 use crate::analytics;
 use crate::app::UltraLogApp;
@@ -48,6 +50,14 @@ struct MappingState {
     y_text: String,
 }
 
+/// The fuel table pasted into the Fuel Correction tool, and how the correction is applied to it.
+#[derive(Default)]
+pub struct FuelPaste {
+    pub grid: Option<PastedGrid>,
+    pub layout: PastedLayout,
+    pub apply: ApplyOptions,
+}
+
 /// All table-generator window state, held on `UltraLogApp`.
 pub struct TableGeneratorState {
     generators: HashMap<GeneratorKind, Box<dyn TableAnalyzer>>,
@@ -59,6 +69,9 @@ pub struct TableGeneratorState {
     selected_cell: Option<(usize, usize)>,
     pub export: ExportOptions,
     show_warnings: bool,
+    pub(crate) fuel: FuelPaste,
+    /// Fuel Correction's expression filter (session-only). An invalid one blocks the run.
+    pub(crate) fuel_filter: crate::expression::filter::ExpressionFilter,
 }
 
 impl Default for TableGeneratorState {
@@ -77,6 +90,8 @@ impl Default for TableGeneratorState {
             selected_cell: None,
             export: ExportOptions::default(),
             show_warnings: false,
+            fuel: FuelPaste::default(),
+            fuel_filter: Default::default(),
         }
     }
 }
@@ -295,6 +310,9 @@ impl UltraLogApp {
             Some(&self.custom_normalizations),
         );
         let mut mapping = suggestion.mapping;
+        if kind == GeneratorKind::FuelCorrection {
+            fc::prefer_channels(&file.log, &mut mapping);
+        }
         if keep_overrides && let Some(prev) = self.table_generator.mappings.get(&kind) {
             // Keep explicit choices that still exist in this log.
             let names: Vec<String> = file.log.channels.iter().map(|c| c.name()).collect();
@@ -316,6 +334,99 @@ impl UltraLogApp {
             axes,
         };
         self.table_generator.mappings.insert(kind, state);
+        if kind == GeneratorKind::FuelCorrection && self.table_generator.fuel.grid.is_some() {
+            self.resuggest_fuel_load_map(file_index);
+        }
+    }
+
+    /// Put the Fuel Correction mapping on the pasted table's axes. An axis the table cannot
+    /// give (fewer than two breakpoints after the unit map) is reported, not guessed.
+    fn apply_fuel_axes(&mut self) {
+        let kind = GeneratorKind::FuelCorrection;
+        let Some(grid) = self.table_generator.fuel.grid.as_ref() else {
+            return;
+        };
+        let layout = self.table_generator.fuel.layout;
+        let Some(state) = self.table_generator.mappings.get_mut(&kind) else {
+            return;
+        };
+        match fc::pasted_axes(grid, state.mapping.load_kind, layout) {
+            Ok(axes) => {
+                state.x_text = axes.0.edges_text();
+                state.y_text = axes.1.edges_text();
+                state.axes = axes;
+                self.table_generator.last_error.remove(&kind);
+            }
+            Err(e) => {
+                self.table_generator
+                    .last_error
+                    .insert(kind, format!("{}: {e}", t!("fuel.bad_axes")));
+            }
+        }
+    }
+
+    /// Suggest the load-axis unit map again for the pasted table's load breakpoints against the
+    /// mapped load channel, then put the tool on the table's axes. Runs after a paste, a change
+    /// of layout, of MAP / TPS, or of the load channel (same rule as the histogram's paste); a
+    /// map the user picks by hand is kept until one of those changes.
+    fn resuggest_fuel_load_map(&mut self, file_index: usize) -> Option<AxisUnitMap> {
+        let fuel = &self.table_generator.fuel;
+        let grid = fuel.grid.as_ref()?;
+        let load_bps = if fuel.layout.load_across_top {
+            grid.x_breakpoints()
+        } else {
+            grid.y_breakpoints()
+        };
+        let suggestion = self
+            .table_generator
+            .mappings
+            .get(&GeneratorKind::FuelCorrection)
+            .and_then(|m| {
+                mapped_column(
+                    &self.files[file_index].log,
+                    &m.mapping,
+                    m.mapping.load_kind.role(),
+                )
+                .ok()
+                .flatten()
+            })
+            .and_then(|load| AxisUnitMap::suggest(load_bps, &load));
+        self.table_generator.fuel.layout.load_map = suggestion.unwrap_or_default();
+        self.apply_fuel_axes();
+        suggestion
+    }
+
+    /// Paste a fuel table from the clipboard (strict parse), guess its layout and the load
+    /// axis unit, and put the tool on its breakpoints.
+    fn paste_fuel_table(&mut self, file_index: usize) {
+        let Some(text) = arboard::Clipboard::new()
+            .ok()
+            .and_then(|mut c| c.get_text().ok())
+        else {
+            self.show_toast_error(&t!("fuel.clipboard_empty"));
+            return;
+        };
+        let grid = match parse_table(&text) {
+            Ok(g) => g,
+            Err(e) => {
+                self.show_toast_error(&format!("{}: {e}", t!("fuel.paste_failed")));
+                return;
+            }
+        };
+        self.table_generator.fuel.layout.load_across_top = fc::guess_load_across_top(&grid);
+        let (cols, rows) = grid.size();
+        self.table_generator.fuel.grid = Some(grid);
+        let suggestion = self.resuggest_fuel_load_map(file_index);
+        self.table_generator.selected_cell = None;
+        match suggestion {
+            Some(map) => self.show_toast_warning(&t!(
+                "fuel.pasted_with_map",
+                cols = cols,
+                rows = rows,
+                map = map.label()
+            )),
+            None => self.show_toast_success(&t!("fuel.pasted", cols = cols, rows = rows)),
+        }
     }
 
     fn render_table_setup(&mut self, ui: &mut egui::Ui, kind: GeneratorKind, file_index: usize) {
@@ -392,6 +503,11 @@ impl UltraLogApp {
                         }
                     });
                     if let Some(new) = changed {
+                        if matches!(spec.role, ChannelRole::Map | ChannelRole::Tps) {
+                            ui.ctx().data_mut(|d| {
+                                d.insert_temp(egui::Id::unique("fuel_resuggest"), true)
+                            });
+                        }
                         state.mapping.set(spec.role, new);
                         state.ambiguous.retain(|r| *r != spec.role);
                     }
@@ -410,7 +526,10 @@ impl UltraLogApp {
                 }
             });
 
-        if kind == GeneratorKind::LambdaDelay {
+        if matches!(
+            kind,
+            GeneratorKind::LambdaDelay | GeneratorKind::FuelCorrection
+        ) {
             ui.horizontal(|ui| {
                 ui.label(t!("table_gen.load_axis"));
                 let mut lk = state.mapping.load_kind;
@@ -419,9 +538,76 @@ impl UltraLogApp {
                 if lk != state.mapping.load_kind {
                     state.mapping.load_kind = lk;
                     ui.ctx()
+                        .data_mut(|d| d.insert_temp(egui::Id::unique("fuel_resuggest"), true));
+                    ui.ctx()
                         .data_mut(|d| d.insert_temp(egui::Id::unique("table_gen_reaxis"), true));
                 }
             });
+        }
+
+        // --- Fuel table (Fuel Correction only) -------------------------------
+        let fuel_pasted =
+            kind == GeneratorKind::FuelCorrection && self.table_generator.fuel.grid.is_some();
+        if kind == GeneratorKind::FuelCorrection {
+            ui.add_space(6.0);
+            crate::ui::expression_filter::editor(
+                ui,
+                "fuel_correction",
+                &mut self.table_generator.fuel_filter,
+                &self.files[file_index],
+            );
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new(t!("fuel.table")).strong());
+            ui.horizontal(|ui| {
+                if ui
+                    .button(format!("{} {}", icon::CLIPBOARD_TEXT, t!("fuel.paste")))
+                    .on_hover_text(t!("fuel.paste_hint"))
+                    .clicked()
+                {
+                    ui.ctx()
+                        .data_mut(|d| d.insert_temp(egui::Id::unique("fuel_paste"), true));
+                }
+                if fuel_pasted && ui.small_button(t!("fuel.clear")).clicked() {
+                    ui.ctx()
+                        .data_mut(|d| d.insert_temp(egui::Id::unique("fuel_clear"), true));
+                }
+            });
+            let fuel = &mut self.table_generator.fuel;
+            if let Some(grid) = &fuel.grid {
+                let (cols, rows) = grid.size();
+                ui.label(
+                    egui::RichText::new(t!("fuel.pasted_size", cols = cols, rows = rows))
+                        .small()
+                        .color(self.tokens.ink_subtle),
+                );
+                let mut layout = fuel.layout;
+                ui.checkbox(&mut layout.load_across_top, t!("fuel.load_across_top"));
+                ui.horizontal(|ui| {
+                    ui.label(t!("fuel.load_unit"));
+                    egui::ComboBox::from_id_salt("fuel_load_unit_map")
+                        .selected_text(layout.load_map.label())
+                        .show_ui(ui, |ui| {
+                            for map in AxisUnitMap::ALL {
+                                ui.selectable_value(&mut layout.load_map, map, map.label());
+                            }
+                        });
+                });
+                if layout.load_across_top != fuel.layout.load_across_top {
+                    ui.ctx()
+                        .data_mut(|d| d.insert_temp(egui::Id::unique("fuel_resuggest"), true));
+                }
+                if layout != fuel.layout {
+                    fuel.layout = layout;
+                    ui.ctx()
+                        .data_mut(|d| d.insert_temp(egui::Id::unique("table_gen_reaxis"), true));
+                }
+            } else {
+                ui.label(
+                    egui::RichText::new(t!("fuel.no_table"))
+                        .small()
+                        .color(self.tokens.ink_subtle),
+                );
+            }
         }
 
         // --- Axes ---------------------------------------------------------
@@ -433,12 +619,24 @@ impl UltraLogApp {
                     .data_mut(|d| d.insert_temp(egui::Id::unique("table_gen_reaxis"), true));
             }
         });
+        if fuel_pasted {
+            ui.label(
+                egui::RichText::new(t!(
+                    "fuel.axes_from_table",
+                    x = state.axes.0.bins(),
+                    y = state.axes.1.bins()
+                ))
+                .small()
+                .color(self.tokens.ink_subtle),
+            );
+        }
         for (i, (text, axis)) in [
             (&mut state.x_text, &mut state.axes.0),
             (&mut state.y_text, &mut state.axes.1),
         ]
         .into_iter()
         .enumerate()
+        .filter(|_| !fuel_pasted)
         {
             let valid = AxisSpec::parse_edges(text.as_str()).is_some();
             ui.horizontal(|ui| {
@@ -620,8 +818,36 @@ impl UltraLogApp {
             .ctx()
             .data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("table_gen_reaxis")))
             .unwrap_or(false);
+        let fuel_paste = ui
+            .ctx()
+            .data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("fuel_paste")))
+            .unwrap_or(false);
+        let fuel_clear = ui
+            .ctx()
+            .data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("fuel_clear")))
+            .unwrap_or(false);
+        let fuel_resuggest = ui
+            .ctx()
+            .data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("fuel_resuggest")))
+            .unwrap_or(false);
+        if fuel_paste {
+            self.paste_fuel_table(file_index);
+        } else if fuel_clear {
+            self.table_generator.fuel.grid = None;
+            self.table_generator.last_error.remove(&kind);
+            if let Some(state) = self.table_generator.mappings.get_mut(&kind) {
+                let generator = &self.table_generator.generators[&kind];
+                state.axes = generator.default_axes(&self.files[file_index].log, &state.mapping);
+                state.x_text = state.axes.0.edges_text();
+                state.y_text = state.axes.1.edges_text();
+            }
+        }
         if redetect {
             self.suggest_table_mapping(kind, file_index, false);
+        } else if fuel_resuggest && fuel_pasted {
+            self.resuggest_fuel_load_map(file_index);
+        } else if reaxis && fuel_pasted {
+            self.apply_fuel_axes();
         } else if reaxis && let Some(state) = self.table_generator.mappings.get_mut(&kind) {
             let generator = &self.table_generator.generators[&kind];
             state.axes = generator.default_axes(&self.files[file_index].log, &state.mapping);
@@ -638,7 +864,10 @@ impl UltraLogApp {
             return;
         };
         let file = &self.files[file_index];
-        let delay_grid = if kind == GeneratorKind::AccelEnrich {
+        let delay_grid = if matches!(
+            kind,
+            GeneratorKind::AccelEnrich | GeneratorKind::FuelCorrection
+        ) {
             self.table_generator
                 .accumulators
                 .get(&GeneratorKind::LambdaDelay)
@@ -647,8 +876,25 @@ impl UltraLogApp {
         } else {
             None
         };
+        // Fuel Correction's expression filter. An invalid formula blocks the run, because a
+        // table built while the user believes samples are filtered would be wrong.
+        let filter = &self.table_generator.fuel_filter;
+        let keep = if kind == GeneratorKind::FuelCorrection && filter.is_active() {
+            match crate::expression::filter::evaluate_filter(&filter.formula, &file.log) {
+                Ok(k) => Some(k),
+                Err(e) => {
+                    let msg = t!("filter.blocked", error = e).to_string();
+                    self.table_generator.last_error.insert(kind, msg.clone());
+                    self.show_toast_warning(&msg);
+                    return;
+                }
+            }
+        } else {
+            None
+        };
         let ctx = GeneratorContext {
             delay_table: delay_grid.as_ref(),
+            keep: keep.as_deref(),
         };
         let generator = &self.table_generator.generators[&kind];
         let axes_match = self
@@ -656,9 +902,27 @@ impl UltraLogApp {
             .accumulators
             .get(&kind)
             .is_some_and(|a| a.axes == state.axes && !a.logs.is_empty());
+        let filter_text = keep
+            .is_some()
+            .then(|| self.table_generator.fuel_filter.formula.trim().to_string());
         let result = generator.analyze(&file.log, &file.name, &state.mapping, &state.axes, &ctx);
         match result {
-            Ok((mut events, report)) => {
+            Ok((mut events, mut report)) => {
+                report.filter = filter_text;
+                // One table, one filter: say so when this run's filter differs from a log
+                // already in the table (the earlier events keep the filter they were run with).
+                if axes_match
+                    && let Some(acc) = self.table_generator.accumulators.get(&kind)
+                    && acc.logs.iter().any(|l| l.report.filter != report.filter)
+                {
+                    report.warnings.push(
+                        t!(
+                            "filter.mixed",
+                            filter = report.filter.as_deref().unwrap_or("none")
+                        )
+                        .to_string(),
+                    );
+                }
                 for e in &mut events {
                     e.log_id = file.load_id;
                 }
@@ -704,6 +968,8 @@ impl UltraLogApp {
         let logs: Vec<(u64, String)> = acc.logs.iter().map(|l| (l.id, l.name.clone())).collect();
         let accepted = acc.accepted_count();
         let reports: Vec<RunReport> = acc.logs.iter().map(|l| l.report.clone()).collect();
+        let is_fuel = kind == GeneratorKind::FuelCorrection;
+        let flags = is_fuel.then(|| fc::grid_flags(acc));
 
         ui.separator();
         // --- Toolbar --------------------------------------------------------
@@ -776,6 +1042,45 @@ impl UltraLogApp {
                 reset = true;
             }
         });
+        let mut copy_correction = false;
+        let mut copy_corrected = false;
+        if is_fuel {
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .button(t!("fuel.copy_correction"))
+                    .on_hover_text(t!("fuel.copy_correction_hint"))
+                    .clicked()
+                {
+                    copy_correction = true;
+                }
+                let has_grid = self.table_generator.fuel.grid.is_some();
+                if ui
+                    .add_enabled(has_grid, egui::Button::new(t!("fuel.copy_corrected")))
+                    .on_hover_text(t!("fuel.copy_corrected_hint"))
+                    .on_disabled_hover_text(t!("fuel.copy_corrected_needs_table"))
+                    .clicked()
+                {
+                    copy_corrected = true;
+                }
+                let apply = &mut self.table_generator.fuel.apply;
+                let mut pct = apply.fraction * 100.0;
+                ui.label(t!("fuel.apply_fraction"));
+                if ui
+                    .add(
+                        egui::DragValue::new(&mut pct)
+                            .range(0.0..=100.0)
+                            .speed(1.0)
+                            .suffix(" %"),
+                    )
+                    .on_hover_text(t!("fuel.apply_fraction_hint"))
+                    .changed()
+                {
+                    apply.fraction = pct / 100.0;
+                }
+                ui.checkbox(&mut apply.include_flagged, t!("fuel.include_flagged"))
+                    .on_hover_text(t!("fuel.include_flagged_hint"));
+            });
+        }
 
         // --- Coverage / report -------------------------------------------
         let (filled, high) = grid.coverage();
@@ -793,6 +1098,27 @@ impl UltraLogApp {
         );
         for r in &reports {
             ui.label(egui::RichText::new(format!("{}: {}", r.log_name, r.summary())).small());
+            if let Some(samples) = r.sample_summary() {
+                ui.label(
+                    egui::RichText::new(samples)
+                        .small()
+                        .color(self.tokens.ink_subtle),
+                );
+            }
+        }
+        if let Some(flags) = &flags {
+            let n = flags.iter().flatten().filter(|f| f.any()).count();
+            if n > 0 {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{} {}",
+                        crate::ui::components::Status::Warning.icon(),
+                        t!("fuel.flagged_cells", n = n)
+                    ))
+                    .small()
+                    .color(self.tokens.warning),
+                );
+            }
         }
         let warnings: Vec<String> = reports
             .iter()
@@ -828,7 +1154,7 @@ impl UltraLogApp {
         } else {
             let title = measures[measure_idx].label.to_string();
             let rich_lean = measures[measure_idx].lean_is_positive();
-            self.render_table_heatmap(ui, &grid, decimals, &title, rich_lean);
+            self.render_table_heatmap(ui, &grid, decimals, &title, rich_lean, flags.as_deref());
         }
 
         // --- Inspector ------------------------------------------------------
@@ -844,12 +1170,12 @@ impl UltraLogApp {
                     x = format!(
                         "{} {}",
                         grid.x_axis.label,
-                        fmt_value(grid.x_axis.lower_edge(col), 0)
+                        fmt_value(grid.x_axis.label_value(col), 0)
                     ),
                     y = format!(
                         "{} {}",
                         grid.y_axis.label,
-                        fmt_value(grid.y_axis.lower_edge(row), 0)
+                        fmt_value(grid.y_axis.label_value(row), 0)
                     ),
                     n = cell.count,
                     median = fmt_value(cell.median, decimals),
@@ -858,6 +1184,25 @@ impl UltraLogApp {
                 ))
                 .strong(),
             );
+            if let Some(f) = flags.as_ref().and_then(|f| f.get(row)?.get(col))
+                && f.any()
+            {
+                for reason in f.reasons() {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{} {reason}",
+                            crate::ui::components::Status::Warning.icon()
+                        ))
+                        .small()
+                        .color(self.tokens.warning),
+                    );
+                }
+                ui.label(
+                    egui::RichText::new(t!("fuel.flag_kept"))
+                        .small()
+                        .color(self.tokens.ink_subtle),
+                );
+            }
             let mut jump: Option<(u64, f64)> = None;
             egui::ScrollArea::vertical()
                 .max_height(160.0)
@@ -937,6 +1282,41 @@ impl UltraLogApp {
         if export_csv {
             self.export_table_csv(kind);
         }
+        if copy_correction {
+            let tsv = fc::correction_tsv(
+                &self.table_generator.accumulators[&kind],
+                !self.table_generator.export.exclude_low,
+            );
+            self.copy_text(tsv);
+        }
+        if copy_corrected && let Some(grid) = self.table_generator.fuel.grid.as_ref() {
+            let acc = &self.table_generator.accumulators[&kind];
+            let load = acc_load_kind(&self.table_generator, kind);
+            match fc::corrected_table(
+                acc,
+                grid,
+                load,
+                self.table_generator.fuel.layout,
+                self.table_generator.fuel.apply,
+            ) {
+                Ok((text, stats)) => {
+                    if arboard::Clipboard::new()
+                        .and_then(|mut c| c.set_text(text))
+                        .is_ok()
+                    {
+                        self.show_toast_success(&t!(
+                            "fuel.corrected_copied",
+                            changed = stats.changed,
+                            flagged = stats.flagged_kept,
+                            low = stats.low_kept
+                        ));
+                    } else {
+                        self.show_toast_error(&t!("table_gen.copy_failed"));
+                    }
+                }
+                Err(e) => self.show_toast_error(&e),
+            }
+        }
         if copy {
             let acc = &self.table_generator.accumulators[&kind];
             let tsv = to_clipboard_tsv(acc, measure_idx, &self.table_generator.export);
@@ -947,6 +1327,14 @@ impl UltraLogApp {
         }
     }
 
+    /// Put text on the clipboard with the usual toasts.
+    fn copy_text(&mut self, text: String) {
+        match arboard::Clipboard::new().and_then(|mut c| c.set_text(text)) {
+            Ok(()) => self.show_toast_success(&t!("table_gen.copied")),
+            Err(e) => self.show_toast_error(&format!("{}: {e}", t!("table_gen.copy_failed"))),
+        }
+    }
+
     fn render_table_heatmap(
         &mut self,
         ui: &mut egui::Ui,
@@ -954,6 +1342,7 @@ impl UltraLogApp {
         decimals: usize,
         title: &str,
         rich_lean: bool,
+        flags: Option<&[Vec<CellFlags>]>,
     ) {
         let rows = grid.rows();
         let cols = grid.cols();
@@ -1006,7 +1395,7 @@ impl UltraLogApp {
             painter.text(
                 egui::pos2(x, rect.min.y + label_h * 0.5),
                 egui::Align2::CENTER_CENTER,
-                fmt_value(grid.x_axis.lower_edge(c), 0),
+                fmt_value(grid.x_axis.label_value(c), 0),
                 small.clone(),
                 text_color,
             );
@@ -1034,7 +1423,7 @@ impl UltraLogApp {
             painter.text(
                 egui::pos2(rect.min.x + label_w - 6.0, y + cell_h * 0.5),
                 egui::Align2::RIGHT_CENTER,
-                fmt_value(grid.y_axis.lower_edge(r), 0),
+                fmt_value(grid.y_axis.label_value(r), 0),
                 small.clone(),
                 text_color,
             );
@@ -1073,6 +1462,18 @@ impl UltraLogApp {
                     &t,
                     &badge_font,
                 );
+                if flags
+                    .and_then(|f| f.get(r)?.get(c))
+                    .is_some_and(CellFlags::any)
+                {
+                    painter.text(
+                        inner.left_top() + egui::vec2(2.0, 1.0),
+                        egui::Align2::LEFT_TOP,
+                        icon::WARNING,
+                        badge_font.clone(),
+                        t.warning,
+                    );
+                }
                 if self.table_generator.selected_cell == Some((r, c)) {
                     heatmap::selected_ring(&painter, inner, &t);
                 }
@@ -1201,6 +1602,15 @@ impl UltraLogApp {
             Err(e) => self.show_toast_error(&format!("{}: {e}", t!("table_gen.export_failed"))),
         }
     }
+}
+
+/// The load kind the table was run with: the current mapping's (the accumulator keeps axes, and
+/// `corrected_table` refuses when they no longer match the pasted table).
+fn acc_load_kind(state: &TableGeneratorState, kind: GeneratorKind) -> LoadKind {
+    state
+        .mappings
+        .get(&kind)
+        .map_or(LoadKind::Map, |m| m.mapping.load_kind)
 }
 
 #[cfg(test)]

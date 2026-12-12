@@ -9,7 +9,7 @@ use std::path::Path;
 
 use rust_i18n::t;
 
-use crate::analysis::tables::binning::{finite_bounds, uniform_bin};
+use crate::analysis::tables::binning::finite_bounds;
 use crate::analytics;
 use crate::app::UltraLogApp;
 use crate::csv_export::{CellFn, CsvColumn, CsvRange, channel_header, rows_in_range, write_csv};
@@ -536,72 +536,21 @@ impl UltraLogApp {
         let config = &self.tabs[tab_idx].histogram_state.config;
         let file_idx = self.active_file_index().ok_or("Invalid file index")?;
         let mode = config.mode;
-        let (cols, rows) = config.effective_grid_size();
 
         let x_idx = config.x_channel.ok_or("X axis not selected")?;
         let y_idx = config.y_channel.ok_or("Y axis not selected")?;
         let z_idx = match mode {
-            HistogramMode::AverageZ => Some(
-                config
-                    .z_channel
-                    .ok_or("Z axis not selected for Average mode")?,
-            ),
+            HistogramMode::AverageZ => config.z_channel,
             HistogramMode::HitCount => None,
         };
-        let x_data = self.get_channel_data_ref(file_idx, x_idx);
-        let y_data = self.get_channel_data_ref(file_idx, y_idx);
-        let z_data = z_idx.map(|z| self.get_channel_data_ref(file_idx, z));
-        if x_data.is_empty()
-            || x_data.len() != y_data.len()
-            || z_data.is_some_and(|z| z.len() != x_data.len())
-        {
-            return Err("No data available".into());
-        }
 
-        let bounds = |custom: Option<(f64, f64)>, data: &[f64]| match custom {
-            Some((lo, hi)) if hi > lo => (lo, hi),
-            _ => finite_bounds(data).unwrap_or((0.0, 1.0)),
-        };
-        let (x_min, x_max) = bounds(config.custom_x_range, x_data);
-        let (y_min, y_max) = bounds(config.custom_y_range, y_data);
-        let (x_range, y_range) = (nonzero(x_max - x_min), nonzero(y_max - y_min));
-
-        let filters: Vec<_> = config
-            .sample_filters
-            .iter()
-            .filter(|f| f.enabled)
-            .map(|f| (f, self.get_channel_data_ref(file_idx, f.channel_idx)))
-            .collect();
-
-        // Same binning as `render_histogram_grid` (`binning::uniform_bin`).
-        let mut hits = vec![vec![0u32; cols]; rows];
-        let mut z_sums = vec![vec![0.0f64; cols]; rows];
-        let mut samples = 0usize;
-        'samples: for i in 0..x_data.len() {
-            for (filter, data) in &filters {
-                let Some(&v) = data.get(i) else {
-                    continue 'samples;
-                };
-                if filter.min_value.is_some_and(|m| v < m)
-                    || filter.max_value.is_some_and(|m| v > m)
-                {
-                    continue 'samples;
-                }
-            }
-            if config.custom_x_range.is_some() && (x_data[i] < x_min || x_data[i] > x_max) {
-                continue;
-            }
-            if config.custom_y_range.is_some() && (y_data[i] < y_min || y_data[i] > y_max) {
-                continue;
-            }
-            let xb = uniform_bin(x_data[i], x_min, x_range, cols);
-            let yb = uniform_bin(y_data[i], y_min, y_range, rows);
-            hits[yb][xb] += 1;
-            if let Some(z) = &z_data {
-                z_sums[yb][xb] += z[i];
-            }
-            samples += 1;
-        }
+        // The same binning as `render_histogram_grid`: axes (pasted breakpoints or uniform),
+        // custom ranges and sample filters all come from `histogram_bins`.
+        let bins = self.histogram_bins(tab_idx)?;
+        let (cols, rows) = (bins.x_axis.n(), bins.y_axis.n());
+        let hits = &bins.hit_counts;
+        let z_sums = &bins.z_sums;
+        let samples = bins.samples;
 
         // Like `render_histogram_grid`: the colour range spans every cell with hits, and cells
         // under the minimum-hits filter are blanked afterwards (they still widen the range).
@@ -680,18 +629,27 @@ impl UltraLogApp {
         };
 
         let file = &self.files[file_idx];
+        let mut meta = vec![
+            format!("{cols} \u{00D7} {rows}"),
+            format!("{} samples", group_thousands(samples)),
+        ];
+        // The expression filter changes which samples are counted, so the sheet names it, on
+        // the same condition the bins applied it (an invalid one filters nothing).
+        if self.histogram_filter_mask(tab_idx).is_some() {
+            meta.push(format!(
+                "filter: {}",
+                config.expression_filter.formula.trim()
+            ));
+        }
         Ok(Sheet {
             title: file.name.clone(),
-            meta: vec![
-                format!("{cols} \u{00D7} {rows}"),
-                format!("{} samples", group_thousands(samples)),
-            ],
+            meta,
             body: Body::Grids(vec![GridModel {
                 caption: None,
                 x_title: self.export_channel_name(file_idx, x_idx),
                 y_title: self.export_channel_name(file_idx, y_idx),
-                x_ticks: even_ticks(x_min, x_range, 4),
-                y_ticks: even_ticks(y_min, y_range, 4),
+                x_ticks: bins.x_axis.ticks(),
+                y_ticks: bins.y_axis.ticks(),
                 norm,
                 labels,
                 counts: None,
@@ -844,7 +802,7 @@ mod tests {
     fn file(name: &str, secs: usize, f: impl Fn(f64) -> f64) -> crate::state::LoadedFile {
         use crate::parsers::aim::AimChannel;
         use crate::parsers::types::Meta;
-        use crate::parsers::{Channel, EcuType, Log, Value};
+        use crate::parsers::{Channel, ColumnStore, EcuType, Log, Value};
         let times: Vec<f64> = (0..=secs * 10).map(|i| i as f64 * 0.1).collect();
         let log = Log {
             meta: Meta::Empty,
@@ -852,7 +810,12 @@ mod tests {
                 name: "MAP".to_string(),
                 unit: String::new(),
             })],
-            data: times.iter().map(|&t| vec![Value::Float(f(t))]).collect(),
+            columns: ColumnStore::from(
+                times
+                    .iter()
+                    .map(|&t| vec![Value::Float(f(t))])
+                    .collect::<Vec<_>>(),
+            ),
             times,
         };
         crate::state::LoadedFile::new(
@@ -867,7 +830,7 @@ mod tests {
     fn scatter_file(z_name: &str, z: impl Fn(f64) -> f64) -> crate::state::LoadedFile {
         use crate::parsers::aim::AimChannel;
         use crate::parsers::types::Meta;
-        use crate::parsers::{Channel, EcuType, Log, Value};
+        use crate::parsers::{Channel, ColumnStore, EcuType, Log, Value};
         let times: Vec<f64> = (0..=100).map(|i| i as f64 * 0.1).collect();
         let log = Log {
             meta: Meta::Empty,
@@ -880,16 +843,18 @@ mod tests {
                     })
                 })
                 .collect(),
-            data: times
-                .iter()
-                .map(|&t| {
-                    vec![
-                        Value::Float(1000.0 + 500.0 * t),
-                        Value::Float(30.0 + 10.0 * t),
-                        Value::Float(z(t)),
-                    ]
-                })
-                .collect(),
+            columns: ColumnStore::from(
+                times
+                    .iter()
+                    .map(|&t| {
+                        vec![
+                            Value::Float(1000.0 + 500.0 * t),
+                            Value::Float(30.0 + 10.0 * t),
+                            Value::Float(z(t)),
+                        ]
+                    })
+                    .collect::<Vec<_>>(),
+            ),
             times,
         };
         crate::state::LoadedFile::new(
@@ -1016,7 +981,7 @@ mod tests {
     fn csv_app() -> UltraLogApp {
         use crate::parsers::aim::AimChannel;
         use crate::parsers::types::Meta;
-        use crate::parsers::{Channel, EcuType, Log, Value};
+        use crate::parsers::{Channel, ColumnStore, EcuType, Log, Value};
         let times: Vec<f64> = (0..=100).map(|i| i as f64 * 0.1).collect();
         let log = Log {
             meta: Meta::Empty,
@@ -1030,10 +995,12 @@ mod tests {
                     unit: "K".to_string(),
                 }),
             ],
-            data: times
-                .iter()
-                .map(|&t| vec![Value::Float(t), Value::Float(363.15)])
-                .collect(),
+            columns: ColumnStore::from(
+                times
+                    .iter()
+                    .map(|&t| vec![Value::Float(t), Value::Float(363.15)])
+                    .collect::<Vec<_>>(),
+            ),
             times,
         };
         let mut app = UltraLogApp::default();
@@ -1089,11 +1056,14 @@ mod tests {
 
     #[test]
     fn csv_skips_a_misaligned_channel_and_counts_it() {
-        use crate::parsers::Value;
         let mut app = csv_app();
         // A ragged log: record 50 lacks the coolant column, so that column is one short and
         // misaligned from record 50 on. It must be left out, not written shifted.
-        app.files[0].log.data[50] = vec![Value::Float(5.0)];
+        let columns = &mut app.files[0].log.columns;
+        columns.column_mut(0).unwrap()[50] = 5.0;
+        for c in 1..columns.channel_count() {
+            columns.column_vec_mut(c).unwrap().remove(50);
+        }
         let mut buf = Vec::new();
         let skipped = app.write_channels_csv(&mut buf, CsvRange::Full).unwrap();
         assert_eq!(skipped, 1);

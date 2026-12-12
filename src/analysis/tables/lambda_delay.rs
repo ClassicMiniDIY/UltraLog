@@ -1244,7 +1244,9 @@ mod tests {
     #[test]
     fn ragged_log_is_an_error_not_a_panic() {
         let mut log = step_log(20.0, 20.0, 0.12, 0.05, 0.0, 2);
-        log.log.data[3].pop();
+        // Record 3 lacks the last channel: that column is one short.
+        let last = log.log.columns.channel_count() - 1;
+        log.log.columns.column_vec_mut(last).unwrap().remove(3);
         let err = LambdaDelayGenerator::default()
             .analyze(
                 &log.log,

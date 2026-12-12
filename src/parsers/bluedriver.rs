@@ -127,7 +127,10 @@ impl Parseable for BlueDriver {
 
         // Parse data rows
         let mut times: Vec<f64> = Vec::new();
-        let mut data: Vec<Vec<Value>> = Vec::new();
+        let mut store = crate::parsers::types::ColumnStore::with_capacity(
+            channel_count,
+            crate::parsers::types::line_count(file_contents),
+        );
 
         for line in lines {
             let line = line.trim();
@@ -167,7 +170,7 @@ impl Parseable for BlueDriver {
                 times.push(time);
                 // Truncate to expected channel count
                 row_values.truncate(channel_count);
-                data.push(row_values);
+                store.push_value_row(&row_values);
             }
         }
 
@@ -186,10 +189,11 @@ impl Parseable for BlueDriver {
             data_points
         );
 
+        store.finish();
         Ok(Log {
             channels,
             times,
-            data,
+            columns: store,
             meta,
         })
     }
@@ -234,7 +238,7 @@ mod tests {
 
         assert_eq!(log.channels.len(), 2);
         assert_eq!(log.times.len(), 3);
-        assert_eq!(log.data.len(), 3);
+        assert_eq!(log.record_count(), 3);
 
         if let Meta::BlueDriver(meta) = log.meta {
             assert_eq!(meta.date, "Jan 16, 2026");

@@ -311,6 +311,9 @@ computed:
   help_basic_math: "بنیادی ریاضی"
   help_power: "پاور (مثال: RPM^2)"
   help_grouping: "گروپنگ"
+  help_compare: "موازنہ (1 = درست، 0 = غلط)"
+  help_logic: "اور، یا، نہیں"
+  help_if: "اگر c درست ہو تو a، ورنہ b"
   help_functions: "فنکشنز"
   help_trig: "مثلثیات"
   help_sqrt_abs: "اسکوائر روٹ، مطلق قدر"
@@ -325,6 +328,7 @@ computed:
   help_ex_rate: "فی نمونہ RPM تبدیلی"
   help_ex_deviation: "AFR % انحراف"
   help_ex_zscore: "Z-score"
+  help_ex_conditional: "3000 rpm اور 80 % تھروٹل سے اوپر AFR، ورنہ 0"
 
 # Normalization editor (src/ui/normalization_editor.rs)
 normalization:

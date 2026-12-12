@@ -153,9 +153,11 @@ impl Parseable for MegaSquirt {
         }
 
         // --- Parse data rows ---
-        let estimated_rows = total_frames.max(1000);
+        // Not `total_frames`: the header value is unchecked and sizes every column.
+        let estimated_rows = crate::parsers::types::line_count(file_contents);
         let mut durations: Vec<f64> = Vec::with_capacity(estimated_rows);
-        let mut data: Vec<Vec<Value>> = Vec::with_capacity(estimated_rows);
+        let mut store =
+            crate::parsers::types::ColumnStore::with_capacity(channels.len(), estimated_rows);
 
         for line in lines {
             let line = line.trim();
@@ -184,7 +186,7 @@ impl Parseable for MegaSquirt {
             // Pad row to match channel count
             row.resize(channels.len(), Value::Float(0.0));
 
-            data.push(row);
+            store.push_value_row(&row);
         }
 
         if durations.is_empty() {
@@ -213,19 +215,20 @@ impl Parseable for MegaSquirt {
         tracing::info!(
             "Parsed MegaSquirt log: {} channels, {} data points",
             channels.len(),
-            data.len()
+            store.len()
         );
 
+        store.finish();
         Ok(Log {
             meta: Meta::MegaSquirt(MegaSquirtMeta {
                 tune_file,
                 total_frames,
                 channel_count: channels.len(),
-                data_points: data.len(),
+                data_points: store.len(),
             }),
             channels,
             times,
-            data,
+            columns: store,
         })
     }
 }
@@ -304,7 +307,7 @@ mod tests {
         assert_eq!(log.channels[3].unit(), "C");
 
         assert_eq!(log.times.len(), 5);
-        assert_eq!(log.data.len(), 5);
+        assert_eq!(log.record_count(), 5);
 
         // Times should be normalized to start at 0
         assert!((log.times[0] - 0.0).abs() < 0.001);
@@ -312,9 +315,9 @@ mod tests {
         assert!((log.times[4] - 2.0).abs() < 0.001);
 
         // Check data values
-        assert_eq!(log.data[0][0].as_f64(), 1800.0); // RPM
-        assert_eq!(log.data[0][1].as_f64(), 311.0); // MAP
-        assert_eq!(log.data[4][0].as_f64(), 2000.0); // RPM last row
+        assert_eq!(log.value(0, 0).unwrap(), 1800.0); // RPM
+        assert_eq!(log.value(0, 1).unwrap(), 311.0); // MAP
+        assert_eq!(log.value(4, 0).unwrap(), 2000.0); // RPM last row
     }
 
     #[test]
@@ -336,8 +339,8 @@ mod tests {
         assert!((log.times[1] - 0.0).abs() < 0.001);
         assert!((log.times[2] - 0.5).abs() < 0.001);
 
-        assert_eq!(log.data.len(), 3);
-        assert_eq!(log.data[0][0].as_f64(), 1800.0);
+        assert_eq!(log.record_count(), 3);
+        assert_eq!(log.value(0, 0).unwrap(), 1800.0);
     }
 
     #[test]
@@ -354,8 +357,8 @@ mod tests {
         let log = parser.parse(sample).unwrap();
 
         // Boolean text values: OFF -> 0.0, ON -> 1.0
-        assert_eq!(log.data[0][1].as_f64(), 0.0);
-        assert_eq!(log.data[1][1].as_f64(), 1.0);
+        assert_eq!(log.value(0, 1).unwrap(), 0.0);
+        assert_eq!(log.value(1, 1).unwrap(), 1.0);
     }
 
     #[test]
@@ -369,7 +372,7 @@ mod tests {
         assert_eq!(log.channels.len(), 21);
 
         // Should have all data rows
-        assert_eq!(log.data.len(), 7977); // 7976 frames + 1 (0-indexed)
+        assert_eq!(log.record_count(), 7977); // 7976 frames + 1 (0-indexed)
 
         // Times should start at 0
         assert!((log.times[0] - 0.0).abs() < 0.001);

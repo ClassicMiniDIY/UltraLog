@@ -444,7 +444,7 @@ mod tests {
     use super::*;
     use crate::parsers::aim::AimChannel;
     use crate::parsers::types::Meta;
-    use crate::parsers::{Channel, EcuType, Log, Value};
+    use crate::parsers::{Channel, ColumnStore, EcuType, Log, Value};
     use crate::state::{LoadedFile, Tab};
 
     fn app_with_gps_data() -> UltraLogApp {
@@ -461,7 +461,7 @@ mod tests {
                 }),
             ],
             times: vec![0.0],
-            data: vec![vec![Value::Float(43.1), Value::Float(131.9)]],
+            columns: ColumnStore::from(vec![vec![Value::Float(43.1), Value::Float(131.9)]]),
         };
 
         let mut app = UltraLogApp::default();
@@ -527,7 +527,7 @@ mod tests {
                 meta: Meta::Empty,
                 channels: Vec::new(),
                 times: Vec::new(),
-                data: Vec::new(),
+                columns: ColumnStore::from(Vec::new()),
             },
         ));
         app.tabs[0].file_index = 1;

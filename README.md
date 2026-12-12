@@ -6,7 +6,7 @@ A high-performance, cross-platform ECU log viewer written in Rust.
 
 ![CI](https://github.com/ClassicMiniDIY/UltraLog/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)
-![Version](https://img.shields.io/badge/version-3.5.2-green.svg)
+![Version](https://img.shields.io/badge/version-3.6.0-green.svg)
 
 ---
 
@@ -101,9 +101,10 @@ Configurable units for 8 measurement categories:
 - **Scatter Plot** - XY scatter visualization for channel correlation analysis
 - **Histogram** - 2D heatmap visualization with configurable grid sizes for analyzing channel distributions, coloured with the theme's colour-blind safe maps
 - **MCP Server** - Built-in Model Context Protocol server lets Claude Desktop (or any MCP client) control UltraLog — load files, select channels, get stats, create computed channels, and run analysis via `http://localhost:52453/mcp`
-- **Table Generators** - Mine logged events into tuning tables. Each is a tool tab beside Histogram (⌘4 / ⌘5), with setup in the Tool Properties panel and CSV, clipboard, PNG and PDF export:
+- **Table Generators** - Mine logged events into tuning tables. Each is a tool tab beside Histogram (⌘4 / ⌘5 / ⌘6), with setup in the Tool Properties panel and CSV, clipboard, PNG and PDF export:
   - **Lambda Delay Table** - time from injector pulse-width steps to the wideband response, binned by RPM × load, for closed-loop O2 delay tables (ms, engine cycles or ignition events)
   - **Acceleration Enrichment Table** - tip-in lean/rich excursion depth, duration and a suggested starting correction, binned by RPM × throttle rate, with lambda-delay compensation from a table generated in the same session
+  - **Fuel Correction Table** - the fuel change per cell that would have put measured lambda on target, from steady-state samples only, with the ECU's own fuel trims folded in. Paste your fuel table to bin on its own breakpoints and copy back a corrected table in the same layout; cells with a lean-out risk (large corrections, high injector duty, low fuel pressure) keep their value
   - Auto-suggested channel roles, per-cell sample counts and confidence, multi-log accumulation, event inspector with jump-to-time, CSV export and tab-separated clipboard copy
 - **Analysis Tools** - Built-in signal processing and statistics:
   - **Filters** - Moving average, Kalman filter, and other signal processing tools
@@ -489,7 +490,15 @@ Computed channels (also called virtual or math channels) allow you to create cus
 
 **Basic operators:** `+`, `-`, `*`, `/`, `^` (power)
 
-**Math functions:** `sin`, `cos`, `tan`, `sqrt`, `abs`, `max`, `min`, `exp`, `ln`, `log`, `floor`, `ceil`, `round`
+**Conditions:** `<`, `<=`, `>`, `>=`, `==`, `!=` give 1 (true) or 0 (false); combine them with
+`&&` (and), `||` (or) and `!` (not); `if(condition, a, b)` gives `a` when the condition is true,
+else `b`. A missing reading (NaN) is not true, `!` of it is not true either, and it fails every
+comparison, so `!=` and `!(...)` around a comparison are true for it (`RPM != 0` keeps a missing
+RPM). `!` binds tighter than a comparison: write `!(RPM > 3000)`, not `!RPM > 3000`. Comparisons
+do not chain: write `a < b && b < c`, not `a < b < c`. A result that is NaN or infinite is
+written as 0. `if` is reserved: quote a channel named `If` (`"If"`).
+
+**Math functions:** `sin`, `cos`, `tan`, `sqrt`, `abs`, `max`, `min`, `exp`, `ln`, `log10`, `floor`, `ceil`, `round`
 
 **Channel references:**
 - Simple names: `RPM`, `TPS`, `MAP`
@@ -513,6 +522,9 @@ RPM change from previous sample
 
 max(AFR1, AFR2)
 Maximum of two AFR sensors
+
+if(RPM > 3000 && TPS > 80, AFR, 0)
+AFR at high rpm and wide throttle, 0 elsewhere
 
 sqrt(TPS * MAP / 100)
 Complex calculation
@@ -544,7 +556,7 @@ What each tool exports:
 - **Log Viewer** - the visible time range of the chart, every selected channel with its unit in the legend
 - **Scatter Plots** - both density plots side by side
 - **Histogram** - the grid as the tool shows it (custom ranges, sample filters and minimum hits applied)
-- **Lambda Delay / Accel Enrichment** - the table with values, count badges and edge labels
+- **Lambda Delay / Accel Enrichment / Fuel Correction** - the table with values, count badges and edge labels
 
 ### Scatter Plot Tool
 
@@ -580,6 +592,7 @@ The histogram tool creates 2D heatmap visualizations for analyzing channel distr
 - Cell statistics on hover/click
 - Cursor position tracking during playback
 - Analyze data distributions and correlations
+- **Formula filter** - keep only samples where a formula is true, e.g. `abs(TPS - TPS@-0.2s) < 2` (steady throttle); combined with the range filters. Presets (steady throttle, not in fuel cut, engine warm, closed or open loop) appear when the log has the channels. An invalid formula filters nothing and shows its error. The Fuel Correction tool has the same filter, where an invalid formula stops the run.
 
 ### Analysis Tools
 

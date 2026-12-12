@@ -98,7 +98,7 @@ fn test_aim_generic_example_file() {
     eprintln!(
         "AiM generic log: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -121,7 +121,7 @@ fn test_aim_race_file_1() {
     eprintln!(
         "AiM race 1 log: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -144,7 +144,7 @@ fn test_aim_race_file_2() {
     eprintln!(
         "AiM race 2 log: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -195,7 +195,7 @@ fn test_aim_channel_data_extraction() {
         let channel_data = log.get_channel_data(idx);
         assert_eq!(
             channel_data.len(),
-            log.data.len(),
+            log.record_count(),
             "Channel {} data length should match record count",
             idx
         );
@@ -243,17 +243,21 @@ fn test_aim_data_structure() {
     let log = Aim::parse_file(Path::new(&path)).expect("Should parse");
 
     // Verify times and data match
-    assert_eq!(log.times.len(), log.data.len());
+    assert_eq!(log.times.len(), log.record_count());
 
     // Verify each record has correct channel count
     let channel_count = log.channels.len();
-    for (i, record) in log.data.iter().enumerate() {
+    assert_eq!(log.columns.channel_count(), channel_count);
+    assert_eq!(
+        log.columns.dropped_values(),
+        0,
+        "rows wider than the channel list"
+    );
+    for c in 0..log.columns.channel_count() {
         assert_eq!(
-            record.len(),
-            channel_count,
-            "Record {} should have {} values",
-            i,
-            channel_count
+            log.channel(c).map_or(0, <[f64]>::len),
+            log.record_count(),
+            "column {c} should have a value for every record"
         );
     }
 }
@@ -338,13 +342,13 @@ fn test_aim_all_example_files() {
             "{} should have channels",
             file_path
         );
-        assert!(!log.data.is_empty(), "{} should have data", file_path);
+        assert!(log.record_count() > 0, "{} should have data", file_path);
 
         eprintln!(
             "{}: {} channels, {} records",
             file_path,
             log.channels.len(),
-            log.data.len()
+            log.record_count()
         );
     }
 }
@@ -367,7 +371,7 @@ fn test_aim_large_file_performance() {
     let log = Aim::parse_file(Path::new(&path)).expect("Should parse large file");
     let elapsed = start.elapsed();
 
-    eprintln!("Parsed {} records in {:?}", log.data.len(), elapsed);
+    eprintln!("Parsed {} records in {:?}", log.record_count(), elapsed);
 
     // Should complete in reasonable time
     assert!(

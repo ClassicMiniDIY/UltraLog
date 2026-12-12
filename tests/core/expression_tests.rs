@@ -13,7 +13,7 @@ use ultralog::expression::{
     build_channel_bindings, evaluate_all_records, extract_channel_references, generate_preview,
     validate_formula,
 };
-use ultralog::parsers::types::Value;
+use ultralog::parsers::types::{ColumnStore, Value};
 
 // ============================================
 // Channel Reference Extraction Tests
@@ -243,12 +243,13 @@ fn test_validate_negative_numbers() {
 // Formula Evaluation Tests
 // ============================================
 
-fn create_test_data() -> (Vec<Vec<Value>>, Vec<f64>) {
+fn create_test_data() -> (ColumnStore, Vec<f64>) {
     let data = vec![
         vec![Value::Float(100.0), Value::Float(10.0)],
         vec![Value::Float(200.0), Value::Float(20.0)],
         vec![Value::Float(300.0), Value::Float(30.0)],
     ];
+    let data = ColumnStore::from(data);
     let times = vec![0.0, 0.1, 0.2];
     (data, times)
 }
@@ -302,6 +303,7 @@ fn test_evaluate_sqrt() {
         vec![Value::Float(9.0)],
         vec![Value::Float(16.0)],
     ];
+    let data = ColumnStore::from(data);
     let times = vec![0.0, 0.1, 0.2];
     let mut bindings = HashMap::new();
     bindings.insert("X".to_string(), 0);
@@ -320,6 +322,7 @@ fn test_evaluate_index_offset_previous() {
         vec![Value::Float(2000.0)],
         vec![Value::Float(3000.0)],
     ];
+    let data = ColumnStore::from(data);
     let times = vec![0.0, 0.1, 0.2];
     let mut bindings = HashMap::new();
     bindings.insert("RPM".to_string(), 0);
@@ -338,6 +341,7 @@ fn test_evaluate_index_offset_future() {
         vec![Value::Float(2000.0)],
         vec![Value::Float(3000.0)],
     ];
+    let data = ColumnStore::from(data);
     let times = vec![0.0, 0.1, 0.2];
     let mut bindings = HashMap::new();
     bindings.insert("RPM".to_string(), 0);
@@ -358,6 +362,7 @@ fn test_evaluate_time_offset() {
         vec![Value::Float(400.0)],
         vec![Value::Float(500.0)],
     ];
+    let data = ColumnStore::from(data);
     let times = vec![0.0, 0.1, 0.2, 0.3, 0.4];
     let mut bindings = HashMap::new();
     bindings.insert("X".to_string(), 0);
@@ -372,6 +377,7 @@ fn test_evaluate_time_offset() {
 #[test]
 fn test_evaluate_division_by_zero() {
     let data = vec![vec![Value::Float(0.0)], vec![Value::Float(1.0)]];
+    let data = ColumnStore::from(data);
     let times = vec![0.0, 0.1];
     let mut bindings = HashMap::new();
     bindings.insert("X".to_string(), 0);
@@ -386,6 +392,7 @@ fn test_evaluate_division_by_zero() {
 #[test]
 fn test_evaluate_empty_data() {
     let data: Vec<Vec<Value>> = vec![];
+    let data = ColumnStore::from(data);
     let times: Vec<f64> = vec![];
     let bindings = HashMap::new();
 
@@ -400,6 +407,7 @@ fn test_evaluate_large_offset_clamping() {
         vec![Value::Float(2.0)],
         vec![Value::Float(3.0)],
     ];
+    let data = ColumnStore::from(data);
     let times = vec![0.0, 0.1, 0.2];
     let mut bindings = HashMap::new();
     bindings.insert("X".to_string(), 0);
@@ -420,6 +428,7 @@ fn test_evaluate_large_offset_clamping() {
 #[test]
 fn test_evaluate_single_record() {
     let data = vec![vec![Value::Float(42.0)]];
+    let data = ColumnStore::from(data);
     let times = vec![0.0];
     let mut bindings = HashMap::new();
     bindings.insert("X".to_string(), 0);
@@ -473,6 +482,7 @@ fn test_build_bindings_missing_channel() {
 #[test]
 fn test_generate_preview() {
     let data: Vec<Vec<Value>> = (0..10).map(|i| vec![Value::Float(i as f64)]).collect();
+    let data = ColumnStore::from(data);
     let times: Vec<f64> = (0..10).map(|i| i as f64 * 0.1).collect();
     let mut bindings = HashMap::new();
     bindings.insert("X".to_string(), 0);
@@ -488,6 +498,7 @@ fn test_generate_preview() {
 #[test]
 fn test_generate_preview_more_than_available() {
     let data = vec![vec![Value::Float(1.0)], vec![Value::Float(2.0)]];
+    let data = ColumnStore::from(data);
     let times = vec![0.0, 0.1];
     let mut bindings = HashMap::new();
     bindings.insert("X".to_string(), 0);

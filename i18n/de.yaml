@@ -310,6 +310,9 @@ computed:
   help_basic_math: "Grundrechenarten"
   help_power: "Potenz (z.B. RPM^2)"
   help_grouping: "Gruppierung"
+  help_compare: "Vergleich (1 = wahr, 0 = falsch)"
+  help_logic: "Und, oder, nicht"
+  help_if: "a wenn c wahr ist, sonst b"
   help_functions: "Funktionen"
   help_trig: "Trigonometrie"
   help_sqrt_abs: "Quadratwurzel, Absolutwert"
@@ -324,6 +327,7 @@ computed:
   help_ex_rate: "RPM-Änderung pro Messwert"
   help_ex_deviation: "AFR-Abweichung in %"
   help_ex_zscore: "Z-Score"
+  help_ex_conditional: "AFR über 3000 U/min und 80 % Drosselklappe, sonst 0"
 
 # Normalization editor (src/ui/normalization_editor.rs)
 normalization:

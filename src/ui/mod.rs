@@ -48,6 +48,7 @@ pub mod computed_channels_manager;
 pub mod export;
 pub mod export_dialog;
 pub mod export_sheet;
+pub mod expression_filter;
 pub mod formula_editor;
 pub mod formula_syntax;
 pub mod heatmap;

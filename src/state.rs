@@ -4,7 +4,6 @@
 //! the application, including loaded files, selected channels, and color palettes.
 
 use std::path::PathBuf;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::analysis::tables::GeneratorKind;
@@ -120,21 +119,17 @@ pub struct LoadedFile {
     /// user can be told and can switch it (`UltraLogApp::set_assumed_time_unit`).
     /// `None` when the file stated its unit. Changes when the user switches.
     pub assumed_time_unit: Option<TimeUnit>,
-    /// Lazy column-major view of `log.data` as `Vec<Vec<f64>>`. Built on first
-    /// access so the chart hot path can borrow `&[f64]` for a channel instead
-    /// of re-collecting an owned `Vec<f64>` from the row-major store on every
-    /// frame.
-    channel_columns: OnceLock<Vec<Vec<f64>>>,
 }
 
 impl LoadedFile {
     /// Create a new LoadedFile, computing channel data flags
     pub fn new(path: PathBuf, name: String, ecu_type: EcuType, log: Log) -> Self {
-        // Pre-compute which channels have data (any non-zero values)
+        // Pre-compute which channels have data (any non-zero values). Runs on
+        // the loader thread and borrows each column, so nothing is copied.
         let channels_with_data: Vec<bool> = (0..log.channels.len())
             .map(|idx| {
-                let data = log.get_channel_data(idx);
-                data.iter().any(|&v| v.abs() > 0.0001)
+                log.channel(idx)
+                    .is_some_and(|data| data.iter().any(|&v| v.abs() > 0.0001))
             })
             .collect();
         let assumed_time_unit = TimeUnit::assumed_by(&log.meta);
@@ -147,7 +142,6 @@ impl LoadedFile {
             log,
             channels_with_data,
             load_id: NEXT_LOAD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
-            channel_columns: OnceLock::new(),
         }
     }
 
@@ -160,15 +154,11 @@ impl LoadedFile {
             .unwrap_or(false)
     }
 
-    /// Borrow a regular channel's f64 data without copying. Lazily transposes
-    /// `log.data` into column-major form on first call.
+    /// Borrow a regular channel's f64 data without copying. The log is stored
+    /// column-major, so this is a direct borrow of `log.columns`.
+    #[inline]
     pub fn get_channel_column(&self, channel_index: usize) -> Option<&[f64]> {
-        let cols = self.channel_columns.get_or_init(|| {
-            (0..self.log.channels.len())
-                .map(|i| self.log.get_channel_data(i))
-                .collect()
-        });
-        cols.get(channel_index).map(Vec::as_slice)
+        self.log.channel(channel_index)
     }
 }
 
@@ -339,6 +329,10 @@ pub struct HistogramCacheKey {
     pub custom_y: Option<(u64, u64)>,
     /// Enabled sample filters only, in order: (channel, min bits, max bits).
     pub filters: Vec<(usize, Option<u64>, Option<u64>)>,
+    /// Breakpoint axes' edges (bits), when the histogram bins on a pasted table's axes.
+    pub axes: Option<(Vec<u64>, Vec<u64>)>,
+    /// The active expression filter's formula.
+    pub expression: Option<String>,
 }
 
 impl HistogramCacheKey {
@@ -372,6 +366,19 @@ impl HistogramCacheKey {
                     )
                 })
                 .collect(),
+            axes: match config.breakpoint_axes() {
+                Some(Ok((x, y))) => Some((
+                    x.edges.iter().map(|e| e.to_bits()).collect(),
+                    y.edges.iter().map(|e| e.to_bits()).collect(),
+                )),
+                // A failed axis must not share the uniform grid's key.
+                Some(Err(_)) => Some((Vec::new(), Vec::new())),
+                None => None,
+            },
+            expression: config
+                .expression_filter
+                .is_active()
+                .then(|| config.expression_filter.formula.clone()),
         }
     }
 }
@@ -422,16 +429,19 @@ pub enum ActiveTool {
     LambdaDelay,
     /// Acceleration enrichment table generator (RPM x TPS rate)
     AccelEnrich,
+    /// Fuel correction table on the tune's own breakpoints (RPM x load)
+    FuelCorrection,
 }
 
 impl ActiveTool {
     /// Every tool, in tool-switcher / menu / shortcut order (Cmd+1..5).
-    pub const ALL: [ActiveTool; 5] = [
+    pub const ALL: [ActiveTool; 6] = [
         ActiveTool::LogViewer,
         ActiveTool::ScatterPlot,
         ActiveTool::Histogram,
         ActiveTool::LambdaDelay,
         ActiveTool::AccelEnrich,
+        ActiveTool::FuelCorrection,
     ];
 
     /// Get the display name for this tool
@@ -442,6 +452,7 @@ impl ActiveTool {
             ActiveTool::Histogram => "Histogram",
             ActiveTool::LambdaDelay => "Lambda Delay",
             ActiveTool::AccelEnrich => "Accel Enrichment",
+            ActiveTool::FuelCorrection => "Fuel Correction",
         }
     }
 
@@ -454,6 +465,7 @@ impl ActiveTool {
         match self {
             ActiveTool::LambdaDelay => Some(GeneratorKind::LambdaDelay),
             ActiveTool::AccelEnrich => Some(GeneratorKind::AccelEnrich),
+            ActiveTool::FuelCorrection => Some(GeneratorKind::FuelCorrection),
             _ => None,
         }
     }
@@ -463,6 +475,7 @@ impl ActiveTool {
         match kind {
             GeneratorKind::LambdaDelay => ActiveTool::LambdaDelay,
             GeneratorKind::AccelEnrich => ActiveTool::AccelEnrich,
+            GeneratorKind::FuelCorrection => ActiveTool::FuelCorrection,
         }
     }
 }
@@ -723,20 +736,12 @@ impl SampleFilter {
     }
 }
 
-/// Represents a pasted fuel/tune table for comparison operations
-#[derive(Clone, Default)]
+/// A table pasted from ECU software for comparison operations. Parsed strictly by
+/// [`crate::analysis::tables::paste::parse_table`], which keeps the pasted layout so a result can
+/// be copied back in the same form.
+#[derive(Clone)]
 pub struct PastedTable {
-    /// The table data (row-major, y_bin outer, x_bin inner)
-    pub data: Vec<Vec<f64>>,
-    /// X-axis breakpoints from the pasted table (optional)
-    pub x_breakpoints: Vec<f64>,
-    /// Y-axis breakpoints from the pasted table (optional)
-    pub y_breakpoints: Vec<f64>,
-    /// Original dimensions before resampling
-    pub original_rows: usize,
-    pub original_cols: usize,
-    /// Whether the table has been resampled to match histogram grid
-    pub is_resampled: bool,
+    pub grid: crate::analysis::tables::paste::PastedGrid,
 }
 
 /// Operation to apply between histogram and pasted table
@@ -804,18 +809,29 @@ pub struct HistogramConfig {
     pub custom_y_range: Option<(f64, f64)>,
     /// Sample filters - all must pass for sample to be included (AND logic)
     pub sample_filters: Vec<SampleFilter>,
+    /// A formula filter, ANDed with `sample_filters`. An invalid formula filters nothing (its
+    /// error shows under the field). It names channels, not indices, so no remap is needed.
+    pub expression_filter: crate::expression::filter::ExpressionFilter,
     /// Pasted table for comparison operations
     pub pasted_table: Option<PastedTable>,
     /// Operation to apply between histogram and pasted table
     pub table_operation: TableOperation,
     /// Whether to show the side-by-side comparison view
     pub show_comparison_view: bool,
+    /// Bin on the pasted table's breakpoints (one cell per breakpoint, design D1) instead of a
+    /// uniform grid that the table is resampled onto. On by default after a paste.
+    pub table_axes: bool,
+    /// What the pasted Y breakpoints are in, relative to the Y channel (gauge vs absolute).
+    pub y_unit_map: crate::analysis::tables::paste::AxisUnitMap,
 }
 
 impl HistogramConfig {
     /// Get the effective grid size as (columns, rows)
     /// Returns custom grid if set, otherwise uses the square grid_size enum for both dimensions
     pub fn effective_grid_size(&self) -> (usize, usize) {
+        if let Some(Ok((x, y))) = self.breakpoint_axes() {
+            return (x.bins(), y.bins());
+        }
         if self.custom_grid_columns > 0 && self.custom_grid_rows > 0 {
             (
                 self.custom_grid_columns.clamp(4, 256),
@@ -825,6 +841,36 @@ impl HistogramConfig {
             let size = self.grid_size.size();
             (size, size)
         }
+    }
+
+    /// The pasted table's breakpoints as `(x, y)` axes, the Y breakpoints mapped into the Y
+    /// channel's unit by [`Self::y_unit_map`]. `None` when no table is pasted or
+    /// [`Self::table_axes`] is off.
+    pub fn breakpoint_axes(
+        &self,
+    ) -> Option<
+        Result<
+            (
+                crate::analysis::tables::AxisSpec,
+                crate::analysis::tables::AxisSpec,
+            ),
+            String,
+        >,
+    > {
+        use crate::analysis::tables::AxisSpec;
+        if !self.table_axes {
+            return None;
+        }
+        let grid = &self.pasted_table.as_ref()?.grid;
+        let y: Vec<f64> = grid
+            .y_breakpoints()
+            .iter()
+            .map(|&v| self.y_unit_map.apply(v))
+            .collect();
+        Some(
+            AxisSpec::from_breakpoints("X", "", grid.x_breakpoints())
+                .and_then(|x| AxisSpec::from_breakpoints("Y", "", &y).map(|y| (x, y))),
+        )
     }
 
     /// Fix the channel indices after the channel at `removed` (a computed channel of the

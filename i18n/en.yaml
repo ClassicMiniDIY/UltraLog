@@ -15,6 +15,7 @@ menu:
   histogram: "Histogram"
   lambda_delay: "Lambda Delay"
   accel_enrich: "Accel Enrichment"
+  fuel_correction: "Fuel Correction"
   side_panel: "Side Panel"
   files: "Files"
   channels: "Channels"
@@ -313,6 +314,9 @@ computed:
   help_basic_math: "Basic math"
   help_power: "Power (e.g., RPM^2)"
   help_grouping: "Grouping"
+  help_compare: "Compare (1 = true, 0 = false)"
+  help_logic: "And, or, not"
+  help_if: "a when c is true, else b"
   help_functions: "Functions"
   help_trig: "Trigonometry"
   help_sqrt_abs: "Square root, absolute value"
@@ -327,6 +331,7 @@ computed:
   help_ex_rate: "RPM change per sample"
   help_ex_deviation: "AFR % deviation"
   help_ex_zscore: "Z-score"
+  help_ex_conditional: "AFR above 3000 rpm and 80 % throttle, else 0"
 
 # Normalization editor (src/ui/normalization_editor.rs)
 normalization:
@@ -465,6 +470,35 @@ analysis:
   remove_result_tooltip: "Remove result"
   add_to_chart_result: "Add to chart as a channel"
 
+# Fuel Correction tool (src/ui/table_generator.rs)
+fuel:
+  table: "Fuel table"
+  paste: "Paste fuel table"
+  paste_hint: "Copy the fuel (VE) table from your ECU software, axes included, then click. The correction is binned on its breakpoints."
+  clear: "Clear"
+  no_table: "No table pasted: the correction uses even bins. Paste the fuel table to bin on its breakpoints and get a corrected copy."
+  pasted_size: "%{cols} × %{rows} table pasted"
+  load_across_top: "Load across the top (RPM down the side)"
+  load_unit: "Load axis unit"
+  axes_from_table: "Axes from the pasted table: %{x} RPM × %{y} load"
+  bad_axes: "The pasted table's axes cannot be used"
+  clipboard_empty: "The clipboard holds no text"
+  paste_failed: "Could not read the table"
+  pasted: "Fuel table pasted (%{cols} × %{rows}). Run to bin on its breakpoints"
+  pasted_with_map: "Fuel table pasted (%{cols} × %{rows}). Its load axis and the log look like different pressure references. Using: %{map}. Check it under the table"
+  copy_correction: "Copy correction"
+  copy_correction_hint: "Copy the correction as multipliers (1.05 = 5 % more fuel) on the table's breakpoints, highest load first."
+  copy_corrected: "Copy corrected table"
+  copy_corrected_hint: "Copy the pasted table with the correction applied, in its own layout. Low, empty and flagged cells keep their value."
+  copy_corrected_needs_table: "Paste the fuel table first"
+  apply_fraction: "Apply"
+  apply_fraction_hint: "Part of the correction to apply: corrected = table × (1 + apply × correction). Less than 100 % converges in steps."
+  include_flagged: "Include flagged cells"
+  include_flagged_hint: "Also correct cells flagged for lean-out risk. Off by default: check the reason first."
+  flagged_cells: "%{n} cell(s) flagged: they keep their table value in the corrected copy"
+  flag_kept: "This cell keeps its table value in the corrected copy unless flagged cells are included."
+  corrected_copied: "Corrected table copied: %{changed} cell(s) changed, %{flagged} flagged and %{low} low-confidence cell(s) kept"
+
 # Table generators (src/ui/table_generator.rs, src/ui/tools_panel.rs)
 table_gen:
   section_title: "Table Generators"
@@ -524,6 +558,7 @@ tools:
   histogram: "Histogram"
   lambda_delay: "Lambda Delay"
   accel_enrich: "Accel Enrichment"
+  fuel_correction: "Fuel Correction"
 
 # Activity bar (src/ui/activity_bar.rs)
 activity:
@@ -569,3 +604,18 @@ track_map:
   tiles.privacy_notice: "Map tiles are downloaded from %{provider}. Your track's approximate location is shared with this provider."
   tooltip.time: "Time"
   tooltip.position: "Position"
+
+# Expression filter (src/ui/expression_filter.rs), Histogram and Fuel Correction
+filter:
+  expression: "Formula filter"
+  expression_hint: "Keep only samples where the formula is true (not 0). Combined with the range filters. Use the formula syntax of computed channels, e.g. RPM > 2000 && TPS < 80"
+  formula_hint: "e.g. abs(TPS - TPS@-0.2s) < 2"
+  presets: "Presets"
+  no_presets: "No preset matches the channels in this log"
+  preset_steady_throttle: "Steady throttle"
+  preset_no_fuel_cut: "Not in fuel cut"
+  preset_engine_warm: "Engine warm (above 70 °C)"
+  preset_closed_loop: "Closed loop active"
+  preset_open_loop: "Open loop"
+  blocked: "Formula filter: %{error}. Fix or turn off the filter to run."
+  mixed: "This table now mixes formula filters: this log used %{filter}, an earlier log in the table used another. Clear the table to start again with one filter."

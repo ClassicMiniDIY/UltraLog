@@ -23,7 +23,7 @@ use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
 
-use super::types::{Channel, Log, Meta, Parseable, Value};
+use super::types::{Channel, Log, Meta, Parseable};
 
 /// How many lines `detect` looks through for the header row.
 const DETECT_LINE_LIMIT: usize = 64;
@@ -475,17 +475,15 @@ impl Parseable for Torque {
         // so missing readings carry the last known value forward (0.0 before
         // the first one), the same as the Haltech, MSL and RaceChrono parsers.
         let mut last_values = vec![0.0; kept.len()];
-        let data: Vec<Vec<Value>> = rows
-            .iter()
-            .map(|row| {
-                for &(idx, value) in row {
-                    if let Some(position) = kept_position[idx] {
-                        last_values[position] = value;
-                    }
+        let mut store = crate::parsers::types::ColumnStore::with_capacity(kept.len(), rows.len());
+        for row in rows {
+            for (idx, value) in row {
+                if let Some(position) = kept_position[idx] {
+                    last_values[position] = value;
                 }
-                last_values.iter().copied().map(Value::Float).collect()
-            })
-            .collect();
+            }
+            store.push_row(&last_values);
+        }
 
         let base = raw_times[0];
         let times: Vec<f64> = raw_times.iter().map(|t| t - base).collect();
@@ -514,6 +512,7 @@ impl Parseable for Torque {
             sessions
         );
 
+        store.finish();
         Ok(Log {
             meta: Meta::Torque(TorqueMeta {
                 start_time,
@@ -524,7 +523,7 @@ impl Parseable for Torque {
             }),
             channels,
             times,
-            data,
+            columns: store,
         })
     }
 }

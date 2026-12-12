@@ -184,7 +184,6 @@ impl Parseable for EcuMaster {
 
         let mut channels: Vec<Channel> = Vec::with_capacity(50);
         let mut times: Vec<f64> = Vec::with_capacity(estimated_data_rows);
-        let mut data: Vec<Vec<Value>> = Vec::with_capacity(estimated_data_rows);
 
         let mut lines = file_contents.lines();
 
@@ -205,6 +204,9 @@ impl Parseable for EcuMaster {
             let channel = EcuMasterChannel::from_path(name);
             channels.push(Channel::EcuMaster(channel));
         }
+
+        let mut store =
+            crate::parsers::types::ColumnStore::with_capacity(channels.len(), estimated_data_rows);
 
         // Track last known values for sparse data interpolation
         let mut last_values: Vec<Option<f64>> = vec![None; channels.len()];
@@ -256,24 +258,25 @@ impl Parseable for EcuMaster {
                     row_values.push(Value::Float(value));
                 }
 
-                data.push(row_values);
+                store.push_value_row(&row_values);
             }
         }
 
         tracing::info!(
             "Parsed ECUMaster log: {} channels, {} data points",
             channels.len(),
-            data.len()
+            store.len()
         );
 
+        store.finish();
         Ok(Log {
             meta: Meta::EcuMaster(EcuMasterMeta {
                 channel_count: channels.len(),
-                data_points: data.len(),
+                data_points: store.len(),
             }),
             channels,
             times,
-            data,
+            columns: store,
         })
     }
 }
@@ -326,17 +329,17 @@ mod tests {
         assert_eq!(log.channels[2].name(), "angle");
 
         assert_eq!(log.times.len(), 3);
-        assert_eq!(log.data.len(), 3);
+        assert_eq!(log.record_count(), 3);
 
         // Check first row
-        assert_eq!(log.data[0][0].as_f64(), 1000.0);
-        assert_eq!(log.data[0][1].as_f64(), 10.5);
-        assert_eq!(log.data[0][2].as_f64(), 15.0);
+        assert_eq!(log.value(0, 0).unwrap(), 1000.0);
+        assert_eq!(log.value(0, 1).unwrap(), 10.5);
+        assert_eq!(log.value(0, 2).unwrap(), 15.0);
 
         // Check sparse data handling (empty values use previous)
-        assert_eq!(log.data[1][0].as_f64(), 1050.0);
-        assert_eq!(log.data[1][1].as_f64(), 10.5); // Previous value
-        assert_eq!(log.data[1][2].as_f64(), 15.5);
+        assert_eq!(log.value(1, 0).unwrap(), 1050.0);
+        assert_eq!(log.value(1, 1).unwrap(), 10.5); // Previous value
+        assert_eq!(log.value(1, 2).unwrap(), 15.5);
 
         // Check units
         assert_eq!(log.channels[0].unit(), "RPM");

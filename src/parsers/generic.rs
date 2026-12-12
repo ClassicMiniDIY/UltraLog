@@ -581,7 +581,8 @@ impl Parseable for Generic {
         // Values carry the last value through blanks. A row with no time value
         // is skipped.
         let mut times = Vec::with_capacity(rows.len());
-        let mut data = Vec::with_capacity(rows.len());
+        let mut store =
+            crate::parsers::types::ColumnStore::with_capacity(channels.len(), rows.len());
         let mut offset = 0.0;
         let mut prev_raw: Option<f64> = None;
         let mut last_t = f64::NEG_INFINITY;
@@ -616,7 +617,7 @@ impl Parseable for Generic {
                     Value::Float(last[j])
                 })
                 .collect();
-            data.push(row);
+            store.push_value_row(&row);
         }
         if times.len() < MIN_DATA_ROWS {
             return Err("The time column has fewer than two numeric values.".into());
@@ -640,11 +641,12 @@ impl Parseable for Generic {
             dropped_columns: dropped,
         };
 
+        store.finish();
         Ok(Log {
             meta: Meta::Generic(meta),
             channels,
             times,
-            data,
+            columns: store,
         })
     }
 }
@@ -678,7 +680,7 @@ mod tests {
         assert_eq!(log.channels.len(), 2);
         assert_eq!(log.times, vec![0.0, 0.1, 0.2]);
         // Blank MAP carries the last value
-        assert_eq!(log.data[2][1].as_f64(), 42.0);
+        assert_eq!(log.value(2, 1).unwrap(), 42.0);
         assert!(meta(&log).time_unit_assumed);
         assert!(meta(&log).time_column_by_name);
     }
@@ -715,7 +717,7 @@ mod tests {
             .parse("Time;AFR\n10:00:00.5;14,7\n10:00:01.0;14,5\n")
             .unwrap();
         assert_eq!(log.times, vec![0.0, 0.5]);
-        assert_eq!(log.data[0][0].as_f64(), 14.7);
+        assert_eq!(log.value(0, 0).unwrap(), 14.7);
     }
 
     #[test]

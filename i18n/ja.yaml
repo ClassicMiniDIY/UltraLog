@@ -310,6 +310,9 @@ computed:
   help_basic_math: "基本演算"
   help_power: "べき乗（例: RPM^2）"
   help_grouping: "グループ化"
+  help_compare: "比較 (1 = 真、0 = 偽)"
+  help_logic: "かつ、または、否定"
+  help_if: "c が真なら a、それ以外は b"
   help_functions: "関数"
   help_trig: "三角関数"
   help_sqrt_abs: "平方根、絶対値"
@@ -324,6 +327,7 @@ computed:
   help_ex_rate: "サンプルあたりのRPM変化"
   help_ex_deviation: "AFR偏差%"
   help_ex_zscore: "Z-score"
+  help_ex_conditional: "3000 rpm 以上かつスロットル 80 % 以上の AFR、それ以外は 0"
 
 # Normalization editor (src/ui/normalization_editor.rs)
 normalization:

@@ -289,7 +289,6 @@ impl Parseable for RomRaider {
 
         let mut channels: Vec<Channel> = Vec::with_capacity(50);
         let mut times: Vec<f64> = Vec::with_capacity(estimated_data_rows);
-        let mut data: Vec<Vec<Value>> = Vec::with_capacity(estimated_data_rows);
 
         let mut lines = file_contents.lines();
 
@@ -324,6 +323,9 @@ impl Parseable for RomRaider {
             let channel = RomRaiderChannel::from_header(name);
             channels.push(Channel::RomRaider(channel));
         }
+
+        let mut store =
+            crate::parsers::types::ColumnStore::with_capacity(channels.len(), estimated_data_rows);
 
         // Track first timestamp for relative time calculation
         let mut first_time: Option<f64> = None;
@@ -370,7 +372,7 @@ impl Parseable for RomRaider {
                     row_values.push(Value::Float(0.0));
                 }
 
-                data.push(row_values);
+                store.push_value_row(&row_values);
             }
         }
 
@@ -378,18 +380,19 @@ impl Parseable for RomRaider {
             "Parsed RomRaider log ({:?} delimiter): {} channels, {} data points",
             delimiter,
             channels.len(),
-            data.len()
+            store.len()
         );
 
+        store.finish();
         Ok(Log {
             meta: Meta::RomRaider(RomRaiderMeta {
                 channel_count: channels.len(),
-                data_points: data.len(),
+                data_points: store.len(),
                 time_unit_assumed,
             }),
             channels,
             times,
-            data,
+            columns: store,
         })
     }
 }
@@ -508,7 +511,7 @@ mod tests {
         assert_eq!(log.channels[2].name(), "A/F Correction #1");
 
         assert_eq!(log.times.len(), 3);
-        assert_eq!(log.data.len(), 3);
+        assert_eq!(log.record_count(), 3);
 
         // Check relative timestamps (converted from ms to seconds)
         assert!((log.times[0] - 0.0).abs() < 0.001);
@@ -516,9 +519,9 @@ mod tests {
         assert!((log.times[2] - 0.040).abs() < 0.001);
 
         // Check first row values
-        assert_eq!(log.data[0][0].as_f64(), 1000.0);
-        assert_eq!(log.data[0][1].as_f64(), 10.5);
-        assert_eq!(log.data[0][2].as_f64(), 1.5);
+        assert_eq!(log.value(0, 0).unwrap(), 1000.0);
+        assert_eq!(log.value(0, 1).unwrap(), 10.5);
+        assert_eq!(log.value(0, 2).unwrap(), 1.5);
 
         // Check units
         assert_eq!(log.channels[0].unit(), "rpm");
@@ -543,7 +546,7 @@ mod tests {
         assert_eq!(log.channels[2].name(), "PLX Manifold Absolute Pressure");
 
         assert_eq!(log.times.len(), 3);
-        assert_eq!(log.data.len(), 3);
+        assert_eq!(log.record_count(), 3);
 
         // Check relative timestamps (converted from ms to seconds)
         assert!((log.times[0] - 0.0).abs() < 0.001);
@@ -551,9 +554,9 @@ mod tests {
         assert!((log.times[2] - 0.396).abs() < 0.001);
 
         // Check first row values (European decimals converted)
-        assert_eq!(log.data[0][0].as_f64(), 14.0);
-        assert_eq!(log.data[0][1].as_f64(), 860.0);
-        assert!((log.data[0][2].as_f64() - 0.38).abs() < 0.001);
+        assert_eq!(log.value(0, 0).unwrap(), 14.0);
+        assert_eq!(log.value(0, 1).unwrap(), 860.0);
+        assert!((log.value(0, 2).unwrap() - 0.38).abs() < 0.001);
 
         // Check units (extracted from parentheses in header)
         assert_eq!(log.channels[0].unit(), "degrees");
@@ -602,11 +605,11 @@ mod tests {
         let parser = RomRaider;
         let log = parser.parse(sample).unwrap();
 
-        assert_eq!(log.data.len(), 3);
+        assert_eq!(log.record_count(), 3);
 
         // Empty values should be 0
-        assert_eq!(log.data[1][1].as_f64(), 0.0); // Missing Load
-        assert_eq!(log.data[2][0].as_f64(), 0.0); // Missing RPM
+        assert_eq!(log.value(1, 1).unwrap(), 0.0); // Missing Load
+        assert_eq!(log.value(2, 0).unwrap(), 0.0); // Missing RPM
     }
 
     // ── Time-column unit handling (issue #80) ──────────────────────────────

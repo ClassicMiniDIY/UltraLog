@@ -75,7 +75,10 @@ cargo fmt --all -- --check
 # Run clippy lints
 cargo clippy -- -D warnings
 
-# Frame-time harness on a generated ~500 MB CSV (temp dir, never committed)
+# Frame-time and memory harness on a generated ~500 MB CSV (temp dir, never committed).
+# Prints load time, per-view frame times and heap live/peak from a counting allocator
+# (judge memory on heap: macOS compresses idle pages, so RSS reads low; RSS max counts the mmap).
+# ULTRALOG_BENCH_FORMAT=haltech writes a Haltech NSP export of the same size instead
 cargo test --release --lib large_log_bench -- --ignored --nocapture
 ```
 
@@ -100,7 +103,8 @@ src/
 ├── tiles.rs           # Map tile providers, bounded worker pool, disk/texture caches
 ├── expression/
 │   ├── mod.rs         # Formula parsing, channel refs, time shifts, evaluation
-│   └── engine.rs      # Built-in expression compiler/evaluator (replaced meval)
+│   ├── engine.rs      # Built-in expression compiler/evaluator (replaced meval)
+│   └── filter.rs      # Expression filters: evaluate_filter, presets (see Expression Filter Contract)
 ├── updater.rs          # Auto-update functionality
 ├── analytics.rs        # Privacy-respecting analytics (PostHog; see Failed-Load Analytics Contract)
 ├── i18n.rs             # rust-i18n language/locale selection
@@ -123,7 +127,9 @@ src/
 │       ├── events.rs       # invalid-sample masking, steadiness, interpolated crossings, rate runs
 │       ├── lambda_delay.rs # Lambda delay table generator (#4)
 │       ├── accel_enrich.rs # Acceleration enrichment table generator (#3)
+│       ├── fuel_correction.rs # Fuel Correction table (3.6.0): steady-state gates, visits, trim folding, lean-out flags
 │       ├── export.rs       # CSV / clipboard TSV rendering, delay unit conversion
+│       ├── paste.rs        # Strict parser/writer for tables pasted from ECU software (keeps the pasted layout)
 │       └── synthetic.rs    # Synthetic-log builder + xorshift RNG for ground-truth tests
 ├── ipc/
 │   ├── mod.rs          # IPC module exports, DEFAULT_IPC_PORT
@@ -136,7 +142,8 @@ src/
 │   └── server.rs       # Embedded MCP HTTP server (rmcp + axum) for Claude Desktop integration
 ├── parsers/
 │   ├── mod.rs                     # Parser module exports
-│   ├── types.rs                   # Core parser types (Log, Channel, Value, EcuType, etc.)
+│   ├── types.rs                   # Core parser types (Log, ColumnStore, Channel, Value, EcuType, etc.)
+│   ├── par_lines.rs               # Chunked parallel line parse into a sequential sink (Haltech, Locomotive)
 │   ├── haltech.rs                 # Haltech ECU log parser
 │   ├── ecumaster.rs               # ECUMaster EMU Pro CSV parser
 │   ├── romraider.rs               # RomRaider CSV parser
@@ -191,10 +198,11 @@ src/
     │   ├── mod.rs                    # Night Drive runtime: tokens_at, series/seq/div, egui Visuals, install/current
     │   ├── tokens.rs                 # GENERATED from design/tokens/tokens.json — never edit by hand
     │   └── codegen.rs                # tokens.json -> tokens.rs generator (cargo run --example gen_theme)
-    ├── tool_switcher.rs              # Switch between the five tools (ActiveTool::ALL)
+    ├── tool_switcher.rs              # Switch between the six tools (ActiveTool::ALL)
     ├── scatter_plot.rs               # XY scatter plot: hits or a Z channel (mean/min/max) per cell, ZScale
     ├── histogram.rs                  # 2D histogram/heatmap view for channel distributions
     ├── export.rs                     # Builds the ExportSheet per tool; file export and Copy image
+    ├── expression_filter.rs          # Formula-filter editor shared by Histogram and Fuel Correction
     ├── export_dialog.rs              # ExportDialog: format (PDF/PNG, + CSV in Log Viewer), Paper/Graphite or CSV range, Copy image / Export
     ├── about_window.rs               # About window (Help menu): lockup on bg_void, version, links
     ├── export_sheet/                 # ExportSheet layout + Canvas back ends (see Export Contract)
@@ -244,9 +252,10 @@ src/
   - Support for time-shifting: index offsets (e.g., `RPM[-1]`) and time offsets (e.g., `RPM@-0.1s`)
 
 - **`expression/`** - Formula evaluation engine:
-  - `engine.rs` - Self-contained expression compiler/evaluator (zero deps; replaced the unmaintained meval crate while preserving its exact grammar: `+ - * / % ^` with standard precedence, right-assoc `^`, `-2^2 == -4`, variadic `min`/`max`, `pi`/`e`/`tau`/`phi` constants)
+  - `engine.rs` - Self-contained expression compiler/evaluator (zero deps; replaced the unmaintained meval crate while preserving its exact grammar: `+ - * / % ^` with standard precedence, right-assoc `^`, `-2^2 == -4`, variadic `min`/`max`, `pi`/`e`/`tau`/`phi` constants). Since 3.6.0 it also has conditionals: `< <= > >= == !=`, `&& ||`, unary `!` and eager `if(c, a, b)`; precedence lowest first `||`, `&&`, comparisons, `+ -`, `* / %`, unary, `^`. **NaN rules (a filter relies on them):** true is non-zero and not NaN; `!NaN` is 0 as well, so a missing reading passes neither `x` nor `!x`; every comparison with NaN is false and `!=` is `!(a == b)`, so `NaN != x` is true. Comparisons do not chain (`a < b < c` is a parse error, checked in the shunting-yard step). `if` is in `RESERVED_NAMES` (matched case-insensitively, so an unquoted channel named `If` must now be quoted), or the channel regex would take it as a channel
   - Formulas compile once to an RPN instruction list; per-record evaluation fills variable slots from log data with no parsing, hashing, or allocation in the loop
-  - Extracts channel references with time-shift syntax (regex preprocessing, unchanged)
+  - Extracts channel references with time-shift syntax (regex preprocessing). Words inside a quoted reference are skipped by the regex match's own span; until 3.6.0 it used `formula.find`, which saw only the first copy, so a quoted name used twice was split into channel words
+  - **A NaN or infinite result is written as 0.0** by `evaluate_all_records*`; a filter built on a formula relies on that to drop records whose condition is NaN
   - Validates formulas against available channels
   - Statistical variables (`_mean_X`, `_stdev_X`, ...) resolve to constants at compile time — callers must pass statistics via `evaluate_all_records_with_stats` when `formula_uses_statistics()` is true (a formula using them without statistics is now an error instead of silent zeros)
 
@@ -411,7 +420,7 @@ The `analysis_panel.rs` UI module (see below) hosts these analyzers, with catego
 
 ### Table Generators (src/analysis/tables/)
 
-Two generators mine events out of loaded logs into 2-D tuning tables (design doc:
+Three generators mine events out of loaded logs into 2-D tuning tables (design doc:
 `docs/plans/2026-07-16-tuning-table-generators.md`, revised per the 2026-09-17 review on issues #3/#4):
 
 - **`lambda_delay.rs`** (issue #4) - injector pulse-width steps → first wideband crossing of
@@ -445,8 +454,8 @@ low cells are never interpolated and export blank.
   math, and a window with >10 % masked lambda rejects as `InvalidSamples`. Haltech sentinels never
   get this far: the Haltech parser fills them (see its load-bearing behaviors), so a Haltech wideband
   dropout reaches the generators as a held value and is caught by steadiness / band gating instead.
-- **Alignment** (`tables::mapped_column`) - `Log::get_channel_data` drops ragged rows, so a column
-  can be shorter than `times`; the generators refuse with `ComputationError` rather than index
+- **Alignment** (`tables::mapped_column`) - in a ragged log a column can be shorter than `times`
+  (see the Column Store Contract); the generators refuse with `ComputationError` rather than index
   misaligned pairs (same contract as `channel_series` in the IPC handler).
 - **Log identity** - accumulated events key on `LoadedFile::load_id`, a per-load nonce, never the
   file index (shifts when a tab closes) or the bare file name (every rusEFI install has a
@@ -460,8 +469,9 @@ low cells are never interpolated and export blank.
 - **Tools, not a window** - `ActiveTool::LambdaDelay` / `ActiveTool::AccelEnrich` render like
   Histogram: setup in the Tool Properties panel (`render_table_tool_properties`), results in the
   central panel (`render_table_tool_view`). `ActiveTool::generator_kind()` is the one helper the
-  match sites use, and `ActiveTool::ALL` fixes the switcher / View-menu / Cmd+1..5 order, so a new
-  tool is appended there and nowhere else. Tool switches go through `UltraLogApp::set_active_tool`
+  match sites use, and `ActiveTool::ALL` fixes the switcher / View-menu / Cmd+1..6 order, so a new
+  tool is appended there; the `KEYS` array in `handle_keyboard_shortcuts` (`src/app.rs`) zips
+  with it and must grow by one key too, or the new tool has no shortcut. Tool switches go through `UltraLogApp::set_active_tool`
   (analytics + table selection reset), not direct assignment.
 - **State is app-level, not per-tab** - unlike `Tab::histogram_state`, `UltraLogApp::table_generator`
   holds the accumulators, mappings and export options for both generators. The tables are
@@ -528,9 +538,9 @@ series — but it holds the same invariant by calling `compute_stats` *before*
 downsampled series would silently compute statistics over 2000 samples instead of 178,000.
 
 `channel_series` also enforces that `times` and `values` are the same length
-(`require_aligned`). `Log::get_channel_data` is a `filter_map` that drops a row missing
-the column, and an analysis-derived `cached_data` is only as long as the algorithm made
-it, so a ragged log yields a pair that is *misaligned*, not merely short — and
+(`require_aligned`). In a ragged log a column is short (a row missing the column added no
+value to it; see the Column Store Contract), and an analysis-derived `cached_data` is only as
+long as the algorithm made it, so a ragged log yields a pair that is *misaligned*, not merely short — and
 `downsample_lttb` indexes `values` off `times.len()`, which panics on the GUI thread.
 `src/ui/chart.rs` refuses to plot that case; the data API refuses to serve it.
 
@@ -551,7 +561,7 @@ UI rendering is split into focused modules that implement methods on `UltraLogAp
 - **`menu.rs`** - Top menu bar (File, Edit, View, Help; Units submenu with 8 unit categories)
 - **`toast.rs`** - Toast notification overlay for user feedback
 - **`tab_bar.rs`** - Chrome-style tabs for multi-file support
-- **`tool_switcher.rs`** - Switch between the five tools in `ActiveTool::ALL` (Log Viewer, Scatter Plot, Histogram, Lambda Delay, Accel Enrichment)
+- **`tool_switcher.rs`** - Switch between the six tools in `ActiveTool::ALL` (Log Viewer, Scatter Plot, Histogram, Lambda Delay, Accel Enrichment, Fuel Correction)
 - **`scatter_plot.rs`** - XY scatter plot for channel correlation analysis. Cells are coloured by hit count or, per plot, by the mean / min / max of a Z channel (issue #114), with an auto or fixed colour range; the X/Y/Z pickers list computed channels too
 - **`histogram.rs`** - 2D histogram/heatmap view of channel distributions, with configurable cell coloring (average Z-value or hit count)
 - **`export.rs`** / **`export_dialog.rs`** / **`export_sheet/`** - the ExportDialog and the one ExportSheet layout every PNG/PDF export uses (see the Export Contract)
@@ -806,7 +816,7 @@ preferences convert them.
 - **Channel IDs come from EM Soft's variable list, and most are unconfirmed** - the `[chanN]`
   value in the `.lg2` is an ID into EM Soft's logger variable list, which Emerald does not
   document. Only IDs 1, 15, 20, 24, 26, 31, 32 and 41 are confirmed (issue #93, reporter's EM
-  Soft labels). The rest are original guesses. ID 1 is the K6 lambda input in mV (not TPS),
+  Soft labels). The rest are original guesses. ID 1 is EM Soft's AFR/Lambda (not TPS),
   41 is TPS, 31 is the 0-15 load site (not injector duty). Confirm an ID against an EM Soft
   screenshot before renaming it. A rename must also go into the `source_names` of
   `spec/openecu/adapters/emerald/emerald-lg.adapter.yaml` in this repo; spec normalization
@@ -815,21 +825,32 @@ preferences convert them.
 - **MAP scaling depends on `[ValU]`** - the second `[ValU]` value is the logger's pressure unit:
   `1` stores MAP in whole kPa, `2` in mbar. Hardcoding either one makes the other log read 10x
   wrong. Unknown codes keep the mbar scaling.
-- **ID 1 is named "Lambda Sensor Voltage" on purpose** - it is a 0-1 V narrowband input where
-  a higher reading is richer. The `"volt"` veto on `ChannelRole::Lambda` in
-  `channel_map.rs` depends on that word, so the table generators never map it as lambda.
-- **Repeated names get the channel ID appended** - IDs 21/24 and 45/46 share a name, and name
-  lookups return the first match. `disambiguate_names` keeps the plain name on a
+- **ID 1 is AFR = 9 + raw / 100** - raw 0-900 in steps of 10, so 9.0-18.0 AFR in 0.1 steps,
+  exactly as EM Soft shows it. Fitted against the issue #93 reporter's EM Soft export of the
+  boost run log (`270626.xlsx` on the issue, not in the repo): every row EM Soft exported
+  matches with no residual (1873 of the 1895 records the parser keeps; EM Soft leaves out some
+  tied timestamps). Up to 3.5.x it was read as a 0-1 V narrowband input named "Lambda Sensor
+  Voltage" (raw 260 showed 0.26 V where EM Soft shows 11.6 AFR). All four fixtures are from one
+  car, and nothing in the `.lg2` says how the lambda input is set up, so a narrowband-only
+  install may log ID 1 differently. Do not change the formula without an EM Soft reading from
+  such a log. `test_issue_93_afr_and_advance_match_em_soft` pins 28 EM Soft points. The rails
+  are real readings now: raw 900 (18.0, overrun / free air) is common, and one raw 0 (9.0) at
+  939 RPM in `short drive back diff channels` is a false reading the table generators can see.
+- **Repeated names get the channel ID appended** - IDs 21/24 and 1/45/46 share a name, and
+  name lookups return the first match. IDs 45/46 are unconfirmed and read about 3 AFR below ID 1
+  in the same car's logs (or 0), so since 3.6.0 a log with ID 1 and 45 shows `AFR` (ID 1) and
+  `AFR (ID 45)`; before, `AFR` was ID 45. `disambiguate_names` keeps the plain name on a
   `CONFIRMED_IDS` entry (else the first by slot) and appends ` (ID n)` to the others, so a
   formula bound to `Ignition Advance` does not change meaning with slot order.
 - **The value column is the slot number, not the list position** - `[chanN]` reads bytes
   `8 + (N-1)*2` of the record. `parse_lg2` drops slots outside 1-8 and repeated slots, so an
   unreadable or missing `[chanN]` cannot shift later channels onto the wrong data.
-- **Ign Adv (ID 24) offset is inferred** - `raw * 0.1 - 50` gives 5.5° at idle and 14-17° at
-  230 kPa boost. It is not from Emerald documentation. One EM Soft point confirms it (raw 680 =
-  18.0°, issue #93); a second point is needed to rule out a different scale with the same fit.
+- **Ign Adv (ID 24) is `raw * 0.1 - 50`** - confirmed against the issue #93 EM Soft export:
+  every exported row matches (14.5° to 28.5° in that log). It is not from Emerald documentation.
 - **EM Soft shows MAP as gauge bar, UltraLog shows absolute kPa** - with `[ValU]` pressure code
-  `1`, raw 215 is 215 kPa absolute and EM Soft displays 1.15 Bar. Both are correct.
+  `1`, raw 215 is 215 kPa absolute and EM Soft displays 1.15 Bar. Both are correct. EM Soft's
+  bar is `kPa / 100 - 1.00` for every row of the issue #93 export (a 100 kPa reference, not
+  101.325).
 - **Zero-timestamp records are filler and are skipped** - EM Soft writes records with an OLE
   timestamp of 0 that repeat the previous values (105 of 2000 in the issue #93 log). Up to
   3.5.0 each one put a time about 4e9 s before the log start, so `times` was not monotonic.
@@ -862,7 +883,7 @@ preferences convert them.
 **File Loading and Visualization:**
 
 1. Files are loaded asynchronously via `start_loading_file()` → background thread
-2. Parser converts file (CSV or binary) to `Log` struct with channels, times, and data vectors
+2. Parser converts file (CSV or binary) to `Log` struct with channels, times and a `ColumnStore` (one `Vec<f64>` per channel, the only copy of the values)
 3. Field normalization optionally applied using spec-driven or custom mappings to standardize channel names
 4. User selects channels (raw or computed) → added to `selected_channels` with unique color assignment
 5. Computed channels evaluate formulas across all records with time-shifting support
@@ -892,14 +913,64 @@ from.
 - **Defaults for new fields must match the in-app default, not the type default.** `serde(default)` on a `u8` gives 0; `ultra_intensity` uses `default_ultra_intensity`, which returns `theme::DEFAULT_INTENSITY` (0, Stealth), so a 2.x settings file opens at the same level as a new install (`test_settings_from_before_3_0_open_at_stealth`). `DEFAULT_INTENSITY` is the default only; the Night Drive anchor that `tokens_at` blends around is `NIGHT_DRIVE_INTENSITY` (35).
 - **Load-bearing invariant:** because the sync is manual field-by-field (not `#[derive]` magic), **any new persisted preference must be added in three places**: the field on the `UserSettings` struct, the copy in `UltraLogApp::new`, and the reconstruction in `eframe::App::save` in `src/app.rs`. Missing any one of the three means the preference silently resets on restart or never saves at all.
 
+### Column Store Contract (src/parsers/types.rs `ColumnStore`)
+
+Since 3.6.0 a `Log` holds its values column-major: `Log::columns` is a `ColumnStore`, one
+`Vec<f64>` per channel. It replaced `Log::data: Vec<Vec<Value>>` (one heap row per record) and
+the lazy `OnceLock` transpose `LoadedFile::channel_columns`, which built a second copy of every
+channel on the UI thread the first time any channel was read (599 ms and +840 MB on an
+830,000 × 100 CSV). Design: `docs/plans/2026-12-12-columnar-store.md`.
+
+- **One copy, borrowed.** `Log::channel(i)`, `LoadedFile::get_channel_column(i)` and
+  `UltraLogApp::get_channel_data_ref` all borrow the stored column. Never add a second
+  transposed or cached copy of a whole column; `Log::get_channel_data` (owned) is for callers
+  that really need a `Vec`. `Log::record_count()` is the record count (it was `data.len()`).
+- **Ragged rows keep the old meaning.** `push_row` writes `row[i]` to column `i` for each `i`
+  the row has, so a short row leaves later columns one short: exactly what the old
+  `filter_map` over rows returned, so every fixture is bit-identical. A ragged column is
+  *misaligned* with `times`, and every consumer that pairs them checks lengths
+  (`channel_series`, `tables::mapped_column`, the chart, CSV export). Values past the channel
+  count are dropped and counted in `ColumnStore::dropped_values()`, which parser tests assert is
+  0 (the old per-row width checks caught such rows). `Log::value(record, i)` reads position
+  `record` of the column, which for a ragged log is not the value from row `record` of the file.
+  The same holds for computed channels: the expression engine reads `value(record, i)`, so on a
+  ragged log every record after the short row evaluates against the next row's value (the old
+  row store gave 0.0 for the missing cell and kept later rows in place). No parser produces
+  ragged rows today; a parser that can must not rely on either behaviour.
+- **The expression engine takes `&ColumnStore`** (`evaluate_all_records*`, `generate_preview`,
+  `compute_*_statistics`; pass `&log.columns`). The record count is `ColumnStore::len()`.
+- **Parsers** end in a `ColumnStore` sized to `channels.len()` and call `finish()`. The text
+  parsers write it directly (`with_capacity` then `push_row` / `push_value_row` per record), so a
+  parse holds one copy of the values. Haltech and Locomotive parse in parallel through
+  `parsers::par_lines::parse_lines`: chunks of at most 512 lines and 51,200 values (so a
+  1,081-channel PC log does not hold hundreds of MB per batch), one batch of chunks per round (2 per worker
+  thread), handed to a sequential sink in file order, so carried state (last value, midnight
+  offset, first timestamp) stays sequential and only one batch of parsed values is alive. The
+  binary parsers write directly too: MLG and Emerald per record, AiM after a first pass that
+  counts its `)(G` records (so the columns are allocated once), Link per channel with
+  `ColumnStore::from_columns` (its samples are already per channel). No parser uses
+  `ColumnStore::from_rows`; it and `From<Vec<Vec<Value>>>` hold rows and columns at once and are
+  for tests and fixtures only. Do not add a parser on them.
+  Size the store with `parsers::types::line_count`, an exact row count, or bytes left over the
+  smallest possible record (MLG, which counts an unknown field type as one byte so a corrupt
+  header cannot reserve gigabytes), never a count the file states about itself or a
+  bytes-per-row guess: the reserve is channels × rows × 8 bytes and Windows commits it.
+  MegaSquirt's `Total Frames:` once sized every column, so an edited header could abort the app. Building a `Log` in a test: `columns: rows.into()`
+  (`From<Vec<Vec<Value>>>`, as wide as the widest row).
+- **AiM is parsed from the loader's bytes** (`Aim::parse_bytes`), not re-read from disk.
+  `Advice::Sequential` on the map was measured and gave no gain, so it is not used.
+
 ### Chart/Scatter Cache Invalidation Contract
 
 Several `UltraLogApp` fields cache expensive per-file, per-channel computations across frames:
 
 - **`downsample_cache`** (`(file_index, channel_index) -> (DownsampleViewKey, Vec<[f64; 2]>)`) - LTTB-downsampled chart points, tagged with the view key (zoom/bucket state) they were computed for. Read/written in `src/ui/chart.rs`.
 - **`minmax_cache`** (`CacheKey -> Option<ChannelExtrema>`) - Per-channel min and max of the *finite* values with the record of each (first minimum, last maximum). It feeds the chart's y scale, the selected-channel cards and the histogram's Auto-range defaults, so none of them scans a whole column per frame. `None` is cached for a non-empty channel with no finite value; an empty slice (an unevaluated computed channel) is never cached. Read it through `get_channel_extrema` / `get_channel_min_max`.
-- **`histogram_grid_cache`** (`HistogramCacheKey -> Arc<HistogramBins>`) - binned histogram grids (`ui::histogram::bin_histogram`). The key holds every input besides the data: file, X, Y, Z (none in Hit Count mode), grid size, custom ranges and enabled sample filters (floats by bits). Cleared at `HISTOGRAM_CACHE_MAX_ENTRIES` and **wherever `scatter_histogram_cache` is cleared**.
+- **`histogram_grid_cache`** (`HistogramCacheKey -> Arc<HistogramBins>`) - binned histogram grids (`ui::histogram::bin_histogram`). The key holds every input besides the data: file, X, Y, Z (none in Hit Count mode), grid size, custom ranges, enabled sample filters (floats by bits) and the active expression filter's formula. Cleared at `HISTOGRAM_CACHE_MAX_ENTRIES` and **wherever `scatter_histogram_cache` is cleared**.
 - **`scatter_histogram_cache`** (keyed by `ScatterCacheKey { file, x, y, z }`) - binned `ScatterGrid`s (or the `ScatterError` that refused one) for the scatter view (`src/ui/scatter_plot.rs`). The Z statistic and colour range are applied at draw time, so they are not in the key. Cleared when it reaches `SCATTER_CACHE_MAX_ENTRIES` (a 512² grid with Z planes is ~5 MiB).
+
+None of these caches holds a copy of a whole raw column: raw channels are borrowed from
+`log.columns` (Column Store Contract), so loading or reading a channel invalidates nothing.
 
 **Load-bearing invariant:** these caches are keyed by index (file index / channel index), not by identity. Any code path that mutates or reindexes channel data — removing a file, or removing/editing a computed channel (which shifts later computed channels' indices down) — **must clear the relevant caches**, or stale entries will silently render the wrong data against a different channel's index. See `remove_computed_channel` and the file-removal path in `src/app.rs`, and `handle_delete_computed_channel` in `src/ipc/handler.rs`, for the current call sites (`self.downsample_cache.clear()`, `self.minmax_cache.clear()`, `self.scatter_histogram_cache.clear()`, `self.histogram_grid_cache.clear()`). The assumed-time-unit switch clears them too, because it re-evaluates time-shifted computed channels in place. Both computed-channel removals also call `remap_selections_after_computed_removed`, because scatter and histogram selections are channel indices too: a selection of the removed channel is cleared and later indices shift down. For a scatter plot that is X, Y and Z (Z falls back to Hits; `ScatterPlotConfig::remap_after_channel_removed`). For the histogram of every tab whose own file lost the channel it is X, Y, Z and each sample filter's channel (a filter on the removed channel is dropped, and the selected cell is cleared; `HistogramConfig::remap_after_channel_removed`). Until 2026-12 the histogram was not remapped and silently binned whatever channel took the old index. A new view that stores channel indices must join this function.
 
@@ -1011,6 +1082,157 @@ channels. Design: `docs/plans/2026-12-08-plot-layouts.md` (decisions D1-D8). UI:
   already applied to that file (by template name). Applying a layout never creates one.
 - No cache needs clearing on apply: the downsample, min/max and scatter caches key on file and
   channel index, which a layout does not change.
+
+### Pasted Table Contract (src/analysis/tables/paste.rs, src/ui/histogram.rs)
+
+A table pasted into the Histogram (and, from 3.6.0, the Fuel Correction tool) is copied back
+into ECU software, so it is parsed strictly. Design: `docs/plans/2026-12-12-fuel-correction.md`
+(PR A, decision D1).
+
+- **Refuse, never half-read.** `parse_table` errors on a ragged row, a non-numeric cell, a table
+  without axes (first row and first column must be breakpoints; the corner cell empty or text,
+  or the axis row one cell short), an axis not strictly ascending or descending, mixed `.` and
+  `,` decimal marks, more than `MAX_BINS_PER_AXIS` breakpoints, or an axis that may use a
+  thousands separator (`1,000` / `2.500`, no value using the mark: read as decimals it is 1, 2, 3
+  and every sample clamps into the last cell). The old parser dropped bad
+  cells (shifting the row left), read `0,95` as 95, and sorted a descending axis without
+  reversing its rows.
+- **The pasted layout is kept.** `PastedGrid::render` writes the axis text, corner, separators,
+  decimal mark, unchanged cells' text, row order and line ending as pasted (a changed cell gets
+  the table's largest decimal places, so `100` beside `99.5` is not rounded to whole numbers);
+  `render(|_, _, v| v)` gives back the pasted text byte for byte (pinned by tests). Indices into
+  a `PastedGrid` from outside are ascending bin indices; `pasted_index` maps them.
+- **Breakpoint axes (D1):** `AxisSpec::from_breakpoints` centres one cell on each breakpoint
+  (inner edges at midpoints) and sets `open_ends`, so data beyond the outer breakpoints counts
+  toward the outer cells, as the ECU clamps its lookup. `AxisSpec::label_value` labels a bin by
+  its breakpoint.
+- **Gauge vs absolute pressure.** UltraLog shows Haltech `Manifold Pressure` as gauge kPa, while
+  an ECU table axis may be absolute. `HistogramConfig::y_unit_map` (`AxisUnitMap`) maps the
+  pasted Y breakpoints into the log's unit; a paste suggests a map when the breakpoints are all
+  ≥ 0 and the channel's median is < 0 (or the reverse), and the controls warn when more than
+  30 % of the log is outside either pasted axis (`fraction_outside`). A map is suggested only
+  when it plainly improves coverage, so RPM rows (load across the top) never get one, and it is
+  re-suggested on *Swap axes* and on a new Y channel.
+- **One binning path.** `UltraLogApp::histogram_bins` (axes from `histogram_axes`, filters,
+  custom ranges) feeds the view's cache, both clipboard copies and the export sheet. On
+  breakpoint axes the pasted table needs no resampling, and *Copy result* writes the pasted
+  layout with a cell without log data (or under the minimum-hits filter) keeping its pasted
+  value. The comparison view shows the same result the copy writes. A cell without log data, or
+  a division by a zero cell, never has a result: it used to count as 0, so × and ÷ wrote 0 into
+  the copied table.
+
+### Fuel Correction Contract (src/analysis/tables/fuel_correction.rs)
+
+The third table generator (`ActiveTool::FuelCorrection`, Cmd+6) suggests the fuel change per
+cell that would have put measured lambda on target. Design:
+`docs/plans/2026-12-12-fuel-correction.md` section 4 (PR B). It shares the table-generator
+framework above (`TableAnalyzer`, accumulator, inspector, export).
+
+- **Formula.** Per kept sample, `(λm(t + d) / λt(t)) × (1 + s·stft) × (1 + s·ltft)`, as a
+  percent change. `d` is the session Lambda Delay cell when it is Medium/High, else
+  `750 000 / rpm` ms clamped to 80-600 ms. Exact for tables whose delivered fuel is
+  proportional to the value (VE, effective pulse width). **No target channel, no correction**:
+  the correction measures are `NaN` and the report says so (a fixed target would read every rich
+  boost cell as too rich).
+- **Trim scale is detected, never guessed from the median.** Unit, then the p1-p99 range:
+  percent-of-base (60-150, Speeduino `Gego`), percent (unit `%`, or a range crossing 0 within
+  ±50), multiplier (0.6-1.5, median 0.8-1.2). Anything else is not folded and the report says
+  why. A mapped channel whose name contains `total` (rusEFI `Fuel: Total correction`) is never
+  folded: it multiplies in CLT/IAT corrections that stay applied after the table changes. An
+  unmapped or `NaN` trim is 0 (`f64::max(NaN, x)` is `x`; a clamp on the raw value once turned
+  "no trim" into −90 %). The clamp is on each multiplier *after* the sign (`1 + s·d ≥ 0.1`), so
+  a large trim read with the other sign can never zero or flip the correction.
+- **Trim sign: the controller's direction first.** Pearson r between the raw trim and
+  `λm/λt − 1` over kept samples with a non-zero trim (at least 200); |r| ≥ 0.1 decides
+  (`r > 0` = positive adds fuel). Only then the sign with the lower relative within-cell spread,
+  and only by a 20 % margin; else positive adds fuel with a note. The spread test alone picked
+  the wrong sign on the Haltech multi-log fixture, whose STFT sits pegged at −10 % in rich
+  cells; the correlation there is r = +0.34 over 48k samples (Haltech: positive adds fuel). The
+  user can override both scale and sign in the parameters.
+- **Gates per sample, each with a hold-off** (`RunReport::sample_rejects` counts them by
+  reason, shown as "22 % of running samples used; rejected: 61 % unsteady, ..."): engine running
+  < 20 s, coolant < 70 °C (converted from the channel unit first: Haltech stores Kelvin, so a
+  raw compare never fired on a cold engine), clutch, fuel cut (+1 s), limiter/launch cut (+0.5 s), ECU AE (+0.3 s;
+  off when the mapped channel is a `derivative`; a channel idling at 90-110 is a Speeduino-style
+  percentage; `prefer_channels` maps Haltech's `Transient Throttle Fuel Peak Synchronous Output`
+  over the shared suggestion's `Transient Throttle Load Derivative`, in the UI and the tests), gear shift, TPS / MAP / target rate (+0.3 s), pulse width under 15 % of its
+  running median, lambda invalid (outside 0.6-1.35), stale (no update for 2 × its interval) or
+  flat for 2 s (sensor not ready), out of axis. MAP rate is relative to absolute MAP; a log whose
+  MAP p5 is below −5 % of an atmosphere is gauge (Haltech) and gets one atmosphere added, in the
+  channel's unit (kPa, psi or bar). The session Lambda Delay cell is looked up with that table's
+  own load (its Y axis label, MAP or TPS), not this tool's.
+- **Visits, not samples.** A visit is a run of consecutive kept samples in one cell; under
+  0.3 s or 3 lambda updates it is a `TooShort` event. Each visit is one `TableEvent` whose values
+  are medians over the visit, so one long cruise is one vote. On breakpoint (pasted) axes, data
+  beyond the outer breakpoints clamps into the outer cells, so idle below the lowest RPM
+  breakpoint counts toward the first column, as the ECU's lookup does.
+- **Absolute confidence** (`binning::AbsoluteRule`, applied by `TableAccumulator::grid` to every
+  measure from the correction measure and the dwell measure): Low under 3 visits, 2 s dwell or
+  MAD over 3 %; High at 6 visits, 5 s and MAD ≤ 1.5 %; Medium between. A cell with no primary
+  value (no target, so no correction) keeps the measure's own tier, so measured lambda never
+  shows data under Empty. A new generator can opt in through `ConfidenceRule::absolute`.
+- **Lean-out protection never clamps, it keeps.** `cell_flags`: |correction| > 15 %, removing
+  fuel at a target richer than 0.90 λ, injector duty > 85 %, or fuel pressure more than 5 % below
+  expected in any visit. A flagged, Low or empty cell keeps its pasted value in *Copy corrected
+  table* unless *Include flagged cells* is on; Low and empty cells always keep it. Values are
+  shown unclamped with a ⚠ on the heatmap and the reasons in the inspector.
+- **The pasted fuel table is the axes.** *Paste fuel table* parses strictly (Pasted Table
+  Contract), guesses the layout (`guess_load_across_top`: rows reach 2000+ and columns stay
+  under 1000) and suggests the load-axis `AxisUnitMap` from the mapped load channel, again on a
+  layout change, a MAP/TPS switch, a new load channel or a new file (`resuggest_fuel_load_map`;
+  a stale gauge map on a TPS axis clamped every sample into one row); the run
+  bins on the breakpoints. *Copy corrected table* renders through `PastedGrid::render`, so the
+  copy is in the pasted layout, and refuses when the accumulator's axes no longer equal the
+  pasted ones (a new paste, a layout or unit change) instead of resampling. *Copy correction*
+  writes multipliers (1.05 = +5 %), highest load first. The fuel paste is session-only, on
+  `TableGeneratorState::fuel`.
+- **Role suggestions.** `LongTermTrim` vetoes `knock`, `ignition`, `spark`, `timing` and
+  `correcting`: Haltech logs `Knock Control Bank 1 Long Term Trim` (ignition) and no fuel LTFT,
+  and rusEFI `LTFT correcting` is a 0/1 flag. `tests/integration/fuel_correction_tests.rs`
+  prints the mapping, the rejection breakdown and the table for the Haltech fixtures and the MLG
+  fixtures (`--nocapture`); the MLG fixtures have no usable wideband (`Lambda` reads 0, or RPM
+  never leaves 0), so they only prove the gates refuse cleanly.
+
+### Expression Filter Contract (src/expression/filter.rs, src/ui/expression_filter.rs)
+
+A formula read as a condition (3.6.0, PR D of the fuel-correction design, section 6): a record is
+kept when the formula is non-zero. One editor (`ui::expression_filter::editor`) serves the
+Histogram (`HistogramConfig::expression_filter`) and Fuel Correction
+(`TableGeneratorState::fuel_filter`); both are session-only.
+
+- **`evaluate_filter` is the one evaluator.** It validates, binds the log's own channels (computed
+  channels are not visible to a formula), supplies statistics when `_mean_X` etc. are used, and
+  refuses a result that is not one value per record. A NaN or infinite value is 0 (dropped), and
+  the engine's NaN rules make a missing reading fail `x` and `!x` alike.
+- **An error means different things per tool, on purpose.** Histogram: an invalid formula filters
+  nothing and its error shows in red under the field, so the view never goes blank while typing.
+  Fuel Correction: an invalid formula **blocks the run** (error and toast), because a table the
+  user believes is filtered must not be built unfiltered.
+- **Histogram:** the mask is ANDed with the range `sample_filters` inside `bin_histogram` (`keep`),
+  so the view, both clipboard copies and the export agree; `HistogramCacheKey::expression` holds
+  the active formula; the export meta names a valid filter. It stores channel names, not
+  indices, so `remap_selections_after_computed_removed` does not touch it.
+- **Fuel Correction:** the mask reaches the generator as `GeneratorContext::keep`; a sample it
+  drops is `RejectReason::Filtered`, checked first, after the hold-off state updates (so a
+  filtered fuel cut still holds off the samples after it). It ends a visit like any reject.
+  Events already in the accumulator keep the filter they were run with; `RunReport::filter`
+  records it, a run whose filter differs from a log already in the table gets a "mixes formula
+  filters" warning, and the table export names every filter used. `analyze` refuses a mask that
+  is not one entry per record.
+- **Presets** (`filter::presets`) appear only when their channel resolves: throttle, fuel cut and
+  coolant through `suggest_mapping`; the coolant threshold (70 °C) is written in the channel's own
+  unit (Haltech Kelvin gives `> 343.15`). Haltech `O2 Control State` is a bitmask of the reasons
+  closed loop is inhibited, so `== 0` is closed loop active: on the 224k-row multi-log the STFT
+  is non-zero in 99 % of state-0 samples and exactly 0 at every other state. Presets are built
+  once per load when their menu first opens and kept in egui temp memory keyed on `load_id`
+  (the popup body runs every frame it is open, and the suggestion copies and sorts columns).
+  `channel_ref` quotes a reserved name (a channel called `e` would read the constant) and
+  leaves out a name with a `"`, which no formula can reference.
+- **Histogram mask length:** the mask is per record; `bin_histogram` refuses it only when it is
+  shorter than X, so a short analysis-derived X/Y/Z still bins. The export names the filter on
+  the same condition the bins applied it (`histogram_filter_mask`).
+- `get_shifted_value` clamps at the log edges, so `TPS@-0.2s` reads the first sample for the
+  first 0.2 s; harmless for a filter.
 
 ### Failed-Load Analytics Contract (src/analytics.rs)
 
@@ -1236,7 +1458,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Multi-ECU Support** - Haltech, ECUMaster, RomRaider, Speeduino, rusEFI, AiM, Link, Emerald, MegaSquirt, TunerStudio MSL, MHD Tuning, Motorsport Electronics, RaceChrono, Tactrix OpenPort, Torque Pro, Woolich Racing Tuned, BlueDriver, DynamicEFI, and Locomotive log formats
 - **Computed Channels** - Create virtual channels from mathematical formulas with time-shifting (e.g., `RPM[-1]`, `Boost@-0.5s`)
 - **Analysis Algorithms** - AFR/Lambda drift and zone detection, derived metrics (VE, injector duty cycle), signal filters, and descriptive statistics (`src/analysis/`)
-- **Table Generators** - Lambda delay and acceleration enrichment tuning tables mined from one or more logs, each a top-level tool beside Histogram, with auto-suggested channel roles, confidence-tiered cells, an event inspector, and CSV/clipboard/PNG/PDF export (`src/analysis/tables/`, `src/ui/table_generator.rs`, `src/ui/table_export.rs`)
+- **Table Generators** - Lambda delay, acceleration enrichment and fuel correction tuning tables mined from one or more logs, each a top-level tool beside Histogram, with auto-suggested channel roles, confidence-tiered cells, an event inspector, and CSV/clipboard/PNG/PDF export (`src/analysis/tables/`, `src/ui/table_generator.rs`, `src/ui/table_export.rs`)
 - **GPS Track Map** - Right-side data panel with a track map: lap detection, channel-colored polyline (theme Sequential / Diverging map with editable range, 3px with a bg_void casing), hover-scrub/click-seek cursor sync, and opt-in Esri/OSM tile backgrounds (`src/ui/widgets/track_map.rs`, `src/tiles.rs`, `src/laps.rs`). GPS coordinate encodings are auto-detected and normalized to decimal degrees (`GpsCoordSpec` in `src/laps.rs`): NMEA `DDMM.mmmm`, milli/micro/1e-7-scaled integer degrees, and 0-360 longitude. Detection is conservative - values already in valid degree ranges are never transformed, and radians are deliberately not detected (ambiguous with genuine near-equator degree tracks).
 - **Claude Desktop / MCP Integration** - Embedded MCP server (`src/mcp/`) lets Claude control the running app over `http://localhost:52385/mcp` — select channels, add computed channels, query log data
 - **Unit Preferences** - Users can select display units for temperature, pressure, speed, distance, fuel economy, volume, flow rate, and acceleration
@@ -1265,7 +1487,7 @@ Handled in `UltraLogApp::handle_keyboard_shortcuts` (`src/app.rs`); ignored whil
 - **Cmd/Ctrl+O** - Open file
 - **Cmd/Ctrl+W** - Close current tab
 - **Cmd/Ctrl+,** - Open Settings panel
-- **Cmd/Ctrl+1..5** - Switch tool, in `ActiveTool::ALL` order (Log Viewer / Scatter Plot / Histogram / Lambda Delay / Accel Enrichment)
+- **Cmd/Ctrl+1..6** - Switch tool, in `ActiveTool::ALL` order (Log Viewer / Scatter Plot / Histogram / Lambda Delay / Accel Enrichment / Fuel Correction)
 - **Cmd/Ctrl+Shift+F/C/T** - Switch side panel (Files / Tool Properties / Tools)
 - **Arrow Left/Right** - Step cursor one record (Shift = 10 records)
 - **Home/End** - Jump cursor to start/end of log
