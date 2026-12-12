@@ -29,6 +29,15 @@ const SCATTER_BINS: usize = 96;
 
 pub(crate) type ExportResult<T> = Result<T, Box<dyn std::error::Error>>;
 
+/// What the CSV export writes: log A's times, the rows in range, and one column per channel.
+struct CsvPlan<'a> {
+    times: &'a [f64],
+    rows: std::ops::Range<usize>,
+    columns: Vec<CsvColumn<'a>>,
+    /// Selected channels left out (unevaluated or misaligned).
+    skipped: usize,
+}
+
 /// Write `sheet` to `path` in `format`.
 pub fn write_sheet(
     sheet: &Sheet,
@@ -268,7 +277,17 @@ impl UltraLogApp {
     }
 
     /// Export the Log Viewer's selected channels as CSV to a file the user picks.
+    ///
+    /// Everything that can fail without touching the disk is checked before the save dialog
+    /// opens (as `export_to_file` builds its sheet first). The file is written to a temporary
+    /// file beside the target and renamed into place, so a failed write never truncates or
+    /// deletes a file the user chose to replace.
     pub fn export_csv(&mut self, range: CsvRange) {
+        let checked = self.csv_plan(range).map(|_| ()).map_err(|e| e.to_string());
+        if let Err(e) = checked {
+            self.show_toast_error(&t!("toast.export_failed", error = e));
+            return;
+        }
         let Some(path) = rfd::FileDialog::new()
             .add_filter("CSV", &["csv"])
             .set_file_name("ultralog_data.csv")
@@ -276,44 +295,54 @@ impl UltraLogApp {
         else {
             return;
         };
-        let mut created = false;
-        let result = (|| -> ExportResult<()> {
-            let mut out = std::io::BufWriter::new(std::fs::File::create(&path)?);
-            created = true;
-            self.write_channels_csv(&mut out, range)?;
-            std::io::Write::flush(&mut out)?;
-            Ok(())
+        let name = path
+            .file_name()
+            .map_or("ultralog_data.csv".into(), |n| n.to_string_lossy());
+        let tmp = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+        let result = (|| -> ExportResult<usize> {
+            let file = std::fs::File::create(&tmp)?;
+            let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+            let skipped = self.write_channels_csv(&mut out, range)?;
+            let file = out.into_inner().map_err(|e| e.into_error())?;
+            file.sync_all()?;
+            std::fs::rename(&tmp, &path)?;
+            Ok(skipped)
         })();
         match result {
-            Ok(()) => {
+            Ok(skipped) => {
                 analytics::track_export(match range {
                     CsvRange::Full => "csv",
                     CsvRange::Visible => "csv_visible",
                 });
-                self.show_toast_success(&t!("toast.export_csv_success"));
+                if skipped == 0 {
+                    self.show_toast_success(&t!("toast.export_csv_success"));
+                } else {
+                    self.show_toast_warning(&t!(
+                        "toast.export_csv_skipped",
+                        count = skipped.to_string()
+                    ));
+                }
             }
             Err(e) => {
-                // Do not leave a half-written file behind (never touch one we did not open).
-                if created {
-                    let _ = std::fs::remove_file(&path);
-                }
+                let _ = std::fs::remove_file(&tmp);
                 self.show_toast_error(&t!("toast.export_failed", error = e.to_string()));
             }
         }
     }
 
-    /// Write the active tab's selected channels (log and computed) as CSV.
+    /// The rows and columns of the CSV export, or why there is nothing to write.
     ///
     /// One row per record of log A (the tab's own file) in `range`, with log A's time in the
     /// first column. Headers are the legend names (normalized when field normalization is on,
     /// `A · ` / `B · ` while comparing) with the display unit; values are converted to the
     /// display units. A log-B channel takes B's nearest sample at the row's tab time
     /// (`record_at`, the cursor rule), and is empty outside B's span (rule R4).
-    pub fn write_channels_csv<W: std::io::Write>(
-        &self,
-        out: &mut W,
-        range: CsvRange,
-    ) -> ExportResult<()> {
+    ///
+    /// A channel whose data is not one value per record of its own file is skipped and
+    /// counted: an unevaluated computed channel (empty), or a ragged log column or
+    /// analysis-derived channel, which is misaligned rather than short (the chart refuses to
+    /// draw it for the same reason).
+    fn csv_plan(&self, range: CsvRange) -> ExportResult<CsvPlan<'_>> {
         let tab = self
             .active_tab
             .and_then(|i| self.tabs.get(i))
@@ -331,16 +360,22 @@ impl UltraLogApp {
                 rows_in_range(times_a, t0, t1)
             }
         };
+        if rows.is_empty() {
+            return Err("The range holds no records of this tab's log".into());
+        }
 
         let prefs = &self.unit_preferences;
         let mut columns = Vec::with_capacity(selected.len());
+        let mut skipped = 0;
         for sel in selected {
             let Some(file) = self.files.get(sel.file_index) else {
+                skipped += 1;
                 continue;
             };
+            let times = file.log.get_times_as_f64();
             let data = self.get_channel_data_ref(sel.file_index, sel.channel_index);
-            if data.is_empty() {
-                // An unevaluated computed channel.
+            if data.is_empty() || data.len() != times.len() {
+                skipped += 1;
                 continue;
             }
             let source_unit = sel.channel.unit();
@@ -355,7 +390,6 @@ impl UltraLogApp {
                 Box::new(move |row, _| data.get(row).copied().map(convert))
             } else {
                 // Log B: its own time base, shifted onto the tab axis.
-                let times = file.log.get_times_as_f64();
                 let offset = tab.time_offset(sel.file_index);
                 Box::new(move |_, t| {
                     record_at(times, t - offset)
@@ -371,8 +405,24 @@ impl UltraLogApp {
         if columns.is_empty() {
             return Err("No channel data available".into());
         }
-        write_csv(out, times_a, rows, &columns)?;
-        Ok(())
+        Ok(CsvPlan {
+            times: times_a,
+            rows,
+            columns,
+            skipped,
+        })
+    }
+
+    /// Write the active tab's selected channels (log and computed) as CSV; see `csv_plan`.
+    /// Returns how many selected channels were skipped.
+    pub fn write_channels_csv<W: std::io::Write>(
+        &self,
+        out: &mut W,
+        range: CsvRange,
+    ) -> ExportResult<usize> {
+        let plan = self.csv_plan(range)?;
+        write_csv(out, plan.times, plan.rows, &plan.columns)?;
+        Ok(plan.skipped)
     }
 
     /// The Log Viewer chart over the visible time range.
@@ -1033,6 +1083,33 @@ mod tests {
         app.tabs[0].selected_channels.clear();
         assert!(
             app.write_channels_csv(&mut Vec::new(), CsvRange::Full)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn csv_skips_a_misaligned_channel_and_counts_it() {
+        use crate::parsers::Value;
+        let mut app = csv_app();
+        // A ragged log: record 50 lacks the coolant column, so that column is one short and
+        // misaligned from record 50 on. It must be left out, not written shifted.
+        app.files[0].log.data[50] = vec![Value::Float(5.0)];
+        let mut buf = Vec::new();
+        let skipped = app.write_channels_csv(&mut buf, CsvRange::Full).unwrap();
+        assert_eq!(skipped, 1);
+        let text = String::from_utf8(buf).unwrap();
+        assert!(text.starts_with("\u{FEFF}Time (s),MAP\r\n"), "{text}");
+    }
+
+    #[test]
+    fn csv_visible_range_without_log_a_records_is_an_error() {
+        let mut app = csv_app();
+        app.files.push(file("b.csv", 30, |t| t));
+        app.choose_compare_file(0, Some(1));
+        // Zoomed into the part only log B covers (A ends at 10 s).
+        app.chart_last_x_bounds.insert(0, (15.0, 20.0));
+        assert!(
+            app.write_channels_csv(&mut Vec::new(), CsvRange::Visible)
                 .is_err()
         );
     }

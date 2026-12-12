@@ -228,6 +228,7 @@ toast:
   download_failed: "Download failed: %{error}"
   export_png_success: "Chart exported as PNG"
   export_csv_success: "Data exported as CSV"
+  export_csv_skipped: "Data exported as CSV; %{count} selected channel(s) left out (not evaluated, or not one value per record)"
   export_pdf_success: "Chart exported as PDF"
   export_failed: "Export failed: %{error}"
   export_copied: "Image copied to clipboard"

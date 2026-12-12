@@ -206,6 +206,7 @@ toast:
   download_failed: "Error de descarga: %{error}"
   export_png_success: "Grafico exportado como PNG"
   export_csv_success: "Datos exportados como CSV"
+  export_csv_skipped: "Datos exportados como CSV; se omitieron %{count} canal(es) seleccionado(s) (sin evaluar o sin un valor por registro)"
   export_pdf_success: "Grafico exportado como PDF"
   export_failed: "Error de exportacion: %{error}"
   export_copied: "Imagen copiada al portapapeles"

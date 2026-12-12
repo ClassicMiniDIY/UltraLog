@@ -228,6 +228,7 @@ toast:
   download_failed: "Ошибка загрузки: %{error}"
   export_png_success: "График экспортирован в PNG"
   export_csv_success: "Данные экспортированы в CSV"
+  export_csv_skipped: "Данные экспортированы в CSV; пропущено выбранных каналов: %{count} (не вычислены или не одно значение на запись)"
   export_pdf_success: "График экспортирован в PDF"
   export_failed: "Ошибка экспорта: %{error}"
   export_copied: "Изображение скопировано в буфер обмена"

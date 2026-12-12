@@ -869,7 +869,7 @@ from.
 
 ### Settings Persistence Contract
 
-`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format).
+`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format, plus the CSV flag and range).
 
 - **Load** - `UltraLogApp::new` calls `UserSettings::load()` and copies each field into the corresponding live `UltraLogApp` field (e.g. `app.color_blind_mode = user_settings.color_blind_mode`).
 - **Save** - `UltraLogApp` implements `eframe::App::save`, which eframe calls on its auto-save interval (~30s) and again at shutdown. `save()` rebuilds a `UserSettings` from the current live fields, and only writes to disk if it differs from the last-loaded/saved value.
@@ -1191,7 +1191,11 @@ ColorScale, and the footer (ultralog.co · version · export date).
   writes the tab's selected channels, log and computed, through `crate::csv_export`. Rows are
   log A's records (full log, or `chart_visible_range`, the same range the chart PDF/PNG uses);
   headers are `export_channel_name` plus the `log_tag` (`A · ` / `B · `) and the display unit;
-  values go through `unit_preferences`. A log-B channel takes B's sample at the row's tab time
+  values go through `unit_preferences`. A channel that is not one value per record of its own
+  file (an unevaluated computed channel, a ragged column, a short analysis-derived channel) is
+  skipped and counted in a warning toast, never written against the wrong rows. An empty range
+  is an error. `export_csv` checks all of that before the save dialog and writes a temp file
+  beside the target, then renames it, so a failure never truncates or deletes the user's file. A log-B channel takes B's sample at the row's tab time
   via `state::record_at` (nearest, `None` outside B's span, R4), never by row index. The file
   starts with a UTF-8 BOM (Excel reads `°C` / `λ` as ANSI otherwise), rows end in CRLF, a header
   starting with `= + - @`, tab or CR gets an apostrophe (formula injection), and non-finite

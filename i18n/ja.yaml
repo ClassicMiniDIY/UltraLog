@@ -228,6 +228,7 @@ toast:
   download_failed: "ダウンロードに失敗しました: %{error}"
   export_png_success: "チャートをPNGとしてエクスポートしました"
   export_csv_success: "データをCSVでエクスポートしました"
+  export_csv_skipped: "データをCSVでエクスポートしました。選択した%{count}個のチャンネルを除外しました（未計算、またはレコードごとに1つの値ではありません）"
   export_pdf_success: "チャートをPDFとしてエクスポートしました"
   export_failed: "エクスポートに失敗しました: %{error}"
   export_copied: "画像をクリップボードにコピーしました"

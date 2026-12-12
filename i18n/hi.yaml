@@ -228,6 +228,7 @@ toast:
   download_failed: "डाउनलोड विफल: %{error}"
   export_png_success: "चार्ट PNG के रूप में निर्यात किया गया"
   export_csv_success: "डेटा CSV के रूप में निर्यात किया गया"
+  export_csv_skipped: "डेटा CSV के रूप में निर्यात किया गया; %{count} चयनित चैनल छोड़े गए (गणना नहीं हुई, या प्रति रिकॉर्ड एक मान नहीं)"
   export_pdf_success: "चार्ट PDF के रूप में निर्यात किया गया"
   export_failed: "निर्यात विफल: %{error}"
   export_copied: "छवि क्लिपबोर्ड पर कॉपी हुई"

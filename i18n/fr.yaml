@@ -228,6 +228,7 @@ toast:
   download_failed: "Echec du telechargement : %{error}"
   export_png_success: "Graphique exporte en PNG"
   export_csv_success: "Données exportées en CSV"
+  export_csv_skipped: "Données exportées en CSV ; %{count} canal(aux) sélectionné(s) omis (non évalué ou pas une valeur par enregistrement)"
   export_pdf_success: "Graphique exporte en PDF"
   export_failed: "Echec de l'exportation : %{error}"
   export_copied: "Image copiée dans le presse-papiers"

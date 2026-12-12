@@ -228,6 +228,7 @@ toast:
   download_failed: "Unduhan gagal: %{error}"
   export_png_success: "Grafik diekspor sebagai PNG"
   export_csv_success: "Data diekspor sebagai CSV"
+  export_csv_skipped: "Data diekspor sebagai CSV; %{count} kanal terpilih dilewati (belum dievaluasi atau bukan satu nilai per rekaman)"
   export_pdf_success: "Grafik diekspor sebagai PDF"
   export_failed: "Ekspor gagal: %{error}"
   export_copied: "Gambar disalin ke papan klip"

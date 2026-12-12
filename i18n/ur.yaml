@@ -229,6 +229,7 @@ toast:
   download_failed: "ڈاؤن لوڈ ناکام: %{error}"
   export_png_success: "چارٹ PNG کے طور پر برآمد ہوگیا"
   export_csv_success: "ڈیٹا CSV کے طور پر برآمد ہو گیا"
+  export_csv_skipped: "ڈیٹا CSV کے طور پر برآمد ہو گیا؛ %{count} منتخب چینلز چھوڑ دیے گئے (حساب نہیں ہوا، یا ہر ریکارڈ کے لیے ایک قدر نہیں)"
   export_pdf_success: "چارٹ PDF کے طور پر برآمد ہوگیا"
   export_failed: "برآمد ناکام: %{error}"
   export_copied: "تصویر کلپ بورڈ پر کاپی ہوگئی"

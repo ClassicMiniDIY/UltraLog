@@ -228,6 +228,7 @@ toast:
   download_failed: "فشل التنزيل: %{error}"
   export_png_success: "تم تصدير الرسم البياني كـ PNG"
   export_csv_success: "تم تصدير البيانات بصيغة CSV"
+  export_csv_skipped: "تم تصدير البيانات بصيغة CSV؛ تم استبعاد %{count} من القنوات المحددة (لم تُحسب، أو ليست قيمة واحدة لكل سجل)"
   export_pdf_success: "تم تصدير الرسم البياني كـ PDF"
   export_failed: "فشل التصدير: %{error}"
   export_copied: "تم نسخ الصورة إلى الحافظة"

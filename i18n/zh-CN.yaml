@@ -206,6 +206,7 @@ toast:
   download_failed: "下载失败: %{error}"
   export_png_success: "图表已导出为 PNG"
   export_csv_success: "数据已导出为 CSV"
+  export_csv_skipped: "数据已导出为 CSV；已省略 %{count} 个所选通道（未计算，或不是每条记录一个值）"
   export_pdf_success: "图表已导出为 PDF"
   export_failed: "导出失败: %{error}"
   export_copied: "图像已复制到剪贴板"

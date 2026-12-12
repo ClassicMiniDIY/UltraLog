@@ -61,18 +61,30 @@ fn sanitize_header(header: &str) -> Cow<'_, str> {
 /// Up to 6 decimals with trailing zeros trimmed, so whole-number channels (RPM, gear) stay
 /// clean. A non-finite value is an empty cell, not `NaN`.
 pub fn format_value(value: f64) -> String {
-    if !value.is_finite() {
-        return String::new();
-    }
-    let mut s = format!("{value:.6}");
-    if s.contains('.') {
-        let trimmed = s.trim_end_matches('0').trim_end_matches('.').len();
-        s.truncate(trimmed);
-    }
-    if s == "-0" {
-        s = "0".to_string();
-    }
+    let mut s = String::new();
+    push_value(&mut s, value);
     s
+}
+
+/// `format_value` appended to `buf`, so a row is built without an allocation per cell.
+fn push_value(buf: &mut String, value: f64) {
+    use std::fmt::Write as _;
+    if !value.is_finite() {
+        return;
+    }
+    let start = buf.len();
+    let _ = write!(buf, "{value:.6}");
+    if buf[start..].contains('.') {
+        let cell = buf[start..]
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .len();
+        buf.truncate(start + cell);
+    }
+    if &buf[start..] == "-0" {
+        buf.truncate(start);
+        buf.push('0');
+    }
 }
 
 /// Write the CSV to `out`: a UTF-8 BOM (Excel otherwise reads `°C` and `λ` as ANSI), the
@@ -91,16 +103,19 @@ pub fn write_csv<W: Write>(
     out.write_all(b"\r\n")?;
 
     let rows = rows.start.min(times.len())..rows.end.min(times.len());
+    let mut line = String::with_capacity(16 * (columns.len() + 1));
     for row in rows {
+        line.clear();
         let time = times[row];
-        write!(out, "{}", format_value(time))?;
+        push_value(&mut line, time);
         for col in columns {
-            match (col.cell)(row, time) {
-                Some(value) => write!(out, ",{}", format_value(value))?,
-                None => out.write_all(b",")?,
+            line.push(',');
+            if let Some(value) = (col.cell)(row, time) {
+                push_value(&mut line, value);
             }
         }
-        out.write_all(b"\r\n")?;
+        line.push_str("\r\n");
+        out.write_all(line.as_bytes())?;
     }
     Ok(())
 }
@@ -232,6 +247,21 @@ mod tests {
         assert_eq!(format_value(6500.0), "6500");
         assert_eq!(format_value(-12.5), "-12.5");
         assert_eq!(format_value(f64::NAN), "");
+    }
+
+    /// Rough write speed on a large log: `cargo test --release --lib csv_write_speed --
+    /// --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn csv_write_speed() {
+        let n = 3_000_000;
+        let times: Vec<f64> = (0..n).map(|i| i as f64 * 0.01).collect();
+        let data: Vec<f64> = (0..n).map(|i| (i % 7000) as f64 * 1.37).collect();
+        let columns: Vec<_> = (0..10).map(|i| column(&format!("C{i}"), &data)).collect();
+        let start = std::time::Instant::now();
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, std::io::sink());
+        write_csv(&mut out, &times, 0..n, &columns).unwrap();
+        eprintln!("{n} rows x 10 columns: {:?}", start.elapsed());
     }
 
     #[test]
