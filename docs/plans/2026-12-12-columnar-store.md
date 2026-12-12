@@ -1,6 +1,6 @@
 # Columnar log store (large-log phase 2)
 
-Status: **design, waiting for approval**. Target release: 3.6.0 (`release/3.6.0`).
+Status: **design, decisions recorded below; waiting for the go-ahead to code**. Target release: 3.6.0 (`release/3.6.0`).
 Research: `workbench/research/2026-12-10-ultralog-large-logs.md`, options 2, 3 and 8. Phase 1
 (frame-time caches, borrowed slices) shipped in 3.5.0.
 
@@ -193,7 +193,12 @@ Each PR re-runs it and the hashes must match.
   accessors that stay, so the expected conflict is small.
 - **Ragged `value()` edge** (above). Accepted.
 
-## Open questions for Cole
+## Decisions (Cole, 2026-12-12)
 
-1. OK to change the five `expression` functions to take `&ColumnStore` (option: take `&Log`)?
-2. OK to remove `Log.data` outright in PR 1 rather than keep a deprecated alias?
+1. The five `expression` functions take `&ColumnStore`; `times` stays a separate argument.
+2. `Log.data` is removed outright in PR 1. No deprecated alias.
+3. Ragged rows keep today's behaviour (short columns, bit-identical). No NaN or last-value padding.
+4. Scope for 3.6.0 is all four PRs.
+5. Memory mapping: measure `Advice::Sequential` and passing the map to AiM and Emerald; keep each
+   only if the benchmark shows a gain, and report the numbers either way. No lazy mmap-backed
+   columns.
