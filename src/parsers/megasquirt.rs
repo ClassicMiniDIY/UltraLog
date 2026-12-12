@@ -155,7 +155,8 @@ impl Parseable for MegaSquirt {
         // --- Parse data rows ---
         let estimated_rows = total_frames.max(1000);
         let mut durations: Vec<f64> = Vec::with_capacity(estimated_rows);
-        let mut data: Vec<Vec<Value>> = Vec::with_capacity(estimated_rows);
+        let mut store =
+            crate::parsers::types::ColumnStore::with_capacity(channels.len(), estimated_rows);
 
         for line in lines {
             let line = line.trim();
@@ -184,7 +185,7 @@ impl Parseable for MegaSquirt {
             // Pad row to match channel count
             row.resize(channels.len(), Value::Float(0.0));
 
-            data.push(row);
+            store.push_value_row(&row);
         }
 
         if durations.is_empty() {
@@ -213,20 +214,20 @@ impl Parseable for MegaSquirt {
         tracing::info!(
             "Parsed MegaSquirt log: {} channels, {} data points",
             channels.len(),
-            data.len()
+            store.len()
         );
 
-        let n_channels = channels.len();
+        store.finish();
         Ok(Log {
             meta: Meta::MegaSquirt(MegaSquirtMeta {
                 tune_file,
                 total_frames,
                 channel_count: channels.len(),
-                data_points: data.len(),
+                data_points: store.len(),
             }),
             channels,
             times,
-            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
+            columns: store,
         })
     }
 }

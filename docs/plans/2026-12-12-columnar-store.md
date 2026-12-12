@@ -1,6 +1,6 @@
 # Columnar log store (large-log phase 2)
 
-Status: **design, decisions recorded below; waiting for the go-ahead to code**. Target release: 3.6.0 (`release/3.6.0`).
+Status: **in progress** — PR 1 open (#141), PR 2 (text parsers) done; measured results at the end. Target release: 3.6.0 (`release/3.6.0`).
 Research: `workbench/research/2026-12-10-ultralog-large-logs.md`, options 2, 3 and 8. Phase 1
 (frame-time caches, borrowed slices) shipped in 3.5.0.
 
@@ -202,3 +202,21 @@ Each PR re-runs it and the hashes must match.
 5. Memory mapping: measure `Advice::Sequential` and passing the map to AiM and Emerald; keep each
    only if the benchmark shows a gain, and report the numbers either way. No lazy mmap-backed
    columns.
+
+## Results (622 MB CSV, 830,000 × 100, RomRaider path, macOS, release)
+
+| | Baseline | PR 1 | PR 2 |
+|---|---|---|---|
+| Load time (warm) | 3.0–3.9 s | 3.0–3.5 s | 3.0–3.4 s |
+| Heap peak during load | 699 MB | 1,355 MB | **671 MB** |
+| RSS after load | 1,220 MB | 1,462 MB | **683 MB** |
+| RSS max during load (includes the 622 MB map) | 1,417 MB | 2,084 MB | **1,305 MB** |
+| First channel-cards frame | 599 ms | 14 ms | 11–12 ms |
+| Heap after all views | 1,534 MB | 675 MB | 675 MB |
+
+- PR 1 raised the load peak: rows and columns lived side by side, and freed rows stayed in
+  malloc's free lists. PR 2 removes the rows for every text parser, so the peak is now one copy.
+- Memory mapping (PR 1): `Advice::Sequential` gave no gain (3.1 s either way) and is not used.
+  AiM from the loader's bytes gave no time gain (0.23 s) but drops a second heap copy of the
+  file, so it is kept. Emerald needs two files and they are small, so it is unchanged.
+- Every PR re-ran the fixture hashes: all 62 files in `exampleLogs/` are bit-identical.

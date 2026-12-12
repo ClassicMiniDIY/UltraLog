@@ -419,7 +419,8 @@ impl Parseable for RaceChrono {
             .filter(|&&b| b == b'\n')
             .count();
         let mut times: Vec<f64> = Vec::with_capacity(estimated_rows);
-        let mut data: Vec<Vec<Value>> = Vec::with_capacity(estimated_rows);
+        let mut store =
+            crate::parsers::types::ColumnStore::with_capacity(channel_count, estimated_rows);
         let mut last_values: Vec<Value> = vec![Value::Float(0.0); channel_count];
         let mut first_time: Option<f64> = None;
         let mut out_of_order_rows = 0usize;
@@ -473,7 +474,7 @@ impl Parseable for RaceChrono {
             }
 
             times.push(relative_time);
-            data.push(row);
+            store.push_value_row(&row);
         }
 
         if out_of_order_rows > 0 {
@@ -502,12 +503,12 @@ impl Parseable for RaceChrono {
             meta.data_points
         );
 
-        let n_channels = channels.len();
+        store.finish();
         Ok(Log {
             meta: Meta::RaceChrono(meta),
             channels,
             times,
-            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
+            columns: store,
         })
     }
 }

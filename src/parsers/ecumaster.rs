@@ -184,7 +184,6 @@ impl Parseable for EcuMaster {
 
         let mut channels: Vec<Channel> = Vec::with_capacity(50);
         let mut times: Vec<f64> = Vec::with_capacity(estimated_data_rows);
-        let mut data: Vec<Vec<Value>> = Vec::with_capacity(estimated_data_rows);
 
         let mut lines = file_contents.lines();
 
@@ -205,6 +204,9 @@ impl Parseable for EcuMaster {
             let channel = EcuMasterChannel::from_path(name);
             channels.push(Channel::EcuMaster(channel));
         }
+
+        let mut store =
+            crate::parsers::types::ColumnStore::with_capacity(channels.len(), estimated_data_rows);
 
         // Track last known values for sparse data interpolation
         let mut last_values: Vec<Option<f64>> = vec![None; channels.len()];
@@ -256,25 +258,25 @@ impl Parseable for EcuMaster {
                     row_values.push(Value::Float(value));
                 }
 
-                data.push(row_values);
+                store.push_value_row(&row_values);
             }
         }
 
         tracing::info!(
             "Parsed ECUMaster log: {} channels, {} data points",
             channels.len(),
-            data.len()
+            store.len()
         );
 
-        let n_channels = channels.len();
+        store.finish();
         Ok(Log {
             meta: Meta::EcuMaster(EcuMasterMeta {
                 channel_count: channels.len(),
-                data_points: data.len(),
+                data_points: store.len(),
             }),
             channels,
             times,
-            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
+            columns: store,
         })
     }
 }

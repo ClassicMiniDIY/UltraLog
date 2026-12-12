@@ -920,9 +920,11 @@ channel on the UI thread the first time any channel was read (599 ms and +840 MB
   ragged rows today; a parser that can must not rely on either behaviour.
 - **The expression engine takes `&ColumnStore`** (`evaluate_all_records*`, `generate_preview`,
   `compute_*_statistics`; pass `&log.columns`). The record count is `ColumnStore::len()`.
-- **Parsers** end in a `ColumnStore` sized to `channels.len()`. In 3.6.0 work in progress most
-  still build rows and convert with `ColumnStore::from_rows` (frees each row as it goes); the
-  follow-up PRs move them to `push_row`. Building a `Log` in a test: `columns: rows.into()`
+- **Parsers** end in a `ColumnStore` sized to `channels.len()` and call `finish()`. The text
+  parsers write it directly (`with_capacity` then `push_row` / `push_value_row` per record), so a
+  parse holds one copy of the values. Haltech, Locomotive and the binary parsers still build rows
+  and convert with `ColumnStore::from_rows`, which holds rows and columns at once; 3.6.0 work in
+  progress moves them too. Do not add a new parser on `from_rows`. Building a `Log` in a test: `columns: rows.into()`
   (`From<Vec<Vec<Value>>>`, as wide as the widest row).
 - **AiM is parsed from the loader's bytes** (`Aim::parse_bytes`), not re-read from disk.
   `Advice::Sequential` on the map was measured and gave no gain, so it is not used.

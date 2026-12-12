@@ -239,7 +239,7 @@ impl Parseable for Mhd {
         // (0.0 before the first valid sample) so the row stays aligned with
         // the channel list, matching the Haltech and ECUMaster parsers.
         let mut times: Vec<f64> = Vec::new();
-        let mut data: Vec<Vec<Value>> = Vec::new();
+        let mut store = crate::parsers::types::ColumnStore::with_capacity(channel_count, 0);
         let mut last_values: Vec<Value> = vec![Value::Float(0.0); channel_count];
         let mut first_time: Option<f64> = None;
         let mut out_of_order_rows = 0usize;
@@ -285,7 +285,7 @@ impl Parseable for Mhd {
                 .collect();
 
             times.push(relative_time);
-            data.push(row);
+            store.push_value_row(&row);
         }
 
         if out_of_order_rows > 0 {
@@ -304,12 +304,12 @@ impl Parseable for Mhd {
             meta.data_points
         );
 
-        let n_channels = channels.len();
+        store.finish();
         Ok(Log {
             meta: Meta::Mhd(meta),
             channels,
             times,
-            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
+            columns: store,
         })
     }
 }

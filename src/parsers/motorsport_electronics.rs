@@ -271,7 +271,6 @@ impl Parseable for MotorsportElectronics {
 
         let mut channels: Vec<Channel> = Vec::with_capacity(64);
         let mut times: Vec<f64> = Vec::with_capacity(estimated_rows);
-        let mut data: Vec<Vec<Value>> = Vec::with_capacity(estimated_rows);
 
         let mut lines = file_contents.lines();
         let header = lines.next().ok_or("Empty file: no header found")?;
@@ -299,6 +298,9 @@ impl Parseable for MotorsportElectronics {
                 MotorsportElectronicsChannel::from_header(name),
             ));
         }
+
+        let mut store =
+            crate::parsers::types::ColumnStore::with_capacity(channels.len(), estimated_rows);
 
         // Track first timestamp so logs always start at t = 0.
         let mut first_time: Option<f64> = None;
@@ -337,24 +339,24 @@ impl Parseable for MotorsportElectronics {
                 row.push(Value::Float(0.0));
             }
 
-            data.push(row);
+            store.push_value_row(&row);
         }
 
         tracing::info!(
             "Parsed Motorsport Electronics log: {} channels, {} data points",
             channels.len(),
-            data.len()
+            store.len()
         );
 
-        let n_channels = channels.len();
+        store.finish();
         Ok(Log {
             meta: Meta::MotorsportElectronics(MotorsportElectronicsMeta {
                 channel_count: channels.len(),
-                data_points: data.len(),
+                data_points: store.len(),
             }),
             channels,
             times,
-            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
+            columns: store,
         })
     }
 }
