@@ -227,6 +227,8 @@ toast:
   update_downloaded: "Mise a jour telechargee avec succes"
   download_failed: "Echec du telechargement : %{error}"
   export_png_success: "Graphique exporte en PNG"
+  export_csv_success: "Données exportées en CSV"
+  export_csv_skipped: "Données exportées en CSV ; %{count} canal(aux) sélectionné(s) omis (non évalué ou pas une valeur par enregistrement)"
   export_pdf_success: "Graphique exporte en PDF"
   export_failed: "Echec de l'exportation : %{error}"
   export_copied: "Image copiée dans le presse-papiers"
@@ -422,6 +424,11 @@ export:
   export_png: "Exporter en PNG"
   copy_image: "Copier l'image"
   copy_tooltip: "Copie le graphique ou le tableau sans en-tête ni pied de page, pour le coller dans un document"
+  csv_range: "Plage"
+  csv_full: "Journal complet"
+  csv_visible: "Plage visible"
+  csv_note: "Canaux sélectionnés tels qu'affichés dans la légende, dans vos unités d'affichage. Une ligne par enregistrement du journal de l'onglet."
+  export_csv: "Exporter en CSV"
 
 # About window (src/ui/about_window.rs)
 about:

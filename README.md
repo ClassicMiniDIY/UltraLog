@@ -6,7 +6,7 @@ A high-performance, cross-platform ECU log viewer written in Rust.
 
 ![CI](https://github.com/ClassicMiniDIY/UltraLog/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)
-![Version](https://img.shields.io/badge/version-3.5.0-green.svg)
+![Version](https://img.shields.io/badge/version-3.5.1-green.svg)
 
 ---
 
@@ -83,6 +83,7 @@ Configurable units for 8 measurement categories:
 - **PDF with real text** - A4 landscape, fonts embedded, so `−`, `λ`, `°` and non-Latin channel names print and stay selectable; PNG is 1920×1080
 - **Copy image** - the chart or table alone, ready to paste into a document
 - **Always colour-blind safe** - exports use the colour-blind safe palette whatever your app settings are
+- **CSV data export** - in the Log Viewer, pick **CSV** in the export dialog to write the selected channels (log and computed) as a spreadsheet: a `Time (s)` column, the channel names as shown in the legend, values in your display units, for the **full log** or the chart's **visible range**. While comparing two logs, log B's channels are sampled at log A's records (empty outside log B) and tagged `A ·` / `B ·`
 
 ### Computed Channels
 - **Formula-based virtual channels** - Create custom channels from mathematical expressions

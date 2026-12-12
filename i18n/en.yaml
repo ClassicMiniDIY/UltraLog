@@ -227,6 +227,8 @@ toast:
   update_downloaded: "Update downloaded successfully"
   download_failed: "Download failed: %{error}"
   export_png_success: "Chart exported as PNG"
+  export_csv_success: "Data exported as CSV"
+  export_csv_skipped: "Data exported as CSV; %{count} selected channel(s) left out (not evaluated, or not one value per record)"
   export_pdf_success: "Chart exported as PDF"
   export_failed: "Export failed: %{error}"
   export_copied: "Image copied to clipboard"
@@ -422,6 +424,11 @@ export:
   export_png: "Export PNG"
   copy_image: "Copy image"
   copy_tooltip: "Copy the chart or table without the header or footer, to paste into a document"
+  csv_range: "Range"
+  csv_full: "Full log"
+  csv_visible: "Visible range"
+  csv_note: "Selected channels as shown in the legend, in your display units. One row per record of the tab's log."
+  export_csv: "Export CSV"
 
 # About window (src/ui/about_window.rs)
 about:

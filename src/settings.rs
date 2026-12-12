@@ -52,7 +52,8 @@ pub struct UserSettings {
     /// High contrast theme: true black grounds, AAA text, intensity effects locked off.
     #[serde(default)]
     pub high_contrast: bool,
-    /// ExportDialog choices: last format, and last theme per format (PDF, Paper by default).
+    /// ExportDialog choices: last format, last theme per format (PDF, Paper by default), and the
+    /// Log Viewer's CSV flag and range.
     #[serde(default)]
     pub export: ExportChoice,
     /// Normalize ECU-specific channel names to standardized names
