@@ -385,7 +385,8 @@ impl Aim {
         // Pass 1: find the records in the typical telemetry size range
         // (100-200 bytes; different AIM devices/configs produce different
         // record sizes, 143, 151, etc.). Their count is an upper bound on the
-        // samples, so the columns are allocated once.
+        // samples, so the columns are allocated once. All-zero records are
+        // counted too and dropped below; `finish` returns their space.
         let marker = b")(G";
         let mut records: Vec<(usize, usize)> = Vec::new();
         let mut offset = 0;

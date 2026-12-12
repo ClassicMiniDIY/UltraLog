@@ -296,11 +296,10 @@ impl Speeduino {
 
         // Parse data blocks
         offset = data_begin_index;
-        // Estimate record count: remaining data / approximate record size (timestamp + data + CRC)
-        // Each record is roughly: 1 (block type) + 2 (timestamp) + num_fields * ~4 bytes + 1 (CRC)
         // A data record is 4 header bytes (block type, counter, u16 timestamp),
         // the fields and a CRC byte, so remaining bytes / record size is an
         // upper bound on the records (marker blocks only make it smaller).
+        // `required_bytes` is the exact size the record loop reads.
         let mut required_bytes = 0;
         for channel in &channels {
             if let Some(field_type) = FieldType::from_u8(channel.field_type) {
@@ -308,8 +307,13 @@ impl Speeduino {
             }
         }
         required_bytes += 1; // Add CRC byte
+        // The capacity counts every field as at least one byte: an unknown field
+        // type adds nothing to `required_bytes` (the loop rejects it at the first
+        // data record), and would otherwise let a corrupt header reserve
+        // gigabytes. So the reserve never exceeds 8 bytes a byte of data.
+        let min_record_bytes = 4 + required_bytes.max(channels.len() + 1);
         let remaining_data = data.len().saturating_sub(data_begin_index);
-        let estimated_records = remaining_data / (4 + required_bytes);
+        let estimated_records = remaining_data / min_record_bytes;
         let channel_count = channels.len();
         let mut times: Vec<f64> = Vec::with_capacity(estimated_records);
         let mut store = ColumnStore::with_capacity(channel_count, estimated_records);
@@ -449,17 +453,6 @@ impl Speeduino {
                     } else {
                         return Err(format!("Unknown field type: {}", channel.field_type).into());
                     }
-                }
-
-                // Every channel has a value, so the columns stay aligned.
-                if row.len() != channel_count {
-                    return Err(format!(
-                        "Data integrity error: record {} has {} values but {} channels expected",
-                        store.len(),
-                        row.len(),
-                        channel_count
-                    )
-                    .into());
                 }
 
                 // Only add the timestamp and record together to ensure they stay in sync
@@ -743,6 +736,21 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn unknown_field_types_are_an_error_without_a_huge_reserve() {
+        // An unknown type adds no bytes to the record size, so before the
+        // review fix the capacity divided megabytes of data by 5 bytes a record
+        // and reserved channels × that × 8 (12 GB here), aborting on Windows.
+        let mut data = make_many_field_log(2, 2000);
+        let (header_length, field_length) = (24, 89);
+        for i in 0..2000 {
+            data[header_length + i * field_length] = 99; // type byte
+        }
+        data.extend(std::iter::repeat_n(0_u8, 4 << 20));
+        let err = Speeduino::parse_binary(&data).expect_err("unknown field type");
+        assert!(err.to_string().contains("Unknown field type"), "{err}");
     }
 
     #[test]

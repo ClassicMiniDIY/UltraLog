@@ -934,8 +934,10 @@ channel on the UI thread the first time any channel was read (599 ms and +840 MB
   `ColumnStore::from_columns` (its samples are already per channel). No parser uses
   `ColumnStore::from_rows`; it and `From<Vec<Vec<Value>>>` hold rows and columns at once and are
   for tests and fixtures only. Do not add a parser on them.
-  Size the store with `parsers::types::line_count` (or an exact row count), never a header
-  value or a bytes-per-row guess: the reserve is channels × rows × 8 bytes and Windows commits it.
+  Size the store with `parsers::types::line_count`, an exact row count, or bytes left over the
+  smallest possible record (MLG, which counts an unknown field type as one byte so a corrupt
+  header cannot reserve gigabytes), never a count the file states about itself or a
+  bytes-per-row guess: the reserve is channels × rows × 8 bytes and Windows commits it.
   MegaSquirt's `Total Frames:` once sized every column, so an edited header could abort the app. Building a `Log` in a test: `columns: rows.into()`
   (`From<Vec<Vec<Value>>>`, as wide as the widest row).
 - **AiM is parsed from the loader's bytes** (`Aim::parse_bytes`), not re-read from disk.

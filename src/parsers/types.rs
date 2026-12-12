@@ -369,8 +369,9 @@ impl ColumnStore {
 
     /// An empty store with room for `records` values in every column. The
     /// reserve is `channels × records × 8` bytes and is committed on Windows,
-    /// so `records` must be a close upper bound such as [`line_count`], never
-    /// a value read from the file's own header or a bytes-per-row guess. Call
+    /// so `records` must be a close upper bound such as [`line_count`] or the
+    /// bytes left over the smallest possible record, never a count the file
+    /// states about itself or a bytes-per-row guess. Call
     /// [`ColumnStore::finish`] after the last row.
     pub fn with_capacity(channels: usize, records: usize) -> Self {
         Self {
