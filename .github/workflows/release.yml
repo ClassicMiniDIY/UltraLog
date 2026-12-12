@@ -562,16 +562,28 @@ jobs:
             Write-Output "::notice::WINGET_TOKEN is not set; skipping the winget submission."
             exit 0
           }
+          # check-tag treats any suffix other than -beta/-alpha/-rc as stable; winget gets only vX.Y.Z.
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') {
+            Write-Output "::notice::$($env:TAG) is not a plain vX.Y.Z tag; skipping the winget submission."
+            exit 0
+          }
           $id = 'ClassicMiniDIY.UltraLog'
           $null = Invoke-RestMethod -Uri 'https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/c/ClassicMiniDIY/UltraLog' `
             -Headers @{ Authorization = "Bearer $env:WINGET_TOKEN" } -SkipHttpErrorCheck -StatusCodeVariable status
-          if ($status -ne 200) {
+          if ($status -eq 404) {
             Write-Output "::notice::$id is not in winget-pkgs yet; submit packaging/winget by hand first."
             exit 0
           }
+          # 401 = WINGET_TOKEN expired or revoked. Fail visibly (the job's continue-on-error still
+          # protects the release) rather than skip green and stop winget updates unnoticed.
+          if ($status -ne 200) { throw "winget-pkgs lookup returned HTTP $status" }
           $version = $env:TAG -replace '^v', ''
           $url = "https://github.com/${{ github.repository }}/releases/download/$($env:TAG)/ultralog-windows.zip"
-          Invoke-WebRequest -Uri 'https://aka.ms/wingetcreate/latest' -OutFile wingetcreate.exe
+          # Pinned and hash-checked: this binary runs with a token that can open PRs.
+          $wcUrl = 'https://github.com/microsoft/winget-create/releases/download/v1.28.1.0/wingetcreate.exe'
+          $wcSha = '63D980BA79E97042395BD6EB5992C2DB9E01E9E7A8A22958A95C288F27310413'
+          Invoke-WebRequest -Uri $wcUrl -OutFile wingetcreate.exe
+          if ((Get-FileHash wingetcreate.exe -Algorithm SHA256).Hash -ne $wcSha) { throw 'wingetcreate.exe hash mismatch' }
           $date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
           .\wingetcreate.exe update $id --version $version --urls $url --release-date $date `
             --release-notes-url "https://github.com/${{ github.repository }}/releases/tag/$($env:TAG)" --submit --no-open

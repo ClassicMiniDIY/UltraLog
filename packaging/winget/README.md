@@ -36,13 +36,27 @@ first one is a manual pull request.
 The `winget` job in `.github/workflows/release.yml` runs after each stable release and runs
 `wingetcreate update ClassicMiniDIY.UltraLog --version <x.y.z> --urls <zip url> --submit`. It needs
 the repository secret `WINGET_TOKEN`: a classic personal access token with the `public_repo` scope
-(fine-grained tokens cannot open a PR from a fork). The job skips with a notice while the secret is
-unset or the package is not in winget-pkgs yet, and it never fails the release.
+(fine-grained tokens cannot open a PR from a fork). That scope can write to every public repo its
+owner can, so issue it from a machine account that owns only the winget-pkgs fork, not from a
+maintainer account. The job skips with a notice while the secret is unset, the package is not in
+winget-pkgs yet (HTTP 404), or the tag is not a plain `vX.Y.Z`. Any other lookup failure (an
+expired token gives 401) fails the job, which is `continue-on-error`, so the release is never
+failed. wingetcreate is pinned to v1.28.1.0 and hash-checked; to upgrade it, change the URL and the
+SHA-256 (the GitHub asset digest) together.
 
-## Known gap: the in-app updater
+## Test before the first submission: the in-app updater
 
 winget installs a portable package into
 `%LOCALAPPDATA%\Microsoft\WinGet\Packages\ClassicMiniDIY.UltraLog_*\` and links `ultralog` from
-`%LOCALAPPDATA%\Microsoft\WinGet\Links`. The in-app updater replaces the running exe in place, so an
-in-app update works but `winget list` keeps showing the old version until `winget upgrade` runs. Not
-tested on a machine yet.
+`%LOCALAPPDATA%\Microsoft\WinGet\Links`. The in-app updater replaces the running exe in place.
+Untested; check these in Windows Sandbox with an older version installed through winget:
+
+1. Started from the Start menu or the package folder, the in-app update replaces the package file.
+   Expected side effect: `winget list` shows the old version until `winget upgrade` runs.
+2. Started as `ultralog` from a terminal (through the link), `current_exe()` may return the link,
+   and the update may write onto the link instead of the package file.
+3. After an in-app update, `winget upgrade` and `winget uninstall` may refuse the changed file as
+   modified (needing `--force`).
+
+If 2 or 3 is real, the updater should detect a path under `\Microsoft\WinGet\` and tell the user
+to run `winget upgrade` instead of swapping the file. That is an app change in `src/updater.rs`.
