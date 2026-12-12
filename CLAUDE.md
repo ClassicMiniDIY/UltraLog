@@ -825,7 +825,23 @@ preferences convert them.
   `8 + (N-1)*2` of the record. `parse_lg2` drops slots outside 1-8 and repeated slots, so an
   unreadable or missing `[chanN]` cannot shift later channels onto the wrong data.
 - **Ign Adv (ID 24) offset is inferred** - `raw * 0.1 - 50` gives 5.5° at idle and 14-17° at
-  230 kPa boost. It is not from Emerald documentation.
+  230 kPa boost. It is not from Emerald documentation. One EM Soft point confirms it (raw 680 =
+  18.0°, issue #93); a second point is needed to rule out a different scale with the same fit.
+- **EM Soft shows MAP as gauge bar, UltraLog shows absolute kPa** - with `[ValU]` pressure code
+  `1`, raw 215 is 215 kPa absolute and EM Soft displays 1.15 Bar. Both are correct.
+- **Zero-timestamp records are filler and are skipped** - EM Soft writes records with an OLE
+  timestamp of 0 that repeat the previous values (105 of 2000 in the issue #93 log). Up to
+  3.5.0 each one put a time about 4e9 s before the log start, so `times` was not monotonic.
+  `parse_binary_with_channels` drops records outside `OLE_DATE_RANGE`, earlier than the last
+  kept record, or more than `MAX_LOG_SPAN_DAYS` after the first (one corrupt in-range date
+  would otherwise drop the rest of the log), and `detect` accepts a zero second record (the
+  first must be a real date). In that log the filler comes in 21 runs of 5, each followed by
+  one real record and then a real time gap of 1-160 s: it most likely marks a pause in
+  triggered logging. Those gaps are in the data, not a parser bug.
+- **Equal timestamps are real samples and are kept** - the OLE clock ticks in about 15.6 ms
+  steps while records come every 15-31 ms, so about 2-5 % of records in every fixture share the
+  previous record's timestamp exactly, mostly with different values. `times` is therefore
+  non-decreasing, not strictly increasing. Do not drop ties to make it strict: that loses data.
 
 **Haltech parser load-bearing behaviors** (`src/parsers/haltech.rs`, added for wall-clock-timestamped exports):
 
