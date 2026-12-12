@@ -9,7 +9,7 @@ use std::path::Path;
 
 use rust_i18n::t;
 
-use crate::analysis::tables::binning::{finite_bounds, uniform_bin};
+use crate::analysis::tables::binning::finite_bounds;
 use crate::analytics;
 use crate::app::UltraLogApp;
 use crate::csv_export::{CellFn, CsvColumn, CsvRange, channel_header, rows_in_range, write_csv};
@@ -536,72 +536,21 @@ impl UltraLogApp {
         let config = &self.tabs[tab_idx].histogram_state.config;
         let file_idx = self.active_file_index().ok_or("Invalid file index")?;
         let mode = config.mode;
-        let (cols, rows) = config.effective_grid_size();
 
         let x_idx = config.x_channel.ok_or("X axis not selected")?;
         let y_idx = config.y_channel.ok_or("Y axis not selected")?;
         let z_idx = match mode {
-            HistogramMode::AverageZ => Some(
-                config
-                    .z_channel
-                    .ok_or("Z axis not selected for Average mode")?,
-            ),
+            HistogramMode::AverageZ => config.z_channel,
             HistogramMode::HitCount => None,
         };
-        let x_data = self.get_channel_data_ref(file_idx, x_idx);
-        let y_data = self.get_channel_data_ref(file_idx, y_idx);
-        let z_data = z_idx.map(|z| self.get_channel_data_ref(file_idx, z));
-        if x_data.is_empty()
-            || x_data.len() != y_data.len()
-            || z_data.is_some_and(|z| z.len() != x_data.len())
-        {
-            return Err("No data available".into());
-        }
 
-        let bounds = |custom: Option<(f64, f64)>, data: &[f64]| match custom {
-            Some((lo, hi)) if hi > lo => (lo, hi),
-            _ => finite_bounds(data).unwrap_or((0.0, 1.0)),
-        };
-        let (x_min, x_max) = bounds(config.custom_x_range, x_data);
-        let (y_min, y_max) = bounds(config.custom_y_range, y_data);
-        let (x_range, y_range) = (nonzero(x_max - x_min), nonzero(y_max - y_min));
-
-        let filters: Vec<_> = config
-            .sample_filters
-            .iter()
-            .filter(|f| f.enabled)
-            .map(|f| (f, self.get_channel_data_ref(file_idx, f.channel_idx)))
-            .collect();
-
-        // Same binning as `render_histogram_grid` (`binning::uniform_bin`).
-        let mut hits = vec![vec![0u32; cols]; rows];
-        let mut z_sums = vec![vec![0.0f64; cols]; rows];
-        let mut samples = 0usize;
-        'samples: for i in 0..x_data.len() {
-            for (filter, data) in &filters {
-                let Some(&v) = data.get(i) else {
-                    continue 'samples;
-                };
-                if filter.min_value.is_some_and(|m| v < m)
-                    || filter.max_value.is_some_and(|m| v > m)
-                {
-                    continue 'samples;
-                }
-            }
-            if config.custom_x_range.is_some() && (x_data[i] < x_min || x_data[i] > x_max) {
-                continue;
-            }
-            if config.custom_y_range.is_some() && (y_data[i] < y_min || y_data[i] > y_max) {
-                continue;
-            }
-            let xb = uniform_bin(x_data[i], x_min, x_range, cols);
-            let yb = uniform_bin(y_data[i], y_min, y_range, rows);
-            hits[yb][xb] += 1;
-            if let Some(z) = &z_data {
-                z_sums[yb][xb] += z[i];
-            }
-            samples += 1;
-        }
+        // The same binning as `render_histogram_grid`: axes (pasted breakpoints or uniform),
+        // custom ranges and sample filters all come from `histogram_bins`.
+        let bins = self.histogram_bins(tab_idx)?;
+        let (cols, rows) = (bins.x_axis.n(), bins.y_axis.n());
+        let hits = &bins.hit_counts;
+        let z_sums = &bins.z_sums;
+        let samples = bins.samples;
 
         // Like `render_histogram_grid`: the colour range spans every cell with hits, and cells
         // under the minimum-hits filter are blanked afterwards (they still widen the range).
@@ -690,8 +639,8 @@ impl UltraLogApp {
                 caption: None,
                 x_title: self.export_channel_name(file_idx, x_idx),
                 y_title: self.export_channel_name(file_idx, y_idx),
-                x_ticks: even_ticks(x_min, x_range, 4),
-                y_ticks: even_ticks(y_min, y_range, 4),
+                x_ticks: bins.x_axis.ticks(0),
+                y_ticks: bins.y_axis.ticks(1),
                 norm,
                 labels,
                 counts: None,
