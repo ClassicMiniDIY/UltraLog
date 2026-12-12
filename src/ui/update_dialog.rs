@@ -118,8 +118,27 @@ impl UltraLogApp {
             ui.add_space(15.0);
 
             // Action buttons
+            // A winget install updates through winget: swapping the file in place makes
+            // `winget upgrade` refuse the package as modified (packaging/winget/README.md).
+            let winget = crate::updater::installed_by_winget();
+            if winget {
+                ui.label(t!("update.winget_installed"));
+                ui.add_space(5.0);
+                ui.label(
+                    egui::RichText::new(crate::updater::winget_upgrade_command())
+                        .monospace()
+                        .strong(),
+                );
+                ui.add_space(10.0);
+            }
+
             ui.horizontal(|ui| {
-                if ui.button(t!("update.download_install")).clicked() {
+                if winget {
+                    if ui.button(t!("update.copy_command")).clicked() {
+                        ui.ctx().copy_text(crate::updater::winget_upgrade_command());
+                        self.show_toast_success(&t!("update.command_copied"));
+                    }
+                } else if ui.button(t!("update.download_install")).clicked() {
                     self.start_update_download(info.download_url.clone());
                 }
 

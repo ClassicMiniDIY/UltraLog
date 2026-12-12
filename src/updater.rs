@@ -281,6 +281,42 @@ pub fn download_update(url: &str) -> DownloadResult {
     DownloadResult::Success(download_path)
 }
 
+/// The package id on the Windows Package Manager (`packaging/winget/`).
+pub const WINGET_PACKAGE_ID: &str = "ClassicMiniDIY.UltraLog";
+
+/// The command a winget user runs instead of the in-app install.
+pub fn winget_upgrade_command() -> String {
+    format!("winget upgrade {WINGET_PACKAGE_ID}")
+}
+
+/// True when `exe` is a winget portable install: the file in winget's package folder, or the
+/// `ultralog` link in its Links folder (`current_exe()` returns the link path when the app is
+/// started as `ultralog` from a terminal). The in-app swap works there, but winget then refuses
+/// `winget upgrade` as "modified" until the user adds `--force`, so a winget install is updated
+/// through winget only. Verified on a Windows runner (packaging/winget/README.md).
+#[cfg(any(target_os = "windows", test))]
+fn is_winget_path(exe: &std::path::Path) -> bool {
+    let path = exe
+        .to_string_lossy()
+        .to_ascii_lowercase()
+        .replace('/', "\\");
+    path.contains("\\microsoft\\winget\\packages\\")
+        || path.contains("\\microsoft\\winget\\links\\")
+}
+
+/// Whether this copy was installed by winget, so the update dialog offers `winget upgrade`
+/// instead of downloading and swapping the binary.
+#[cfg(target_os = "windows")]
+pub fn installed_by_winget() -> bool {
+    std::env::current_exe().is_ok_and(|p| is_winget_path(&p))
+}
+
+/// Whether this copy was installed by winget. Always false off Windows.
+#[cfg(not(target_os = "windows"))]
+pub fn installed_by_winget() -> bool {
+    false
+}
+
 /// Result of the installation preparation
 #[derive(Debug, Clone)]
 pub enum InstallResult {
@@ -476,6 +512,13 @@ fn install_windows(archive_path: &std::path::Path) -> InstallResult {
         Ok(p) => p,
         Err(e) => return InstallResult::Error(format!("Failed to get current exe path: {}", e)),
     };
+    // The dialog does not offer the install for a winget copy; this guards any other caller.
+    if is_winget_path(&current_exe) {
+        return InstallResult::Error(format!(
+            "UltraLog was installed with winget. Update it with: {}",
+            winget_upgrade_command()
+        ));
+    }
 
     // Create extraction directory in temp
     let temp_dir = std::env::temp_dir();
@@ -658,6 +701,34 @@ fn install_macos(archive_path: &std::path::Path) -> InstallResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn winget_paths_are_detected() {
+        use std::path::Path;
+        // The two paths current_exe() returns under winget (seen on a Windows runner).
+        assert!(is_winget_path(Path::new(
+            r"C:\Users\cole\AppData\Local\Microsoft\WinGet\Packages\ClassicMiniDIY.UltraLog__DefaultSource\ultralog.exe"
+        )));
+        assert!(is_winget_path(Path::new(
+            r"C:\Users\cole\AppData\Local\Microsoft\WinGet\Links\ultralog.exe"
+        )));
+        // Other casing.
+        assert!(is_winget_path(Path::new(
+            r"C:\Users\cole\AppData\Local\microsoft\winget\links\ULTRALOG.EXE"
+        )));
+        // A zip the user extracted anywhere else stays on the in-app updater.
+        for p in [
+            r"C:\Users\cole\Downloads\ultralog-windows\ultralog.exe",
+            r"C:\Tools\WinGet-stuff\ultralog.exe",
+            r"D:\Microsoft\WinGetPackages\ultralog.exe",
+        ] {
+            assert!(!is_winget_path(Path::new(p)), "{p}");
+        }
+        assert_eq!(
+            winget_upgrade_command(),
+            "winget upgrade ClassicMiniDIY.UltraLog"
+        );
+    }
 
     #[test]
     fn test_platform_detection() {
