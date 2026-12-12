@@ -60,6 +60,12 @@ const RATE_WINDOW_S: f64 = 0.1;
 const FLAT_SENSOR_S: f64 = 2.0;
 /// Below this RPM the engine is not running.
 const RUNNING_RPM: f64 = 300.0;
+/// Samples needed before the trim sign is read from the data.
+const MIN_SIGN_SAMPLES: usize = 200;
+/// |r| between trim and lambda error that decides the sign.
+const MIN_SIGN_CORRELATION: f64 = 0.1;
+/// Relative difference in within-cell spread that decides the sign when the correlation does not.
+const MIN_SPREAD_MARGIN: f64 = 0.2;
 /// Standard atmosphere, for gauge MAP.
 const ATMOSPHERE_KPA: f64 = 101.325;
 
@@ -352,6 +358,25 @@ fn lagged(times: &[f64], values: &[f64], window_s: f64) -> Vec<f64> {
     out
 }
 
+/// Pearson correlation of `(x, y)` pairs, 0 when either does not vary.
+fn pearson(pairs: &[(f64, f64)]) -> f64 {
+    let n = pairs.len() as f64;
+    let (mx, my) = pairs
+        .iter()
+        .fold((0.0, 0.0), |(a, b), (x, y)| (a + x / n, b + y / n));
+    let (mut sxy, mut sxx, mut syy) = (0.0, 0.0, 0.0);
+    for (x, y) in pairs {
+        sxy += (x - mx) * (y - my);
+        sxx += (x - mx).powi(2);
+        syy += (y - my).powi(2);
+    }
+    if sxx <= 0.0 || syy <= 0.0 {
+        0.0
+    } else {
+        sxy / (sxx * syy).sqrt()
+    }
+}
+
 /// A mixture channel converted to lambda, with its detected unit.
 fn to_lambda(raw: &[f64], stoich: f64) -> (Vec<f64>, FuelMixtureUnit) {
     let masked = mask_invalid(raw, None);
@@ -423,6 +448,18 @@ impl FuelCorrectionGenerator {
         let Some(raw) = mapped_column(log, mapping, role)? else {
             return Ok(None);
         };
+        // rusEFI's `Fuel: Total correction` multiplies in the CLT, IAT and other corrections,
+        // which stay applied after the table changes: folding it would move the table by them.
+        if let Some(name) = mapping.get(role)
+            && name.to_lowercase().contains("total")
+        {
+            warnings.push(format!(
+                "{} not folded in: '{name}' is a total correction (it includes temperature and \
+                 other corrections). Map the closed-loop trim alone",
+                role.label()
+            ));
+            return Ok(None);
+        }
         let raw = mask_invalid(&raw, None);
         let scale = match self.trim_override() {
             Some(Some(s)) => s,
@@ -875,8 +912,21 @@ impl TableAnalyzer for FuelCorrectionGenerator {
             }
         }
 
-        // Trim sign: the one whose correction is tighter within cells.
+        // Trim sign (design 4.3). First the controller's own direction: a closed-loop trim
+        // moves to cancel the lambda error, so where "positive adds fuel" it is positive where
+        // the engine runs lean and negative where it runs rich, also when it is pegged at its
+        // limit. Only when that is weak, the sign that gives tighter cells. A real Haltech log
+        // (STFT pegged at -10 % in rich cells) defeats the spread test alone.
         let has_trim = kept.iter().any(|k| k.trim != (0.0, 0.0));
+        let direction = || -> Option<(f64, usize)> {
+            let pairs: Vec<(f64, f64)> = kept
+                .iter()
+                .filter(|k| k.trim != (0.0, 0.0))
+                .map(|k| (k.trim.0 + k.trim.1, k.lambda / k.target - 1.0))
+                .filter(|(a, b)| a.is_finite() && b.is_finite())
+                .collect();
+            (pairs.len() >= MIN_SIGN_SAMPLES).then(|| (pearson(&pairs), pairs.len()))
+        };
         let spread = |sign: f64| -> Option<f64> {
             let mut cells: HashMap<(usize, usize), Vec<f64>> = HashMap::new();
             for k in &kept {
@@ -894,26 +944,26 @@ impl TableAnalyzer for FuelCorrectionGenerator {
                 .collect();
             median(&spreads)
         };
+        let name = |s: f64| if s > 0.0 { "positive" } else { "negative" };
         let sign = match self.trim_sign.as_str() {
             "Positive adds fuel" => 1.0,
             "Negative adds fuel" => -1.0,
             _ if !has_trim || target.is_none() => 1.0,
-            _ => match (spread(1.0), spread(-1.0)) {
-                // Within 5 % of each other the trim cancels no lambda swing (a constant trim,
-                // or open loop): keep the usual convention.
-                (Some(p), Some(m)) if (p - m).abs() <= 0.05 * p.max(m) => {
-                    warnings.push(
-                        "Trim sign not decided by the data (both signs fit): positive adds fuel \
-                         assumed"
-                            .to_string(),
-                    );
-                    1.0
+            _ => match (direction(), spread(1.0), spread(-1.0)) {
+                (Some((r, n)), _, _) if r.abs() >= MIN_SIGN_CORRELATION => {
+                    let s = r.signum();
+                    warnings.push(format!(
+                        "Trim sign detected: {} adds fuel (the trim follows the lambda error, \
+                         r = {r:+.2} over {n} samples)",
+                        name(s)
+                    ));
+                    s
                 }
-                (Some(p), Some(m)) => {
+                (_, Some(p), Some(m)) if (p - m).abs() > MIN_SPREAD_MARGIN * p.max(m) => {
                     let s = if m < p { -1.0 } else { 1.0 };
                     warnings.push(format!(
                         "Trim sign detected: {} adds fuel (within-cell spread {:.2} % vs {:.2} %)",
-                        if s > 0.0 { "positive" } else { "negative" },
+                        name(s),
                         100.0 * p.min(m),
                         100.0 * p.max(m)
                     ));
@@ -921,7 +971,8 @@ impl TableAnalyzer for FuelCorrectionGenerator {
                 }
                 _ => {
                     warnings.push(
-                        "Too few samples to detect the trim sign: positive adds fuel assumed"
+                        "Trim sign not decided by the data: positive adds fuel assumed. Set the \
+                         trim sign by hand if the ECU uses the other convention"
                             .to_string(),
                     );
                     1.0
@@ -1397,6 +1448,21 @@ mod tests {
         trim_effect: f64,
         seed: u64,
     ) -> Drive {
+        drive_with(reps, hold_s, trim, trim_sign, trim_effect, seed, 0.0)
+    }
+
+    /// As [`drive`]; with `gain > 0` the trim is a closed-loop integrator instead of `trim`:
+    /// each sample it moves by `gain` × the lambda error (percent per unit error), clamped to
+    /// ±15 %, the way an ECU's STFT chases the target.
+    fn drive_with(
+        reps: usize,
+        hold_s: f64,
+        trim: impl Fn(usize) -> f64,
+        trim_sign: f64,
+        trim_effect: f64,
+        seed: u64,
+        gain: f64,
+    ) -> Drive {
         let rate = 50.0;
         let cell_s = 1.0 + hold_s;
         let duration = 25.0 + reps as f64 * 6.0 * cell_s;
@@ -1427,12 +1493,22 @@ mod tests {
             map[i] = m0 + (m1 - m0) * f;
             trim_v[i] = trim(rep);
         }
+        let mut noise = Xorshift::new(seed ^ 0x5eed);
+        if gain > 0.0 && trim_effect > 0.0 {
+            let mut trim = 0.0f64;
+            for i in 0..n {
+                let t = target_of(map[i]);
+                let lambda = t * lean_ratio(map[i]) / (1.0 + trim / 100.0);
+                let err = lambda / t - 1.0 + 0.01 * noise.normal();
+                trim = (trim + gain * err).clamp(-15.0, 15.0);
+                trim_v[i] = trim;
+            }
+        }
         let truth: Vec<f64> = (0..n)
             .map(|i| {
                 target_of(map[i]) * lean_ratio(map[i]) / (1.0 + trim_effect * trim_v[i] / 100.0)
             })
-            .collect();
-        // Transport delay: the sensor sees the mixture from `750 / rpm` s earlier.
+            .collect(); // Transport delay: the sensor sees the mixture from `750 / rpm` s earlier.
         let delayed: Vec<f64> = (0..n)
             .map(|i| {
                 let d = (0.75 * 1000.0 / rpm[i]).clamp(0.08, 0.6);
@@ -1571,31 +1647,62 @@ mod tests {
 
     #[test]
     fn trim_sign_is_detected_from_the_data() {
-        // The ECU writes negative = more fuel, and the trim moves lambda: only the right sign
-        // gives one correction per cell across passes with different trims.
-        let d = drive(8, 5.0, |rep| [2.0, 8.0, 4.0, 6.0][rep % 4], -1.0, 1.0, 4);
+        // A closed-loop STFT chasing the target, logged with negative = more fuel: the trim
+        // follows the lambda error with the opposite sign, and the correction comes out right.
+        let d = drive_with(8, 5.0, |_| 0.0, -1.0, 1.0, 4, 0.5);
         let (acc, report) = run(
             &d,
             &FuelCorrectionGenerator::default(),
             &mapping(true, true),
         );
-        assert_cells(&acc.grid(measure::CORRECTION), 0.0, 8.0, 0.8);
+        assert_cells(&acc.grid(measure::CORRECTION), 0.0, 8.0, 1.0);
         assert!(
             report
                 .warnings
                 .iter()
-                .any(|w| w.contains("negative adds fuel")),
+                .any(|w| w.contains("negative adds fuel") && w.contains("follows the lambda")),
+            "{:?}",
+            report.warnings
+        );
+        // The usual convention is found too.
+        let d = drive_with(8, 5.0, |_| 0.0, 1.0, 1.0, 4, 0.5);
+        let (acc, report) = run(
+            &d,
+            &FuelCorrectionGenerator::default(),
+            &mapping(true, true),
+        );
+        assert_cells(&acc.grid(measure::CORRECTION), 0.0, 8.0, 1.0);
+        assert!(
+            report
+                .warnings
+                .iter()
+                .any(|w| w.contains("positive adds fuel")),
             "{:?}",
             report.warnings
         );
         // Forcing the wrong sign gives a different (wrong) answer.
         let wrong = FuelCorrectionGenerator {
-            trim_sign: "Positive adds fuel".into(),
+            trim_sign: "Negative adds fuel".into(),
             ..Default::default()
         };
         let (acc, _) = run(&d, &wrong, &mapping(true, true));
         let cell = acc.grid(measure::CORRECTION).cell(1, 1).cloned().unwrap();
         assert!((cell.median - 8.0).abs() > 3.0, "{}", cell.median);
+    }
+
+    #[test]
+    fn a_constant_trim_leaves_the_sign_to_the_convention() {
+        let d = drive(4, 5.0, |_| 5.0, 1.0, 0.0, 10);
+        let (_, report) = run(
+            &d,
+            &FuelCorrectionGenerator::default(),
+            &mapping(true, true),
+        );
+        assert!(
+            report.warnings.iter().any(|w| w.contains("not decided")),
+            "{:?}",
+            report.warnings
+        );
     }
 
     #[test]

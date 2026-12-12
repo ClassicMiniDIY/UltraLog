@@ -8,4 +8,5 @@
 pub mod data_integrity_tests;
 pub mod fallback_tests;
 pub mod file_loading_tests;
+pub mod fuel_correction_tests;
 pub mod pasted_table_tests;

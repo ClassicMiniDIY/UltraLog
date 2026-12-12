@@ -358,7 +358,19 @@ impl ChannelRole {
                 "start load",
                 "add fuel",
             ],
-            Self::LongTermTrim => &["idle", "boost", "target", "error"],
+            // Haltech logs `Knock Control Bank 1 Long Term Trim` (ignition) beside the fuel
+            // trims, and rusEFI `LTFT correcting` (a 0/1 flag).
+            Self::LongTermTrim => &[
+                "idle",
+                "boost",
+                "target",
+                "error",
+                "knock",
+                "ignition",
+                "spark",
+                "timing",
+                "correcting",
+            ],
             Self::CutActive => &["function", "rpm", "target", "speed", "timing"],
             Self::InjectorDuty => &["boost", "idle", "solenoid", "pump", "fan", "stage 2", "vvt"],
             Self::FuelPressure => &["expected", "target", "error", "differential", "raw"],
