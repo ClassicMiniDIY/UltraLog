@@ -227,6 +227,8 @@ toast:
   update_downloaded: "আপডেট সফলভাবে ডাউনলোড হয়েছে"
   download_failed: "ডাউনলোড ব্যর্থ: %{error}"
   export_png_success: "চার্ট PNG হিসেবে রপ্তানি হয়েছে"
+  export_csv_success: "ডেটা CSV হিসেবে রপ্তানি হয়েছে"
+  export_csv_skipped: "ডেটা CSV হিসেবে রপ্তানি হয়েছে; %{count}টি নির্বাচিত চ্যানেল বাদ দেওয়া হয়েছে (গণনা হয়নি, বা প্রতি রেকর্ডে একটি মান নেই)"
   export_pdf_success: "চার্ট PDF হিসেবে রপ্তানি হয়েছে"
   export_failed: "রপ্তানি ব্যর্থ: %{error}"
   export_copied: "ছবি ক্লিপবোর্ডে কপি হয়েছে"
@@ -422,6 +424,11 @@ export:
   export_png: "PNG রপ্তানি"
   copy_image: "ছবি কপি করুন"
   copy_tooltip: "হেডার বা ফুটার ছাড়া চার্ট বা টেবিল কপি করুন, যাতে নথিতে পেস্ট করা যায়"
+  csv_range: "পরিসর"
+  csv_full: "সম্পূর্ণ লগ"
+  csv_visible: "দৃশ্যমান পরিসর"
+  csv_note: "নির্বাচিত চ্যানেল লেজেন্ডের মতো, আপনার প্রদর্শন এককে। ট্যাবের লগের প্রতিটি রেকর্ডের জন্য একটি সারি।"
+  export_csv: "CSV রপ্তানি করুন"
 
 # About window (src/ui/about_window.rs)
 about:

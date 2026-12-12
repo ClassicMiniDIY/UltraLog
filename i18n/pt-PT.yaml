@@ -227,6 +227,8 @@ toast:
   update_downloaded: "Atualização transferida com sucesso"
   download_failed: "Falha na transferência: %{error}"
   export_png_success: "Gráfico exportado como PNG"
+  export_csv_success: "Dados exportados como CSV"
+  export_csv_skipped: "Dados exportados como CSV; %{count} canal(is) selecionado(s) omitido(s) (não avaliado ou sem um valor por registo)"
   export_pdf_success: "Gráfico exportado como PDF"
   export_failed: "Falha na exportação: %{error}"
   export_copied: "Imagem copiada para a área de transferência"
@@ -422,6 +424,11 @@ export:
   export_png: "Exportar PNG"
   copy_image: "Copiar imagem"
   copy_tooltip: "Copia o gráfico ou a tabela sem cabeçalho nem rodapé, para colar num documento"
+  csv_range: "Intervalo"
+  csv_full: "Registo completo"
+  csv_visible: "Intervalo visível"
+  csv_note: "Canais selecionados como na legenda, nas suas unidades de apresentação. Uma linha por registo do log do separador."
+  export_csv: "Exportar CSV"
 
 # About window (src/ui/about_window.rs)
 about:

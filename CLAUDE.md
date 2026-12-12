@@ -93,6 +93,7 @@ src/
 ├── units.rs           # Unit preference types and conversions
 ├── normalize.rs       # Field name normalization system
 ├── computed.rs        # Computed channels data types and library
+├── csv_export.rs      # CSV writer for the Log Viewer's channel export (CsvRange, quoting, formula guard)
 ├── colormap.rs        # Colour-map entry point: theme Sequential / Diverging maps (no rainbow LUTs)
 ├── laps.rs            # GPS coordinate-format normalization, track sanitization, lap detection
 ├── layouts.rs         # Saved plot layouts (issue #124): PlotLayoutLibrary in plot_layouts.json
@@ -194,7 +195,7 @@ src/
     ├── scatter_plot.rs               # XY scatter plot: hits or a Z channel (mean/min/max) per cell, ZScale
     ├── histogram.rs                  # 2D histogram/heatmap view for channel distributions
     ├── export.rs                     # Builds the ExportSheet per tool; file export and Copy image
-    ├── export_dialog.rs              # ExportDialog: format, Paper/Graphite, Copy image / Export
+    ├── export_dialog.rs              # ExportDialog: format (PDF/PNG, + CSV in Log Viewer), Paper/Graphite or CSV range, Copy image / Export
     ├── about_window.rs               # About window (Help menu): lockup on bg_void, version, links
     ├── export_sheet/                 # ExportSheet layout + Canvas back ends (see Export Contract)
     │   ├── mod.rs                    # Sheet / ChartModel / GridModel, draw_sheet, render_png/pdf
@@ -884,7 +885,7 @@ from.
 
 ### Settings Persistence Contract
 
-`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format).
+`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format, plus the CSV flag and range).
 
 - **Load** - `UltraLogApp::new` calls `UserSettings::load()` and copies each field into the corresponding live `UltraLogApp` field (e.g. `app.color_blind_mode = user_settings.color_blind_mode`).
 - **Save** - `UltraLogApp` implements `eframe::App::save`, which eframe calls on its auto-save interval (~30s) and again at shutdown. `save()` rebuilds a `UserSettings` from the current live fields, and only writes to disk if it differs from the last-loaded/saved value.
@@ -1168,7 +1169,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 
 - **One path.** `UltraLogApp::export_sheet` builds a `Sheet` for the active tool (chart, scatter,
   histogram, table via `table_export::table_sheet`); `export_to_file` and `copy_export_image` are
-  the only writers. Menu, Tools panel and Cmd+E open the ExportDialog; do not add a direct
+  the only sheet writers (`export_csv` writes the Log Viewer's CSV, below). Menu, Tools panel and Cmd+E open the ExportDialog; do not add a direct
   per-tool export again.
 - **Models, not app state, are drawn.** `draw_sheet` lays out `ChartModel` / `GridModel` once on a
   `Canvas`; `PngCanvas` (vello_cpu, 960 × 540 pt at 2×) and `PdfCanvas` (printpdf, A4 landscape)
@@ -1201,7 +1202,25 @@ ColorScale, and the footer (ultralog.co · version · export date).
   same custom ranges, sample filters, min-hits blanking and `binning::uniform_bin` as
   `render_histogram_grid`. Change one and change the other.
 - **Remembered choices** live in `UserSettings::export` (`ExportChoice`: last format, last theme
-  per format), synced in the usual three places.
+  per format, the CSV flag and range), synced in the usual three places.
+- **CSV is the one non-sheet export** (Log Viewer only): `UltraLogApp::write_channels_csv`
+  writes the tab's selected channels, log and computed, through `crate::csv_export`. Rows are
+  log A's records (full log, or `chart_visible_range`, the same range the chart PDF/PNG uses);
+  headers are `export_channel_name` plus the `log_tag` (`A · ` / `B · `) and the display unit;
+  values go through `unit_preferences`. A channel that is not one value per record of its own
+  file (an unevaluated computed channel, a ragged column, a short analysis-derived channel) is
+  skipped and counted in a warning toast, never written against the wrong rows. An empty range
+  is an error. `export_csv` checks all of that before the save dialog and writes a temp file
+  beside the target, then renames it, so a failure never truncates or deletes the user's file. A log-B channel takes B's sample at the row's tab time
+  via `state::record_at` (nearest, `None` outside B's span, R4), never by row index. The file
+  starts with a UTF-8 BOM (Excel reads `°C` / `λ` as ANSI otherwise), rows end in CRLF, a header
+  starting with `= + - @`, tab or CR gets an apostrophe (formula injection), and non-finite
+  values are empty cells.
+- **CSV is a flag, not an `ExportFormat` variant.** `ExportChoice::csv` and `csv_range` sit
+  beside `format`, which stays PDF/PNG: an older build would fail to parse an unknown enum
+  variant and `UserSettings::load` would then reset every preference, while an unknown field is
+  ignored. The dialog writes the choice back only when the user changes the format, so opening
+  it on another tool does not forget CSV.
 - **Visual check:** `EXPORT_SHEET_DUMP=<dir> cargo test --lib dump_ -- --ignored` writes sample
   chart, scatter and table sheets in both themes.
 
@@ -1217,7 +1236,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Field Normalization** - Maps ECU-specific channel names to standardized names for cross-ECU comparison
 - **Scatter Plot Tool** - XY scatter plot for analyzing channel correlations; colour each cell by hit count or by the mean, min or max of a third channel (e.g. AFR over RPM × MAP, issue #114), also settable through MCP `show_scatter_plot` (`z_channel`, `z_stat`)
 - **Histogram Tool** - 2D heatmap view of channel distributions
-- **Export Options** - Export the chart, scatter plots, histogram or a tuning table as PNG or PDF on the Paper or Graphite sheet, or copy it as an image for pasting
+- **Export Options** - Export the chart, scatter plots, histogram or a tuning table as PNG or PDF on the Paper or Graphite sheet, or copy it as an image for pasting; export the Log Viewer's selected channels as CSV (full log or visible range, legend names, display units)
 - **Plot Layouts** - Save the Log Viewer's plot mode, plot areas, heights and channels under a name and apply them to any log (issue #124); channels match by name (see the Plot Layout Contract)
 - **Log Compare** - Overlay a second log in the same tab (issue #98): channels pair by name, log B is dashed in its pair's colour on a shared scale, with a time offset, Align at cursor, A/B tags and compare-aware exports (see the Log Compare Contract)
 - **Night Drive design system** - one dark theme with an Ultra intensity slider (Stealth · Night Drive · Ultra), Color blind mode (Okabe-Ito series, cividis and blue/orange maps) and High contrast; tokens generated from `design/tokens/tokens.json` (see the Theme Contract)

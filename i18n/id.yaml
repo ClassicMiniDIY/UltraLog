@@ -227,6 +227,8 @@ toast:
   update_downloaded: "Pembaruan berhasil diunduh"
   download_failed: "Unduhan gagal: %{error}"
   export_png_success: "Grafik diekspor sebagai PNG"
+  export_csv_success: "Data diekspor sebagai CSV"
+  export_csv_skipped: "Data diekspor sebagai CSV; %{count} kanal terpilih dilewati (belum dievaluasi atau bukan satu nilai per rekaman)"
   export_pdf_success: "Grafik diekspor sebagai PDF"
   export_failed: "Ekspor gagal: %{error}"
   export_copied: "Gambar disalin ke papan klip"
@@ -422,6 +424,11 @@ export:
   export_png: "Ekspor PNG"
   copy_image: "Salin gambar"
   copy_tooltip: "Salin grafik atau tabel tanpa header atau footer, untuk ditempel ke dokumen"
+  csv_range: "Rentang"
+  csv_full: "Seluruh log"
+  csv_visible: "Rentang terlihat"
+  csv_note: "Kanal terpilih seperti di legenda, dalam satuan tampilan Anda. Satu baris per rekaman log tab."
+  export_csv: "Ekspor CSV"
 
 # About window (src/ui/about_window.rs)
 about:

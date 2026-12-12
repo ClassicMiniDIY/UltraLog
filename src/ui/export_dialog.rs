@@ -1,9 +1,11 @@
 //! ExportDialog (`design/design-system/components/ExportDialog/README.md`).
 //!
-//! Format (PDF / PNG), then the export theme as two radio cards whose thumbnails are painted
-//! with the real export tokens, an info notice about the colour-blind safe palette, and the
-//! actions: Copy image (the chart or table alone, for pasting), Cancel, and Export PDF / PNG.
-//! The format and the theme per format are remembered (`UserSettings::export`).
+//! Format (PDF / PNG, plus CSV in the Log Viewer), then the export theme as two radio cards
+//! whose thumbnails are painted with the real export tokens, an info notice about the
+//! colour-blind safe palette, and the actions: Copy image (the chart or table alone, for
+//! pasting), Cancel, and Export PDF / PNG. CSV replaces the theme cards with the range
+//! (Full log / Visible range) and has no Copy image. The format, the theme per format and the
+//! CSV range are remembered (`UserSettings::export`).
 
 use eframe::egui::{
     self, Align2, CornerRadius, FontFamily, FontId, Rect, RichText, Sense, Stroke, StrokeKind,
@@ -12,12 +14,21 @@ use eframe::egui::{
 use rust_i18n::t;
 
 use crate::app::UltraLogApp;
+use crate::csv_export::CsvRange;
 use crate::state::ActiveTool;
 use crate::ui::components::{self, Kind, Status, icon};
 use crate::ui::export_sheet::ExportFormat;
 use crate::ui::fonts;
 use crate::ui::theme::tokens::{radius, space};
 use crate::ui::theme::{self, ExportTheme, Tokens, export_tokens, paint};
+
+/// The dialog's format control: the two sheet formats, and CSV in the Log Viewer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pick {
+    Pdf,
+    Png,
+    Csv,
+}
 
 enum Action {
     Export,
@@ -122,6 +133,16 @@ impl UltraLogApp {
         let mut open = true;
         let mut action = None;
         let mut choice = self.export_choice;
+        let csv_offered = self.active_tool == ActiveTool::LogViewer;
+        let shown = if csv_offered && choice.csv {
+            Pick::Csv
+        } else {
+            match choice.format {
+                ExportFormat::Pdf => Pick::Pdf,
+                ExportFormat::Png => Pick::Png,
+            }
+        };
+        let mut pick = shown;
         let response = components::window(self.export_dialog_title())
             .id(egui::Id::unique("export_dialog"))
             .open(&mut open)
@@ -138,39 +159,72 @@ impl UltraLogApp {
                         [64.0, 22.0],
                         egui::Label::new(RichText::new(t!("export.format")).color(t.ink_muted)),
                     );
-                    components::segmented(
-                        ui,
-                        &mut choice.format,
-                        &[(ExportFormat::Pdf, "PDF"), (ExportFormat::Png, "PNG")],
-                    );
+                    let options: &[(Pick, &str)] = if csv_offered {
+                        &[(Pick::Pdf, "PDF"), (Pick::Png, "PNG"), (Pick::Csv, "CSV")]
+                    } else {
+                        &[(Pick::Pdf, "PDF"), (Pick::Png, "PNG")]
+                    };
+                    components::segmented(ui, &mut pick, options);
                 });
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = space::SPACE_2;
-                    let width = (ui.available_width() - space::SPACE_2) / 2.0;
-                    for theme in [ExportTheme::Paper, ExportTheme::Graphite] {
-                        let selected = choice.theme() == theme;
-                        if theme_card(ui, theme, selected, width).clicked() {
-                            *choice.theme_mut() = theme;
-                        }
+                // Only a change the user makes is remembered, so opening the dialog on the
+                // histogram does not forget a CSV choice made in the Log Viewer.
+                if pick != shown {
+                    match pick {
+                        Pick::Pdf => (choice.format, choice.csv) = (ExportFormat::Pdf, false),
+                        Pick::Png => (choice.format, choice.csv) = (ExportFormat::Png, false),
+                        Pick::Csv => choice.csv = true,
                     }
-                });
-                components::notice(ui, Status::Info, "", &t!("export.cvd_note"));
+                }
+                if pick == Pick::Csv {
+                    ui.horizontal(|ui| {
+                        ui.add_sized(
+                            [64.0, 22.0],
+                            egui::Label::new(
+                                RichText::new(t!("export.csv_range")).color(t.ink_muted),
+                            ),
+                        );
+                        components::segmented(
+                            ui,
+                            &mut choice.csv_range,
+                            &[
+                                (CsvRange::Full, &t!("export.csv_full")),
+                                (CsvRange::Visible, &t!("export.csv_visible")),
+                            ],
+                        );
+                    });
+                    components::notice(ui, Status::Info, "", &t!("export.csv_note"));
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = space::SPACE_2;
+                        let width = (ui.available_width() - space::SPACE_2) / 2.0;
+                        for theme in [ExportTheme::Paper, ExportTheme::Graphite] {
+                            let selected = choice.theme() == theme;
+                            if theme_card(ui, theme, selected, width).clicked() {
+                                *choice.theme_mut() = theme;
+                            }
+                        }
+                    });
+                    components::notice(ui, Status::Info, "", &t!("export.cvd_note"));
+                }
                 ui.separator();
                 ui.horizontal(|ui| {
-                    let copy = components::button(
-                        ui,
-                        Kind::Ghost,
-                        Some(icon::COPY),
-                        t!("export.copy_image"),
-                    )
-                    .on_hover_text(t!("export.copy_tooltip"));
-                    if copy.clicked() {
-                        action = Some(Action::Copy);
+                    if pick != Pick::Csv {
+                        let copy = components::button(
+                            ui,
+                            Kind::Ghost,
+                            Some(icon::COPY),
+                            t!("export.copy_image"),
+                        )
+                        .on_hover_text(t!("export.copy_tooltip"));
+                        if copy.clicked() {
+                            action = Some(Action::Copy);
+                        }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let label = match choice.format {
-                            ExportFormat::Pdf => t!("export.export_pdf"),
-                            ExportFormat::Png => t!("export.export_png"),
+                        let label = match pick {
+                            Pick::Pdf => t!("export.export_pdf"),
+                            Pick::Png => t!("export.export_png"),
+                            Pick::Csv => t!("export.export_csv"),
                         };
                         let export = components::button(
                             ui,
@@ -193,6 +247,7 @@ impl UltraLogApp {
         self.export_choice = choice;
         self.show_export_dialog = open && action.is_none();
         match action {
+            Some(Action::Export) if pick == Pick::Csv => self.export_csv(choice.csv_range),
             Some(Action::Export) => self.export_to_file(choice.format, choice.theme()),
             Some(Action::Copy) => self.copy_export_image(choice.theme()),
             Some(Action::Cancel) | None => {}
