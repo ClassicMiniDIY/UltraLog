@@ -139,6 +139,7 @@ impl Parseable for Locomotive {
 
         par_lines::parse_lines(
             &data_lines,
+            channel_count,
             |line, out: &mut Vec<f64>| {
                 let mut parts = line.split(',');
                 let timestamp_secs = Self::parse_timestamp(parts.next()?.trim())?;

@@ -226,15 +226,18 @@ Each PR re-runs it and the hashes must match.
 | | Before (release/3.6.0 at #142) | PR 3 |
 |---|---|---|
 | Load time (warm) | 0.9 s | 0.6–0.9 s |
-| Heap peak during load | 2,036 MB | **726 MB** |
-| RSS after load | 2,278 MB | **766 MB** |
-| RSS max during load (includes the map) | 2,655 MB | **1,145 MB** |
+| Heap peak during load | 2,036 MB | **717 MB** |
+| RSS after load | 2,278 MB | **740 MB** |
+| RSS max during load (includes the map) | 2,655 MB | **1,117 MB** |
 
 - Before, the parse held every row three times over: parsed `Option<Value>` rows (16 bytes a
   value), the filled `Vec<Value>` rows, the length-filtered copy, then the columns.
 - `par_lines` parses one batch of 512-line chunks (2 per worker thread) in parallel, then feeds
   them to a sequential sink in file order. 4,096- and 1,024-line chunks peaked at 992 and 764 MB
-  with the same load time, so 512 was kept. The transient is chunk × width × 16 bytes × threads.
+  with the same load time, so 512 was kept. Review: a chunk sized in lines alone held about
+  320 MB per batch on a 1,081-channel PC log, so a chunk is also capped at 51,200 values
+  (`CHUNK_VALUES`) and reserves its buffer up front. A generated 80,000 × 1,081 Haltech export now
+  peaks 31 MB over its 693 MB store.
 - Besides the fixtures, a generated 20,000-row Haltech file (midnight wrap, a backwards jitter,
   sentinels, `N/A`, blank, short and wide rows, two `Log :` lines, 39 chunks over two batches) and
   a 15,000-row Locomotive file hash identically through the old and the new parser.

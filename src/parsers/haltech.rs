@@ -425,6 +425,7 @@ impl Parseable for Haltech {
 
         par_lines::parse_lines(
             &data_lines,
+            channel_count + 1,
             |line, out: &mut Vec<Option<f64>>| {
                 let mut parts = line.split(',');
                 let timestamp_secs = Self::parse_timestamp(parts.next()?.trim())?;
@@ -559,6 +560,44 @@ Log : 20250718 02:15:46
         // Check units
         assert_eq!(log.channels[0].unit(), "RPM");
         assert_eq!(log.channels[1].unit(), "kPa");
+    }
+
+    #[test]
+    fn carried_values_and_midnight_cross_parse_chunks() {
+        // Over two chunks of the parallel parse (512 lines each for this
+        // width): a short row at the end of chunk 1 is dropped but still sets
+        // the last value, which fills a blank in the first row of chunk 2, and
+        // the clock passes midnight at the start of chunk 3.
+        let mut text = String::from(
+            "%DataLog%\nDataLogVersion : 1.1\nSoftware : Haltech NSP\n\
+             Channel : A\nID : 1\nType : Raw\nChannel : B\nID : 2\nType : Raw\n\
+             Log : 20251211 23:59:49\n",
+        );
+        let rows = 1100;
+        for r in 0..rows {
+            // Row 1024 is 00:00:00.000
+            let ms = (86_400_000 - 10_240 + r * 10) % 86_400_000;
+            let (h, m, sec, milli) = (ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000);
+            let fields = match r {
+                511 => "42".to_string(),
+                512 => ",7".to_string(),
+                _ => format!("{r},{}", r * 2),
+            };
+            text.push_str(&format!("{h:02}:{m:02}:{sec:02}.{milli:03},{fields}\n"));
+        }
+        let log = Haltech.parse(&text).unwrap();
+        assert_eq!(log.record_count(), rows - 1, "the short row is dropped");
+        assert_eq!(log.columns.dropped_values(), 0);
+        // File row 512 is record 511: its blank A carries the dropped row's 42.
+        assert_eq!(log.value(511, 0), Some(42.0));
+        assert_eq!(log.value(511, 1), Some(7.0));
+        assert_eq!(log.value(510, 0), Some(510.0));
+        // Times run on through the dropped row and through midnight.
+        for (i, w) in log.times.windows(2).enumerate() {
+            let step = w[1] - w[0];
+            let expected = if i == 510 { 0.02 } else { 0.01 };
+            assert!((step - expected).abs() < 1e-6, "step {i}: {step}");
+        }
     }
 
     #[test]

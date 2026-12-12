@@ -925,7 +925,8 @@ channel on the UI thread the first time any channel was read (599 ms and +840 MB
 - **Parsers** end in a `ColumnStore` sized to `channels.len()` and call `finish()`. The text
   parsers write it directly (`with_capacity` then `push_row` / `push_value_row` per record), so a
   parse holds one copy of the values. Haltech and Locomotive parse in parallel through
-  `parsers::par_lines::parse_lines`: 512-line chunks, one batch of chunks per round (2 per worker
+  `parsers::par_lines::parse_lines`: chunks of at most 512 lines and 51,200 values (so a
+  1,081-channel PC log does not hold hundreds of MB per batch), one batch of chunks per round (2 per worker
   thread), handed to a sequential sink in file order, so carried state (last value, midnight
   offset, first timestamp) stays sequential and only one batch of parsed values is alive. The
   binary parsers still build rows and convert with `ColumnStore::from_rows`, which holds rows and

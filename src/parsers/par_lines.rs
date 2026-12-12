@@ -1,16 +1,21 @@
 //! Parallel line parsing with bounded memory, for parsers that read one record
 //! per line (Haltech, Locomotive).
 //!
-//! The lines are cut into chunks of [`CHUNK_LINES`]. One batch of chunks (a few
-//! per worker thread) is parsed in parallel, then handed to a sequential sink
-//! in file order, then dropped before the next batch starts. Only one batch of
-//! parsed values exists at a time, so a parse holds the finished columns plus
-//! a few MB, not a second copy of the whole file.
+//! The lines are cut into chunks of at most [`CHUNK_LINES`] lines and
+//! [`CHUNK_VALUES`] values. One batch of chunks (two per worker thread) is
+//! parsed in parallel, then handed to a sequential sink in file order, then
+//! dropped before the next batch starts. Only one batch of parsed values exists
+//! at a time: at most `CHUNK_VALUES × size_of::<T>() × 2 × threads` (about 29 MB
+//! for `Option<f64>` on 18 threads), whatever the log's width, so a parse holds
+//! the finished columns plus that, not a second copy of the whole file.
 
 use rayon::prelude::*;
 
-/// Lines per parallel work item.
+/// Most lines per parallel work item.
 pub(crate) const CHUNK_LINES: usize = 512;
+
+/// Most values per parallel work item; a wide log gets fewer lines per chunk.
+pub(crate) const CHUNK_VALUES: usize = 512 * 100;
 
 /// Chunks per worker thread in one batch.
 const CHUNKS_PER_THREAD: usize = 2;
@@ -26,22 +31,25 @@ struct Chunk<T> {
 ///
 /// `parse` appends one record's values to the buffer and returns its timestamp,
 /// or returns `None` to skip the line (anything it appended is discarded).
-/// `sink` gets the timestamp and the record's values.
-pub(crate) fn parse_lines<T, P, S>(lines: &[&str], parse: P, mut sink: S)
+/// `sink` gets the timestamp and the record's values. `values_per_line` is the
+/// expected record width (the channel count); it sizes the chunks.
+pub(crate) fn parse_lines<T, P, S>(lines: &[&str], values_per_line: usize, parse: P, mut sink: S)
 where
     T: Send,
     P: Fn(&str, &mut Vec<T>) -> Option<f64> + Sync,
     S: FnMut(f64, &[T]),
 {
-    let batch = CHUNK_LINES * CHUNKS_PER_THREAD * rayon::current_num_threads().max(1);
+    let width = values_per_line.max(1);
+    let chunk_lines = (CHUNK_VALUES / width).clamp(1, CHUNK_LINES);
+    let batch = chunk_lines * CHUNKS_PER_THREAD * rayon::current_num_threads().max(1);
     for batch_lines in lines.chunks(batch) {
         let chunks: Vec<Chunk<T>> = batch_lines
-            .par_chunks(CHUNK_LINES)
+            .par_chunks(chunk_lines)
             .map(|chunk| {
                 let mut out = Chunk {
                     times: Vec::with_capacity(chunk.len()),
                     ends: Vec::with_capacity(chunk.len()),
-                    values: Vec::new(),
+                    values: Vec::with_capacity(chunk.len() * width),
                 };
                 for line in chunk {
                     let start = out.values.len();
@@ -85,6 +93,7 @@ mod tests {
         let mut seen = Vec::new();
         parse_lines(
             &lines,
+            1,
             |line, out: &mut Vec<u64>| {
                 let mut f = line.split(',');
                 let t: f64 = f.next()?.parse().ok()?;
@@ -106,6 +115,7 @@ mod tests {
         let mut seen = Vec::new();
         parse_lines(
             &lines,
+            1,
             |line, out: &mut Vec<f64>| {
                 let mut f = line.split(',');
                 let first = f.next()?;
