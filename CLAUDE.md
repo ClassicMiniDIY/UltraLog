@@ -127,6 +127,7 @@ src/
 │       ├── lambda_delay.rs # Lambda delay table generator (#4)
 │       ├── accel_enrich.rs # Acceleration enrichment table generator (#3)
 │       ├── export.rs       # CSV / clipboard TSV rendering, delay unit conversion
+│       ├── paste.rs        # Strict parser/writer for tables pasted from ECU software (keeps the pasted layout)
 │       └── synthetic.rs    # Synthetic-log builder + xorshift RNG for ground-truth tests
 ├── ipc/
 │   ├── mod.rs          # IPC module exports, DEFAULT_IPC_PORT
@@ -1065,6 +1066,44 @@ channels. Design: `docs/plans/2026-12-08-plot-layouts.md` (decisions D1-D8). UI:
   already applied to that file (by template name). Applying a layout never creates one.
 - No cache needs clearing on apply: the downsample, min/max and scatter caches key on file and
   channel index, which a layout does not change.
+
+### Pasted Table Contract (src/analysis/tables/paste.rs, src/ui/histogram.rs)
+
+A table pasted into the Histogram (and, from 3.6.0, the Fuel Correction tool) is copied back
+into ECU software, so it is parsed strictly. Design: `docs/plans/2026-12-12-fuel-correction.md`
+(PR A, decision D1).
+
+- **Refuse, never half-read.** `parse_table` errors on a ragged row, a non-numeric cell, a table
+  without axes (first row and first column must be breakpoints; the corner cell empty or text,
+  or the axis row one cell short), an axis not strictly ascending or descending, mixed `.` and
+  `,` decimal marks, more than `MAX_BINS_PER_AXIS` breakpoints, or an axis that may use a
+  thousands separator (`1,000` / `2.500`, no value using the mark: read as decimals it is 1, 2, 3
+  and every sample clamps into the last cell). The old parser dropped bad
+  cells (shifting the row left), read `0,95` as 95, and sorted a descending axis without
+  reversing its rows.
+- **The pasted layout is kept.** `PastedGrid::render` writes the axis text, corner, separators,
+  decimal mark, unchanged cells' text, row order and line ending as pasted (a changed cell gets
+  the table's largest decimal places, so `100` beside `99.5` is not rounded to whole numbers);
+  `render(|_, _, v| v)` gives back the pasted text byte for byte (pinned by tests). Indices into
+  a `PastedGrid` from outside are ascending bin indices; `pasted_index` maps them.
+- **Breakpoint axes (D1):** `AxisSpec::from_breakpoints` centres one cell on each breakpoint
+  (inner edges at midpoints) and sets `open_ends`, so data beyond the outer breakpoints counts
+  toward the outer cells, as the ECU clamps its lookup. `AxisSpec::label_value` labels a bin by
+  its breakpoint.
+- **Gauge vs absolute pressure.** UltraLog shows Haltech `Manifold Pressure` as gauge kPa, while
+  an ECU table axis may be absolute. `HistogramConfig::y_unit_map` (`AxisUnitMap`) maps the
+  pasted Y breakpoints into the log's unit; a paste suggests a map when the breakpoints are all
+  ≥ 0 and the channel's median is < 0 (or the reverse), and the controls warn when more than
+  30 % of the log is outside either pasted axis (`fraction_outside`). A map is suggested only
+  when it plainly improves coverage, so RPM rows (load across the top) never get one, and it is
+  re-suggested on *Swap axes* and on a new Y channel.
+- **One binning path.** `UltraLogApp::histogram_bins` (axes from `histogram_axes`, filters,
+  custom ranges) feeds the view's cache, both clipboard copies and the export sheet. On
+  breakpoint axes the pasted table needs no resampling, and *Copy result* writes the pasted
+  layout with a cell without log data (or under the minimum-hits filter) keeping its pasted
+  value. The comparison view shows the same result the copy writes. A cell without log data, or
+  a division by a zero cell, never has a result: it used to count as 0, so × and ÷ wrote 0 into
+  the copied table.
 
 ### Failed-Load Analytics Contract (src/analytics.rs)
 

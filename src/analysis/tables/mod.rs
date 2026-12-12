@@ -19,6 +19,7 @@ pub mod channel_map;
 pub mod events;
 pub mod export;
 pub mod lambda_delay;
+pub mod paste;
 pub mod stats;
 pub mod synthetic;
 

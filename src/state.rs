@@ -329,6 +329,8 @@ pub struct HistogramCacheKey {
     pub custom_y: Option<(u64, u64)>,
     /// Enabled sample filters only, in order: (channel, min bits, max bits).
     pub filters: Vec<(usize, Option<u64>, Option<u64>)>,
+    /// Breakpoint axes' edges (bits), when the histogram bins on a pasted table's axes.
+    pub axes: Option<(Vec<u64>, Vec<u64>)>,
 }
 
 impl HistogramCacheKey {
@@ -362,6 +364,15 @@ impl HistogramCacheKey {
                     )
                 })
                 .collect(),
+            axes: match config.breakpoint_axes() {
+                Some(Ok((x, y))) => Some((
+                    x.edges.iter().map(|e| e.to_bits()).collect(),
+                    y.edges.iter().map(|e| e.to_bits()).collect(),
+                )),
+                // A failed axis must not share the uniform grid's key.
+                Some(Err(_)) => Some((Vec::new(), Vec::new())),
+                None => None,
+            },
         }
     }
 }
@@ -713,20 +724,12 @@ impl SampleFilter {
     }
 }
 
-/// Represents a pasted fuel/tune table for comparison operations
-#[derive(Clone, Default)]
+/// A table pasted from ECU software for comparison operations. Parsed strictly by
+/// [`crate::analysis::tables::paste::parse_table`], which keeps the pasted layout so a result can
+/// be copied back in the same form.
+#[derive(Clone)]
 pub struct PastedTable {
-    /// The table data (row-major, y_bin outer, x_bin inner)
-    pub data: Vec<Vec<f64>>,
-    /// X-axis breakpoints from the pasted table (optional)
-    pub x_breakpoints: Vec<f64>,
-    /// Y-axis breakpoints from the pasted table (optional)
-    pub y_breakpoints: Vec<f64>,
-    /// Original dimensions before resampling
-    pub original_rows: usize,
-    pub original_cols: usize,
-    /// Whether the table has been resampled to match histogram grid
-    pub is_resampled: bool,
+    pub grid: crate::analysis::tables::paste::PastedGrid,
 }
 
 /// Operation to apply between histogram and pasted table
@@ -800,12 +803,20 @@ pub struct HistogramConfig {
     pub table_operation: TableOperation,
     /// Whether to show the side-by-side comparison view
     pub show_comparison_view: bool,
+    /// Bin on the pasted table's breakpoints (one cell per breakpoint, design D1) instead of a
+    /// uniform grid that the table is resampled onto. On by default after a paste.
+    pub table_axes: bool,
+    /// What the pasted Y breakpoints are in, relative to the Y channel (gauge vs absolute).
+    pub y_unit_map: crate::analysis::tables::paste::AxisUnitMap,
 }
 
 impl HistogramConfig {
     /// Get the effective grid size as (columns, rows)
     /// Returns custom grid if set, otherwise uses the square grid_size enum for both dimensions
     pub fn effective_grid_size(&self) -> (usize, usize) {
+        if let Some(Ok((x, y))) = self.breakpoint_axes() {
+            return (x.bins(), y.bins());
+        }
         if self.custom_grid_columns > 0 && self.custom_grid_rows > 0 {
             (
                 self.custom_grid_columns.clamp(4, 256),
@@ -815,6 +826,36 @@ impl HistogramConfig {
             let size = self.grid_size.size();
             (size, size)
         }
+    }
+
+    /// The pasted table's breakpoints as `(x, y)` axes, the Y breakpoints mapped into the Y
+    /// channel's unit by [`Self::y_unit_map`]. `None` when no table is pasted or
+    /// [`Self::table_axes`] is off.
+    pub fn breakpoint_axes(
+        &self,
+    ) -> Option<
+        Result<
+            (
+                crate::analysis::tables::AxisSpec,
+                crate::analysis::tables::AxisSpec,
+            ),
+            String,
+        >,
+    > {
+        use crate::analysis::tables::AxisSpec;
+        if !self.table_axes {
+            return None;
+        }
+        let grid = &self.pasted_table.as_ref()?.grid;
+        let y: Vec<f64> = grid
+            .y_breakpoints()
+            .iter()
+            .map(|&v| self.y_unit_map.apply(v))
+            .collect();
+        Some(
+            AxisSpec::from_breakpoints("X", "", grid.x_breakpoints())
+                .and_then(|x| AxisSpec::from_breakpoints("Y", "", &y).map(|y| (x, y))),
+        )
     }
 
     /// Fix the channel indices after the channel at `removed` (a computed channel of the

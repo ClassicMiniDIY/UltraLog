@@ -49,6 +49,14 @@ pub struct AxisSpec {
     pub unit: String,
     /// Strictly increasing cell edges. `len() - 1` bins.
     pub edges: Vec<f64>,
+    /// The ECU table breakpoints this axis was built from, one per bin, ascending. Empty for an
+    /// axis built from edges. When set, a bin is labelled with its breakpoint, not its edge.
+    #[serde(default)]
+    pub breakpoints: Vec<f64>,
+    /// Values below the first edge count toward the first bin and values at or above the last
+    /// edge toward the last, as an ECU clamps a table lookup at its outer breakpoints.
+    #[serde(default)]
+    pub open_ends: bool,
 }
 
 impl AxisSpec {
@@ -63,7 +71,62 @@ impl AxisSpec {
             label: label.into(),
             unit: unit.into(),
             edges,
+            breakpoints: Vec::new(),
+            open_ends: false,
         }
+    }
+
+    /// Build an axis centred on ECU table breakpoints (design D1): each breakpoint is the centre
+    /// of one bin, inner edges sit at the midpoints between breakpoints, and the outer edges sit
+    /// half a step outside the first and last breakpoint but are open ([`Self::open_ends`]), so
+    /// data beyond them counts toward the outer bins as the ECU's lookup clamps there.
+    ///
+    /// The breakpoints may be ascending or descending (they are sorted); they must be finite,
+    /// distinct, at least two and at most [`MAX_BINS_PER_AXIS`]. A table that breaks any of
+    /// these is refused rather than truncated, because its values would land in the wrong cells.
+    pub fn from_breakpoints(
+        label: impl Into<String>,
+        unit: impl Into<String>,
+        breakpoints: &[f64],
+    ) -> Result<Self, String> {
+        if breakpoints.len() < 2 {
+            return Err("an axis needs at least two breakpoints".to_string());
+        }
+        if breakpoints.len() > MAX_BINS_PER_AXIS {
+            return Err(format!(
+                "{} breakpoints is more than the {} UltraLog supports per axis",
+                breakpoints.len(),
+                MAX_BINS_PER_AXIS
+            ));
+        }
+        if let Some(bad) = breakpoints.iter().find(|b| !b.is_finite()) {
+            return Err(format!("breakpoint {bad} is not a finite number"));
+        }
+        let mut bps = breakpoints.to_vec();
+        bps.sort_by(|a, b| a.total_cmp(b));
+        if let Some(w) = bps.windows(2).find(|w| w[0] == w[1]) {
+            return Err(format!("breakpoint {} appears twice", w[0]));
+        }
+        let n = bps.len();
+        let mut edges = Vec::with_capacity(n + 1);
+        edges.push(bps[0] - (bps[1] - bps[0]) / 2.0);
+        edges.extend(bps.windows(2).map(|w| (w[0] + w[1]) / 2.0));
+        edges.push(bps[n - 1] + (bps[n - 1] - bps[n - 2]) / 2.0);
+        Ok(Self {
+            label: label.into(),
+            unit: unit.into(),
+            edges,
+            breakpoints: bps,
+            open_ends: true,
+        })
+    }
+
+    /// The value that labels a bin: its breakpoint on a breakpoint axis, else its lower edge.
+    pub fn label_value(&self, bin: usize) -> f64 {
+        self.breakpoints
+            .get(bin)
+            .copied()
+            .unwrap_or_else(|| self.edges[bin])
     }
 
     /// Number of bins.
@@ -83,7 +146,14 @@ impl AxisSpec {
             return None;
         }
         let last = *self.edges.last()?;
-        if value < self.edges[0] || value >= last {
+        if self.open_ends {
+            if value < self.edges[0] {
+                return Some(0);
+            }
+            if value >= last {
+                return Some(self.bins() - 1);
+            }
+        } else if value < self.edges[0] || value >= last {
             return None;
         }
         // partition_point gives the number of edges <= value; subtract one for
@@ -478,5 +548,45 @@ mod tests {
         assert_eq!(grid.cell(1, 1).unwrap().count, 1);
         assert_eq!(grid.coverage(), (2, 0));
         assert_eq!(grid.value_range(), Some((80.0, 110.0)));
+    }
+
+    #[test]
+    fn breakpoint_axis_centres_bins_on_breakpoints() {
+        let a = AxisSpec::from_breakpoints("RPM", "", &[1000.0, 2000.0, 4000.0]).unwrap();
+        assert_eq!(a.edges, vec![500.0, 1500.0, 3000.0, 5000.0]);
+        assert_eq!(a.bins(), 3);
+        assert_eq!(a.label_value(2), 4000.0);
+        // Nearest breakpoint wins; a midpoint goes to the upper bin (lower-edge inclusive).
+        assert_eq!(a.bin_index(1400.0), Some(0));
+        assert_eq!(a.bin_index(1500.0), Some(1));
+        assert_eq!(a.bin_index(3100.0), Some(2));
+        // Open outer edges clamp like the ECU lookup.
+        assert_eq!(a.bin_index(-50.0), Some(0));
+        assert_eq!(a.bin_index(9000.0), Some(2));
+        assert_eq!(a.bin_index(f64::NAN), None);
+    }
+
+    #[test]
+    fn breakpoint_axis_accepts_descending_and_refuses_bad_input() {
+        let a = AxisSpec::from_breakpoints("MAP", "kPa", &[200.0, 100.0, 50.0]).unwrap();
+        assert_eq!(a.breakpoints, vec![50.0, 100.0, 200.0]);
+        assert!(AxisSpec::from_breakpoints("x", "", &[1.0]).is_err());
+        assert!(AxisSpec::from_breakpoints("x", "", &[1.0, 2.0, 1.0]).is_err());
+        assert!(AxisSpec::from_breakpoints("x", "", &[1.0, f64::INFINITY]).is_err());
+        let many: Vec<f64> = (0..=MAX_BINS_PER_AXIS).map(|i| i as f64).collect();
+        assert!(AxisSpec::from_breakpoints("x", "", &many).is_err());
+        let max: Vec<f64> = (0..MAX_BINS_PER_AXIS).map(|i| i as f64).collect();
+        assert_eq!(
+            AxisSpec::from_breakpoints("x", "", &max).unwrap().bins(),
+            MAX_BINS_PER_AXIS
+        );
+    }
+
+    #[test]
+    fn edge_axes_stay_closed_and_label_by_lower_edge() {
+        let a = AxisSpec::new("x", "", vec![0.0, 10.0, 20.0]);
+        assert!(!a.open_ends);
+        assert_eq!(a.bin_index(25.0), None);
+        assert_eq!(a.label_value(1), 10.0);
     }
 }
