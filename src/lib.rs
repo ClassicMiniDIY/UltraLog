@@ -50,3 +50,6 @@ pub mod tiles;
 pub mod ui;
 pub mod units;
 pub mod updater;
+
+#[cfg(test)]
+mod large_log_bench;

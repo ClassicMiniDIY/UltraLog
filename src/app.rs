@@ -1011,7 +1011,7 @@ impl UltraLogApp {
     // ========================================================================
 
     /// Update the total time range based on all loaded files
-    fn update_time_range(&mut self) {
+    pub(crate) fn update_time_range(&mut self) {
         let mut min_time = f64::INFINITY;
         let mut max_time = f64::NEG_INFINITY;
 
