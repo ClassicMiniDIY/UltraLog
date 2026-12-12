@@ -533,3 +533,46 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
         run: gh api repos/ClassicMiniDIY/ultralog-site/dispatches -f event_type=app-release
+
+  # Open a pull request in microsoft/winget-pkgs for each stable release, so `winget upgrade`
+  # sees it. Only `update` can run unattended: the first version of ClassicMiniDIY.UltraLog is
+  # submitted by hand from packaging/winget/ (see its README). Until that PR merges, and while the
+  # WINGET_TOKEN secret is unset, this job skips with a notice. Like the site dispatch, a failure
+  # here never fails the release: the zip is already published.
+  winget:
+    name: Submit to winget
+    needs: [check-tag, release]
+    if: startsWith(github.ref, 'refs/tags/') && needs.check-tag.outputs.is_prerelease == 'false'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - name: Update the winget manifest
+        shell: pwsh
+        env:
+          # Classic PAT with the public_repo scope: wingetcreate forks winget-pkgs and opens the PR.
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          # wingetcreate reads its token from here; `--token` on the command line can end up in logs.
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if (-not $env:WINGET_TOKEN) {
+            Write-Output "::notice::WINGET_TOKEN is not set; skipping the winget submission."
+            exit 0
+          }
+          $id = 'ClassicMiniDIY.UltraLog'
+          $null = Invoke-RestMethod -Uri 'https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/c/ClassicMiniDIY/UltraLog' `
+            -Headers @{ Authorization = "Bearer $env:WINGET_TOKEN" } -SkipHttpErrorCheck -StatusCodeVariable status
+          if ($status -ne 200) {
+            Write-Output "::notice::$id is not in winget-pkgs yet; submit packaging/winget by hand first."
+            exit 0
+          }
+          $version = $env:TAG -replace '^v', ''
+          $url = "https://github.com/${{ github.repository }}/releases/download/$($env:TAG)/ultralog-windows.zip"
+          Invoke-WebRequest -Uri 'https://aka.ms/wingetcreate/latest' -OutFile wingetcreate.exe
+          $date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
+          .\wingetcreate.exe update $id --version $version --urls $url --release-date $date `
+            --release-notes-url "https://github.com/${{ github.repository }}/releases/tag/$($env:TAG)" --submit --no-open
+          if ($LASTEXITCODE -ne 0) { throw "wingetcreate exited with $LASTEXITCODE" }
