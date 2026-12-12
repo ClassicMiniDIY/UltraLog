@@ -8,7 +8,7 @@ use serde::Serialize;
 use std::error::Error;
 use std::path::Path;
 
-use super::types::{Log, Meta, Value};
+use super::types::{ColumnStore, Log, Meta};
 
 /// AIM channel metadata
 #[derive(Clone, Debug, Serialize)]
@@ -232,10 +232,9 @@ impl Aim {
         tracing::info!("Vehicle: {}, Track: {}", meta.vehicle, meta.track);
 
         // Parse channel data
-        let (times, channel_data) = Self::parse_channel_data(data, channels.len())?;
+        let (times, columns) = Self::parse_channel_data(data, channels.len())?;
         tracing::info!("Parsed {} data points", times.len());
 
-        let n_channels = channels.len();
         Ok(Log {
             meta: Meta::Aim(meta),
             channels: channels
@@ -243,7 +242,7 @@ impl Aim {
                 .map(super::types::Channel::Aim)
                 .collect(),
             times,
-            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, channel_data),
+            columns,
         })
     }
 
@@ -370,16 +369,12 @@ impl Aim {
     }
 
     /// Parse channel data samples from )(G records
-    #[allow(clippy::type_complexity)]
     fn parse_channel_data(
         data: &[u8],
         channel_count: usize,
-    ) -> Result<(Vec<f64>, Vec<Vec<Value>>), Box<dyn Error>> {
-        let mut times = Vec::new();
-        let mut all_data: Vec<Vec<Value>> = Vec::new();
-
+    ) -> Result<(Vec<f64>, ColumnStore), Box<dyn Error>> {
         if channel_count == 0 {
-            return Ok((times, all_data));
+            return Ok((Vec::new(), ColumnStore::new(0)));
         }
 
         // XRK files store telemetry data in )(G records
@@ -387,93 +382,89 @@ impl Aim {
         // Record structure: )(G + type_byte(s) + header bytes + float32 values
         // The records are in chronological order within the file
 
+        // Pass 1: find the records in the typical telemetry size range
+        // (100-200 bytes; different AIM devices/configs produce different
+        // record sizes, 143, 151, etc.). Their count is an upper bound on the
+        // samples, so the columns are allocated once. All-zero records are
+        // counted too and dropped below; `finish` returns their space.
         let marker = b")(G";
-        let mut record_count = 0;
-        let sample_rate_hz = 100.0; // AIM loggers typically sample at 100Hz
-
+        let mut records: Vec<(usize, usize)> = Vec::new();
         let mut offset = 0;
         while offset + 20 < data.len() {
-            if let Some(pos) = Self::find_pattern(data, marker, offset) {
-                // Find the next marker to determine record size
-                let next_pos = Self::find_pattern(data, b")(", pos + 3).unwrap_or(data.len());
-                let record_size = next_pos - pos;
-
-                // Process records in the typical telemetry size range (100-200 bytes)
-                // Different AIM devices/configs produce different record sizes (143, 151, etc.)
-                if (100..=200).contains(&record_size) {
-                    // Read float32 values starting at offset 9
-                    let data_start = pos + 9;
-                    let num_floats = (record_size - 9) / 4; // ~35 floats
-
-                    let mut values: Vec<f32> = Vec::with_capacity(num_floats);
-                    for i in 0..num_floats {
-                        let float_offset = data_start + i * 4;
-                        if float_offset + 4 <= next_pos && float_offset + 4 <= data.len() {
-                            let value = f32::from_le_bytes([
-                                data[float_offset],
-                                data[float_offset + 1],
-                                data[float_offset + 2],
-                                data[float_offset + 3],
-                            ]);
-
-                            // Only include finite values
-                            if value.is_finite() {
-                                values.push(value);
-                            } else {
-                                values.push(0.0);
-                            }
-                        }
-                    }
-
-                    // Only add records that have some non-zero values
-                    let has_data = values.iter().any(|&v| v.abs() > 0.0001);
-                    if has_data {
-                        // Calculate time based on record sequence
-                        let time_sec = record_count as f64 / sample_rate_hz;
-                        times.push(time_sec);
-
-                        // Create data row for all channels
-                        let mut row = Vec::with_capacity(channel_count);
-                        for ch_idx in 0..channel_count {
-                            // Map channel to value - use 0.0 for channels beyond available values
-                            let value = if ch_idx < values.len() {
-                                values[ch_idx] as f64
-                            } else {
-                                0.0
-                            };
-                            row.push(Value::Float(value));
-                        }
-                        all_data.push(row);
-                        record_count += 1;
-                    }
-                }
-
-                offset = pos + 3;
-            } else {
+            let Some(pos) = Self::find_pattern(data, marker, offset) else {
                 break;
+            };
+            // Find the next marker to determine record size
+            let next_pos = Self::find_pattern(data, b")(", pos + 3).unwrap_or(data.len());
+            if (100..=200).contains(&(next_pos - pos)) {
+                records.push((pos, next_pos));
+            }
+            offset = pos + 3;
+        }
+
+        // Pass 2: decode them into the columns.
+        let sample_rate_hz = 100.0; // AIM loggers typically sample at 100Hz
+        let mut times = Vec::with_capacity(records.len());
+        let mut store = ColumnStore::with_capacity(channel_count, records.len());
+        let mut values: Vec<f32> = Vec::new();
+        let mut row: Vec<f64> = vec![0.0; channel_count];
+        let mut record_count = 0;
+        for (pos, next_pos) in records {
+            // Read float32 values starting at offset 9
+            let data_start = pos + 9;
+            let num_floats = (next_pos - pos - 9) / 4; // ~35 floats
+
+            values.clear();
+            for i in 0..num_floats {
+                let float_offset = data_start + i * 4;
+                if float_offset + 4 <= next_pos && float_offset + 4 <= data.len() {
+                    let value = f32::from_le_bytes([
+                        data[float_offset],
+                        data[float_offset + 1],
+                        data[float_offset + 2],
+                        data[float_offset + 3],
+                    ]);
+
+                    // Only include finite values
+                    values.push(if value.is_finite() { value } else { 0.0 });
+                }
+            }
+
+            // Only add records that have some non-zero values
+            if values.iter().any(|&v| v.abs() > 0.0001) {
+                // Calculate time based on record sequence
+                times.push(record_count as f64 / sample_rate_hz);
+
+                // Map channel to value - use 0.0 for channels beyond available values
+                for (ch_idx, slot) in row.iter_mut().enumerate() {
+                    *slot = values.get(ch_idx).map_or(0.0, |&v| v as f64);
+                }
+                store.push_row(&row);
+                record_count += 1;
             }
         }
+        store.finish();
 
         tracing::info!("Extracted {} time samples from )(G records", record_count);
 
         // If we have very few samples, the parsing might not have worked well
-        if all_data.len() < 10 {
+        if store.len() < 10 {
             tracing::warn!(
                 "Limited data extracted ({} samples). For best results on macOS, \
                 export your AIM data to CSV using Race Studio 3.",
-                all_data.len()
+                store.len()
             );
         } else {
             let duration_sec = times.last().copied().unwrap_or(0.0);
             tracing::info!(
                 "Successfully parsed {:.1} seconds of data ({} samples) for {} channels",
                 duration_sec,
-                all_data.len(),
+                store.len(),
                 channel_count
             );
         }
 
-        Ok((times, all_data))
+        Ok((times, store))
     }
 
     /// Find a byte pattern in data starting from offset

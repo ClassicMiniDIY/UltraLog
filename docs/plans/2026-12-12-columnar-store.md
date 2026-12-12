@@ -1,6 +1,6 @@
 # Columnar log store (large-log phase 2)
 
-Status: **in progress** — PR 1 (#141) and PR 2 (#142) merged, PR 3 (Haltech, Locomotive) done; measured results at the end. Target release: 3.6.0 (`release/3.6.0`).
+Status: **in progress** — PR 1 (#141) and PR 2 (#142) merged, PR 3 (#143) open, PR 4 (binary parsers) done; measured results at the end. Target release: 3.6.0 (`release/3.6.0`).
 Research: `workbench/research/2026-12-10-ultralog-large-logs.md`, options 2, 3 and 8. Phase 1
 (frame-time caches, borrowed slices) shipped in 3.5.0.
 
@@ -241,3 +241,22 @@ Each PR re-runs it and the hashes must match.
 - Besides the fixtures, a generated 20,000-row Haltech file (midnight wrap, a backwards jitter,
   sentinels, `N/A`, blank, short and wide rows, two `Log :` lines, 39 chunks over two batches) and
   a 15,000-row Locomotive file hash identically through the old and the new parser.
+
+### PR 4: binary parsers (largest fixtures, `ULTRALOG_BENCH_FILE`)
+
+| File | Store | Heap peak before → after | RSS after load before → after |
+|---|---|---|---|
+| AiM `BMW_THill 5mi_BY_Race_a_1448.xrk` (22 MB, 107,401 × 269) | 232 MB | 466 → **234 MB** | 542 → **247 MB** |
+| rusEFI `rusefilog.mlg` (1,702 × 968) | 13 MB | 32 → **18 MB** | 43 → **29 MB** |
+| Link `ECU Log 2024-03-22 11;20;32 am.llg5` (25,453 × 50) | 10 MB | 30 → **19 MB** | 41 → **29 MB** |
+| Emerald `EM Log MG ZS Turbo short drive.lg1` (9,467 × 8) | 1 MB | 2 → **1 MB** | 11 → **10 MB** |
+
+Load times are unchanged (AiM 0.2 s, the others under 0.05 s).
+
+- MLG sizes the store from the exact record size (header + fields + CRC) instead of 4 bytes a
+  field, and checks each record's width as it is pushed.
+- AiM finds its records in a first pass and decodes them in a second, so the columns are
+  allocated once at the right size. The scan was already there; it is not repeated.
+- Link's samples are per channel already: each column is built straight from them on the common
+  timeline (same binary search, same 50,001-sample cap), with no rows.
+- `ColumnStore::from_rows` stays for tests and fixtures only; no parser calls it.

@@ -19,7 +19,7 @@ use serde::Serialize;
 use std::error::Error;
 use std::path::Path;
 
-use super::types::{Channel, Log, Meta, Value};
+use super::types::{Channel, ColumnStore, Log, Meta};
 
 /// Known Emerald ECU channel IDs and their metadata
 /// These are reverse-engineered from observed data patterns
@@ -650,7 +650,8 @@ impl Emerald {
 
         // Parse binary data
         let mut times: Vec<f64> = Vec::with_capacity(num_records);
-        let mut data_matrix: Vec<Vec<Value>> = Vec::with_capacity(num_records);
+        let mut store = ColumnStore::with_capacity(channels.len(), num_records);
+        let mut row: Vec<f64> = Vec::with_capacity(channels.len());
 
         let mut first_timestamp: Option<f64> = None;
         let mut last_timestamp = f64::NEG_INFINITY;
@@ -693,7 +694,7 @@ impl Emerald {
             times.push(time_seconds);
 
             // Read 8 channel values (16 bytes, 8 x u16)
-            let mut row: Vec<Value> = Vec::with_capacity(channels.len());
+            row.clear();
             for (channel, column) in channels.iter().zip(&columns) {
                 let value_offset = offset + column;
                 let raw_value =
@@ -701,10 +702,10 @@ impl Emerald {
 
                 // Apply scaling and offset
                 let scaled_value = raw_value * channel.scale + channel.offset;
-                row.push(Value::Float(scaled_value));
+                row.push(scaled_value);
             }
 
-            data_matrix.push(row);
+            store.push_row(&row);
         }
 
         if times.is_empty() {
@@ -747,12 +748,12 @@ impl Emerald {
             sample_rate
         );
 
-        let n_channels = channels.len();
+        store.finish();
         Ok(Log {
             meta: Meta::Emerald(meta),
             channels: channels.into_iter().map(Channel::Emerald).collect(),
             times,
-            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data_matrix),
+            columns: store,
         })
     }
 }

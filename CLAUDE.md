@@ -929,10 +929,15 @@ channel on the UI thread the first time any channel was read (599 ms and +840 MB
   1,081-channel PC log does not hold hundreds of MB per batch), one batch of chunks per round (2 per worker
   thread), handed to a sequential sink in file order, so carried state (last value, midnight
   offset, first timestamp) stays sequential and only one batch of parsed values is alive. The
-  binary parsers still build rows and convert with `ColumnStore::from_rows`, which holds rows and
-  columns at once; 3.6.0 work in progress moves them too. Do not add a new parser on `from_rows`.
-  Size the store with `parsers::types::line_count` (or an exact row count), never a header
-  value or a bytes-per-row guess: the reserve is channels × rows × 8 bytes and Windows commits it.
+  binary parsers write directly too: MLG and Emerald per record, AiM after a first pass that
+  counts its `)(G` records (so the columns are allocated once), Link per channel with
+  `ColumnStore::from_columns` (its samples are already per channel). No parser uses
+  `ColumnStore::from_rows`; it and `From<Vec<Vec<Value>>>` hold rows and columns at once and are
+  for tests and fixtures only. Do not add a parser on them.
+  Size the store with `parsers::types::line_count`, an exact row count, or bytes left over the
+  smallest possible record (MLG, which counts an unknown field type as one byte so a corrupt
+  header cannot reserve gigabytes), never a count the file states about itself or a
+  bytes-per-row guess: the reserve is channels × rows × 8 bytes and Windows commits it.
   MegaSquirt's `Total Frames:` once sized every column, so an edited header could abort the app. Building a `Log` in a test: `columns: rows.into()`
   (`From<Vec<Vec<Value>>>`, as wide as the widest row).
 - **AiM is parsed from the loader's bytes** (`Aim::parse_bytes`), not re-read from disk.

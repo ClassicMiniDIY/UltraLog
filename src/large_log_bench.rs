@@ -14,7 +14,8 @@
 //! 2026-12-10 large-log research used. `ULTRALOG_BENCH_FRAMES` (default 20)
 //! sets the timed frames per view. `ULTRALOG_BENCH_FORMAT=haltech` writes a
 //! Haltech NSP export of the same size instead of the generic `Time,...` CSV,
-//! to measure the chunked parallel Haltech parse.
+//! to measure the chunked parallel Haltech parse. `ULTRALOG_BENCH_FILE=<path>`
+//! loads an existing log instead of generating one (the binary formats).
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::io::{BufWriter, Write};
@@ -251,9 +252,12 @@ fn bench_large_log_frames() {
     let frames = env_usize("ULTRALOG_BENCH_FRAMES", 20).max(1);
 
     let t0 = Instant::now();
-    let path = match std::env::var("ULTRALOG_BENCH_FORMAT").as_deref() {
-        Ok("haltech") => generate_haltech(rows, channels),
-        _ => generate_csv(rows, channels),
+    let path = match std::env::var("ULTRALOG_BENCH_FILE") {
+        Ok(file) => PathBuf::from(file),
+        Err(_) => match std::env::var("ULTRALOG_BENCH_FORMAT").as_deref() {
+            Ok("haltech") => generate_haltech(rows, channels),
+            _ => generate_csv(rows, channels),
+        },
     };
     let size_mb = std::fs::metadata(&path).unwrap().len() as f64 / 1e6;
     eprintln!(
