@@ -1,6 +1,6 @@
 # Fuel Correction table (UltraLog 3.6.0)
 
-Status: **draft v2, waiting for Cole's OK.** v2 takes in a skeptical Opus review (2026-12-12).
+Status: **approved by Cole 2026-12-12** (decisions in section 9). v2 takes in a skeptical Opus review.
 Branch `feature/fuel-correction`, PRs into `release/3.6.0`.
 
 Source: `workbench/research/2026-12-10-ultralog-competitor-gap.md`, Option 1 (gaps 2 then 1).
@@ -349,18 +349,14 @@ visit rule, the confidence rule, the never-interpolate / never-clamp / never-cop
 rules, the paste parser's refusal rules, Haltech gauge MAP. README feature list. Wiki page
 `Fuel-Correction.md` with steps for NSP, PCLink and TunerStudio.
 
-## 9. Open questions for Cole
+## 9. Decisions (Cole, 2026-12-12)
 
-- **Q1. Cell rule.** Nearest breakpoint with open outer edges (recommended for 3.6.0), or
-  spread each sample over the four surrounding breakpoints by interpolation weight (weighted
-  median and MAD; closer to how the ECU reads the table, converges faster, more work)?
-- **Q2. Trim.** Fold STFT/LTFT with auto-detected scale and sign, user override (recommended).
-  Confirmed on the Haltech fixture. Any ECU you know where trim reads non-zero while not
-  applied?
-- **Q3. Apply fraction default.** 100 % with the lean-out protections (recommended), or 75 %?
-- **Q4. NSP MAP axis.** On the R3 car, does NSP's fuel table show MAP as absolute or gauge kPa?
-  UltraLog shows the logged channel as gauge.
-- **Q5. Gate defaults** (4.5): 15 %/s TPS, MAP 30 %/s, shift rule, 0.3 s settle, 70 °C,
-  20 s after start. I tune them on your 224k-row log; tell me if your experience says tighter.
-- **Q6. PR order.** Axes + parser → fuel tool → formulas → expression filter (recommended,
-  keeps PR D clear of `columnar-logs`), or the brief's formulas-first order?
+- **Q1 cell rule:** nearest breakpoint, edges at midpoints, open outer edges. Interpolation
+  weighting is out of 3.6.0.
+- **Q2 trim:** fold STFT and LTFT in, scale and sign detected from the data, user override.
+- **Q3 apply fraction:** default 100 %, with the lean-out protections of 4.8.
+- **Q4 NSP MAP axis:** not known. The pasted Y-axis unit is detected from the data (breakpoints
+  all ≥ 0 while the load channel's median is < 0 → kPa absolute), the mismatch is shown, and the
+  user can change it. Confirm against NSP before 3.6.0 ships.
+- **Q5 gates:** the defaults in 4.5, tuned on the 224k-row Haltech log in PR B.
+- **Q6 PR order:** A axes + parser → B fuel tool → C formulas → D expression filter.
