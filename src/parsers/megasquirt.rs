@@ -153,7 +153,8 @@ impl Parseable for MegaSquirt {
         }
 
         // --- Parse data rows ---
-        let estimated_rows = total_frames.max(1000);
+        // Not `total_frames`: the header value is unchecked and sizes every column.
+        let estimated_rows = crate::parsers::types::line_count(file_contents);
         let mut durations: Vec<f64> = Vec::with_capacity(estimated_rows);
         let mut store =
             crate::parsers::types::ColumnStore::with_capacity(channels.len(), estimated_rows);

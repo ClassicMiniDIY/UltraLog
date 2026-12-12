@@ -175,7 +175,7 @@ impl Parseable for Woolich {
         let file_contents = file_contents.trim_start_matches('\u{FEFF}');
         // Estimate row count from byte length (rows are ~50 bytes) to size the
         // output buffers without a second full pass over the file.
-        let estimated_rows = (file_contents.len() / 50).max(16);
+        let estimated_rows = crate::parsers::types::line_count(file_contents);
 
         let mut lines = file_contents.lines();
         let header = lines.next().ok_or("Empty file: no header found")?;

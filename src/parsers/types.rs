@@ -355,15 +355,23 @@ pub struct ColumnStore {
     dropped_values: usize,
 }
 
+/// Number of lines in `text` (newlines + 1): the capacity text parsers give
+/// [`ColumnStore::with_capacity`]. An upper bound on the data rows.
+pub fn line_count(text: &str) -> usize {
+    text.bytes().filter(|&b| b == b'\n').count() + 1
+}
+
 impl ColumnStore {
     /// An empty store with `channels` columns.
     pub fn new(channels: usize) -> Self {
         Self::with_capacity(channels, 0)
     }
 
-    /// An empty store with room for `records` values in every column. Unused
-    /// capacity is only virtual memory until written, so an upper bound such
-    /// as a line count is fine; call [`ColumnStore::finish`] after the last row.
+    /// An empty store with room for `records` values in every column. The
+    /// reserve is `channels × records × 8` bytes and is committed on Windows,
+    /// so `records` must be a close upper bound such as [`line_count`], never
+    /// a value read from the file's own header or a bytes-per-row guess. Call
+    /// [`ColumnStore::finish`] after the last row.
     pub fn with_capacity(channels: usize, records: usize) -> Self {
         Self {
             columns: (0..channels).map(|_| Vec::with_capacity(records)).collect(),

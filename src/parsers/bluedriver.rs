@@ -127,7 +127,10 @@ impl Parseable for BlueDriver {
 
         // Parse data rows
         let mut times: Vec<f64> = Vec::new();
-        let mut store = crate::parsers::types::ColumnStore::with_capacity(channel_count, 0);
+        let mut store = crate::parsers::types::ColumnStore::with_capacity(
+            channel_count,
+            crate::parsers::types::line_count(file_contents),
+        );
 
         for line in lines {
             let line = line.trim();

@@ -924,7 +924,10 @@ channel on the UI thread the first time any channel was read (599 ms and +840 MB
   parsers write it directly (`with_capacity` then `push_row` / `push_value_row` per record), so a
   parse holds one copy of the values. Haltech, Locomotive and the binary parsers still build rows
   and convert with `ColumnStore::from_rows`, which holds rows and columns at once; 3.6.0 work in
-  progress moves them too. Do not add a new parser on `from_rows`. Building a `Log` in a test: `columns: rows.into()`
+  progress moves them too. Do not add a new parser on `from_rows`.
+  Size the store with `parsers::types::line_count` (or an exact row count), never a header
+  value or a bytes-per-row guess: the reserve is channels × rows × 8 bytes and Windows commits it.
+  MegaSquirt's `Total Frames:` once sized every column, so an edited header could abort the app. Building a `Log` in a test: `columns: rows.into()`
   (`From<Vec<Vec<Value>>>`, as wide as the widest row).
 - **AiM is parsed from the loader's bytes** (`Aim::parse_bytes`), not re-read from disk.
   `Advice::Sequential` on the map was measured and gave no gain, so it is not used.

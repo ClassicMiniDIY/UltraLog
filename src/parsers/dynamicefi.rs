@@ -183,7 +183,7 @@ impl Parseable for DynamicEfi {
         }
 
         let mut store =
-            crate::parsers::types::ColumnStore::with_capacity(channels.len(), estimated_data_rows);
+            crate::parsers::types::ColumnStore::with_capacity(channels.len(), raw_rows.len());
 
         // Distribute sub-second timestamps evenly within each second group.
         // The RUNTIME column only has 1-second resolution but data is sampled

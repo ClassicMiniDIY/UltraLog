@@ -254,7 +254,7 @@ impl Parseable for Msl {
             channels.push(Channel::Msl(MslChannel::new(name, unit)));
         }
 
-        let estimated_rows = file_contents[data_offset..].len() / 128;
+        let estimated_rows = crate::parsers::types::line_count(&file_contents[data_offset..]);
         let mut times: Vec<f64> = Vec::with_capacity(estimated_rows);
         let mut store =
             crate::parsers::types::ColumnStore::with_capacity(channels.len(), estimated_rows);
