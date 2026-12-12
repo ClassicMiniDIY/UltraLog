@@ -191,8 +191,9 @@ fn ensure_cache(
         return;
     }
 
-    let mut lat_data = app.get_channel_data(file_idx, lat_idx);
-    let mut lon_data = app.get_channel_data(file_idx, lon_idx);
+    // Owned: normalized in place below. Copied from the column, not the row store.
+    let mut lat_data = app.get_channel_data_ref(file_idx, lat_idx).to_vec();
+    let mut lon_data = app.get_channel_data_ref(file_idx, lon_idx).to_vec();
     let n = lat_data.len().min(lon_data.len());
     if n == 0 {
         app.tabs[tab_idx].data_panel_state.track_map.cache = None;

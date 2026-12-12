@@ -74,6 +74,9 @@ cargo fmt --all -- --check
 
 # Run clippy lints
 cargo clippy -- -D warnings
+
+# Frame-time harness on a generated ~500 MB CSV (temp dir, never committed)
+cargo test --release --lib large_log_bench -- --ignored --nocapture
 ```
 
 ## Architecture
@@ -845,10 +848,11 @@ from.
 Several `UltraLogApp` fields cache expensive per-file, per-channel computations across frames:
 
 - **`downsample_cache`** (`(file_index, channel_index) -> (DownsampleViewKey, Vec<[f64; 2]>)`) - LTTB-downsampled chart points, tagged with the view key (zoom/bucket state) they were computed for. Read/written in `src/ui/chart.rs`.
-- **`minmax_cache`** (`CacheKey -> (f64, f64)`) - Per-channel min/max for the legend overlay.
+- **`minmax_cache`** (`CacheKey -> Option<ChannelExtrema>`) - Per-channel min and max of the *finite* values with the record of each (first minimum, last maximum). It feeds the chart's y scale, the selected-channel cards and the histogram's Auto-range defaults, so none of them scans a whole column per frame. `None` is cached for a non-empty channel with no finite value; an empty slice (an unevaluated computed channel) is never cached. Read it through `get_channel_extrema` / `get_channel_min_max`.
+- **`histogram_grid_cache`** (`HistogramCacheKey -> Arc<HistogramBins>`) - binned histogram grids (`ui::histogram::bin_histogram`). The key holds every input besides the data: file, X, Y, Z (none in Hit Count mode), grid size, custom ranges and enabled sample filters (floats by bits). Cleared at `HISTOGRAM_CACHE_MAX_ENTRIES` and **wherever `scatter_histogram_cache` is cleared**.
 - **`scatter_histogram_cache`** (keyed by `ScatterCacheKey { file, x, y, z }`) - binned `ScatterGrid`s (or the `ScatterError` that refused one) for the scatter view (`src/ui/scatter_plot.rs`). The Z statistic and colour range are applied at draw time, so they are not in the key. Cleared when it reaches `SCATTER_CACHE_MAX_ENTRIES` (a 512² grid with Z planes is ~5 MiB).
 
-**Load-bearing invariant:** these caches are keyed by index (file index / channel index), not by identity. Any code path that mutates or reindexes channel data — removing a file, or removing/editing a computed channel (which shifts later computed channels' indices down) — **must clear the relevant caches**, or stale entries will silently render the wrong data against a different channel's index. See `remove_computed_channel` and the file-removal path in `src/app.rs`, and `handle_delete_computed_channel` in `src/ipc/handler.rs`, for the current call sites (`self.downsample_cache.clear()`, `self.minmax_cache.clear()`, `self.scatter_histogram_cache.clear()`). Both computed-channel removals also call `remap_scatter_after_computed_removed`, because scatter selections (X, Y, Z) are channel indices too: a selection of the removed channel is cleared (Z falls back to Hits) and later indices shift down (`ScatterPlotConfig::remap_after_channel_removed`).
+**Load-bearing invariant:** these caches are keyed by index (file index / channel index), not by identity. Any code path that mutates or reindexes channel data — removing a file, or removing/editing a computed channel (which shifts later computed channels' indices down) — **must clear the relevant caches**, or stale entries will silently render the wrong data against a different channel's index. See `remove_computed_channel` and the file-removal path in `src/app.rs`, and `handle_delete_computed_channel` in `src/ipc/handler.rs`, for the current call sites (`self.downsample_cache.clear()`, `self.minmax_cache.clear()`, `self.scatter_histogram_cache.clear()`, `self.histogram_grid_cache.clear()`). The assumed-time-unit switch clears them too, because it re-evaluates time-shifted computed channels in place. Both computed-channel removals also call `remap_scatter_after_computed_removed`, because scatter selections (X, Y, Z) are channel indices too: a selection of the removed channel is cleared (Z falls back to Hits) and later indices shift down (`ScatterPlotConfig::remap_after_channel_removed`).
 
 A cache that holds derived **colours** has a second key: `UltraLogApp::theme_generation`, which
 increments on every theme install. The Track Map's coloured-polyline cache stores it

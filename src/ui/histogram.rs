@@ -7,10 +7,14 @@
 use eframe::egui;
 use rust_i18n::t;
 
+use crate::analysis::tables::binning::finite_bounds;
 use crate::app::UltraLogApp;
 use crate::normalize::sort_channels_by_priority;
+use std::sync::Arc;
+
 use crate::state::{
-    HistogramMode, PastedTable, SampleFilter, SelectedHistogramCell, TableOperation,
+    HISTOGRAM_CACHE_MAX_ENTRIES, HistogramCacheKey, HistogramMode, PastedTable, SampleFilter,
+    SelectedHistogramCell, TableOperation,
 };
 use crate::ui::fonts::{self, style};
 use crate::ui::heatmap::{self, MapKind};
@@ -49,6 +53,110 @@ fn truncate_label(s: &str, max_len: usize) -> String {
     } else {
         format!("{}…", &s[..max_len - 1])
     }
+}
+
+/// One binned histogram grid with its axis bounds, as `render_histogram_grid` draws it.
+/// Grids are `[row][col] = [y][x]`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HistogramBins {
+    pub x_min: f64,
+    pub x_max: f64,
+    pub y_min: f64,
+    pub y_max: f64,
+    /// `x_max - x_min`, or 1.0 when that is zero.
+    pub x_range: f64,
+    /// `y_max - y_min`, or 1.0 when that is zero.
+    pub y_range: f64,
+    pub hit_counts: Vec<Vec<u32>>,
+    pub z_sums: Vec<Vec<f64>>,
+    pub z_sum_sq: Vec<Vec<f64>>,
+    pub z_mins: Vec<Vec<f64>>,
+    pub z_maxs: Vec<Vec<f64>>,
+}
+
+/// Bin every sample of `x` / `y` (and `z`) that passes `filters` into a
+/// `cols` x `rows` grid. Axis bounds are the custom range when it is valid, else the
+/// min and max of the finite data (the export's rule, so the two match). `None` when
+/// `x` is empty or `y` or `z` differs from `x` in length.
+pub(crate) fn bin_histogram(
+    x: &[f64],
+    y: &[f64],
+    z: Option<&[f64]>,
+    filters: &[(&SampleFilter, &[f64])],
+    (cols, rows): (usize, usize),
+    custom_x_range: Option<(f64, f64)>,
+    custom_y_range: Option<(f64, f64)>,
+) -> Option<HistogramBins> {
+    if x.is_empty() || x.len() != y.len() || z.is_some_and(|z| z.len() != x.len()) {
+        return None;
+    }
+    let bounds = |custom: Option<(f64, f64)>, data: &[f64]| match custom {
+        Some((min, max)) if max > min => (min, max),
+        _ => finite_bounds(data).unwrap_or((0.0, 1.0)),
+    };
+    let (x_min, x_max) = bounds(custom_x_range, x);
+    let (y_min, y_max) = bounds(custom_y_range, y);
+    let nonzero = |r: f64| if r.abs() < f64::EPSILON { 1.0 } else { r };
+    let (x_range, y_range) = (nonzero(x_max - x_min), nonzero(y_max - y_min));
+
+    let mut hit_counts = vec![vec![0u32; cols]; rows];
+    let mut z_sums = vec![vec![0.0f64; cols]; rows];
+    let mut z_sum_sq = vec![vec![0.0f64; cols]; rows];
+    let mut z_mins = vec![vec![f64::INFINITY; cols]; rows];
+    let mut z_maxs = vec![vec![f64::NEG_INFINITY; cols]; rows];
+
+    'sample_loop: for i in 0..x.len() {
+        // Check all sample filters (AND logic)
+        for (filter, data) in filters {
+            let Some(&val) = data.get(i) else {
+                continue 'sample_loop;
+            };
+            if let Some(min) = filter.min_value
+                && val < min
+            {
+                continue 'sample_loop;
+            }
+            if let Some(max) = filter.max_value
+                && val > max
+            {
+                continue 'sample_loop;
+            }
+        }
+
+        // Skip samples outside custom range (if set)
+        if custom_x_range.is_some() && (x[i] < x_min || x[i] > x_max) {
+            continue;
+        }
+        if custom_y_range.is_some() && (y[i] < y_min || y[i] > y_max) {
+            continue;
+        }
+
+        let x_bin = calculate_data_bin(x[i], x_min, x_range, cols);
+        let y_bin = calculate_data_bin(y[i], y_min, y_range, rows);
+
+        hit_counts[y_bin][x_bin] += 1;
+        if let Some(z) = z {
+            let z_val = z[i];
+            z_sums[y_bin][x_bin] += z_val;
+            z_sum_sq[y_bin][x_bin] += z_val * z_val;
+            z_mins[y_bin][x_bin] = z_mins[y_bin][x_bin].min(z_val);
+            z_maxs[y_bin][x_bin] = z_maxs[y_bin][x_bin].max(z_val);
+        }
+    }
+
+    Some(HistogramBins {
+        x_min,
+        x_max,
+        y_min,
+        y_max,
+        x_range,
+        y_range,
+        hit_counts,
+        z_sums,
+        z_sum_sq,
+        z_mins,
+        z_maxs,
+    })
 }
 
 impl UltraLogApp {
@@ -127,30 +235,13 @@ impl UltraLogApp {
         let current_show_compare = config.show_comparison_view;
 
         // Calculate dynamic data bounds for use as defaults when unchecking Auto
-        let (dynamic_x_min, dynamic_x_max) = if let Some(x_idx) = current_x {
-            let x_data = self.get_channel_data(file_idx, x_idx);
-            if !x_data.is_empty() {
-                let min = x_data.iter().cloned().fold(f64::INFINITY, f64::min);
-                let max = x_data.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-                (min, max)
-            } else {
-                (0.0, 100.0)
-            }
-        } else {
-            (0.0, 100.0)
-        };
-        let (dynamic_y_min, dynamic_y_max) = if let Some(y_idx) = current_y {
-            let y_data = self.get_channel_data(file_idx, y_idx);
-            if !y_data.is_empty() {
-                let min = y_data.iter().cloned().fold(f64::INFINITY, f64::min);
-                let max = y_data.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-                (min, max)
-            } else {
-                (0.0, 100.0)
-            }
-        } else {
-            (0.0, 100.0)
-        };
+        // Data bounds (cached, finite values only) as defaults when Auto is unchecked
+        let (dynamic_x_min, dynamic_x_max) = current_x
+            .and_then(|x_idx| self.get_channel_min_max(file_idx, x_idx))
+            .unwrap_or((0.0, 100.0));
+        let (dynamic_y_min, dynamic_y_max) = current_y
+            .and_then(|y_idx| self.get_channel_min_max(file_idx, y_idx))
+            .unwrap_or((0.0, 100.0));
 
         // Build channel name lookup
         let channel_names: std::collections::HashMap<usize, String> = sorted_channels
@@ -453,7 +544,11 @@ impl UltraLogApp {
         // ============================================================================
         // SAMPLE FILTERS SECTION
         // ============================================================================
-        let current_sample_filters = config.sample_filters.clone();
+        let current_sample_filters = self.tabs[tab_idx]
+            .histogram_state
+            .config
+            .sample_filters
+            .clone();
         egui::CollapsingHeader::new(
             egui::RichText::new(format!("🔍 {}", t!("histogram.sample_filters"))).heading(),
         )
@@ -929,97 +1024,64 @@ impl UltraLogApp {
             return;
         }
 
-        let x_data = self.get_channel_data(file_idx, x_idx);
-        let y_data = self.get_channel_data(file_idx, y_idx);
-        let z_data = z_idx.map(|z| self.get_channel_data(file_idx, z));
-
-        if x_data.is_empty() || y_data.is_empty() || x_data.len() != y_data.len() {
-            return;
-        }
-
-        // Calculate data bounds (use custom ranges if set, otherwise auto from data)
-        let (x_min, x_max) = match custom_x_range {
-            Some((min, max)) if max > min => (min, max),
-            _ => {
-                let min = x_data.iter().cloned().fold(f64::INFINITY, f64::min);
-                let max = x_data.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-                (min, max)
-            }
-        };
-        let (y_min, y_max) = match custom_y_range {
-            Some((min, max)) if max > min => (min, max),
-            _ => {
-                let min = y_data.iter().cloned().fold(f64::INFINITY, f64::min);
-                let max = y_data.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-                (min, max)
-            }
-        };
-
-        let x_range = if (x_max - x_min).abs() < f64::EPSILON {
-            1.0
-        } else {
-            x_max - x_min
-        };
-        let y_range = if (y_max - y_min).abs() < f64::EPSILON {
-            1.0
-        } else {
-            y_max - y_min
-        };
-
-        // Pre-fetch filter channel data for efficiency
-        let filter_data: Vec<(&SampleFilter, Vec<f64>)> = sample_filters
-            .iter()
-            .filter(|f| f.enabled)
-            .map(|f| (f, self.get_channel_data(file_idx, f.channel_idx)))
-            .collect();
-
-        // Build histogram grid with full statistics
-        // Grid is [row][col] = [y][x]
-        let mut hit_counts = vec![vec![0u32; grid_cols]; grid_rows];
-        let mut z_sums = vec![vec![0.0f64; grid_cols]; grid_rows];
-        let mut z_sum_sq = vec![vec![0.0f64; grid_cols]; grid_rows];
-        let mut z_mins = vec![vec![f64::INFINITY; grid_cols]; grid_rows];
-        let mut z_maxs = vec![vec![f64::NEG_INFINITY; grid_cols]; grid_rows];
-
-        'sample_loop: for i in 0..x_data.len() {
-            // Check all sample filters (AND logic)
-            for (filter, data) in &filter_data {
-                if i >= data.len() {
-                    continue 'sample_loop;
+        // The binned grid is cached: an idle frame does no per-sample work.
+        let key = HistogramCacheKey::new(
+            file_idx,
+            x_idx,
+            y_idx,
+            z_idx,
+            (grid_cols, grid_rows),
+            &self.tabs[tab_idx].histogram_state.config,
+        );
+        let bins = match self.histogram_grid_cache.get(&key) {
+            Some(bins) => Arc::clone(bins),
+            None => {
+                let binned = {
+                    let filter_data: Vec<(&SampleFilter, &[f64])> = sample_filters
+                        .iter()
+                        .filter(|f| f.enabled)
+                        .map(|f| (f, self.get_channel_data_ref(file_idx, f.channel_idx)))
+                        .collect();
+                    bin_histogram(
+                        self.get_channel_data_ref(file_idx, x_idx),
+                        self.get_channel_data_ref(file_idx, y_idx),
+                        z_idx.map(|z| self.get_channel_data_ref(file_idx, z)),
+                        &filter_data,
+                        (grid_cols, grid_rows),
+                        custom_x_range,
+                        custom_y_range,
+                    )
+                };
+                let Some(binned) = binned else {
+                    return;
+                };
+                let bins = Arc::new(binned);
+                if self.histogram_grid_cache.len() >= HISTOGRAM_CACHE_MAX_ENTRIES {
+                    self.histogram_grid_cache.clear();
                 }
-                let val = data[i];
-                if let Some(min) = filter.min_value
-                    && val < min
-                {
-                    continue 'sample_loop;
-                }
-                if let Some(max) = filter.max_value
-                    && val > max
-                {
-                    continue 'sample_loop;
-                }
+                self.histogram_grid_cache.insert(key, Arc::clone(&bins));
+                bins
             }
+        };
+        let HistogramBins {
+            x_min,
+            y_min,
+            x_range,
+            y_range,
+            ref hit_counts,
+            ref z_sums,
+            ref z_sum_sq,
+            ref z_mins,
+            ref z_maxs,
+            ..
+        } = *bins;
 
-            // Skip samples outside custom range (if set)
-            if custom_x_range.is_some() && (x_data[i] < x_min || x_data[i] > x_max) {
-                continue;
-            }
-            if custom_y_range.is_some() && (y_data[i] < y_min || y_data[i] > y_max) {
-                continue;
-            }
-
-            let x_bin = calculate_data_bin(x_data[i], x_min, x_range, grid_cols);
-            let y_bin = calculate_data_bin(y_data[i], y_min, y_range, grid_rows);
-
-            hit_counts[y_bin][x_bin] += 1;
-            if let Some(ref z) = z_data {
-                let z_val = z[i];
-                z_sums[y_bin][x_bin] += z_val;
-                z_sum_sq[y_bin][x_bin] += z_val * z_val;
-                z_mins[y_bin][x_bin] = z_mins[y_bin][x_bin].min(z_val);
-                z_maxs[y_bin][x_bin] = z_maxs[y_bin][x_bin].max(z_val);
-            }
-        }
+        // X and Y at the cursor record, read once instead of holding the columns
+        let cursor_xy = self.get_cursor_record().and_then(|r| {
+            let x = *self.get_channel_data_ref(file_idx, x_idx).get(r)?;
+            let y = *self.get_channel_data_ref(file_idx, y_idx).get(r)?;
+            Some((x, y))
+        });
 
         // Calculate cell values and find min/max for color scaling
         let mut cell_values = vec![vec![None::<f64>; grid_cols]; grid_rows];
@@ -1118,7 +1180,7 @@ impl UltraLogApp {
                 max_value,
                 &t!("histogram.comparison_histogram"),
                 font_13,
-                Some(&hit_counts),
+                Some(hit_counts),
                 min_hits_filter,
             );
 
@@ -1428,12 +1490,7 @@ impl UltraLogApp {
         }
 
         // Draw current position indicator (cursor time)
-        if let Some(cursor_record) = self.get_cursor_record()
-            && cursor_record < x_data.len()
-        {
-            let cursor_x = x_data[cursor_record];
-            let cursor_y = y_data[cursor_record];
-
+        if let Some((cursor_x, cursor_y)) = cursor_xy {
             let rel_x = ((cursor_x - x_min) / x_range) as f32;
             let rel_y = ((cursor_y - y_min) / y_range) as f32;
 
@@ -2097,11 +2154,16 @@ impl UltraLogApp {
         let mode = config.mode;
         let z_idx = config.z_channel;
 
-        let x_data = self.get_channel_data(file_idx, x_idx);
-        let y_data = self.get_channel_data(file_idx, y_idx);
-        let z_data = z_idx.map(|z| self.get_channel_data(file_idx, z));
+        let x_data = self.get_channel_data_ref(file_idx, x_idx);
+        let y_data = self.get_channel_data_ref(file_idx, y_idx);
+        let z_data = z_idx.map(|z| self.get_channel_data_ref(file_idx, z));
 
-        if x_data.is_empty() || y_data.is_empty() {
+        // A short Y or Z column (ragged log, analysis-derived channel) would index
+        // out of bounds below.
+        if x_data.is_empty()
+            || x_data.len() != y_data.len()
+            || z_data.is_some_and(|z| z.len() != x_data.len())
+        {
             return;
         }
 
@@ -2142,7 +2204,7 @@ impl UltraLogApp {
             let x_bin = calculate_data_bin(x_data[i], x_min, x_range, grid_cols);
             let y_bin = calculate_data_bin(y_data[i], y_min, y_range, grid_rows);
             hit_counts[y_bin][x_bin] += 1;
-            if let Some(ref z) = z_data {
+            if let Some(z) = z_data {
                 z_sums[y_bin][x_bin] += z[i];
             }
         }
@@ -2218,11 +2280,16 @@ impl UltraLogApp {
         let z_idx = config.z_channel;
         let table_operation = config.table_operation;
 
-        let x_data = self.get_channel_data(file_idx, x_idx);
-        let y_data = self.get_channel_data(file_idx, y_idx);
-        let z_data = z_idx.map(|z| self.get_channel_data(file_idx, z));
+        let x_data = self.get_channel_data_ref(file_idx, x_idx);
+        let y_data = self.get_channel_data_ref(file_idx, y_idx);
+        let z_data = z_idx.map(|z| self.get_channel_data_ref(file_idx, z));
 
-        if x_data.is_empty() || y_data.is_empty() {
+        // A short Y or Z column (ragged log, analysis-derived channel) would index
+        // out of bounds below.
+        if x_data.is_empty()
+            || x_data.len() != y_data.len()
+            || z_data.is_some_and(|z| z.len() != x_data.len())
+        {
             return;
         }
 
@@ -2263,7 +2330,7 @@ impl UltraLogApp {
             let x_bin = calculate_data_bin(x_data[i], x_min, x_range, grid_cols);
             let y_bin = calculate_data_bin(y_data[i], y_min, y_range, grid_rows);
             hit_counts[y_bin][x_bin] += 1;
-            if let Some(ref z) = z_data {
+            if let Some(z) = z_data {
                 z_sums[y_bin][x_bin] += z[i];
             }
         }
@@ -2419,5 +2486,164 @@ impl UltraLogApp {
             .histogram_state
             .config
             .show_comparison_view = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::{LoadedFile, Tab};
+
+    const X: [f64; 4] = [0.0, 1.0, 2.0, 3.0];
+    const Y: [f64; 4] = [0.0, 0.0, 3.0, 3.0];
+    const Z: [f64; 4] = [10.0, 20.0, 30.0, 40.0];
+
+    fn filter(channel_idx: usize, min_value: Option<f64>) -> SampleFilter {
+        SampleFilter {
+            channel_idx,
+            channel_name: String::new(),
+            min_value,
+            max_value: None,
+            enabled: true,
+        }
+    }
+
+    #[test]
+    fn bins_match_a_hand_computed_grid() {
+        let b = bin_histogram(&X, &Y, Some(&Z), &[], (2, 2), None, None).unwrap();
+        assert_eq!((b.x_min, b.x_max, b.x_range), (0.0, 3.0, 3.0));
+        assert_eq!((b.y_min, b.y_max, b.y_range), (0.0, 3.0, 3.0));
+        assert_eq!(b.hit_counts, vec![vec![2, 0], vec![0, 2]]);
+        assert_eq!(b.z_sums, vec![vec![30.0, 0.0], vec![0.0, 70.0]]);
+        assert_eq!(b.z_sum_sq, vec![vec![500.0, 0.0], vec![0.0, 2500.0]]);
+        assert_eq!(b.z_mins[0][0], 10.0);
+        assert_eq!(b.z_maxs[1][1], 40.0);
+        assert_eq!(b.z_mins[0][1], f64::INFINITY);
+    }
+
+    #[test]
+    fn bins_apply_filters_and_custom_ranges() {
+        let gate = [0.0, 5.0, 5.0, 5.0];
+        let f = filter(9, Some(1.0));
+        let b = bin_histogram(&X, &Y, None, &[(&f, &gate)], (2, 2), None, None).unwrap();
+        assert_eq!(b.hit_counts, vec![vec![1, 0], vec![0, 2]]);
+
+        // A filter column shorter than X drops the records it does not cover
+        let short = [5.0, 5.0];
+        let b = bin_histogram(&X, &Y, None, &[(&f, &short)], (2, 2), None, None).unwrap();
+        assert_eq!(b.hit_counts, vec![vec![2, 0], vec![0, 0]]);
+
+        let b = bin_histogram(&X, &Y, None, &[], (2, 2), Some((0.0, 1.5)), None).unwrap();
+        assert_eq!(b.x_range, 1.5);
+        assert_eq!(b.hit_counts, vec![vec![1, 1], vec![0, 0]]);
+
+        assert!(bin_histogram(&X, &Y[..3], None, &[], (2, 2), None, None).is_none());
+        assert!(bin_histogram(&X, &Y, Some(&Z[..3]), &[], (2, 2), None, None).is_none());
+
+        // Auto bounds ignore non-finite samples, as the export does
+        let x = [0.0, f64::INFINITY, 2.0, 3.0];
+        let b = bin_histogram(&x, &Y, None, &[], (2, 2), None, None).unwrap();
+        assert_eq!((b.x_min, b.x_max), (0.0, 3.0));
+        assert!(bin_histogram(&[], &[], None, &[], (2, 2), None, None).is_none());
+    }
+
+    fn app_with_xyz() -> UltraLogApp {
+        use crate::parsers::generic::GenericChannel;
+        use crate::parsers::types::{EcuType, Meta};
+        use crate::parsers::{Channel, Log, Value};
+        let names = ["X", "Y", "Z"];
+        let log = Log {
+            meta: Meta::Empty,
+            channels: names
+                .iter()
+                .map(|n| {
+                    Channel::Generic(GenericChannel {
+                        name: n.to_string(),
+                        unit: String::new(),
+                    })
+                })
+                .collect(),
+            data: (0..4)
+                .map(|i| vec![Value::Float(X[i]), Value::Float(Y[i]), Value::Float(Z[i])])
+                .collect(),
+            times: X.to_vec(),
+        };
+        let mut app = UltraLogApp::default();
+        app.files.push(LoadedFile::new(
+            "a.csv".into(),
+            "a.csv".into(),
+            EcuType::Generic,
+            log,
+        ));
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        app.active_tab = Some(0);
+        let cfg = &mut app.tabs[0].histogram_state.config;
+        cfg.x_channel = Some(0);
+        cfg.y_channel = Some(1);
+        cfg.z_channel = Some(2);
+        cfg.mode = HistogramMode::AverageZ;
+        app
+    }
+
+    fn frame(ctx: &egui::Context, app: &mut UltraLogApp) {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| app.render_histogram_grid(ui));
+        });
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn the_grid_is_binned_once_and_rebinned_on_a_config_change() {
+        let mut app = app_with_xyz();
+        let ctx = egui::Context::default();
+        app.sync_fonts(&ctx);
+        app.sync_theme(&ctx);
+
+        frame(&ctx, &mut app);
+        assert_eq!(app.histogram_grid_cache.len(), 1);
+        let first = Arc::clone(app.histogram_grid_cache.values().next().unwrap());
+        frame(&ctx, &mut app);
+        let again = app.histogram_grid_cache.values().next().unwrap();
+        assert!(Arc::ptr_eq(&first, again), "an idle frame reuses the grid");
+
+        // Any input to the binning is part of the key
+        app.tabs[0].histogram_state.config.custom_x_range = Some((0.0, 1.5));
+        frame(&ctx, &mut app);
+        app.tabs[0]
+            .histogram_state
+            .config
+            .sample_filters
+            .push(filter(2, Some(15.0)));
+        frame(&ctx, &mut app);
+        app.tabs[0].histogram_state.config.mode = HistogramMode::HitCount;
+        frame(&ctx, &mut app);
+        assert_eq!(app.histogram_grid_cache.len(), 4);
+    }
+
+    #[test]
+    fn the_grid_cache_is_cleared_with_the_other_index_keyed_caches() {
+        use crate::computed::{ComputedChannel, ComputedChannelTemplate};
+        let mut app = app_with_xyz();
+        let ctx = egui::Context::default();
+        app.sync_fonts(&ctx);
+        app.sync_theme(&ctx);
+
+        let mut c = ComputedChannel::from_template(ComputedChannelTemplate::new(
+            "c".into(),
+            "X".into(),
+            String::new(),
+            String::new(),
+        ));
+        c.cached_data = Some(vec![0.0; 4]);
+        app.add_computed_channel(c);
+        frame(&ctx, &mut app);
+        assert!(!app.histogram_grid_cache.is_empty());
+        app.remove_computed_channel(0);
+        assert!(app.histogram_grid_cache.is_empty());
+
+        frame(&ctx, &mut app);
+        assert!(!app.histogram_grid_cache.is_empty());
+        app.remove_file(0);
+        assert!(app.histogram_grid_cache.is_empty());
     }
 }

@@ -233,7 +233,7 @@ impl UltraLogApp {
             .iter()
             .enumerate()
             .map(|(idx, c)| {
-                let data = file.log.get_channel_data(idx);
+                let data = file.get_channel_column(idx).unwrap_or(&[]);
                 let (min_val, max_val) = if data.is_empty() {
                     (None, None)
                 } else {
@@ -309,7 +309,8 @@ impl UltraLogApp {
 
         if let Some(idx) = channel_idx {
             let all_times = file.log.get_times_as_f64().to_vec();
-            let all_values = file.log.get_channel_data(idx);
+            // Same values as `Log::get_channel_data`, copied from the column
+            let all_values = file.get_channel_column(idx).unwrap_or(&[]).to_vec();
             Self::require_aligned(channel_name, &all_times, &all_values)?;
             return Ok(self.filter_by_time_range(all_times, all_values, time_range));
         }
@@ -620,6 +621,7 @@ impl UltraLogApp {
                 self.downsample_cache.clear();
                 self.minmax_cache.clear();
                 self.scatter_histogram_cache.clear();
+                self.histogram_grid_cache.clear();
             }
         }
 

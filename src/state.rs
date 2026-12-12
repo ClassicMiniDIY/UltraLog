@@ -236,6 +236,55 @@ impl ToastType {
     }
 }
 
+/// Minimum and maximum of a channel's finite values, with the record index of each.
+///
+/// Held in `UltraLogApp::minmax_cache` so the channel cards and the chart's y scale
+/// read it instead of scanning the whole column every frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChannelExtrema {
+    pub min: f64,
+    pub max: f64,
+    /// Record of the first occurrence of `min`.
+    pub min_index: usize,
+    /// Record of the last occurrence of `max`.
+    pub max_index: usize,
+}
+
+impl ChannelExtrema {
+    /// One pass over `data`. NaN and infinite values are skipped; `None` when no value
+    /// is finite. Ties keep the first minimum and the last maximum, the same records
+    /// `Iterator::min_by` / `max_by` pick, which is what the cards used before.
+    pub fn of(data: &[f64]) -> Option<Self> {
+        let mut found: Option<Self> = None;
+        for (i, &v) in data.iter().enumerate() {
+            if !v.is_finite() {
+                continue;
+            }
+            match &mut found {
+                None => {
+                    found = Some(Self {
+                        min: v,
+                        max: v,
+                        min_index: i,
+                        max_index: i,
+                    })
+                }
+                Some(e) => {
+                    if v < e.min {
+                        e.min = v;
+                        e.min_index = i;
+                    }
+                    if v >= e.max {
+                        e.max = v;
+                        e.max_index = i;
+                    }
+                }
+            }
+        }
+        found
+    }
+}
+
 /// Cache key for downsampled data, uniquely identifying a channel's data
 #[derive(Hash, Eq, PartialEq, Clone)]
 pub struct CacheKey {
@@ -274,6 +323,69 @@ pub type ScatterHistogramCache = std::collections::HashMap<
 /// Entries kept in [`ScatterHistogramCache`] before it is cleared. A 512² grid with Z
 /// statistics is about 5 MiB, and each tab shows two plots.
 pub const SCATTER_CACHE_MAX_ENTRIES: usize = 8;
+
+/// Everything the histogram's binned grid depends on besides the data itself.
+/// Floats are keyed by their bits, so any edit to a range or filter is a new key.
+#[derive(Hash, Eq, PartialEq, Clone, Debug)]
+pub struct HistogramCacheKey {
+    pub file: usize,
+    pub x: usize,
+    pub y: usize,
+    /// `None` in Hit Count mode, which bins no Z channel.
+    pub z: Option<usize>,
+    pub cols: usize,
+    pub rows: usize,
+    pub custom_x: Option<(u64, u64)>,
+    pub custom_y: Option<(u64, u64)>,
+    /// Enabled sample filters only, in order: (channel, min bits, max bits).
+    pub filters: Vec<(usize, Option<u64>, Option<u64>)>,
+}
+
+impl HistogramCacheKey {
+    pub fn new(
+        file: usize,
+        x: usize,
+        y: usize,
+        z: Option<usize>,
+        (cols, rows): (usize, usize),
+        config: &HistogramConfig,
+    ) -> Self {
+        let range_bits = |r: Option<(f64, f64)>| r.map(|(lo, hi)| (lo.to_bits(), hi.to_bits()));
+        Self {
+            file,
+            x,
+            y,
+            z,
+            cols,
+            rows,
+            custom_x: range_bits(config.custom_x_range),
+            custom_y: range_bits(config.custom_y_range),
+            filters: config
+                .sample_filters
+                .iter()
+                .filter(|f| f.enabled)
+                .map(|f| {
+                    (
+                        f.channel_idx,
+                        f.min_value.map(f64::to_bits),
+                        f.max_value.map(f64::to_bits),
+                    )
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Binned histogram grids, so an idle histogram frame does no per-sample work.
+/// Shared (`Arc`) so a frame can hold one while it borrows the app mutably.
+pub type HistogramGridCache = std::collections::HashMap<
+    HistogramCacheKey,
+    std::sync::Arc<crate::ui::histogram::HistogramBins>,
+>;
+
+/// Entries kept in [`HistogramGridCache`] before it is cleared. A 100x100 grid is
+/// about 400 KiB with its Z statistics.
+pub const HISTOGRAM_CACHE_MAX_ENTRIES: usize = 16;
 
 /// Identifies which viewport a cached set of downsampled chart points was
 /// computed for. The bucketed downsampler anchors bucket boundaries at
