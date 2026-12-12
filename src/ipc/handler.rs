@@ -620,6 +620,7 @@ impl UltraLogApp {
                 self.downsample_cache.clear();
                 self.minmax_cache.clear();
                 self.scatter_histogram_cache.clear();
+                self.histogram_grid_cache.clear();
             }
         }
 

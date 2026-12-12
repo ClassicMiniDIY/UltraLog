@@ -80,6 +80,9 @@ pub struct UltraLogApp {
     pub(crate) downsample_cache: DownsampleCache,
     /// Cached scatter-plot heatmap histograms. Cleared on file removal.
     pub(crate) scatter_histogram_cache: ScatterHistogramCache,
+    /// Binned histogram grids (`HistogramCacheKey` -> bins). Keyed by channel index:
+    /// cleared wherever `scatter_histogram_cache` is (cache invalidation contract).
+    pub(crate) histogram_grid_cache: crate::state::HistogramGridCache,
     /// Current cursor position in seconds (timeline feature)
     pub(crate) cursor_time: Option<f64>,
     /// Total time range across all loaded files (min, max)
@@ -265,6 +268,7 @@ impl Default for UltraLogApp {
             chart_last_x_bounds: HashMap::new(),
             downsample_cache: DownsampleCache::new(),
             scatter_histogram_cache: ScatterHistogramCache::new(),
+            histogram_grid_cache: crate::state::HistogramGridCache::new(),
             cursor_time: None,
             time_range: None,
             cursor_record: None,
@@ -1164,6 +1168,7 @@ impl UltraLogApp {
         self.minmax_cache.clear();
         // Re-evaluated computed channels can be scatter axes
         self.scatter_histogram_cache.clear();
+        self.histogram_grid_cache.clear();
         self.chart_last_x_bounds.clear();
 
         for tab_idx in 0..self.tabs.len() {
@@ -1527,6 +1532,7 @@ impl UltraLogApp {
             // histograms are stale.
             self.downsample_cache.clear();
             self.scatter_histogram_cache.clear();
+            self.histogram_grid_cache.clear();
 
             // Clear computed channels for this file and update indices
             self.file_computed_channels.remove(&index);
@@ -2701,6 +2707,7 @@ impl UltraLogApp {
                 self.downsample_cache.clear();
                 self.minmax_cache.clear();
                 self.scatter_histogram_cache.clear();
+                self.histogram_grid_cache.clear();
             }
         }
     }
