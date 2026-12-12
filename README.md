@@ -491,10 +491,13 @@ Computed channels (also called virtual or math channels) allow you to create cus
 
 **Conditions:** `<`, `<=`, `>`, `>=`, `==`, `!=` give 1 (true) or 0 (false); combine them with
 `&&` (and), `||` (or) and `!` (not); `if(condition, a, b)` gives `a` when the condition is true,
-else `b`. A missing reading (NaN) is never true, and `!` of it is not true either. Comparisons do
-not chain: write `a < b && b < c`, not `a < b < c`.
+else `b`. A missing reading (NaN) is not true, `!` of it is not true either, and it fails every
+comparison, so `!=` and `!(...)` around a comparison are true for it (`RPM != 0` keeps a missing
+RPM). `!` binds tighter than a comparison: write `!(RPM > 3000)`, not `!RPM > 3000`. Comparisons
+do not chain: write `a < b && b < c`, not `a < b < c`. A result that is NaN or infinite is
+written as 0. `if` is reserved: quote a channel named `If` (`"If"`).
 
-**Math functions:** `sin`, `cos`, `tan`, `sqrt`, `abs`, `max`, `min`, `exp`, `ln`, `log`, `floor`, `ceil`, `round`
+**Math functions:** `sin`, `cos`, `tan`, `sqrt`, `abs`, `max`, `min`, `exp`, `ln`, `log10`, `floor`, `ceil`, `round`
 
 **Channel references:**
 - Simple names: `RPM`, `TPS`, `MAP`
