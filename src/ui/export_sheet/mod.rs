@@ -106,13 +106,23 @@ impl ExportFormat {
     }
 }
 
-/// The ExportDialog's remembered choices: the last format, and the last theme per format.
+/// The ExportDialog's remembered choices: the last format, the last theme per format, and
+/// the CSV range.
+///
+/// CSV is a flag beside `format`, not a third `ExportFormat`: `format` stays the last sheet
+/// format, so a settings file written by this build still parses in an older one (an unknown
+/// enum variant would fail the whole `UserSettings` and reset every preference; an unknown
+/// field is ignored). CSV is offered in the Log Viewer only; elsewhere the dialog shows
+/// `format`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct ExportChoice {
     pub format: ExportFormat,
     pub pdf_theme: ExportTheme,
     pub png_theme: ExportTheme,
+    /// CSV was the last format picked in the Log Viewer.
+    pub csv: bool,
+    pub csv_range: crate::csv_export::CsvRange,
 }
 
 impl ExportChoice {

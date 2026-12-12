@@ -227,6 +227,7 @@ toast:
   update_downloaded: "アップデートのダウンロードに成功しました"
   download_failed: "ダウンロードに失敗しました: %{error}"
   export_png_success: "チャートをPNGとしてエクスポートしました"
+  export_csv_success: "データをCSVでエクスポートしました"
   export_pdf_success: "チャートをPDFとしてエクスポートしました"
   export_failed: "エクスポートに失敗しました: %{error}"
   export_copied: "画像をクリップボードにコピーしました"
@@ -422,6 +423,11 @@ export:
   export_png: "PNGをエクスポート"
   copy_image: "画像をコピー"
   copy_tooltip: "ヘッダーとフッターを除いてチャートまたはテーブルをコピーし、文書に貼り付けます"
+  csv_range: "範囲"
+  csv_full: "ログ全体"
+  csv_visible: "表示範囲"
+  csv_note: "選択したチャンネルを凡例どおりの名前と表示単位で出力します。タブのログの1レコードにつき1行です。"
+  export_csv: "CSVをエクスポート"
 
 # About window (src/ui/about_window.rs)
 about:

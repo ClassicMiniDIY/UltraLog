@@ -227,6 +227,7 @@ toast:
   update_downloaded: "Обновление успешно загружено"
   download_failed: "Ошибка загрузки: %{error}"
   export_png_success: "График экспортирован в PNG"
+  export_csv_success: "Данные экспортированы в CSV"
   export_pdf_success: "График экспортирован в PDF"
   export_failed: "Ошибка экспорта: %{error}"
   export_copied: "Изображение скопировано в буфер обмена"
@@ -422,6 +423,11 @@ export:
   export_png: "Экспорт в PNG"
   copy_image: "Копировать изображение"
   copy_tooltip: "Копировать график или таблицу без заголовка и подвала, чтобы вставить в документ"
+  csv_range: "Диапазон"
+  csv_full: "Весь лог"
+  csv_visible: "Видимый диапазон"
+  csv_note: "Выбранные каналы, как в легенде, в ваших единицах отображения. Одна строка на запись лога вкладки."
+  export_csv: "Экспорт CSV"
 
 # About window (src/ui/about_window.rs)
 about:

@@ -227,6 +227,7 @@ toast:
   update_downloaded: "Update erfolgreich heruntergeladen"
   download_failed: "Download fehlgeschlagen: %{error}"
   export_png_success: "Diagramm als PNG exportiert"
+  export_csv_success: "Daten als CSV exportiert"
   export_pdf_success: "Diagramm als PDF exportiert"
   export_failed: "Export fehlgeschlagen: %{error}"
   export_copied: "Bild in die Zwischenablage kopiert"
@@ -422,6 +423,11 @@ export:
   export_png: "PNG exportieren"
   copy_image: "Bild kopieren"
   copy_tooltip: "Diagramm oder Tabelle ohne Kopf- und Fußzeile kopieren, zum Einfügen in ein Dokument"
+  csv_range: "Bereich"
+  csv_full: "Ganzes Log"
+  csv_visible: "Sichtbarer Bereich"
+  csv_note: "Ausgewählte Kanäle wie in der Legende, in Ihren Anzeigeeinheiten. Eine Zeile pro Datensatz des Logs im Tab."
+  export_csv: "CSV exportieren"
 
 # About window (src/ui/about_window.rs)
 about:

@@ -1,5 +1,6 @@
 //! Export: build an ExportSheet (`ui/export_sheet`) from the active tool's state and write it
-//! as PNG or PDF, or copy the chart or table as an image for pasting.
+//! as PNG or PDF, or copy the chart or table as an image for pasting. The Log Viewer can also
+//! write its selected channels' data as CSV (`write_channels_csv`, `crate::csv_export`).
 //!
 //! Every tool exports through [`UltraLogApp::export_sheet`], so the chart, scatter plots,
 //! histogram and tuning tables share one layout, the export themes and one file path.
@@ -11,8 +12,9 @@ use rust_i18n::t;
 use crate::analysis::tables::binning::{finite_bounds, uniform_bin};
 use crate::analytics;
 use crate::app::UltraLogApp;
+use crate::csv_export::{CellFn, CsvColumn, CsvRange, channel_header, rows_in_range, write_csv};
 use crate::normalize::normalize_channel_name_with_custom;
-use crate::state::{ActiveTool, HistogramMode, ScatterPlotConfig, ScatterZ};
+use crate::state::{ActiveTool, HistogramMode, ScatterPlotConfig, ScatterZ, record_at};
 use crate::ui::export_sheet::{
     self, Body, ChartModel, ExportFormat, GridModel, SeriesModel, Sheet,
 };
@@ -252,21 +254,135 @@ impl UltraLogApp {
         }
     }
 
+    /// The chart's visible time range on the tab axis: the first plot's last x bounds cut to
+    /// the tab range (log A joined with the shifted log B), or the whole tab range before the
+    /// chart has drawn. The PDF/PNG chart and the CSV "Visible range" both use it.
+    fn chart_visible_range(&self) -> ExportResult<(f64, f64)> {
+        let (full0, full1) = self.get_time_range().ok_or("No time range available")?;
+        Ok(self
+            .chart_last_x_bounds
+            .get(&0)
+            .map(|&(a, b)| (a.max(full0), b.min(full1)))
+            .filter(|(a, b)| b > a)
+            .unwrap_or((full0, full1)))
+    }
+
+    /// Export the Log Viewer's selected channels as CSV to a file the user picks.
+    pub fn export_csv(&mut self, range: CsvRange) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("CSV", &["csv"])
+            .set_file_name("ultralog_data.csv")
+            .save_file()
+        else {
+            return;
+        };
+        let mut created = false;
+        let result = (|| -> ExportResult<()> {
+            let mut out = std::io::BufWriter::new(std::fs::File::create(&path)?);
+            created = true;
+            self.write_channels_csv(&mut out, range)?;
+            std::io::Write::flush(&mut out)?;
+            Ok(())
+        })();
+        match result {
+            Ok(()) => {
+                analytics::track_export(match range {
+                    CsvRange::Full => "csv",
+                    CsvRange::Visible => "csv_visible",
+                });
+                self.show_toast_success(&t!("toast.export_csv_success"));
+            }
+            Err(e) => {
+                // Do not leave a half-written file behind (never touch one we did not open).
+                if created {
+                    let _ = std::fs::remove_file(&path);
+                }
+                self.show_toast_error(&t!("toast.export_failed", error = e.to_string()));
+            }
+        }
+    }
+
+    /// Write the active tab's selected channels (log and computed) as CSV.
+    ///
+    /// One row per record of log A (the tab's own file) in `range`, with log A's time in the
+    /// first column. Headers are the legend names (normalized when field normalization is on,
+    /// `A · ` / `B · ` while comparing) with the display unit; values are converted to the
+    /// display units. A log-B channel takes B's nearest sample at the row's tab time
+    /// (`record_at`, the cursor rule), and is empty outside B's span (rule R4).
+    pub fn write_channels_csv<W: std::io::Write>(
+        &self,
+        out: &mut W,
+        range: CsvRange,
+    ) -> ExportResult<()> {
+        let tab = self
+            .active_tab
+            .and_then(|i| self.tabs.get(i))
+            .ok_or("No log open")?;
+        let selected = self.get_selected_channels();
+        if selected.is_empty() {
+            return Err("No channels selected".into());
+        }
+        let file_a = self.files.get(tab.file_index).ok_or("Invalid file index")?;
+        let times_a = file_a.log.get_times_as_f64();
+        let rows = match range {
+            CsvRange::Full => 0..times_a.len(),
+            CsvRange::Visible => {
+                let (t0, t1) = self.chart_visible_range()?;
+                rows_in_range(times_a, t0, t1)
+            }
+        };
+
+        let prefs = &self.unit_preferences;
+        let mut columns = Vec::with_capacity(selected.len());
+        for sel in selected {
+            let Some(file) = self.files.get(sel.file_index) else {
+                continue;
+            };
+            let data = self.get_channel_data_ref(sel.file_index, sel.channel_index);
+            if data.is_empty() {
+                // An unevaluated computed channel.
+                continue;
+            }
+            let source_unit = sel.channel.unit();
+            // The display unit depends on the source unit only, not on the value.
+            let unit = prefs.convert_value(0.0, source_unit).1;
+            let mut name = self.export_channel_name(sel.file_index, sel.channel_index);
+            if let Some(tag) = self.log_tag(sel) {
+                name = format!("{tag} · {name}");
+            }
+            let convert = move |v: f64| prefs.convert_value(v, source_unit).0;
+            let cell: CellFn = if sel.file_index == tab.file_index {
+                Box::new(move |row, _| data.get(row).copied().map(convert))
+            } else {
+                // Log B: its own time base, shifted onto the tab axis.
+                let times = file.log.get_times_as_f64();
+                let offset = tab.time_offset(sel.file_index);
+                Box::new(move |_, t| {
+                    record_at(times, t - offset)
+                        .and_then(|j| data.get(j).copied())
+                        .map(convert)
+                })
+            };
+            columns.push(CsvColumn {
+                header: channel_header(&name, unit),
+                cell,
+            });
+        }
+        if columns.is_empty() {
+            return Err("No channel data available".into());
+        }
+        write_csv(out, times_a, rows, &columns)?;
+        Ok(())
+    }
+
     /// The Log Viewer chart over the visible time range.
     fn chart_sheet(&self) -> ExportResult<Sheet> {
         let channels = self.get_selected_channels();
         if channels.is_empty() {
             return Err("No channels selected".into());
         }
-        // The tab range: log A joined with the shifted log B, as on screen.
-        let (full0, full1) = self.get_time_range().ok_or("No time range available")?;
         let tab = self.active_tab.map(|i| &self.tabs[i]);
-        let (t0, t1) = self
-            .chart_last_x_bounds
-            .get(&0)
-            .map(|&(a, b)| (a.max(full0), b.min(full1)))
-            .filter(|(a, b)| b > a)
-            .unwrap_or((full0, full1));
+        let (t0, t1) = self.chart_visible_range()?;
         if t1 <= t0 {
             return Err("Invalid time range".into());
         }
@@ -834,6 +950,115 @@ mod tests {
         assert!((top(&a.points) - 10.0 / 16.0).abs() < 1e-9);
         assert!((top(&b.points) - 1.0).abs() < 1e-9);
         assert!(sheet.meta.last().unwrap().contains("B offset -3.00 s"));
+    }
+
+    fn csv_text(app: &UltraLogApp, range: CsvRange) -> Vec<String> {
+        let mut buf = Vec::new();
+        app.write_channels_csv(&mut buf, range).expect("csv");
+        let text = String::from_utf8(buf).unwrap();
+        text.trim_start_matches('\u{FEFF}')
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// One log "a.csv" over 0..=10 s with MAP (t) and a Kelvin coolant channel.
+    fn csv_app() -> UltraLogApp {
+        use crate::parsers::aim::AimChannel;
+        use crate::parsers::types::Meta;
+        use crate::parsers::{Channel, EcuType, Log, Value};
+        let times: Vec<f64> = (0..=100).map(|i| i as f64 * 0.1).collect();
+        let log = Log {
+            meta: Meta::Empty,
+            channels: vec![
+                Channel::Aim(AimChannel {
+                    name: "MAP".to_string(),
+                    unit: String::new(),
+                }),
+                Channel::Aim(AimChannel {
+                    name: "Coolant, Temp".to_string(),
+                    unit: "K".to_string(),
+                }),
+            ],
+            data: times
+                .iter()
+                .map(|&t| vec![Value::Float(t), Value::Float(363.15)])
+                .collect(),
+            times,
+        };
+        let mut app = UltraLogApp::default();
+        app.files.push(crate::state::LoadedFile::new(
+            std::path::PathBuf::from("a.csv"),
+            "a.csv".to_string(),
+            EcuType::Aim,
+            log,
+        ));
+        app.tabs
+            .push(crate::state::Tab::new(0, "a.csv".to_string()));
+        app.active_tab = Some(0);
+        app.update_tab_time_range(0);
+        app.add_channel(0, 0);
+        app.add_channel(0, 1);
+        app
+    }
+
+    #[test]
+    fn csv_full_log_has_every_record_in_display_units() {
+        let app = csv_app();
+        let lines = csv_text(&app, CsvRange::Full);
+        assert_eq!(lines.len(), 1 + 101);
+        // Kelvin is shown (and written) in the default °C; a comma in a name is quoted.
+        assert_eq!(lines[0], "Time (s),MAP,\"Coolant, Temp (°C)\"");
+        assert_eq!(lines[1], "0,0,90");
+        assert_eq!(lines[101], "10,10,90");
+    }
+
+    #[test]
+    fn csv_visible_range_matches_the_chart() {
+        let mut app = csv_app();
+        app.chart_last_x_bounds.insert(0, (2.0, 3.0));
+        let lines = csv_text(&app, CsvRange::Visible);
+        // 2.0..=3.0 s at 10 Hz: 11 records (float times, so compare the ends loosely).
+        assert_eq!(lines.len(), 1 + 11);
+        assert!(lines[1].starts_with("2,2,"), "{}", lines[1]);
+        assert!(lines[11].starts_with("3,3,"), "{}", lines[11]);
+        // Before the chart has drawn, the visible range is the whole log.
+        app.chart_last_x_bounds.clear();
+        assert_eq!(csv_text(&app, CsvRange::Visible).len(), 1 + 101);
+    }
+
+    #[test]
+    fn csv_without_channels_is_an_error() {
+        let mut app = csv_app();
+        app.tabs[0].selected_channels.clear();
+        assert!(
+            app.write_channels_csv(&mut Vec::new(), CsvRange::Full)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn csv_compare_samples_log_b_at_log_a_rows() {
+        let mut app = UltraLogApp::default();
+        app.files.push(file("a.csv", 10, |t| t)); // 0..10
+        app.files.push(file("b.csv", 8, |t| 2.0 * t)); // file 0..8, tab 5..13
+        app.tabs
+            .push(crate::state::Tab::new(0, "a.csv".to_string()));
+        app.active_tab = Some(0);
+        app.update_tab_time_range(0);
+        app.choose_compare_file(0, Some(1));
+        app.add_channel(0, 0); // MAP pairs with B's MAP
+        app.set_compare_offset(0, 5.0);
+
+        let lines = csv_text(&app, CsvRange::Full);
+        // Rows are log A's records only; tags as in the legend.
+        assert_eq!(lines.len(), 1 + 101);
+        assert_eq!(lines[0], "Time (s),A · MAP,B · MAP");
+        // Before B starts (tab 5 s) its cell is empty (R4).
+        assert_eq!(lines[1 + 20], "2,2,");
+        // Tab 6 s is B's file time 1 s: 2 * 1.
+        assert_eq!(lines[1 + 60], "6,6,2");
+        assert_eq!(lines[1 + 100], "10,10,10");
     }
 
     #[test]

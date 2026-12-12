@@ -376,3 +376,27 @@ fn test_settings_theme_fields_round_trip() {
     assert!(back.high_contrast);
     assert_eq!(back, settings);
 }
+
+#[test]
+fn test_export_csv_choice_round_trips_and_old_files_load() {
+    use ultralog::csv_export::CsvRange;
+    use ultralog::ui::export_sheet::ExportFormat;
+
+    // A 3.x file from before CSV export: no csv fields.
+    let json =
+        r#"{"version":1,"export":{"format":"Png","pdf_theme":"Paper","png_theme":"Graphite"}}"#;
+    let settings: UserSettings = serde_json::from_str(json).unwrap();
+    assert_eq!(settings.export.format, ExportFormat::Png);
+    assert!(!settings.export.csv);
+    assert_eq!(settings.export.csv_range, CsvRange::Full);
+
+    let mut settings = UserSettings::default();
+    settings.export.csv = true;
+    settings.export.csv_range = CsvRange::Visible;
+    let json = serde_json::to_string(&settings).unwrap();
+    let back: UserSettings = serde_json::from_str(&json).unwrap();
+    assert!(back.export.csv);
+    assert_eq!(back.export.csv_range, CsvRange::Visible);
+    // `format` stays a sheet format, so an older build still reads this file.
+    assert!(json.contains(r#""format":"Pdf""#), "{json}");
+}

@@ -205,6 +205,7 @@ toast:
   update_downloaded: "更新下载成功"
   download_failed: "下载失败: %{error}"
   export_png_success: "图表已导出为 PNG"
+  export_csv_success: "数据已导出为 CSV"
   export_pdf_success: "图表已导出为 PDF"
   export_failed: "导出失败: %{error}"
   export_copied: "图像已复制到剪贴板"
@@ -400,6 +401,11 @@ export:
   export_png: "导出 PNG"
   copy_image: "复制图像"
   copy_tooltip: "复制图表或表格（不含页眉页脚），可粘贴到文档中"
+  csv_range: "范围"
+  csv_full: "完整日志"
+  csv_visible: "可见范围"
+  csv_note: "按图例名称和显示单位导出所选通道。标签页日志的每条记录占一行。"
+  export_csv: "导出 CSV"
 
 # About window (src/ui/about_window.rs)
 about:

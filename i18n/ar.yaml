@@ -227,6 +227,7 @@ toast:
   update_downloaded: "تم تنزيل التحديث بنجاح"
   download_failed: "فشل التنزيل: %{error}"
   export_png_success: "تم تصدير الرسم البياني كـ PNG"
+  export_csv_success: "تم تصدير البيانات بصيغة CSV"
   export_pdf_success: "تم تصدير الرسم البياني كـ PDF"
   export_failed: "فشل التصدير: %{error}"
   export_copied: "تم نسخ الصورة إلى الحافظة"
@@ -422,6 +423,11 @@ export:
   export_png: "تصدير PNG"
   copy_image: "نسخ الصورة"
   copy_tooltip: "انسخ الرسم البياني أو الجدول بدون الرأس أو التذييل، للصقه في مستند"
+  csv_range: "النطاق"
+  csv_full: "السجل كاملًا"
+  csv_visible: "النطاق المرئي"
+  csv_note: "القنوات المحددة كما في وسيلة الإيضاح، بوحدات العرض لديك. صف واحد لكل سجل في ملف علامة التبويب."
+  export_csv: "تصدير CSV"
 
 # About window (src/ui/about_window.rs)
 about:

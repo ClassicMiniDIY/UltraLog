@@ -227,6 +227,7 @@ toast:
   update_downloaded: "Aggiornamento scaricato con successo"
   download_failed: "Download fallito: %{error}"
   export_png_success: "Grafico esportato come PNG"
+  export_csv_success: "Dati esportati come CSV"
   export_pdf_success: "Grafico esportato come PDF"
   export_failed: "Esportazione fallita: %{error}"
   export_copied: "Immagine copiata negli appunti"
@@ -422,6 +423,11 @@ export:
   export_png: "Esporta PNG"
   copy_image: "Copia immagine"
   copy_tooltip: "Copia grafico o tabella senza intestazione né piè di pagina, da incollare in un documento"
+  csv_range: "Intervallo"
+  csv_full: "Log completo"
+  csv_visible: "Intervallo visibile"
+  csv_note: "Canali selezionati come nella legenda, nelle tue unità di visualizzazione. Una riga per record del log della scheda."
+  export_csv: "Esporta CSV"
 
 # About window (src/ui/about_window.rs)
 about:

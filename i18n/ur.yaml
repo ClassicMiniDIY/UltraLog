@@ -228,6 +228,7 @@ toast:
   update_downloaded: "اپڈیٹ کامیابی سے ڈاؤن لوڈ ہوگئی"
   download_failed: "ڈاؤن لوڈ ناکام: %{error}"
   export_png_success: "چارٹ PNG کے طور پر برآمد ہوگیا"
+  export_csv_success: "ڈیٹا CSV کے طور پر برآمد ہو گیا"
   export_pdf_success: "چارٹ PDF کے طور پر برآمد ہوگیا"
   export_failed: "برآمد ناکام: %{error}"
   export_copied: "تصویر کلپ بورڈ پر کاپی ہوگئی"
@@ -423,6 +424,11 @@ export:
   export_png: "PNG برآمد کریں"
   copy_image: "تصویر کاپی کریں"
   copy_tooltip: "ہیڈر یا فوٹر کے بغیر چارٹ یا ٹیبل کاپی کریں، تاکہ دستاویز میں چسپاں کیا جا سکے"
+  csv_range: "رینج"
+  csv_full: "پورا لاگ"
+  csv_visible: "نظر آنے والی رینج"
+  csv_note: "منتخب چینلز لیجنڈ کے مطابق، آپ کی ڈسپلے اکائیوں میں۔ ٹیب کے لاگ کے ہر ریکارڈ کے لیے ایک قطار۔"
+  export_csv: "CSV برآمد کریں"
 
 # About window (src/ui/about_window.rs)
 about:

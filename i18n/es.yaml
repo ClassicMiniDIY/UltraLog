@@ -205,6 +205,7 @@ toast:
   update_downloaded: "Actualizacion descargada exitosamente"
   download_failed: "Error de descarga: %{error}"
   export_png_success: "Grafico exportado como PNG"
+  export_csv_success: "Datos exportados como CSV"
   export_pdf_success: "Grafico exportado como PDF"
   export_failed: "Error de exportacion: %{error}"
   export_copied: "Imagen copiada al portapapeles"
@@ -400,6 +401,11 @@ export:
   export_png: "Exportar PNG"
   copy_image: "Copiar imagen"
   copy_tooltip: "Copia el gráfico o la tabla sin encabezado ni pie, para pegarlo en un documento"
+  csv_range: "Rango"
+  csv_full: "Registro completo"
+  csv_visible: "Rango visible"
+  csv_note: "Canales seleccionados como en la leyenda, en sus unidades de visualización. Una fila por registro del log de la pestaña."
+  export_csv: "Exportar CSV"
 
 # About window (src/ui/about_window.rs)
 about:

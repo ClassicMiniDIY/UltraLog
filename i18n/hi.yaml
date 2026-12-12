@@ -227,6 +227,7 @@ toast:
   update_downloaded: "अपडेट सफलतापूर्वक डाउनलोड हुआ"
   download_failed: "डाउनलोड विफल: %{error}"
   export_png_success: "चार्ट PNG के रूप में निर्यात किया गया"
+  export_csv_success: "डेटा CSV के रूप में निर्यात किया गया"
   export_pdf_success: "चार्ट PDF के रूप में निर्यात किया गया"
   export_failed: "निर्यात विफल: %{error}"
   export_copied: "छवि क्लिपबोर्ड पर कॉपी हुई"
@@ -422,6 +423,11 @@ export:
   export_png: "PNG निर्यात करें"
   copy_image: "छवि कॉपी करें"
   copy_tooltip: "हेडर या फ़ुटर के बिना चार्ट या तालिका कॉपी करें, ताकि किसी दस्तावेज़ में चिपकाया जा सके"
+  csv_range: "सीमा"
+  csv_full: "पूरा लॉग"
+  csv_visible: "दिखाई देने वाली सीमा"
+  csv_note: "चयनित चैनल लीजेंड के अनुसार, आपकी प्रदर्शन इकाइयों में। टैब के लॉग के प्रत्येक रिकॉर्ड के लिए एक पंक्ति।"
+  export_csv: "CSV निर्यात करें"
 
 # About window (src/ui/about_window.rs)
 about:
