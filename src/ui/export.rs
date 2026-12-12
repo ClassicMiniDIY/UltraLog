@@ -629,12 +629,21 @@ impl UltraLogApp {
         };
 
         let file = &self.files[file_idx];
+        let mut meta = vec![
+            format!("{cols} \u{00D7} {rows}"),
+            format!("{} samples", group_thousands(samples)),
+        ];
+        // The expression filter changes which samples are counted, so the sheet names it, on
+        // the same condition the bins applied it (an invalid one filters nothing).
+        if self.histogram_filter_mask(tab_idx).is_some() {
+            meta.push(format!(
+                "filter: {}",
+                config.expression_filter.formula.trim()
+            ));
+        }
         Ok(Sheet {
             title: file.name.clone(),
-            meta: vec![
-                format!("{cols} \u{00D7} {rows}"),
-                format!("{} samples", group_thousands(samples)),
-            ],
+            meta,
             body: Body::Grids(vec![GridModel {
                 caption: None,
                 x_title: self.export_channel_name(file_idx, x_idx),

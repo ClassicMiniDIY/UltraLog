@@ -103,7 +103,8 @@ src/
 ├── tiles.rs           # Map tile providers, bounded worker pool, disk/texture caches
 ├── expression/
 │   ├── mod.rs         # Formula parsing, channel refs, time shifts, evaluation
-│   └── engine.rs      # Built-in expression compiler/evaluator (replaced meval)
+│   ├── engine.rs      # Built-in expression compiler/evaluator (replaced meval)
+│   └── filter.rs      # Expression filters: evaluate_filter, presets (see Expression Filter Contract)
 ├── updater.rs          # Auto-update functionality
 ├── analytics.rs        # Privacy-respecting analytics (PostHog; see Failed-Load Analytics Contract)
 ├── i18n.rs             # rust-i18n language/locale selection
@@ -201,6 +202,7 @@ src/
     ├── scatter_plot.rs               # XY scatter plot: hits or a Z channel (mean/min/max) per cell, ZScale
     ├── histogram.rs                  # 2D histogram/heatmap view for channel distributions
     ├── export.rs                     # Builds the ExportSheet per tool; file export and Copy image
+    ├── expression_filter.rs          # Formula-filter editor shared by Histogram and Fuel Correction
     ├── export_dialog.rs              # ExportDialog: format (PDF/PNG, + CSV in Log Viewer), Paper/Graphite or CSV range, Copy image / Export
     ├── about_window.rs               # About window (Help menu): lockup on bg_void, version, links
     ├── export_sheet/                 # ExportSheet layout + Canvas back ends (see Export Contract)
@@ -953,7 +955,7 @@ Several `UltraLogApp` fields cache expensive per-file, per-channel computations 
 
 - **`downsample_cache`** (`(file_index, channel_index) -> (DownsampleViewKey, Vec<[f64; 2]>)`) - LTTB-downsampled chart points, tagged with the view key (zoom/bucket state) they were computed for. Read/written in `src/ui/chart.rs`.
 - **`minmax_cache`** (`CacheKey -> Option<ChannelExtrema>`) - Per-channel min and max of the *finite* values with the record of each (first minimum, last maximum). It feeds the chart's y scale, the selected-channel cards and the histogram's Auto-range defaults, so none of them scans a whole column per frame. `None` is cached for a non-empty channel with no finite value; an empty slice (an unevaluated computed channel) is never cached. Read it through `get_channel_extrema` / `get_channel_min_max`.
-- **`histogram_grid_cache`** (`HistogramCacheKey -> Arc<HistogramBins>`) - binned histogram grids (`ui::histogram::bin_histogram`). The key holds every input besides the data: file, X, Y, Z (none in Hit Count mode), grid size, custom ranges and enabled sample filters (floats by bits). Cleared at `HISTOGRAM_CACHE_MAX_ENTRIES` and **wherever `scatter_histogram_cache` is cleared**.
+- **`histogram_grid_cache`** (`HistogramCacheKey -> Arc<HistogramBins>`) - binned histogram grids (`ui::histogram::bin_histogram`). The key holds every input besides the data: file, X, Y, Z (none in Hit Count mode), grid size, custom ranges, enabled sample filters (floats by bits) and the active expression filter's formula. Cleared at `HISTOGRAM_CACHE_MAX_ENTRIES` and **wherever `scatter_histogram_cache` is cleared**.
 - **`scatter_histogram_cache`** (keyed by `ScatterCacheKey { file, x, y, z }`) - binned `ScatterGrid`s (or the `ScatterError` that refused one) for the scatter view (`src/ui/scatter_plot.rs`). The Z statistic and colour range are applied at draw time, so they are not in the key. Cleared when it reaches `SCATTER_CACHE_MAX_ENTRIES` (a 512² grid with Z planes is ~5 MiB).
 
 None of these caches holds a copy of a whole raw column: raw channels are borrowed from
@@ -1179,6 +1181,47 @@ framework above (`TableAnalyzer`, accumulator, inspector, export).
   prints the mapping, the rejection breakdown and the table for the Haltech fixtures and the MLG
   fixtures (`--nocapture`); the MLG fixtures have no usable wideband (`Lambda` reads 0, or RPM
   never leaves 0), so they only prove the gates refuse cleanly.
+
+### Expression Filter Contract (src/expression/filter.rs, src/ui/expression_filter.rs)
+
+A formula read as a condition (3.6.0, PR D of the fuel-correction design, section 6): a record is
+kept when the formula is non-zero. One editor (`ui::expression_filter::editor`) serves the
+Histogram (`HistogramConfig::expression_filter`) and Fuel Correction
+(`TableGeneratorState::fuel_filter`); both are session-only.
+
+- **`evaluate_filter` is the one evaluator.** It validates, binds the log's own channels (computed
+  channels are not visible to a formula), supplies statistics when `_mean_X` etc. are used, and
+  refuses a result that is not one value per record. A NaN or infinite value is 0 (dropped), and
+  the engine's NaN rules make a missing reading fail `x` and `!x` alike.
+- **An error means different things per tool, on purpose.** Histogram: an invalid formula filters
+  nothing and its error shows in red under the field, so the view never goes blank while typing.
+  Fuel Correction: an invalid formula **blocks the run** (error and toast), because a table the
+  user believes is filtered must not be built unfiltered.
+- **Histogram:** the mask is ANDed with the range `sample_filters` inside `bin_histogram` (`keep`),
+  so the view, both clipboard copies and the export agree; `HistogramCacheKey::expression` holds
+  the active formula; the export meta names a valid filter. It stores channel names, not
+  indices, so `remap_selections_after_computed_removed` does not touch it.
+- **Fuel Correction:** the mask reaches the generator as `GeneratorContext::keep`; a sample it
+  drops is `RejectReason::Filtered`, checked first, after the hold-off state updates (so a
+  filtered fuel cut still holds off the samples after it). It ends a visit like any reject.
+  Events already in the accumulator keep the filter they were run with; `RunReport::filter`
+  records it, a run whose filter differs from a log already in the table gets a "mixes formula
+  filters" warning, and the table export names every filter used. `analyze` refuses a mask that
+  is not one entry per record.
+- **Presets** (`filter::presets`) appear only when their channel resolves: throttle, fuel cut and
+  coolant through `suggest_mapping`; the coolant threshold (70 °C) is written in the channel's own
+  unit (Haltech Kelvin gives `> 343.15`). Haltech `O2 Control State` is a bitmask of the reasons
+  closed loop is inhibited, so `== 0` is closed loop active: on the 224k-row multi-log the STFT
+  is non-zero in 99 % of state-0 samples and exactly 0 at every other state. Presets are built
+  once per load when their menu first opens and kept in egui temp memory keyed on `load_id`
+  (the popup body runs every frame it is open, and the suggestion copies and sorts columns).
+  `channel_ref` quotes a reserved name (a channel called `e` would read the constant) and
+  leaves out a name with a `"`, which no formula can reference.
+- **Histogram mask length:** the mask is per record; `bin_histogram` refuses it only when it is
+  shorter than X, so a short analysis-derived X/Y/Z still bins. The export names the filter on
+  the same condition the bins applied it (`histogram_filter_mask`).
+- `get_shifted_value` clamps at the log edges, so `TPS@-0.2s` reads the first sample for the
+  first 0.2 s; harmless for a filter.
 
 ### Failed-Load Analytics Contract (src/analytics.rs)
 

@@ -604,3 +604,18 @@ track_map:
   tiles.privacy_notice: "Map tiles are downloaded from %{provider}. Your track's approximate location is shared with this provider."
   tooltip.time: "Time"
   tooltip.position: "Position"
+
+# Expression filter (src/ui/expression_filter.rs), Histogram and Fuel Correction
+filter:
+  expression: "Formula filter"
+  expression_hint: "Keep only samples where the formula is true (not 0). Combined with the range filters. Use the formula syntax of computed channels, e.g. RPM > 2000 && TPS < 80"
+  formula_hint: "e.g. abs(TPS - TPS@-0.2s) < 2"
+  presets: "Presets"
+  no_presets: "No preset matches the channels in this log"
+  preset_steady_throttle: "Steady throttle"
+  preset_no_fuel_cut: "Not in fuel cut"
+  preset_engine_warm: "Engine warm (above 70 °C)"
+  preset_closed_loop: "Closed loop active"
+  preset_open_loop: "Open loop"
+  blocked: "Formula filter: %{error}. Fix or turn off the filter to run."
+  mixed: "This table now mixes formula filters: this log used %{filter}, an earlier log in the table used another. Clear the table to start again with one filter."

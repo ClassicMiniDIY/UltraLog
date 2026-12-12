@@ -10,6 +10,7 @@
 //! formula across a large log does no per-record parsing or allocation.
 
 mod engine;
+pub mod filter;
 
 use crate::computed::{ChannelReference, TimeShift};
 use crate::parsers::types::ColumnStore;
@@ -97,6 +98,12 @@ const RESERVED_NAMES: &[&str] = &[
     "atanh", "sqrt", "abs", "exp", "ln", "log", "log2", "log10", "floor", "ceil", "round", "trunc",
     "fract", "signum", "max", "min", "pow", "pi", "e", "tau", "phi", "if",
 ];
+
+/// Whether `name` is a function or constant name, which the channel regex never takes as a
+/// channel (case-insensitive).
+pub(crate) fn is_reserved_name(name: &str) -> bool {
+    RESERVED_NAMES.contains(&name.to_lowercase().as_str())
+}
 
 /// Prefixes for statistical variables that should not be treated as channel names
 const STATS_PREFIXES: &[&str] = &["_mean_", "_stdev_", "_min_", "_max_", "_range_"];

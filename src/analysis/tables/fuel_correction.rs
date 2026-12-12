@@ -654,6 +654,14 @@ impl TableAnalyzer for FuelCorrectionGenerator {
             AnalysisError::ComputationError("log has no usable time axis".to_string())
         })?;
         let mut warnings = Vec::new();
+        if let Some(k) = ctx.keep
+            && k.len() != n
+        {
+            return Err(AnalysisError::ComputationError(format!(
+                "the filter mask has {} entries for {n} records",
+                k.len()
+            )));
+        }
 
         let rpm = mask_invalid(
             &required_column(log, mapping, ChannelRole::Rpm)?,
@@ -876,6 +884,9 @@ impl TableAnalyzer for FuelCorrectionGenerator {
             }
 
             let reject = (|| {
+                if ctx.keep.is_some_and(|k| !k[i]) {
+                    return Some(RejectReason::Filtered);
+                }
                 if t - run_start < self.warmup_s {
                     return Some(RejectReason::SensorNotReady);
                 }
@@ -1846,6 +1857,46 @@ mod tests {
         assert!((1900..=2000).contains(&cold), "{cold}");
         assert!((to_celsius("°F", 212.0) - 100.0).abs() < 1e-9);
         assert_eq!(to_celsius("°C", 85.0), 85.0);
+    }
+
+    #[test]
+    fn the_expression_filter_mask_rejects_samples_as_filtered() {
+        let d = drive(8, 5.0, |_| 0.0, 1.0, 0.0, 21);
+        let m = mapping(false, true);
+        let g = FuelCorrectionGenerator::default();
+        let (all, full) = run(&d, &g, &m);
+        let n = d.log.times.len();
+        // Keep the first half of the log only.
+        let keep: Vec<bool> = (0..n).map(|i| i < n / 2).collect();
+        let ctx = GeneratorContext {
+            keep: Some(&keep),
+            ..Default::default()
+        };
+        let (events, report) = g
+            .analyze(&d.log.log, "synthetic", &m, &axes(), &ctx)
+            .unwrap();
+        let filtered = report.sample_rejects[&RejectReason::Filtered];
+        let running_in_second_half = full.samples_running / 2;
+        assert!(
+            filtered.abs_diff(running_in_second_half) < full.samples_running / 20,
+            "{filtered} vs {running_in_second_half}"
+        );
+        assert!(events.iter().all(|e| e.time < d.log.times[n / 2]));
+        let accepted = events.iter().filter(|e| e.accepted()).count();
+        assert!(
+            accepted > 0 && accepted < all.accepted_count(),
+            "{accepted}"
+        );
+        // A mask that is not one entry per record is an error, not a panic.
+        let short = vec![true; n - 1];
+        let ctx = GeneratorContext {
+            keep: Some(&short),
+            ..Default::default()
+        };
+        assert!(
+            g.analyze(&d.log.log, "synthetic", &m, &axes(), &ctx)
+                .is_err()
+        );
     }
 
     #[test]

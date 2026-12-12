@@ -1015,6 +1015,7 @@ mod tests {
         let grid = TableGrid::build(x, y, points, ConfidenceRule::default());
         let ctx = GeneratorContext {
             delay_table: Some(&grid),
+            ..Default::default()
         };
         let (events, _) = run(&log, &gen_, &ctx);
         for e in events.iter().filter(|e| e.accepted()) {

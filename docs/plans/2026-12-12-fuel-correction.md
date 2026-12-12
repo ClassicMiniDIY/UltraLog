@@ -318,6 +318,13 @@ ignition or boost tables, no persisted parameters (session-only, like the other 
 
 ## 6. PR D — expression filter
 
+> **AS-BUILT (PR D):** one `ExpressionFilter` per tool (not a list), `src/expression/filter.rs`
+> with the shared editor in `src/ui/expression_filter.rs`. The closed-loop presets need no bit
+> decode: Haltech `O2 Control State` is 0 exactly when closed loop runs (the STFT is 0 at every
+> non-zero state on the multi-log), so the presets are `== 0` and `!= 0`. The cache key holds
+> the formula string, not a hash. The coordination note below is moot: the column store landed
+> first (#141-#144) and evaluation reads `&ColumnStore`.
+
 `ExpressionFilter { formula, enabled }` beside the range `SampleFilter`, ANDed with it. A record
 is kept when the formula is true. Presets offered when their channels resolve: steady
 throttle, not in fuel cut, engine warm, closed loop off (decoding the Haltech state bit).

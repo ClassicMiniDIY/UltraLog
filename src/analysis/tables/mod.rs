@@ -73,6 +73,8 @@ pub enum RejectReason {
     AeActive,
     /// A visit to a cell was too short to measure.
     TooShort,
+    /// The user's expression filter was false for the sample.
+    Filtered,
 }
 
 impl RejectReason {
@@ -95,6 +97,7 @@ impl RejectReason {
             Self::CutActive => "cut active",
             Self::AeActive => "AE active",
             Self::TooShort => "too short",
+            Self::Filtered => "filtered out",
         }
     }
 }
@@ -174,6 +177,9 @@ pub struct RunReport {
     /// Running samples rejected, by the first gate they failed.
     #[serde(default)]
     pub sample_rejects: BTreeMap<RejectReason, usize>,
+    /// The expression filter this run used, if any. Logs in one accumulator can differ.
+    #[serde(default)]
+    pub filter: Option<String>,
 }
 
 impl RunReport {
@@ -259,6 +265,9 @@ pub struct GeneratorContext<'a> {
     /// A lambda-delay grid (RPM × load, ms) from the same session. The accel
     /// enrichment generator shifts its AFR window by the matching cell.
     pub delay_table: Option<&'a TableGrid>,
+    /// The expression filter's mask, one entry per record (`true` keeps it). Only the Fuel
+    /// Correction tool reads it; a sample it drops is counted as `RejectReason::Filtered`.
+    pub keep: Option<&'a [bool]>,
 }
 
 /// A generator that mines events from a log into table events.
