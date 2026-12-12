@@ -310,6 +310,9 @@ computed:
   help_basic_math: "Основная арифметика"
   help_power: "Степень (например, RPM^2)"
   help_grouping: "Группировка"
+  help_compare: "Сравнение (1 = истина, 0 = ложь)"
+  help_logic: "И, или, не"
+  help_if: "a, если c истинно, иначе b"
   help_functions: "Функции"
   help_trig: "Тригонометрия"
   help_sqrt_abs: "Квадратный корень, модуль"
@@ -324,6 +327,7 @@ computed:
   help_ex_rate: "Изменение RPM за отсчёт"
   help_ex_deviation: "Отклонение AFR в %"
   help_ex_zscore: "Z-score"
+  help_ex_conditional: "AFR выше 3000 об/мин и 80 % дросселя, иначе 0"
 
 # Normalization editor (src/ui/normalization_editor.rs)
 normalization:

@@ -180,6 +180,19 @@ mod tests {
     }
 
     #[test]
+    fn conditionals_colour_as_operators_and_if_as_a_function() {
+        let got = roles("if(RPM>=3000 && !Cut, AFR, 0)");
+        assert_eq!(got[0], ("if", Role::Function));
+        assert_eq!(got[2], ("RPM", Role::Channel));
+        for (text, role) in &got {
+            if text.chars().all(|c| "<>=!&|".contains(c)) {
+                assert_eq!(*role, Role::Operator, "{text}");
+            }
+        }
+        assert!(got.contains(&("Cut", Role::Channel)));
+    }
+
+    #[test]
     fn constants_exponents_and_stat_variables() {
         assert_eq!(
             roles("_mean_RPM * pi + 1e-3"),

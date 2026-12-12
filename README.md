@@ -490,7 +490,15 @@ Computed channels (also called virtual or math channels) allow you to create cus
 
 **Basic operators:** `+`, `-`, `*`, `/`, `^` (power)
 
-**Math functions:** `sin`, `cos`, `tan`, `sqrt`, `abs`, `max`, `min`, `exp`, `ln`, `log`, `floor`, `ceil`, `round`
+**Conditions:** `<`, `<=`, `>`, `>=`, `==`, `!=` give 1 (true) or 0 (false); combine them with
+`&&` (and), `||` (or) and `!` (not); `if(condition, a, b)` gives `a` when the condition is true,
+else `b`. A missing reading (NaN) is not true, `!` of it is not true either, and it fails every
+comparison, so `!=` and `!(...)` around a comparison are true for it (`RPM != 0` keeps a missing
+RPM). `!` binds tighter than a comparison: write `!(RPM > 3000)`, not `!RPM > 3000`. Comparisons
+do not chain: write `a < b && b < c`, not `a < b < c`. A result that is NaN or infinite is
+written as 0. `if` is reserved: quote a channel named `If` (`"If"`).
+
+**Math functions:** `sin`, `cos`, `tan`, `sqrt`, `abs`, `max`, `min`, `exp`, `ln`, `log10`, `floor`, `ceil`, `round`
 
 **Channel references:**
 - Simple names: `RPM`, `TPS`, `MAP`
@@ -514,6 +522,9 @@ RPM change from previous sample
 
 max(AFR1, AFR2)
 Maximum of two AFR sensors
+
+if(RPM > 3000 && TPS > 80, AFR, 0)
+AFR at high rpm and wide throttle, 0 elsewhere
 
 sqrt(TPS * MAP / 100)
 Complex calculation

@@ -250,9 +250,10 @@ src/
   - Support for time-shifting: index offsets (e.g., `RPM[-1]`) and time offsets (e.g., `RPM@-0.1s`)
 
 - **`expression/`** - Formula evaluation engine:
-  - `engine.rs` - Self-contained expression compiler/evaluator (zero deps; replaced the unmaintained meval crate while preserving its exact grammar: `+ - * / % ^` with standard precedence, right-assoc `^`, `-2^2 == -4`, variadic `min`/`max`, `pi`/`e`/`tau`/`phi` constants)
+  - `engine.rs` - Self-contained expression compiler/evaluator (zero deps; replaced the unmaintained meval crate while preserving its exact grammar: `+ - * / % ^` with standard precedence, right-assoc `^`, `-2^2 == -4`, variadic `min`/`max`, `pi`/`e`/`tau`/`phi` constants). Since 3.6.0 it also has conditionals: `< <= > >= == !=`, `&& ||`, unary `!` and eager `if(c, a, b)`; precedence lowest first `||`, `&&`, comparisons, `+ -`, `* / %`, unary, `^`. **NaN rules (a filter relies on them):** true is non-zero and not NaN; `!NaN` is 0 as well, so a missing reading passes neither `x` nor `!x`; every comparison with NaN is false and `!=` is `!(a == b)`, so `NaN != x` is true. Comparisons do not chain (`a < b < c` is a parse error, checked in the shunting-yard step). `if` is in `RESERVED_NAMES` (matched case-insensitively, so an unquoted channel named `If` must now be quoted), or the channel regex would take it as a channel
   - Formulas compile once to an RPN instruction list; per-record evaluation fills variable slots from log data with no parsing, hashing, or allocation in the loop
-  - Extracts channel references with time-shift syntax (regex preprocessing, unchanged)
+  - Extracts channel references with time-shift syntax (regex preprocessing). Words inside a quoted reference are skipped by the regex match's own span; until 3.6.0 it used `formula.find`, which saw only the first copy, so a quoted name used twice was split into channel words
+  - **A NaN or infinite result is written as 0.0** by `evaluate_all_records*`; a filter built on a formula relies on that to drop records whose condition is NaN
   - Validates formulas against available channels
   - Statistical variables (`_mean_X`, `_stdev_X`, ...) resolve to constants at compile time — callers must pass statistics via `evaluate_all_records_with_stats` when `formula_uses_statistics()` is true (a formula using them without statistics is now an error instead of silent zeros)
 
