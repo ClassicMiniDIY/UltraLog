@@ -88,16 +88,17 @@ pub enum Platform {
 }
 
 impl Platform {
-    /// Detect current platform at compile time
+    /// Detect current platform at compile time. Exactly one block below compiles per target, so
+    /// each is a tail expression (a `return` fails clippy on Windows and Intel macOS).
     pub fn current() -> Option<Self> {
         #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
         {
-            return Some(Platform::WindowsX64);
+            Some(Platform::WindowsX64)
         }
 
         #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
         {
-            return Some(Platform::MacOSIntel);
+            Some(Platform::MacOSIntel)
         }
 
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -117,7 +118,7 @@ impl Platform {
             all(target_os = "linux", target_arch = "x86_64")
         )))]
         {
-            return None;
+            None
         }
     }
 
