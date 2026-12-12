@@ -77,7 +77,8 @@ cargo clippy -- -D warnings
 
 # Frame-time and memory harness on a generated ~500 MB CSV (temp dir, never committed).
 # Prints load time, per-view frame times and heap live/peak from a counting allocator
-# (judge memory on heap: macOS compresses idle pages, so RSS reads low; RSS max counts the mmap)
+# (judge memory on heap: macOS compresses idle pages, so RSS reads low; RSS max counts the mmap).
+# ULTRALOG_BENCH_FORMAT=haltech writes a Haltech NSP export of the same size instead
 cargo test --release --lib large_log_bench -- --ignored --nocapture
 ```
 
@@ -139,6 +140,7 @@ src/
 ├── parsers/
 │   ├── mod.rs                     # Parser module exports
 │   ├── types.rs                   # Core parser types (Log, ColumnStore, Channel, Value, EcuType, etc.)
+│   ├── par_lines.rs               # Chunked parallel line parse into a sequential sink (Haltech, Locomotive)
 │   ├── haltech.rs                 # Haltech ECU log parser
 │   ├── ecumaster.rs               # ECUMaster EMU Pro CSV parser
 │   ├── romraider.rs               # RomRaider CSV parser
@@ -922,9 +924,13 @@ channel on the UI thread the first time any channel was read (599 ms and +840 MB
   `compute_*_statistics`; pass `&log.columns`). The record count is `ColumnStore::len()`.
 - **Parsers** end in a `ColumnStore` sized to `channels.len()` and call `finish()`. The text
   parsers write it directly (`with_capacity` then `push_row` / `push_value_row` per record), so a
-  parse holds one copy of the values. Haltech, Locomotive and the binary parsers still build rows
-  and convert with `ColumnStore::from_rows`, which holds rows and columns at once; 3.6.0 work in
-  progress moves them too. Do not add a new parser on `from_rows`.
+  parse holds one copy of the values. Haltech and Locomotive parse in parallel through
+  `parsers::par_lines::parse_lines`: chunks of at most 512 lines and 51,200 values (so a
+  1,081-channel PC log does not hold hundreds of MB per batch), one batch of chunks per round (2 per worker
+  thread), handed to a sequential sink in file order, so carried state (last value, midnight
+  offset, first timestamp) stays sequential and only one batch of parsed values is alive. The
+  binary parsers still build rows and convert with `ColumnStore::from_rows`, which holds rows and
+  columns at once; 3.6.0 work in progress moves them too. Do not add a new parser on `from_rows`.
   Size the store with `parsers::types::line_count` (or an exact row count), never a header
   value or a bytes-per-row guess: the reserve is channels × rows × 8 bytes and Windows commits it.
   MegaSquirt's `Total Frames:` once sized every column, so an edited header could abort the app. Building a `Log` in a test: `columns: rows.into()`

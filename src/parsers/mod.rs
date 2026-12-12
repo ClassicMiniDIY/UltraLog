@@ -11,6 +11,7 @@ pub mod megasquirt;
 pub mod mhd;
 pub mod motorsport_electronics;
 pub mod msl;
+pub(crate) mod par_lines;
 pub mod racechrono;
 pub mod romraider;
 pub mod speeduino;
