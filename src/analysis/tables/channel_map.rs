@@ -284,8 +284,8 @@ impl ChannelRole {
                 "good",
                 "ready",
                 "protect",
-                // Sensor voltage (Emerald "Lambda Sensor Voltage" is a 0-1 V
-                // narrowband input): higher reads richer, so it is not lambda.
+                // Sensor voltage (a 0-1 V narrowband reads higher when richer),
+                // so a "... Sensor Voltage" channel is not lambda.
                 "volt",
             ],
             Self::LambdaTarget => &[
@@ -570,7 +570,7 @@ mod tests {
         );
         assert_eq!(name_score(ChannelRole::Lambda, "Target Lambda", None), 0);
         assert_eq!(
-            name_score(ChannelRole::Lambda, "Lambda Sensor Voltage", None),
+            name_score(ChannelRole::Lambda, "O2 Sensor Voltage", None),
             0
         );
         assert!(name_score(ChannelRole::PulseWidth, "Injector 1 On Time", None) >= 40);

@@ -810,7 +810,7 @@ preferences convert them.
 - **Channel IDs come from EM Soft's variable list, and most are unconfirmed** - the `[chanN]`
   value in the `.lg2` is an ID into EM Soft's logger variable list, which Emerald does not
   document. Only IDs 1, 15, 20, 24, 26, 31, 32 and 41 are confirmed (issue #93, reporter's EM
-  Soft labels). The rest are original guesses. ID 1 is the K6 lambda input in mV (not TPS),
+  Soft labels). The rest are original guesses. ID 1 is EM Soft's AFR/Lambda (not TPS),
   41 is TPS, 31 is the 0-15 load site (not injector duty). Confirm an ID against an EM Soft
   screenshot before renaming it. A rename must also go into the `source_names` of
   `spec/openecu/adapters/emerald/emerald-lg.adapter.yaml` in this repo; spec normalization
@@ -819,9 +819,14 @@ preferences convert them.
 - **MAP scaling depends on `[ValU]`** - the second `[ValU]` value is the logger's pressure unit:
   `1` stores MAP in whole kPa, `2` in mbar. Hardcoding either one makes the other log read 10x
   wrong. Unknown codes keep the mbar scaling.
-- **ID 1 is named "Lambda Sensor Voltage" on purpose** - it is a 0-1 V narrowband input where
-  a higher reading is richer. The `"volt"` veto on `ChannelRole::Lambda` in
-  `channel_map.rs` depends on that word, so the table generators never map it as lambda.
+- **ID 1 is AFR = 9 + raw / 100** - raw 0-900 in steps of 10, so 9.0-18.0 AFR in 0.1 steps,
+  exactly as EM Soft shows it. Fitted against the issue #93 reporter's EM Soft export of the
+  boost run log (`270626.xlsx` on the issue, not in the repo): all 1873 exported rows match
+  with no residual. Up to 3.5.x it was read as a 0-1 V narrowband input named "Lambda Sensor
+  Voltage" (raw 260 showed 0.26 V where EM Soft shows 11.6 AFR). All four fixtures are from one
+  car, and nothing in the `.lg2` says how the lambda input is set up, so a narrowband-only
+  install may log ID 1 differently. Do not change the formula without an EM Soft reading from
+  such a log. `test_issue_93_afr_and_advance_match_em_soft` pins 28 EM Soft points.
 - **Repeated names get the channel ID appended** - IDs 21/24 and 45/46 share a name, and name
   lookups return the first match. `disambiguate_names` keeps the plain name on a
   `CONFIRMED_IDS` entry (else the first by slot) and appends ` (ID n)` to the others, so a
@@ -829,11 +834,12 @@ preferences convert them.
 - **The value column is the slot number, not the list position** - `[chanN]` reads bytes
   `8 + (N-1)*2` of the record. `parse_lg2` drops slots outside 1-8 and repeated slots, so an
   unreadable or missing `[chanN]` cannot shift later channels onto the wrong data.
-- **Ign Adv (ID 24) offset is inferred** - `raw * 0.1 - 50` gives 5.5° at idle and 14-17° at
-  230 kPa boost. It is not from Emerald documentation. One EM Soft point confirms it (raw 680 =
-  18.0°, issue #93); a second point is needed to rule out a different scale with the same fit.
+- **Ign Adv (ID 24) is `raw * 0.1 - 50`** - confirmed against the issue #93 EM Soft export:
+  all 1873 rows match (14.5° to 28.5° in that log). It is not from Emerald documentation.
 - **EM Soft shows MAP as gauge bar, UltraLog shows absolute kPa** - with `[ValU]` pressure code
-  `1`, raw 215 is 215 kPa absolute and EM Soft displays 1.15 Bar. Both are correct.
+  `1`, raw 215 is 215 kPa absolute and EM Soft displays 1.15 Bar. Both are correct. EM Soft's
+  bar is `kPa / 100 - 1.00` for every row of the issue #93 export (a 100 kPa reference, not
+  101.325).
 - **Zero-timestamp records are filler and are skipped** - EM Soft writes records with an OLE
   timestamp of 0 that repeat the previous values (105 of 2000 in the issue #93 log). Up to
   3.5.0 each one put a time about 4e9 s before the log start, so `times` was not monotonic.
