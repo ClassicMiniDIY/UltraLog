@@ -150,6 +150,7 @@ src/
 │   ├── msl.rs                      # TunerStudio MSL (legacy ASCII, tab-delimited) parser
 │   ├── motorsport_electronics.rs   # Motorsport Electronics ME221/ME442 (ME Tuner) CSV parser
 │   ├── racechrono.rs               # RaceChrono CSV v3 session export parser (GPS + sensors + OBD/CAN)
+│   ├── tactrix.rs                  # Tactrix OpenPort 2.0 standalone (SD card) CSV parser
 │   ├── torque.rs                   # Torque Pro (Android OBD-II app) trackLog CSV parser
 │   ├── bluedriver.rs               # BlueDriver OBD-II scan tool CSV parser
 │   ├── dynamicefi.rs               # DynamicEFI EBL WhatsUp (GM TBI) CSV parser
@@ -582,6 +583,7 @@ The parser system uses a trait-based design for supporting multiple ECU formats:
 - **`parsers/racechrono.rs`** - RaceChrono CSV v3 session export parser (lap-timing app; GPS + phone sensors + OBD/CAN merged on a unix-time base)
 - **`parsers/bluedriver.rs`** - BlueDriver OBD-II scan tool CSV parser (UTF-16 with BOM)
 - **`parsers/dynamicefi.rs`** - DynamicEFI EBL WhatsUp CSV parser (modified GM TBI systems)
+- **`parsers/tactrix.rs`** - Tactrix OpenPort 2.0 standalone log parser (`sample,time,...` CSV from the logger's SD card; issue #132)
 - **`parsers/torque.rs`** - Torque Pro trackLog CSV parser (Android OBD-II app; phone GPS + accelerometer + OBD-II/custom PIDs)
 
 Note: `EcuType` also reserves `Aem`, `MaxxEcu`, and `MotEc` variants for formats without an implemented parser yet (no `detect()`/`Parseable` wiring in `app.rs`) — don't assume these are supported just because the enum has a slot for them.
@@ -604,6 +606,7 @@ Note: `EcuType` also reserves `Aem`, `MaxxEcu`, and `MotEc` variants for formats
 - Woolich Racing Tuned (WRT CSV export — motorcycle ECUs)
 - BlueDriver (OBD-II scan tool CSV export)
 - DynamicEFI EBL WhatsUp (modified GM TBI CSV export)
+- Tactrix OpenPort 2.0 standalone logging (SD card CSV)
 - Torque Pro (Android OBD-II app trackLog CSV)
 - Locomotive datalogger (CSV export)
 
@@ -735,6 +738,22 @@ preferences convert them.
   already source or display names in the OECUA specs (Haltech, RomRaider, ...), and the built-in
   map in `normalize.rs` runs before the spec map, so adding them there would rename those
   parsers' channels too.
+
+**Tactrix parser load-bearing behaviors** (`src/parsers/tactrix.rs`, issue #132):
+
+- **Detection is the header pair `sample,time`** (first two fields, case-insensitive) plus a first
+  data row with an integer sample and a numeric time. It is dispatched just before Woolich and
+  Haltech, so it runs before the generic fallback, which until then claimed these files with an
+  *assumed* seconds unit and kept `sample` as a channel. Before 3.4.0 the time was not read at all.
+- **`time` is seconds since the logger powered up**, so it is a stated unit (no
+  `time_unit_assumed`, no toast). It is rebased to 0; `TactrixMeta::start_time_s` keeps the
+  original. A step back continues from the last row at the last step (times must increase).
+- **`sample` is a row counter and is never a channel.** A row whose width differs from the
+  header, or whose sample is not an integer (a repeated header), is skipped and counted in
+  `TactrixMeta::skipped_rows`; blank cells carry the last value.
+- **Units come only from the standard Mazda MZR parameter names** (`infer_unit`), checked against
+  the issue #132 MX-5 NC log (ECT 95 at warm idle, BARO 101, VSS to 109 km/h). The columns are
+  scaled by the user's own `logcfg.txt`, so any other name gets no unit rather than a guess.
 
 **TunerStudio MSL parser load-bearing behaviors** (`src/parsers/msl.rs`):
 
@@ -1159,7 +1178,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 
 ## Key Features
 
-- **Multi-ECU Support** - Haltech, ECUMaster, RomRaider, Speeduino, rusEFI, AiM, Link, Emerald, MegaSquirt, TunerStudio MSL, MHD Tuning, Motorsport Electronics, RaceChrono, Torque Pro, Woolich Racing Tuned, BlueDriver, DynamicEFI, and Locomotive log formats
+- **Multi-ECU Support** - Haltech, ECUMaster, RomRaider, Speeduino, rusEFI, AiM, Link, Emerald, MegaSquirt, TunerStudio MSL, MHD Tuning, Motorsport Electronics, RaceChrono, Tactrix OpenPort, Torque Pro, Woolich Racing Tuned, BlueDriver, DynamicEFI, and Locomotive log formats
 - **Computed Channels** - Create virtual channels from mathematical formulas with time-shifting (e.g., `RPM[-1]`, `Boost@-0.5s`)
 - **Analysis Algorithms** - AFR/Lambda drift and zone detection, derived metrics (VE, injector duty cycle), signal filters, and descriptive statistics (`src/analysis/`)
 - **Table Generators** - Lambda delay and acceleration enrichment tuning tables mined from one or more logs, each a top-level tool beside Histogram, with auto-suggested channel roles, confidence-tiered cells, an event inspector, and CSV/clipboard/PNG/PDF export (`src/analysis/tables/`, `src/ui/table_generator.rs`, `src/ui/table_export.rs`)
@@ -1264,6 +1283,7 @@ Example log files are in `exampleLogs/` organized by ECU type:
 - `exampleLogs/bluedriver/` - BlueDriver OBD-II CSV exports
 - `exampleLogs/obdlink/` - OBDLink (iOS) OBD-II CSV exports (parsed by the RomRaider chain)
 - `exampleLogs/dynamicEFI/` - DynamicEFI EBL WhatsUp CSV exports
+- `exampleLogs/tactrix/` - Tactrix OpenPort 2.0 standalone log: `log0105_issue132_excerpt.csv` is the first 600 rows (90 s, engine start and pull-away) of the issue #132 reporter's MX-5 NC log, unchanged
 - `exampleLogs/torque/` - Torque Pro trackLogs: `trackLog_header_only_issue97.csv` is the issue #97 reporter's file (a header row and no data; it carries the full "log all PIDs" header). `trackLog_synthetic_two_sessions.csv` is synthetic rows on that header (generated, fake GPS loop) with a repeated header after a 30 s restart
 - `exampleLogs/locomotive/` - Locomotive datalogger CSV exports
 - `exampleLogs/rusefi/`, `exampleLogs/speeduino/` - MLG binary logs
