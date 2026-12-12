@@ -518,11 +518,12 @@ impl Parseable for Haltech {
             data.len()
         );
 
+        let n_channels = channels.len();
         Ok(Log {
             meta: Meta::Haltech(meta),
             channels,
             times,
-            data,
+            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
         })
     }
 }
@@ -570,7 +571,7 @@ Log : 20250718 02:15:46
         assert_eq!(log.channels[0].name(), "RPM");
         assert_eq!(log.channels[1].name(), "Manifold Pressure");
         assert_eq!(log.times.len(), 3);
-        assert_eq!(log.data.len(), 3);
+        assert_eq!(log.record_count(), 3);
 
         // Check relative timestamps (now stored as f64)
         assert!((log.times[0] - 0.0).abs() < 0.001);
@@ -579,10 +580,10 @@ Log : 20250718 02:15:46
 
         // Check unit conversions are applied
         // RPM: y = x (no conversion) - raw 5000 -> 5000 RPM
-        assert_eq!(log.data[0][0].as_f64(), 5000.0);
+        assert_eq!(log.value(0, 0).unwrap(), 5000.0);
 
         // Pressure: y = x/10 - 101.3 (gauge kPa) - raw 1013 -> 0.0 kPa
-        let pressure_value = log.data[0][1].as_f64();
+        let pressure_value = log.value(0, 1).unwrap();
         assert!(
             (pressure_value - 0.0).abs() < 0.01,
             "Expected ~0.0, got {}",
@@ -612,7 +613,7 @@ Log : 20250718 02:15:46
 14:15:46.060,1010
 "#;
         let log = Haltech.parse(sample).unwrap();
-        let lambda: Vec<f64> = log.data.iter().map(|row| row[0].as_f64()).collect();
+        let lambda: Vec<f64> = log.get_channel_data(0);
         // Before the first reading the column reads 0.0, then holds 0.98.
         assert_eq!(lambda, vec![0.0, 0.98, 0.98, 1.01]);
     }

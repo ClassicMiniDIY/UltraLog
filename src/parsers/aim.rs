@@ -206,6 +206,12 @@ impl Aim {
         Self::parse_binary(&data)
     }
 
+    /// Parse XRK bytes already in memory (the loader's map or read buffer),
+    /// so the file is not read a second time.
+    pub fn parse_bytes(data: &[u8]) -> Result<Log, Box<dyn Error>> {
+        Self::parse_binary(data)
+    }
+
     /// Parse XRK binary data using pure Rust implementation
     fn parse_binary(data: &[u8]) -> Result<Log, Box<dyn Error>> {
         if !Self::detect(data) {
@@ -229,6 +235,7 @@ impl Aim {
         let (times, channel_data) = Self::parse_channel_data(data, channels.len())?;
         tracing::info!("Parsed {} data points", times.len());
 
+        let n_channels = channels.len();
         Ok(Log {
             meta: Meta::Aim(meta),
             channels: channels
@@ -236,7 +243,7 @@ impl Aim {
                 .map(super::types::Channel::Aim)
                 .collect(),
             times,
-            data: channel_data,
+            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, channel_data),
         })
     }
 
@@ -523,7 +530,7 @@ mod tests {
         match Aim::parse_file(file_path) {
             Ok(log) => {
                 eprintln!("Parsed {} channels", log.channels.len());
-                eprintln!("Parsed {} data records", log.data.len());
+                eprintln!("Parsed {} data records", log.record_count());
                 if !log.times.is_empty() {
                     eprintln!(
                         "Time range: {:.3}s to {:.3}s",
@@ -673,7 +680,7 @@ mod tests {
             match Aim::parse_file(&path) {
                 Ok(log) => {
                     eprintln!("  Channels: {}", log.channels.len());
-                    eprintln!("  Data records: {}", log.data.len());
+                    eprintln!("  Data records: {}", log.record_count());
 
                     // The pure Rust parser may return incomplete data for some files
                     // Just log warnings instead of asserting
@@ -681,7 +688,7 @@ mod tests {
                         eprintln!("  Warning: No channels parsed");
                         continue;
                     }
-                    if log.data.is_empty() {
+                    if log.record_count() == 0 {
                         eprintln!("  Warning: No data records parsed");
                         continue;
                     }
@@ -697,10 +704,10 @@ mod tests {
                     );
 
                     // Check for actual values
-                    let has_non_zero = log
-                        .data
-                        .iter()
-                        .any(|row| row.iter().any(|v| v.as_f64().abs() > 0.0001));
+                    let has_non_zero = (0..log.columns.channel_count()).any(|c| {
+                        log.channel(c)
+                            .is_some_and(|col| col.iter().any(|v| v.abs() > 0.0001))
+                    });
                     if !has_non_zero {
                         eprintln!("  Warning: No non-zero values found");
                         continue;

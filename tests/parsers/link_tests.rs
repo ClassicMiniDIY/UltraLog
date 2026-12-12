@@ -187,7 +187,7 @@ fn test_link_standard_example_file() {
     eprintln!(
         "Link standard log: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -213,7 +213,7 @@ fn test_link_small_example_file() {
     eprintln!(
         "Link small log: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -239,7 +239,7 @@ fn test_link_medium_example_file() {
     eprintln!(
         "Link medium log: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -268,7 +268,7 @@ fn test_link_large_example_file() {
     eprintln!(
         "Link large log: {} channels, {} records",
         log.channels.len(),
-        log.data.len()
+        log.record_count()
     );
 }
 
@@ -329,7 +329,7 @@ fn test_link_channel_data_extraction() {
         let channel_data = log.get_channel_data(idx);
         assert_eq!(
             channel_data.len(),
-            log.data.len(),
+            log.record_count(),
             "Channel {} data length should match record count",
             idx
         );
@@ -377,17 +377,21 @@ fn test_link_data_structure() {
     let log = Link::parse_binary(&data).expect("Should parse");
 
     // Verify times and data match
-    assert_eq!(log.times.len(), log.data.len());
+    assert_eq!(log.times.len(), log.record_count());
 
     // Verify each record has correct channel count
     let channel_count = log.channels.len();
-    for (i, record) in log.data.iter().enumerate() {
+    assert_eq!(log.columns.channel_count(), channel_count);
+    assert_eq!(
+        log.columns.dropped_values(),
+        0,
+        "rows wider than the channel list"
+    );
+    for c in 0..log.columns.channel_count() {
         assert_eq!(
-            record.len(),
-            channel_count,
-            "Record {} should have {} values",
-            i,
-            channel_count
+            log.channel(c).map_or(0, <[f64]>::len),
+            log.record_count(),
+            "column {c} should have a value for every record"
         );
     }
 }
@@ -430,7 +434,7 @@ fn test_link_parse_invalid_data() {
     let result = Link::parse_binary(invalid);
 
     match result {
-        Ok(log) => assert!(log.data.is_empty()),
+        Ok(log) => assert!(log.record_count() == 0),
         Err(_) => { /* Expected */ }
     }
 }
@@ -446,7 +450,7 @@ fn test_link_parse_truncated_file() {
 
     // Should handle gracefully
     match result {
-        Ok(log) => assert!(log.data.is_empty()),
+        Ok(log) => assert!(log.record_count() == 0),
         Err(_) => { /* Also acceptable */ }
     }
 }
@@ -456,7 +460,7 @@ fn test_link_parse_empty_data() {
     let result = Link::parse_binary(b"");
 
     match result {
-        Ok(log) => assert!(log.data.is_empty()),
+        Ok(log) => assert!(log.record_count() == 0),
         Err(_) => { /* Expected */ }
     }
 }
@@ -512,7 +516,7 @@ fn test_link_all_example_files() {
             "{} should have channels",
             file_path
         );
-        assert!(!log.data.is_empty(), "{} should have data", file_path);
+        assert!(log.record_count() > 0, "{} should have data", file_path);
 
         assert_plausible_link_timing(&log);
         assert_has_real_values(&log);
@@ -521,7 +525,7 @@ fn test_link_all_example_files() {
             "{}: {} channels, {} records",
             file_path,
             log.channels.len(),
-            log.data.len()
+            log.record_count()
         );
     }
 }
@@ -543,7 +547,7 @@ fn test_link_large_file_performance() {
     let log = Link::parse_binary(&data).expect("Should parse large file");
     let elapsed = start.elapsed();
 
-    eprintln!("Parsed {} records in {:?}", log.data.len(), elapsed);
+    eprintln!("Parsed {} records in {:?}", log.record_count(), elapsed);
 
     // Should complete in reasonable time
     assert!(

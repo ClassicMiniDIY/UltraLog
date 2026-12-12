@@ -346,6 +346,7 @@ impl Parseable for MotorsportElectronics {
             data.len()
         );
 
+        let n_channels = channels.len();
         Ok(Log {
             meta: Meta::MotorsportElectronics(MotorsportElectronicsMeta {
                 channel_count: channels.len(),
@@ -353,7 +354,7 @@ impl Parseable for MotorsportElectronics {
             }),
             channels,
             times,
-            data,
+            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
         })
     }
 }
@@ -427,7 +428,7 @@ mod tests {
         let log = parser.parse(&sample_log()).expect("should parse");
 
         assert_eq!(log.channels.len(), 12);
-        assert_eq!(log.data.len(), 3);
+        assert_eq!(log.record_count(), 3);
         assert_eq!(log.times.len(), 3);
 
         // Time is in seconds, normalized to start at zero.
@@ -441,7 +442,7 @@ mod tests {
             .iter()
             .position(|c| c.name() == "RPM")
             .expect("RPM channel present");
-        assert!((log.data[0][rpm_idx].as_f64() - 1104.0).abs() < 1e-9);
+        assert!((log.value(0, rpm_idx).unwrap() - 1104.0).abs() < 1e-9);
     }
 
     #[test]
@@ -517,7 +518,12 @@ mod tests {
         let log = MotorsportElectronics.parse(&contents).expect("parses");
         // Without the Dummy column, 12 real channels remain.
         assert_eq!(log.channels.len(), 12);
-        assert_eq!(log.data[0].len(), 12);
+        assert_eq!(log.columns.channel_count(), 12);
+        assert_eq!(
+            log.columns.dropped_values(),
+            0,
+            "rows wider than the channel list"
+        );
     }
 
     #[test]
@@ -530,7 +536,7 @@ mod tests {
         let log = MotorsportElectronics
             .parse(SAMPLE_HEADER)
             .expect("header only parse");
-        assert_eq!(log.data.len(), 0);
+        assert_eq!(log.record_count(), 0);
         assert_eq!(log.times.len(), 0);
     }
 }

@@ -562,6 +562,7 @@ impl Speeduino {
             }
         }
 
+        let n_channels = channels.len();
         Ok(Log {
             meta: super::types::Meta::Speeduino(meta),
             channels: channels
@@ -569,7 +570,7 @@ impl Speeduino {
                 .map(super::types::Channel::Speeduino)
                 .collect(),
             times,
-            data: data_records,
+            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data_records),
         })
     }
 }
@@ -741,11 +742,16 @@ mod tests {
             assert_eq!(log.times.len(), 2);
             assert!((log.times[0] - 0.01).abs() < 1e-12);
             assert!((log.times[1] - 0.02).abs() < 1e-12);
-            assert_eq!(log.data.len(), 2);
-            for row in &log.data {
-                assert_eq!(row.len(), 1096);
-                for (i, value) in row.iter().enumerate() {
-                    assert_eq!(value.as_f64(), (i % 256) as f64);
+            assert_eq!(log.record_count(), 2);
+            assert_eq!(log.columns.channel_count(), 1096);
+            assert_eq!(
+                log.columns.dropped_values(),
+                0,
+                "rows wider than the channel list"
+            );
+            for record in 0..log.record_count() {
+                for i in 0..1096 {
+                    assert_eq!(log.value(record, i), Some((i % 256) as f64));
                 }
             }
         }
@@ -863,24 +869,28 @@ mod tests {
         // Verify basic structure
         assert!(!log.channels.is_empty(), "Should have channels");
         assert!(!log.times.is_empty(), "Should have timestamps");
-        assert!(!log.data.is_empty(), "Should have data records");
+        assert!(log.record_count() > 0, "Should have data records");
 
         // Verify data integrity
         assert_eq!(
             log.times.len(),
-            log.data.len(),
+            log.record_count(),
             "Times and data should have same length"
         );
 
         // Verify all records have correct channel count
         let channel_count = log.channels.len();
-        for (i, record) in log.data.iter().enumerate() {
+        assert_eq!(log.columns.channel_count(), channel_count);
+        assert_eq!(
+            log.columns.dropped_values(),
+            0,
+            "rows wider than the channel list"
+        );
+        for c in 0..log.columns.channel_count() {
             assert_eq!(
-                record.len(),
-                channel_count,
-                "Record {} should have {} values",
-                i,
-                channel_count
+                log.channel(c).map_or(0, <[f64]>::len),
+                log.record_count(),
+                "column {c} should have a value for every record"
             );
         }
 
@@ -894,7 +904,7 @@ mod tests {
 
         // Print some debug info
         tracing::debug!("Parsed {} channels", log.channels.len());
-        tracing::debug!("Parsed {} data records", log.data.len());
+        tracing::debug!("Parsed {} data records", log.record_count());
         if !log.times.is_empty() {
             tracing::debug!(
                 "Time range: {:.3}s to {:.3}s",
@@ -926,12 +936,12 @@ mod tests {
         // Verify basic structure
         assert!(!log.channels.is_empty(), "Should have channels");
         assert!(!log.times.is_empty(), "Should have timestamps");
-        assert!(!log.data.is_empty(), "Should have data records");
+        assert!(log.record_count() > 0, "Should have data records");
 
         // Verify data integrity
         assert_eq!(
             log.times.len(),
-            log.data.len(),
+            log.record_count(),
             "Times and data should have same length"
         );
 
@@ -948,7 +958,7 @@ mod tests {
         }
 
         tracing::debug!("Parsed {} channels from rusEFI log", log.channels.len());
-        tracing::debug!("Parsed {} data records", log.data.len());
+        tracing::debug!("Parsed {} data records", log.record_count());
     }
 
     #[test]

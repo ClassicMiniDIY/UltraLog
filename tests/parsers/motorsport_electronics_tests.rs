@@ -198,7 +198,7 @@ fn parses_me442_issue_95_example_file() {
     assert_monotonic_times(&log);
 
     assert_eq!(log.channels.len(), 8);
-    assert_eq!(log.data.len(), 17_140);
+    assert_eq!(log.record_count(), 17_140);
 
     // The bug: RomRaider read the bare "Time" column as ms and showed
     // 1.878 s. The log spans 0.11 s to 1878.42 s.
@@ -226,6 +226,6 @@ fn parses_me442_issue_95_example_file() {
         .iter()
         .position(|c| c.name() == "Lambda Ext. AFR")
         .unwrap();
-    assert_approx_eq(log.data[0][rpm_idx].as_f64(), 1004.0, 1e-9);
-    assert_approx_eq(log.data[0][afr_idx].as_f64(), 12.04, 1e-9);
+    assert_approx_eq(log.value(0, rpm_idx).unwrap(), 1004.0, 1e-9);
+    assert_approx_eq(log.value(0, afr_idx).unwrap(), 12.04, 1e-9);
 }

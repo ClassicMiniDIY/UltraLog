@@ -320,6 +320,7 @@ impl Parseable for Msl {
             data.len()
         );
 
+        let n_channels = channels.len();
         Ok(Log {
             meta: Meta::Msl(MslMeta {
                 header_lines: preamble,
@@ -328,7 +329,7 @@ impl Parseable for Msl {
             }),
             channels,
             times,
-            data,
+            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
         })
     }
 }
@@ -387,17 +388,17 @@ mod tests {
         assert_eq!(log.channels[1].unit(), "RPM");
         assert_eq!(log.channels[2].unit(), "kPa");
         assert_eq!(log.times.len(), 3);
-        assert_eq!(log.data.len(), 3);
-        assert_eq!(log.data[0][1].as_f64(), 965.0);
-        assert_eq!(log.data[2][2].as_f64(), 35.0);
+        assert_eq!(log.record_count(), 3);
+        assert_eq!(log.value(0, 1).unwrap(), 965.0);
+        assert_eq!(log.value(2, 2).unwrap(), 35.0);
     }
 
     #[test]
     fn converts_clock_columns_to_seconds_since_midnight() {
         let log = Msl.parse(SAMPLE).unwrap();
         // 21:51 -> 21*3600 + 51*60
-        assert_eq!(log.data[0][3].as_f64(), 78660.0);
-        assert_eq!(log.data[2][3].as_f64(), 78720.0);
+        assert_eq!(log.value(0, 3).unwrap(), 78660.0);
+        assert_eq!(log.value(2, 3).unwrap(), 78720.0);
     }
 
     #[test]
@@ -426,7 +427,7 @@ mod tests {
                       0.0\t1000.0\n\
                       0.5\tNaN\n";
         let log = Msl.parse(sample).unwrap();
-        assert_eq!(log.data[1][0].as_f64(), 1000.0);
+        assert_eq!(log.value(1, 0).unwrap(), 1000.0);
     }
 
     #[test]
@@ -449,10 +450,10 @@ mod tests {
                       1.0\t1200.0\t18.8.2026\n";
         let log = Msl.parse(sample).unwrap();
         // Blank before any valid sample -> 0.0
-        assert_eq!(log.data[0][1].as_f64(), 0.0);
+        assert_eq!(log.value(0, 1).unwrap(), 0.0);
         // Blank after a valid sample -> previous value
-        assert_eq!(log.data[1][0].as_f64(), 1000.0);
-        assert_eq!(log.data[2][0].as_f64(), 1200.0);
+        assert_eq!(log.value(1, 0).unwrap(), 1000.0);
+        assert_eq!(log.value(2, 0).unwrap(), 1200.0);
     }
 
     #[test]
@@ -462,8 +463,8 @@ mod tests {
                       0.0\tOFF\n\
                       0.5\tON\n";
         let log = Msl.parse(sample).unwrap();
-        assert_eq!(log.data[0][0].as_f64(), 0.0);
-        assert_eq!(log.data[1][0].as_f64(), 1.0);
+        assert_eq!(log.value(0, 0).unwrap(), 0.0);
+        assert_eq!(log.value(1, 0).unwrap(), 1.0);
     }
 
     #[test]
@@ -474,8 +475,8 @@ mod tests {
                       MARK 001\n\
                       0.5\t1100.0\n";
         let log = Msl.parse(sample).unwrap();
-        assert_eq!(log.data.len(), 2);
-        assert_eq!(log.data[1][0].as_f64(), 1100.0);
+        assert_eq!(log.record_count(), 2);
+        assert_eq!(log.value(1, 0).unwrap(), 1100.0);
     }
 
     #[test]
@@ -543,8 +544,8 @@ mod tests {
 
         // 30 columns minus the Time column
         assert_eq!(log.channels.len(), 29);
-        assert_eq!(log.data.len(), 2000);
-        assert_eq!(log.times.len(), log.data.len());
+        assert_eq!(log.record_count(), 2000);
+        assert_eq!(log.times.len(), log.record_count());
 
         assert_eq!(log.channels[1].name(), "RPM");
         assert_eq!(log.channels[1].unit(), "RPM");
@@ -568,12 +569,12 @@ mod tests {
         }
 
         // First row values straight from the file.
-        assert_eq!(log.data[0][1].as_f64(), 957.0); // RPM
-        assert_eq!(log.data[0][2].as_f64(), 35.0); // MAP
+        assert_eq!(log.value(0, 1).unwrap(), 957.0); // RPM
+        assert_eq!(log.value(0, 2).unwrap(), 35.0); // MAP
 
         // The first seven rows have a blank GPS Date/Time; the eighth is the
         // first fix. Blank-before-first-sample reads 0.
-        assert_eq!(log.data[0][26].as_f64(), 0.0); // GPS Date
-        assert_eq!(log.data[7][27].as_f64(), 15.0 * 3600.0 + 17.0 * 60.0); // GPS Time 15:17
+        assert_eq!(log.value(0, 26).unwrap(), 0.0); // GPS Date
+        assert_eq!(log.value(7, 27).unwrap(), 15.0 * 3600.0 + 17.0 * 60.0); // GPS Time 15:17
     }
 }

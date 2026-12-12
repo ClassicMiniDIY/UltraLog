@@ -301,11 +301,12 @@ impl Link {
         all_times.dedup();
 
         if all_times.is_empty() {
+            let n_channels = channels.len();
             return Ok(Log {
                 meta: Meta::Link(meta),
                 channels: channels.into_iter().map(Channel::Link).collect(),
                 times: Vec::new(),
-                data: Vec::new(),
+                columns: crate::parsers::types::ColumnStore::new(n_channels),
             });
         }
 
@@ -360,11 +361,12 @@ impl Link {
             meta.ecu_model
         );
 
+        let n_channels = channels.len();
         Ok(Log {
             meta: Meta::Link(meta),
             channels: channels.into_iter().map(Channel::Link).collect(),
             times,
-            data: data_matrix,
+            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data_matrix),
         })
     }
 }
@@ -462,7 +464,7 @@ mod tests {
         }
 
         eprintln!("Parsed {} channels from Link ECU log", log.channels.len());
-        eprintln!("Parsed {} data records", log.data.len());
+        eprintln!("Parsed {} data records", log.record_count());
 
         // Check metadata
         if let Meta::Link(meta) = &log.meta {

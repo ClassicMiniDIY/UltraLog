@@ -304,11 +304,12 @@ impl Parseable for Mhd {
             meta.data_points
         );
 
+        let n_channels = channels.len();
         Ok(Log {
             meta: Meta::Mhd(meta),
             channels,
             times,
-            data,
+            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
         })
     }
 }
@@ -405,7 +406,7 @@ mod tests {
             "the tune file column must not become a channel"
         );
         assert_eq!(log.times.len(), 3);
-        assert_eq!(log.data.len(), 3);
+        assert_eq!(log.record_count(), 3);
 
         // Times are relative to the first sample
         assert!((log.times[0]).abs() < 1e-9);
@@ -413,8 +414,8 @@ mod tests {
         assert!((log.times[2] - 0.26).abs() < 1e-6);
 
         // Values pass through unscaled
-        assert!((log.data[0][0].as_f64() + 0.479).abs() < 1e-9);
-        assert_eq!(log.data[2][4].as_f64(), 1372.0);
+        assert!((log.value(0, 0).unwrap() + 0.479).abs() < 1e-9);
+        assert_eq!(log.value(2, 4).unwrap(), 1372.0);
 
         match log.meta {
             Meta::Mhd(meta) => {
@@ -438,11 +439,11 @@ mod tests {
             0.2,1200,N/A\n";
 
         let log = Mhd.parse(contents).expect("parse failed");
-        assert_eq!(log.data.len(), 3);
+        assert_eq!(log.record_count(), 3);
         // Blank RPM keeps the previous sample
-        assert_eq!(log.data[1][0].as_f64(), 1000.0);
+        assert_eq!(log.value(1, 0).unwrap(), 1000.0);
         // Unparseable boost keeps the previous sample
-        assert!((log.data[2][1].as_f64() - 0.6).abs() < 1e-9);
+        assert!((log.value(2, 1).unwrap() - 0.6).abs() < 1e-9);
     }
 
     #[test]
@@ -458,7 +459,7 @@ mod tests {
         let log = Mhd.parse(contents).expect("parse failed");
         assert_eq!(log.times.len(), 3);
         assert!(log.times.windows(2).all(|w| w[0] <= w[1]));
-        assert_eq!(log.data[2][0].as_f64(), 1400.0);
+        assert_eq!(log.value(2, 0).unwrap(), 1400.0);
     }
 
     #[test]
@@ -468,8 +469,13 @@ mod tests {
         // The tune column sits between MAF Req and RPM in neither position -
         // it is the last column, and its data must not shift the others.
         assert_eq!(log.channels.len(), 5);
-        assert_eq!(log.data[0].len(), 5);
-        assert_eq!(log.data[0][4].as_f64(), 1346.0, "RPM must stay aligned");
+        assert_eq!(log.columns.channel_count(), 5);
+        assert_eq!(
+            log.columns.dropped_values(),
+            0,
+            "rows wider than the channel list"
+        );
+        assert_eq!(log.value(0, 4).unwrap(), 1346.0, "RPM must stay aligned");
 
         match log.meta {
             Meta::Mhd(meta) => assert_eq!(meta.tune, "MHD 5.26 IJE0S ST2V7.bin"),

@@ -272,6 +272,7 @@ impl Parseable for Tactrix {
         }
         let channels: Vec<Channel> = channels.into_iter().map(Channel::Tactrix).collect();
 
+        let n_channels = channels.len();
         Ok(Log {
             meta: Meta::Tactrix(TactrixMeta {
                 start_time_s: start.unwrap_or(0.0),
@@ -281,7 +282,7 @@ impl Parseable for Tactrix {
             }),
             channels,
             times,
-            data,
+            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
         })
     }
 }

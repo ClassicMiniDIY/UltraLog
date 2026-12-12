@@ -514,6 +514,7 @@ impl Parseable for Torque {
             sessions
         );
 
+        let n_channels = channels.len();
         Ok(Log {
             meta: Meta::Torque(TorqueMeta {
                 start_time,
@@ -524,7 +525,7 @@ impl Parseable for Torque {
             }),
             channels,
             times,
-            data,
+            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
         })
     }
 }

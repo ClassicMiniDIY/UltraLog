@@ -46,10 +46,16 @@ fn test_parse_synthetic_two_session_log() {
         .expect("Failed to parse Torque example");
 
     // 160 rows, a repeated header, then 80 rows.
-    assert_eq!(log.data.len(), 240);
-    assert_eq!(log.times.len(), log.data.len());
-    for row in &log.data {
-        assert_eq!(row.len(), log.channels.len());
+    assert_eq!(log.record_count(), 240);
+    assert_eq!(log.times.len(), log.record_count());
+    assert_eq!(log.columns.channel_count(), log.channels.len());
+    assert_eq!(
+        log.columns.dropped_values(),
+        0,
+        "rows wider than the channel list"
+    );
+    for c in 0..log.channels.len() {
+        assert_eq!(log.channel(c).unwrap().len(), log.record_count());
     }
 
     // 10 fixed GPS/G columns + the 17 PIDs the fixture fills. The other

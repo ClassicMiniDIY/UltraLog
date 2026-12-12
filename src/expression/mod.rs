@@ -12,7 +12,7 @@
 mod engine;
 
 use crate::computed::{ChannelReference, TimeShift};
-use crate::parsers::types::Value;
+use crate::parsers::types::ColumnStore;
 use engine::CompiledExpr;
 use regex::Regex;
 use std::collections::HashMap;
@@ -34,19 +34,12 @@ pub struct ChannelStatistics {
 }
 
 /// Compute statistics for a single channel
-pub fn compute_channel_statistics(
-    channel_idx: usize,
-    log_data: &[Vec<Value>],
-) -> ChannelStatistics {
-    if log_data.is_empty() {
+pub fn compute_channel_statistics(channel_idx: usize, columns: &ColumnStore) -> ChannelStatistics {
+    let Some(column) = columns.column(channel_idx) else {
         return ChannelStatistics::default();
-    }
+    };
 
-    let values: Vec<f64> = log_data
-        .iter()
-        .filter_map(|row| row.get(channel_idx).map(|v| v.as_f64()))
-        .filter(|v| v.is_finite())
-        .collect();
+    let values: Vec<f64> = column.iter().copied().filter(|v| v.is_finite()).collect();
 
     if values.is_empty() {
         return ChannelStatistics::default();
@@ -74,11 +67,11 @@ pub fn compute_channel_statistics(
 /// Compute statistics for all channels in a log
 pub fn compute_all_channel_statistics(
     channel_names: &[String],
-    log_data: &[Vec<Value>],
+    columns: &ColumnStore,
 ) -> HashMap<String, ChannelStatistics> {
     let mut stats = HashMap::new();
     for (idx, name) in channel_names.iter().enumerate() {
-        stats.insert(name.clone(), compute_channel_statistics(idx, log_data));
+        stats.insert(name.clone(), compute_channel_statistics(idx, columns));
     }
     stats
 }
@@ -414,10 +407,10 @@ fn build_stat_values(statistics: &HashMap<String, ChannelStatistics>) -> HashMap
 pub fn evaluate_all_records(
     formula: &str,
     bindings: &HashMap<String, usize>,
-    log_data: &[Vec<Value>],
+    columns: &ColumnStore,
     times: &[f64],
 ) -> Result<Vec<f64>, String> {
-    evaluate_all_records_with_stats(formula, bindings, log_data, times, None)
+    evaluate_all_records_with_stats(formula, bindings, columns, times, None)
 }
 
 /// Evaluate a formula for all records in the log with optional pre-computed statistics
@@ -427,11 +420,11 @@ pub fn evaluate_all_records(
 pub fn evaluate_all_records_with_stats(
     formula: &str,
     bindings: &HashMap<String, usize>,
-    log_data: &[Vec<Value>],
+    columns: &ColumnStore,
     times: &[f64],
     statistics: Option<&HashMap<String, ChannelStatistics>>,
 ) -> Result<Vec<f64>, String> {
-    if log_data.is_empty() {
+    if columns.is_empty() {
         return Ok(Vec::new());
     }
 
@@ -450,7 +443,7 @@ pub fn evaluate_all_records_with_stats(
         }
     }
 
-    let num_records = log_data.len();
+    let num_records = columns.len();
     let mut results = Vec::with_capacity(num_records);
     let mut stack = Vec::new();
 
@@ -461,7 +454,7 @@ pub fn evaluate_all_records_with_stats(
                 time_shift,
             } = slot
             {
-                *value = get_shifted_value(record_idx, time_shift, *channel_index, log_data, times);
+                *value = get_shifted_value(record_idx, time_shift, *channel_index, columns, times);
             }
         }
 
@@ -482,7 +475,7 @@ fn get_shifted_value(
     record_index: usize,
     time_shift: &TimeShift,
     channel_index: usize,
-    log_data: &[Vec<Value>],
+    columns: &ColumnStore,
     times: &[f64],
 ) -> f64 {
     let target_idx = match time_shift {
@@ -490,7 +483,7 @@ fn get_shifted_value(
 
         TimeShift::IndexOffset(offset) => {
             let target = record_index as i64 + *offset as i64;
-            target.clamp(0, log_data.len().saturating_sub(1) as i64) as usize
+            target.clamp(0, columns.len().saturating_sub(1) as i64) as usize
         }
 
         TimeShift::TimeOffset(seconds) => {
@@ -500,11 +493,7 @@ fn get_shifted_value(
         }
     };
 
-    log_data
-        .get(target_idx)
-        .and_then(|row| row.get(channel_index))
-        .map(|v| v.as_f64())
-        .unwrap_or(0.0)
+    columns.value(target_idx, channel_index).unwrap_or(0.0)
 }
 
 /// Find the record index closest to a given time using binary search
@@ -545,17 +534,24 @@ fn find_record_at_time(times: &[f64], target_time: f64) -> usize {
 pub fn generate_preview(
     formula: &str,
     bindings: &HashMap<String, usize>,
-    log_data: &[Vec<Value>],
+    columns: &ColumnStore,
     times: &[f64],
     count: usize,
 ) -> Result<Vec<f64>, String> {
-    let all_values = evaluate_all_records(formula, bindings, log_data, times)?;
+    let all_values = evaluate_all_records(formula, bindings, columns, times)?;
     Ok(all_values.into_iter().take(count).collect())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parsers::types::Value;
+
+    /// A store from rows, as wide as the widest row.
+    fn store(rows: Vec<Vec<Value>>) -> ColumnStore {
+        let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+        ColumnStore::from_rows(width, rows)
+    }
 
     #[test]
     fn test_extract_simple_reference() {
@@ -651,7 +647,7 @@ mod tests {
 
     #[test]
     fn test_evaluate_missing_binding_errors() {
-        let data = vec![vec![Value::Float(1.0)]];
+        let data = store(vec![vec![Value::Float(1.0)]]);
         let times = vec![0.0];
         // Bindings intentionally empty: the referenced channel is unresolved.
         let bindings = HashMap::new();
@@ -670,11 +666,11 @@ mod tests {
 
     #[test]
     fn test_evaluate_simple() {
-        let data = vec![
+        let data = store(vec![
             vec![Value::Float(1000.0), Value::Float(10.0)],
             vec![Value::Float(2000.0), Value::Float(20.0)],
             vec![Value::Float(3000.0), Value::Float(30.0)],
-        ];
+        ]);
         let times = vec![0.0, 0.1, 0.2];
         let mut bindings = HashMap::new();
         bindings.insert("RPM".to_string(), 0);
@@ -689,11 +685,11 @@ mod tests {
 
     #[test]
     fn test_evaluate_with_index_offset() {
-        let data = vec![
+        let data = store(vec![
             vec![Value::Float(1000.0)],
             vec![Value::Float(2000.0)],
             vec![Value::Float(3000.0)],
-        ];
+        ]);
         let times = vec![0.0, 0.1, 0.2];
         let mut bindings = HashMap::new();
         bindings.insert("RPM".to_string(), 0);
@@ -711,11 +707,11 @@ mod tests {
 
     #[test]
     fn test_evaluate_with_stats() {
-        let data = vec![
+        let data = store(vec![
             vec![Value::Float(1.0)],
             vec![Value::Float(2.0)],
             vec![Value::Float(3.0)],
-        ];
+        ]);
         let times = vec![0.0, 0.1, 0.2];
         let mut bindings = HashMap::new();
         bindings.insert("RPM".to_string(), 0);
@@ -739,7 +735,7 @@ mod tests {
 
     #[test]
     fn test_evaluate_stats_formula_without_statistics_errors() {
-        let data = vec![vec![Value::Float(1.0)]];
+        let data = store(vec![vec![Value::Float(1.0)]]);
         let times = vec![0.0];
         let mut bindings = HashMap::new();
         bindings.insert("RPM".to_string(), 0);

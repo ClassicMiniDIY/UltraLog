@@ -266,6 +266,7 @@ impl Parseable for EcuMaster {
             data.len()
         );
 
+        let n_channels = channels.len();
         Ok(Log {
             meta: Meta::EcuMaster(EcuMasterMeta {
                 channel_count: channels.len(),
@@ -273,7 +274,7 @@ impl Parseable for EcuMaster {
             }),
             channels,
             times,
-            data,
+            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
         })
     }
 }
@@ -326,17 +327,17 @@ mod tests {
         assert_eq!(log.channels[2].name(), "angle");
 
         assert_eq!(log.times.len(), 3);
-        assert_eq!(log.data.len(), 3);
+        assert_eq!(log.record_count(), 3);
 
         // Check first row
-        assert_eq!(log.data[0][0].as_f64(), 1000.0);
-        assert_eq!(log.data[0][1].as_f64(), 10.5);
-        assert_eq!(log.data[0][2].as_f64(), 15.0);
+        assert_eq!(log.value(0, 0).unwrap(), 1000.0);
+        assert_eq!(log.value(0, 1).unwrap(), 10.5);
+        assert_eq!(log.value(0, 2).unwrap(), 15.0);
 
         // Check sparse data handling (empty values use previous)
-        assert_eq!(log.data[1][0].as_f64(), 1050.0);
-        assert_eq!(log.data[1][1].as_f64(), 10.5); // Previous value
-        assert_eq!(log.data[1][2].as_f64(), 15.5);
+        assert_eq!(log.value(1, 0).unwrap(), 1050.0);
+        assert_eq!(log.value(1, 1).unwrap(), 10.5); // Previous value
+        assert_eq!(log.value(1, 2).unwrap(), 15.5);
 
         // Check units
         assert_eq!(log.channels[0].unit(), "RPM");

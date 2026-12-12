@@ -186,10 +186,11 @@ impl Parseable for BlueDriver {
             data_points
         );
 
+        let n_channels = channels.len();
         Ok(Log {
             channels,
             times,
-            data,
+            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
             meta,
         })
     }
@@ -234,7 +235,7 @@ mod tests {
 
         assert_eq!(log.channels.len(), 2);
         assert_eq!(log.times.len(), 3);
-        assert_eq!(log.data.len(), 3);
+        assert_eq!(log.record_count(), 3);
 
         if let Meta::BlueDriver(meta) = log.meta {
             assert_eq!(meta.date, "Jan 16, 2026");

@@ -74,8 +74,8 @@ fn boolean_clutch_maps_to_one_and_zero() {
         .position(|c| c.name() == "Clutch In")
         .expect("Clutch In channel present");
 
-    assert_approx_eq(log.data[0][clutch_idx].as_f64(), 0.0, 1e-9); // False
-    assert_approx_eq(log.data[1][clutch_idx].as_f64(), 1.0, 1e-9); // True
+    assert_approx_eq(log.value(0, clutch_idx).unwrap(), 0.0, 1e-9); // False
+    assert_approx_eq(log.value(1, clutch_idx).unwrap(), 1.0, 1e-9); // True
 }
 
 // ============================================
@@ -109,7 +109,12 @@ fn drops_trailing_empty_column() {
     // The header carries a trailing comma; it must not become a phantom channel.
     let log = Woolich.parse(SAMPLE).expect("parses");
     assert_eq!(log.channels.len(), 8);
-    assert_eq!(log.data[0].len(), 8);
+    assert_eq!(log.columns.channel_count(), 8);
+    assert_eq!(
+        log.columns.dropped_values(),
+        0,
+        "rows wider than the channel list"
+    );
 }
 
 // ============================================

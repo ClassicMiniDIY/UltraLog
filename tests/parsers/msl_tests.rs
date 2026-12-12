@@ -178,9 +178,9 @@ fn real_file_gps_coordinates_are_plausible_decimal_degrees() {
         .position(|c| c.name() == "GPS Longitude")
         .expect("longitude channel");
 
-    for row in &log.data {
-        let lat = row[lat_idx].as_f64();
-        let lon = row[lon_idx].as_f64();
+    for record in 0..log.record_count() {
+        let lat = log.value(record, lat_idx).unwrap();
+        let lon = log.value(record, lon_idx).unwrap();
         assert!(
             (-90.0..=90.0).contains(&lat),
             "latitude out of range: {lat}"

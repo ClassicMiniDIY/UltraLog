@@ -178,7 +178,7 @@ fn test_generic_fallback_loads_unknown_semicolon_log() {
     );
     assert_eq!(file.log.channels[1].unit(), "kPa");
     // The blank RPM carries the last value
-    assert_eq!(file.log.data[2][0].as_f64(), 950.0);
+    assert_eq!(file.log.value(2, 0).unwrap(), 950.0);
 
     let meta = generic_meta(&file);
     assert_eq!(meta.time_column, "Timestamp");

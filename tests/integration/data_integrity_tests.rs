@@ -93,9 +93,8 @@ fn test_link_time_monotonicity() {
 // ============================================
 
 fn assert_all_values_finite(log: &Log, format: &str) {
-    for (row_idx, row) in log.data.iter().enumerate() {
-        for (col_idx, value) in row.iter().enumerate() {
-            let f = value.as_f64();
+    for col_idx in 0..log.columns.channel_count() {
+        for (row_idx, &f) in log.channel(col_idx).unwrap_or(&[]).iter().enumerate() {
             assert!(
                 f.is_finite(),
                 "{}: Value at row {}, col {} should be finite, got {}",
@@ -171,22 +170,24 @@ fn assert_data_alignment(log: &Log, format: &str) {
     // Times and data should have same length
     assert_eq!(
         log.times.len(),
-        log.data.len(),
+        log.record_count(),
         "{}: Times and data should have same length",
         format
     );
 
     // Each record should have correct number of values
     let channel_count = log.channels.len();
-    for (i, record) in log.data.iter().enumerate() {
+    assert_eq!(log.columns.channel_count(), channel_count);
+    assert_eq!(
+        log.columns.dropped_values(),
+        0,
+        "rows wider than the channel list"
+    );
+    for c in 0..log.columns.channel_count() {
         assert_eq!(
-            record.len(),
-            channel_count,
-            "{}: Record {} should have {} values, got {}",
-            format,
-            i,
-            channel_count,
-            record.len()
+            log.channel(c).map_or(0, <[f64]>::len),
+            log.record_count(),
+            "{format}: column {c} should have a value for every record"
         );
     }
 }
@@ -331,18 +332,14 @@ fn test_channel_data_extraction_consistency() {
     let content = read_example_file(HALTECH_SMALL);
     let log = Haltech.parse(&content).expect("Should parse");
 
-    // Verify get_channel_data returns consistent data
+    // Every channel is one value per record, aligned with `times`, and no
+    // parsed field was dropped for falling past the channel list.
+    assert_eq!(log.times.len(), log.record_count());
+    assert_eq!(log.columns.dropped_values(), 0);
     for idx in 0..log.channels.len() {
         let data = log.get_channel_data(idx);
-
-        // Length should match data rows
-        assert_eq!(data.len(), log.data.len());
-
-        // Values should match direct access
-        for (i, &value) in data.iter().enumerate() {
-            let direct = log.data[i][idx].as_f64();
-            assert_eq!(value, direct, "Channel {} data at row {} mismatch", idx, i);
-        }
+        assert_eq!(data.len(), log.record_count(), "channel {idx} length");
+        assert_eq!(Some(data.as_slice()), log.channel(idx));
     }
 }
 
@@ -408,31 +405,31 @@ fn test_all_formats_have_data() {
     if example_file_exists(HALTECH_SMALL) {
         let content = read_example_file(HALTECH_SMALL);
         let log = Haltech.parse(&content).expect("Haltech");
-        assert!(!log.data.is_empty(), "Haltech should have data");
+        assert!(log.record_count() > 0, "Haltech should have data");
     }
 
     if example_file_exists(ECUMASTER_STANDARD) {
         let content = read_example_file(ECUMASTER_STANDARD);
         let log = EcuMaster.parse(&content).expect("ECUMaster");
-        assert!(!log.data.is_empty(), "ECUMaster should have data");
+        assert!(log.record_count() > 0, "ECUMaster should have data");
     }
 
     // Binary formats
     if example_file_exists(SPEEDUINO_MLG) {
         let data = read_example_binary(SPEEDUINO_MLG);
         let log = Speeduino::parse_binary(&data).expect("Speeduino");
-        assert!(!log.data.is_empty(), "Speeduino should have data");
+        assert!(log.record_count() > 0, "Speeduino should have data");
     }
 
     if example_file_exists(AIM_GENERIC) {
         let path = get_example_file_path(AIM_GENERIC);
         let log = Aim::parse_file(Path::new(&path)).expect("AiM");
-        assert!(!log.data.is_empty(), "AiM should have data");
+        assert!(log.record_count() > 0, "AiM should have data");
     }
 
     if example_file_exists(LINK_STANDARD) {
         let data = read_example_binary(LINK_STANDARD);
         let log = Link::parse_binary(&data).expect("Link");
-        assert!(!log.data.is_empty(), "Link should have data");
+        assert!(log.record_count() > 0, "Link should have data");
     }
 }

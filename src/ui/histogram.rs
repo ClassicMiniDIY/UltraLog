@@ -2550,7 +2550,7 @@ mod tests {
     fn app_with_xyz() -> UltraLogApp {
         use crate::parsers::generic::GenericChannel;
         use crate::parsers::types::{EcuType, Meta};
-        use crate::parsers::{Channel, Log, Value};
+        use crate::parsers::{Channel, ColumnStore, Log, Value};
         let names = ["X", "Y", "Z"];
         let log = Log {
             meta: Meta::Empty,
@@ -2563,9 +2563,11 @@ mod tests {
                     })
                 })
                 .collect(),
-            data: (0..4)
-                .map(|i| vec![Value::Float(X[i]), Value::Float(Y[i]), Value::Float(Z[i])])
-                .collect(),
+            columns: ColumnStore::from(
+                (0..4)
+                    .map(|i| vec![Value::Float(X[i]), Value::Float(Y[i]), Value::Float(Z[i])])
+                    .collect::<Vec<_>>(),
+            ),
             times: X.to_vec(),
         };
         let mut app = UltraLogApp::default();

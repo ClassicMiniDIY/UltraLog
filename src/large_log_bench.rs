@@ -14,8 +14,10 @@
 //! 2026-12-10 large-log research used. `ULTRALOG_BENCH_FRAMES` (default 20)
 //! sets the timed frames per view.
 
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use eframe::egui;
@@ -84,6 +86,110 @@ fn time_frames(
     times
 }
 
+/// Heap accounting for the lib test binary: live bytes and their high-water
+/// mark. The OS figures below are not enough on their own: macOS compresses
+/// idle pages (smooth bench data compresses well, so the physical footprint
+/// understates the store), and RSS counts the parse-time mmap of the file.
+struct CountingAlloc;
+
+static LIVE: AtomicUsize = AtomicUsize::new(0);
+static PEAK: AtomicUsize = AtomicUsize::new(0);
+
+unsafe impl GlobalAlloc for CountingAlloc {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let p = unsafe { System.alloc(layout) };
+        if !p.is_null() {
+            let now = LIVE.fetch_add(layout.size(), Ordering::Relaxed) + layout.size();
+            PEAK.fetch_max(now, Ordering::Relaxed);
+        }
+        p
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) };
+        LIVE.fetch_sub(layout.size(), Ordering::Relaxed);
+    }
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        let p = unsafe { System.realloc(ptr, layout, new_size) };
+        if !p.is_null() {
+            if new_size >= layout.size() {
+                let now = LIVE.fetch_add(new_size - layout.size(), Ordering::Relaxed) + new_size
+                    - layout.size();
+                PEAK.fetch_max(now, Ordering::Relaxed);
+            } else {
+                LIVE.fetch_sub(layout.size() - new_size, Ordering::Relaxed);
+            }
+        }
+        p
+    }
+}
+
+#[global_allocator]
+static GLOBAL: CountingAlloc = CountingAlloc;
+
+/// Restart the heap high-water mark from the current live bytes.
+fn reset_heap_peak() {
+    PEAK.store(LIVE.load(Ordering::Relaxed), Ordering::Relaxed);
+}
+
+/// OS memory in MB: (resident now, max resident). Max resident counts mapped
+/// file pages, so during a load it includes the mmap of the file.
+fn os_memory_mb() -> Option<(f64, f64)> {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut u64) -> i32;
+        }
+        // rusage_info_v4: a 16-byte uuid, then u64 fields; index 6 after the
+        // uuid is ri_resident_size.
+        let mut buf = [0u64; 2 + 64];
+        let rc = unsafe { proc_pid_rusage(std::process::id() as i32, 4, buf.as_mut_ptr()) };
+        if rc != 0 {
+            return None;
+        }
+        let mut ru = std::mem::MaybeUninit::<[i64; 32]>::zeroed();
+        unsafe extern "C" {
+            fn getrusage(who: i32, usage: *mut [i64; 32]) -> i32;
+        }
+        // struct rusage: two timevals (4 x i64 on macOS), then ru_maxrss in bytes.
+        let maxrss = if unsafe { getrusage(0, ru.as_mut_ptr()) } == 0 {
+            let ru = unsafe { ru.assume_init() };
+            ru[4] as f64
+        } else {
+            0.0
+        };
+        Some((buf[2 + 6] as f64 / 1e6, maxrss / 1e6))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::fs::read_to_string("/proc/self/status").ok()?;
+        let field = |name: &str| -> Option<f64> {
+            let line = status.lines().find(|l| l.starts_with(name))?;
+            let kb: f64 = line.split_whitespace().nth(1)?.parse().ok()?;
+            Some(kb / 1e3)
+        };
+        Some((field("VmRSS:")?, field("VmHWM:")?))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        None
+    }
+}
+
+fn report_memory(label: &str) {
+    let mb = |v: usize| v as f64 / 1e6;
+    let heap = format!(
+        "heap {:>7.0} MB (peak {:>7.0})",
+        mb(LIVE.load(Ordering::Relaxed)),
+        mb(PEAK.load(Ordering::Relaxed))
+    );
+    match os_memory_mb() {
+        Some((rss, max)) => {
+            eprintln!("memory {label:<20} {heap}   rss {rss:>7.0} MB (max {max:>7.0})")
+        }
+        None => eprintln!("memory {label:<20} {heap}"),
+    }
+}
+
 fn report(label: &str, first: Duration, mut steady: Vec<Duration>) {
     steady.sort();
     let median = steady[steady.len() / 2];
@@ -112,6 +218,8 @@ fn bench_large_log_frames() {
         t0.elapsed().as_secs_f64()
     );
 
+    reset_heap_peak();
+    report_memory("before load");
     let t0 = Instant::now();
     let file = match UltraLogApp::load_file_sync(path) {
         LoadResult::Success(f) => f,
@@ -124,6 +232,9 @@ fn bench_large_log_frames() {
         file.ecu_type,
         t0.elapsed().as_secs_f64()
     );
+
+    report_memory("after load");
+    reset_heap_peak();
 
     let mut app = UltraLogApp::default();
     let range = (
@@ -161,11 +272,13 @@ fn bench_large_log_frames() {
         app.render_selected_channels(ui)
     });
     report("channel cards", first.remove(0), steady);
+    report_memory("after channel cards");
 
     app.active_tool = ActiveTool::LogViewer;
     let mut first = time_frames(&ctx, &mut app, 1, |app, ui| app.render_chart(ui));
     let steady = time_frames(&ctx, &mut app, frames, |app, ui| app.render_chart(ui));
     report("chart", first.remove(0), steady);
+    report_memory("after chart");
 
     app.active_tool = ActiveTool::Histogram;
     let mut first = time_frames(&ctx, &mut app, 1, |app, ui| app.render_histogram_view(ui));
@@ -173,4 +286,5 @@ fn bench_large_log_frames() {
         app.render_histogram_view(ui)
     });
     report("histogram", first.remove(0), steady);
+    report_memory("after all views");
 }

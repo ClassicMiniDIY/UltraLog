@@ -230,6 +230,7 @@ impl Parseable for DynamicEfi {
             data.len()
         );
 
+        let n_channels = channels.len();
         Ok(Log {
             meta: Meta::DynamicEfi(DynamicEfiMeta {
                 channel_count: channels.len(),
@@ -237,7 +238,7 @@ impl Parseable for DynamicEfi {
             }),
             channels,
             times,
-            data,
+            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
         })
     }
 }
@@ -318,7 +319,7 @@ mod tests {
         assert_eq!(log.channels[4].name(), "BPC");
 
         assert_eq!(log.times.len(), 3);
-        assert_eq!(log.data.len(), 3);
+        assert_eq!(log.record_count(), 3);
 
         // First two rows share 00:00:00, should get sub-second interpolation
         assert!((log.times[0] - 0.0).abs() < 0.001);
@@ -326,9 +327,9 @@ mod tests {
         assert!((log.times[2] - 1.0).abs() < 0.001);
 
         // Check values
-        assert_eq!(log.data[0][0].as_f64(), 750.0);
-        assert_eq!(log.data[1][0].as_f64(), 775.0);
-        assert_eq!(log.data[2][0].as_f64(), 762.0);
+        assert_eq!(log.value(0, 0).unwrap(), 750.0);
+        assert_eq!(log.value(1, 0).unwrap(), 775.0);
+        assert_eq!(log.value(2, 0).unwrap(), 762.0);
     }
 
     #[test]
@@ -340,10 +341,10 @@ mod tests {
         let parser = DynamicEfi;
         let log = parser.parse(sample).unwrap();
 
-        assert_eq!(log.data[0][1].as_f64(), 1.0); // Y -> 1.0
-        assert_eq!(log.data[0][2].as_f64(), 0.0); // N -> 0.0
-        assert_eq!(log.data[0][3].as_f64(), 0.0); // P/N -> 0.0
-        assert_eq!(log.data[1][3].as_f64(), 4.0); // " D" -> 4.0 (Drive)
+        assert_eq!(log.value(0, 1).unwrap(), 1.0); // Y -> 1.0
+        assert_eq!(log.value(0, 2).unwrap(), 0.0); // N -> 0.0
+        assert_eq!(log.value(0, 3).unwrap(), 0.0); // P/N -> 0.0
+        assert_eq!(log.value(1, 3).unwrap(), 4.0); // " D" -> 4.0 (Drive)
     }
 
     #[test]
@@ -358,8 +359,8 @@ mod tests {
 
             // Should have channels (header has ~48 non-empty columns after RUNTIME)
             assert!(log.channels.len() > 40);
-            assert!(log.data.len() > 1000);
-            assert_eq!(log.times.len(), log.data.len());
+            assert!(log.record_count() > 1000);
+            assert_eq!(log.times.len(), log.record_count());
 
             // Check known channels exist
             let names: Vec<String> = log.channels.iter().map(|c| c.name()).collect();
