@@ -484,6 +484,9 @@ impl UltraLogApp {
                         Self::help_row(ui, "+ - * /", &t!("computed.help_basic_math"));
                         Self::help_row(ui, "^", &t!("computed.help_power"));
                         Self::help_row(ui, "( )", &t!("computed.help_grouping"));
+                        Self::help_row(ui, "< <= > >= == !=", &t!("computed.help_compare"));
+                        Self::help_row(ui, "&& || !", &t!("computed.help_logic"));
+                        Self::help_row(ui, "if(c, a, b)", &t!("computed.help_if"));
 
                         ui.add_space(12.0);
                         ui.label(egui::RichText::new(t!("computed.help_functions")).strong());
@@ -505,6 +508,11 @@ impl UltraLogApp {
                         ui.label(egui::RichText::new(t!("computed.help_examples")).strong());
                         ui.add_space(4.0);
                         Self::example_row(ui, "RPM - RPM[-1]", &t!("computed.help_ex_rate"));
+                        Self::example_row(
+                            ui,
+                            "if(RPM > 3000 && TPS > 80, AFR, 0)",
+                            &t!("computed.help_ex_conditional"),
+                        );
                         Self::example_row(
                             ui,
                             "(AFR - 14.7) / 14.7 * 100",

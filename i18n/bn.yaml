@@ -310,6 +310,9 @@ computed:
   help_basic_math: "মৌলিক গণিত"
   help_power: "পাওয়ার (যেমন, RPM^2)"
   help_grouping: "গ্রুপিং"
+  help_compare: "তুলনা (1 = সত্য, 0 = মিথ্যা)"
+  help_logic: "এবং, অথবা, না"
+  help_if: "c সত্য হলে a, নইলে b"
   help_functions: "ফাংশন"
   help_trig: "ত্রিকোণমিতি"
   help_sqrt_abs: "বর্গমূল, পরম মান"
@@ -324,6 +327,7 @@ computed:
   help_ex_rate: "প্রতি স্যাম্পলে RPM পরিবর্তন"
   help_ex_deviation: "AFR % বিচ্যুতি"
   help_ex_zscore: "Z-score"
+  help_ex_conditional: "3000 rpm ও 80 % থ্রটলের উপরে AFR, নইলে 0"
 
 # Normalization editor (src/ui/normalization_editor.rs)
 normalization:

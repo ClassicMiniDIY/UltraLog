@@ -489,6 +489,11 @@ Computed channels (also called virtual or math channels) allow you to create cus
 
 **Basic operators:** `+`, `-`, `*`, `/`, `^` (power)
 
+**Conditions:** `<`, `<=`, `>`, `>=`, `==`, `!=` give 1 (true) or 0 (false); combine them with
+`&&` (and), `||` (or) and `!` (not); `if(condition, a, b)` gives `a` when the condition is true,
+else `b`. A missing reading (NaN) is never true, and `!` of it is not true either. Comparisons do
+not chain: write `a < b && b < c`, not `a < b < c`.
+
 **Math functions:** `sin`, `cos`, `tan`, `sqrt`, `abs`, `max`, `min`, `exp`, `ln`, `log`, `floor`, `ceil`, `round`
 
 **Channel references:**
@@ -513,6 +518,9 @@ RPM change from previous sample
 
 max(AFR1, AFR2)
 Maximum of two AFR sensors
+
+if(RPM > 3000 && TPS > 80, AFR, 0)
+AFR at high rpm and wide throttle, 0 elsewhere
 
 sqrt(TPS * MAP / 100)
 Complex calculation

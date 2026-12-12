@@ -19,6 +19,16 @@
 //!   ambiguous); the error suggests `ln`/`log10`.
 //! - Constants: `pi` and `e` (meval), plus `tau` and `phi` (already reserved).
 //!
+//! - Conditionals (3.6.0, an extension of the meval grammar): comparisons
+//!   `< <= > >= == !=`, logic `&& ||`, unary `!` and `if(cond, a, b)`. True is
+//!   1.0 and false 0.0. A value is true when it is non-zero and not NaN, and
+//!   `!NaN` is 0 too: a missing reading passes neither `x` nor `!x`. Every comparison with NaN is false, and `!=` is `!(a == b)`,
+//!   so `NaN != x` is true. `if` evaluates both branches (nothing has side
+//!   effects). Comparisons do not chain: `a < b < c` is a parse error.
+//!   Precedence, lowest first: `||`, `&&`, comparisons, `+ -`, `* / %`,
+//!   unary `- + !`, `^`. No formula that parsed before this change parses
+//!   differently, because none of the new tokens parsed before.
+//!
 //! Formulas are compiled once to an RPN instruction list with variables
 //! resolved to slots, then evaluated per record against a value slice with a
 //! reusable stack — no per-record parsing, hashing or allocation.
@@ -32,15 +42,39 @@ enum BinOp {
     Div,
     Rem,
     Pow,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Eq,
+    Ne,
+    And,
+    Or,
+}
+
+/// Truth of a value: non-zero and not NaN.
+fn truth(v: f64) -> bool {
+    v != 0.0 && !v.is_nan()
+}
+
+fn bool_value(b: bool) -> f64 {
+    if b { 1.0 } else { 0.0 }
 }
 
 impl BinOp {
     fn prec(self) -> u32 {
         match self {
-            BinOp::Add | BinOp::Sub => 1,
-            BinOp::Mul | BinOp::Div | BinOp::Rem => 2,
-            BinOp::Pow => 4,
+            BinOp::Or => 1,
+            BinOp::And => 2,
+            BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::Eq | BinOp::Ne => 3,
+            BinOp::Add | BinOp::Sub => 4,
+            BinOp::Mul | BinOp::Div | BinOp::Rem => 5,
+            BinOp::Pow => 7,
         }
+    }
+
+    fn is_comparison(self) -> bool {
+        self.prec() == 3
     }
 
     fn right_assoc(self) -> bool {
@@ -55,13 +89,21 @@ impl BinOp {
             BinOp::Div => a / b,
             BinOp::Rem => a % b,
             BinOp::Pow => a.powf(b),
+            BinOp::Lt => bool_value(a < b),
+            BinOp::Le => bool_value(a <= b),
+            BinOp::Gt => bool_value(a > b),
+            BinOp::Ge => bool_value(a >= b),
+            BinOp::Eq => bool_value(a == b),
+            BinOp::Ne => bool_value(a != b),
+            BinOp::And => bool_value(truth(a) && truth(b)),
+            BinOp::Or => bool_value(truth(a) || truth(b)),
         }
     }
 }
 
 /// Unary operator precedence: binds tighter than `* /` but looser than `^`,
-/// exactly like meval (so `-2^2` is `-(2^2)`).
-const UNARY_PREC: u32 = 3;
+/// exactly like meval (so `-2^2` is `-(2^2)`). `!` shares it.
+const UNARY_PREC: u32 = 6;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Token {
@@ -71,6 +113,7 @@ enum Token {
     Func(String, usize),
     UnaryPlus,
     UnaryMinus,
+    UnaryNot,
     Binary(BinOp),
     LParen,
     RParen,
@@ -85,6 +128,9 @@ enum Instr {
     Var(usize),
     Bin(BinOp),
     Neg,
+    Not,
+    /// Pop `c, a, b`; push `a` when `c` is true, else `b`.
+    If,
     Func1(fn(f64) -> f64),
     Func2(fn(f64, f64) -> f64),
     /// Fold the top `n` stack values with `f64::min`.
@@ -208,6 +254,7 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                     match c {
                         '+' => (Token::UnaryPlus, 1),
                         '-' => (Token::UnaryMinus, 1),
+                        '!' if !rest.starts_with("!=") => (Token::UnaryNot, 1),
                         '(' => (Token::LParen, 1),
                         _ => return Err(format!("unexpected character '{c}'")),
                     }
@@ -220,6 +267,16 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                 '/' => (Token::Binary(BinOp::Div), 1),
                 '%' => (Token::Binary(BinOp::Rem), 1),
                 '^' => (Token::Binary(BinOp::Pow), 1),
+                '<' if rest.starts_with("<=") => (Token::Binary(BinOp::Le), 2),
+                '<' => (Token::Binary(BinOp::Lt), 1),
+                '>' if rest.starts_with(">=") => (Token::Binary(BinOp::Ge), 2),
+                '>' => (Token::Binary(BinOp::Gt), 1),
+                '=' if rest.starts_with("==") => (Token::Binary(BinOp::Eq), 2),
+                '!' if rest.starts_with("!=") => (Token::Binary(BinOp::Ne), 2),
+                '&' if rest.starts_with("&&") => (Token::Binary(BinOp::And), 2),
+                '|' if rest.starts_with("||") => (Token::Binary(BinOp::Or), 2),
+                '=' => return Err("unexpected '=' (use '==' to compare)".to_string()),
+                '&' | '|' => return Err(format!("unexpected '{c}' (use '{c}{c}')")),
                 ')' if !paren_stack.is_empty() => (Token::RParen, 1),
                 ',' if paren_stack.last() == Some(&ParenKind::Func) => (Token::Comma, 1),
                 _ => return Err(format!("unexpected character '{c}'")),
@@ -235,7 +292,7 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
             }
             Token::Var(_) | Token::Number(_) => state = TokState::AfterRExpr,
             Token::Binary(_) | Token::Comma => state = TokState::LExpr,
-            Token::UnaryPlus | Token::UnaryMinus => {}
+            Token::UnaryPlus | Token::UnaryMinus | Token::UnaryNot => {}
         }
 
         tokens.push(token);
@@ -260,7 +317,7 @@ fn to_rpn(tokens: Vec<Token>) -> Result<Vec<Token>, String> {
     fn stack_prec(token: &Token) -> Option<u32> {
         match token {
             Token::Binary(op) => Some(op.prec()),
-            Token::UnaryPlus | Token::UnaryMinus => Some(UNARY_PREC),
+            Token::UnaryPlus | Token::UnaryMinus | Token::UnaryNot => Some(UNARY_PREC),
             _ => None,
         }
     }
@@ -268,12 +325,18 @@ fn to_rpn(tokens: Vec<Token>) -> Result<Vec<Token>, String> {
     for token in tokens {
         match token {
             Token::Number(_) | Token::Var(_) => output.push(token),
-            Token::UnaryPlus | Token::UnaryMinus => stack.push(token),
+            Token::UnaryPlus | Token::UnaryMinus | Token::UnaryNot => stack.push(token),
             Token::Binary(op) => {
                 while let Some(top) = stack.last() {
                     let Some(top_prec) = stack_prec(top) else {
                         break;
                     };
+                    // Comparisons do not chain: `a < b < c` would compare a 0/1 with c.
+                    if op.is_comparison() && matches!(top, Token::Binary(t) if t.is_comparison()) {
+                        return Err(
+                            "comparisons cannot be chained (use '&&': a < b && b < c)".to_string()
+                        );
+                    }
                     let pops = if op.right_assoc() {
                         op.prec() < top_prec
                     } else {
@@ -330,7 +393,9 @@ fn to_rpn(tokens: Vec<Token>) -> Result<Vec<Token>, String> {
 
     while let Some(top) = stack.pop() {
         match top {
-            Token::Binary(_) | Token::UnaryPlus | Token::UnaryMinus => output.push(top),
+            Token::Binary(_) | Token::UnaryPlus | Token::UnaryMinus | Token::UnaryNot => {
+                output.push(top)
+            }
             _ => return Err("missing closing parenthesis".to_string()),
         }
     }
@@ -426,6 +491,15 @@ impl CompiledExpr {
                         }
                         Instr::MaxN(nargs)
                     }
+                    "if" => {
+                        if nargs != 3 {
+                            return Err(format!(
+                                "function 'if' expects 3 arguments (condition, then, else), got \
+                                 {nargs}"
+                            ));
+                        }
+                        Instr::If
+                    }
                     _ => {
                         if let Some(f) = func1(&name) {
                             if nargs != 1 {
@@ -453,6 +527,7 @@ impl CompiledExpr {
                 },
                 Token::Binary(op) => Instr::Bin(op),
                 Token::UnaryMinus => Instr::Neg,
+                Token::UnaryNot => Instr::Not,
                 // Unary plus is the identity; drop it.
                 Token::UnaryPlus => continue,
                 Token::LParen | Token::RParen | Token::Comma => {
@@ -469,7 +544,8 @@ impl CompiledExpr {
         for instr in &instrs {
             let delta = match instr {
                 Instr::Const(_) | Instr::Var(_) => 1,
-                Instr::Neg | Instr::Func1(_) => 0,
+                Instr::Neg | Instr::Not | Instr::Func1(_) => 0,
+                Instr::If => -2,
                 Instr::Bin(_) | Instr::Func2(_) => -1,
                 Instr::MinN(n) | Instr::MaxN(n) => 1 - (*n as isize),
             };
@@ -508,6 +584,18 @@ impl CompiledExpr {
                 Instr::Neg => {
                     let top = stack.last_mut().expect("validated at compile time");
                     *top = -*top;
+                }
+                Instr::Not => {
+                    let top = stack.last_mut().expect("validated at compile time");
+                    // NaN is "no reading": neither it nor its negation is true, so a
+                    // filter written either way drops the record.
+                    *top = bool_value(!top.is_nan() && *top == 0.0);
+                }
+                Instr::If => {
+                    let b = stack.pop().expect("validated at compile time");
+                    let a = stack.pop().expect("validated at compile time");
+                    let c = stack.last_mut().expect("validated at compile time");
+                    *c = if truth(*c) { a } else { b };
                 }
                 Instr::Bin(op) => {
                     let b = stack.pop().expect("validated at compile time");
@@ -737,6 +825,93 @@ mod tests {
         // 'log' is intentionally undefined; the error should point at ln/log10.
         let err = CompiledExpr::parse("log(10)").unwrap_err();
         assert!(err.contains("ln"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn test_comparisons_and_logic() {
+        assert_eq!(eval("1 < 2"), 1.0);
+        assert_eq!(eval("2 <= 2"), 1.0);
+        assert_eq!(eval("1 > 2"), 0.0);
+        assert_eq!(eval("2 >= 3"), 0.0);
+        assert_eq!(eval("2 == 2"), 1.0);
+        assert_eq!(eval("2 != 2"), 0.0);
+        assert_eq!(eval("1 && 0"), 0.0);
+        assert_eq!(eval("1 || 0"), 1.0);
+        assert_eq!(eval("!0"), 1.0);
+        assert_eq!(eval("!!3"), 1.0);
+        assert_eq!(eval("!!0"), 0.0);
+        assert_eq!(eval("-5 && 1"), 1.0, "any non-zero value is true");
+    }
+
+    #[test]
+    fn test_conditional_precedence() {
+        // `+ -` above comparisons above `&&` above `||`.
+        assert_eq!(eval("1 + 1 > 1 * 2"), 0.0);
+        assert_eq!(eval_vars("a + 1 > b * 2", &[("a", 4.0), ("b", 2.0)]), 1.0);
+        assert_eq!(eval("1 || 0 && 0"), 1.0, "&& binds tighter than ||");
+        assert_eq!(eval("(1 || 0) && 0"), 0.0);
+        assert_eq!(eval("(1 < 2) == 1"), 1.0);
+        // Unary binds tighter than comparisons; `-2^2` is unchanged.
+        assert_eq!(eval("-2^2"), -4.0);
+        assert_eq!(eval("!0 + 1"), 2.0);
+        assert_eq!(eval("-1 < 0"), 1.0);
+        // Negative literals right after an operator.
+        assert_eq!(eval_vars("a!=-1", &[("a", -1.0)]), 0.0);
+        assert_eq!(eval_vars("a<=-1", &[("a", -1.0)]), 1.0);
+        assert_eq!(eval_vars("a<-1", &[("a", -1.0)]), 0.0);
+        assert_eq!(eval_vars("a>-1", &[("a", 0.0)]), 1.0);
+    }
+
+    #[test]
+    fn test_if() {
+        let f = "if(RPM > 3000 && TPS > 80, AFR, 0)";
+        assert_eq!(
+            eval_vars(f, &[("RPM", 4000.0), ("TPS", 90.0), ("AFR", 12.5)]),
+            12.5
+        );
+        assert_eq!(
+            eval_vars(f, &[("RPM", 4000.0), ("TPS", 50.0), ("AFR", 12.5)]),
+            0.0
+        );
+        assert_eq!(eval("if(0, 1, if(1, 2, 3))"), 2.0);
+        assert_eq!(eval("if(1, 2, 3) * 10"), 20.0);
+        assert_eq!(
+            eval_vars("abs(TPS - TPS0) < 2", &[("TPS", 10.0), ("TPS0", 11.5)]),
+            1.0
+        );
+        assert!(CompiledExpr::parse("if(1, 2)").is_err());
+        assert!(CompiledExpr::parse("if(1, 2, 3, 4)").is_err());
+    }
+
+    #[test]
+    fn test_nan_truth() {
+        assert_eq!(eval("!(0/0)"), 0.0, "!NaN is 0");
+        assert_eq!(eval("0/0 && 1"), 0.0, "NaN is false");
+        assert_eq!(eval("0/0 < 1"), 0.0);
+        assert_eq!(eval("0/0 >= 1"), 0.0);
+        assert_eq!(eval("0/0 == 0/0"), 0.0);
+        assert_eq!(eval("0/0 != 1"), 1.0, "!= is !(a == b)");
+        assert_eq!(eval("if(0/0, 1, 2)"), 2.0);
+    }
+
+    #[test]
+    fn test_conditional_parse_errors() {
+        let err = CompiledExpr::parse("1 < 2 < 3").unwrap_err();
+        assert!(err.contains("chained"), "{err}");
+        assert!(CompiledExpr::parse("1 < 2 + 3 > 0").is_err());
+        assert!(CompiledExpr::parse("1 == 2 != 0").is_err());
+        assert!(
+            CompiledExpr::parse("(1 < 2) < 3").is_ok(),
+            "parentheses make it explicit"
+        );
+        assert!(CompiledExpr::parse("1 < 2 && 2 < 3").is_ok());
+        assert!(CompiledExpr::parse("a = 1").unwrap_err().contains("=="));
+        assert!(CompiledExpr::parse("a & b").unwrap_err().contains("&&"));
+        assert!(CompiledExpr::parse("a | b").is_err());
+        assert!(CompiledExpr::parse("a <").is_err());
+        assert!(CompiledExpr::parse("!").is_err());
+        assert!(CompiledExpr::parse("a !").is_err());
+        assert!(CompiledExpr::parse("< 1").is_err());
     }
 
     #[test]

@@ -248,7 +248,7 @@ src/
   - Support for time-shifting: index offsets (e.g., `RPM[-1]`) and time offsets (e.g., `RPM@-0.1s`)
 
 - **`expression/`** - Formula evaluation engine:
-  - `engine.rs` - Self-contained expression compiler/evaluator (zero deps; replaced the unmaintained meval crate while preserving its exact grammar: `+ - * / % ^` with standard precedence, right-assoc `^`, `-2^2 == -4`, variadic `min`/`max`, `pi`/`e`/`tau`/`phi` constants)
+  - `engine.rs` - Self-contained expression compiler/evaluator (zero deps; replaced the unmaintained meval crate while preserving its exact grammar: `+ - * / % ^` with standard precedence, right-assoc `^`, `-2^2 == -4`, variadic `min`/`max`, `pi`/`e`/`tau`/`phi` constants). Since 3.6.0 it also has conditionals: `< <= > >= == !=`, `&& ||`, unary `!` and eager `if(c, a, b)`; precedence lowest first `||`, `&&`, comparisons, `+ -`, `* / %`, unary, `^`. **NaN rules (a filter relies on them):** true is non-zero and not NaN; `!NaN` is 0 as well, so a missing reading passes neither `x` nor `!x`; every comparison with NaN is false and `!=` is `!(a == b)`, so `NaN != x` is true. Comparisons do not chain (`a < b < c` is a parse error, checked in the shunting-yard step). `if` is in `RESERVED_NAMES`, or the channel regex would take it as a channel
   - Formulas compile once to an RPN instruction list; per-record evaluation fills variable slots from log data with no parsing, hashing, or allocation in the loop
   - Extracts channel references with time-shift syntax (regex preprocessing, unchanged)
   - Validates formulas against available channels

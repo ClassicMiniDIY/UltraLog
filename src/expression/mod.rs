@@ -95,7 +95,7 @@ static UNQUOTED_CHANNEL_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 const RESERVED_NAMES: &[&str] = &[
     "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "asinh", "acosh",
     "atanh", "sqrt", "abs", "exp", "ln", "log", "log2", "log10", "floor", "ceil", "round", "trunc",
-    "fract", "signum", "max", "min", "pow", "pi", "e", "tau", "phi",
+    "fract", "signum", "max", "min", "pow", "pi", "e", "tau", "phi", "if",
 ];
 
 /// Prefixes for statistical variables that should not be treated as channel names
@@ -111,9 +111,13 @@ pub fn formula_uses_statistics(formula: &str) -> bool {
 /// Extract all channel references from a formula
 pub fn extract_channel_references(formula: &str) -> Vec<ChannelReference> {
     let mut references = Vec::new();
+    // Byte spans of every quoted reference. Kept per match: `formula.find` returned only the
+    // first copy, so a quoted name used twice had its second copy split into channel words.
+    let mut quoted_spans: Vec<std::ops::Range<usize>> = Vec::new();
 
     // First, extract quoted channel names (these take precedence)
     for caps in QUOTED_CHANNEL_REGEX.captures_iter(formula) {
+        quoted_spans.push(caps.get(0).unwrap().range());
         let name = caps.get(1).unwrap().as_str().to_string();
         let index_shift = caps.get(2).map(|m| m.as_str());
         let time_shift_str = caps.get(3).map(|m| m.as_str());
@@ -164,13 +168,7 @@ pub fn extract_channel_references(formula: &str) -> Vec<ChannelReference> {
         }
 
         // Skip if this position is inside a quoted reference
-        let is_inside_quoted = references.iter().any(|r| {
-            if let Some(pos) = formula.find(&r.full_match) {
-                start_pos >= pos && start_pos < pos + r.full_match.len()
-            } else {
-                false
-            }
-        });
+        let is_inside_quoted = quoted_spans.iter().any(|span| span.contains(&start_pos));
 
         if is_inside_quoted {
             continue;
@@ -596,6 +594,61 @@ mod tests {
         // Should find RPM and Boost, but not sin and cos
         assert_eq!(refs.len(), 2);
         assert!(refs.iter().all(|r| r.name != "sin" && r.name != "cos"));
+    }
+
+    #[test]
+    fn test_repeated_quoted_name_stays_one_channel() {
+        let f = "if(\"Wideband O2 1\" != 0, \"Wideband O2 1\" / 2, 1)";
+        let refs = extract_channel_references(f);
+        let names: Vec<_> = refs.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["Wideband O2 1"]);
+        let channels = vec!["Wideband O2 1".to_string()];
+        assert!(validate_formula(f, &channels).is_ok());
+        assert!(validate_formula("\"Wideband O2 1\" - \"Wideband O2 1\"", &channels).is_ok());
+    }
+
+    #[test]
+    fn test_if_is_not_a_channel() {
+        let refs = extract_channel_references("if(RPM > 3000, AFR, 0)");
+        let names: Vec<_> = refs.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["RPM", "AFR"]);
+        let channels = vec!["RPM".to_string(), "AFR".to_string()];
+        assert!(validate_formula("if(RPM > 3000, AFR, 0)", &channels).is_ok());
+    }
+
+    #[test]
+    fn test_comparisons_keep_time_shifts() {
+        // `<` / `>` next to a shift must not end up inside the reference.
+        let refs = extract_channel_references("RPM[-1] > RPM");
+        assert_eq!(refs.len(), 2);
+        assert_eq!(refs[0].full_match, "RPM[-1]");
+        let refs = extract_channel_references("\"Target Lambda\"@-0.1s < 1");
+        assert_eq!(refs.len(), 1);
+        assert_eq!(refs[0].name, "Target Lambda");
+        assert_eq!(refs[0].full_match, "\"Target Lambda\"@-0.1s");
+        let channels = vec!["RPM".to_string(), "Target Lambda".to_string()];
+        assert!(validate_formula("RPM[-1]>RPM", &channels).is_ok());
+        assert!(validate_formula("\"Target Lambda\"@-0.1s<1", &channels).is_ok());
+        assert!(validate_formula("RPM < 1 < 2", &channels).is_err());
+    }
+
+    #[test]
+    fn test_evaluate_conditional_filter() {
+        let data = store(vec![
+            vec![Value::Float(10.0), Value::Float(1000.0)],
+            vec![Value::Float(12.0), Value::Float(4000.0)],
+            vec![Value::Float(12.5), Value::Float(4100.0)],
+        ]);
+        let times = vec![0.0, 0.1, 0.2];
+        let mut bindings = HashMap::new();
+        bindings.insert("TPS".to_string(), 0);
+        bindings.insert("RPM".to_string(), 1);
+        let steady = "abs(TPS - TPS[-1]) < 2 && RPM > 3000";
+        let r = evaluate_all_records(steady, &bindings, &data, &times).unwrap();
+        // Record 0: TPS[-1] clamps to itself (delta 0) but RPM is low.
+        assert_eq!(r, [0.0, 0.0, 1.0]);
+        let r = evaluate_all_records("if(RPM[-1] < RPM, 1, -1)", &bindings, &data, &times).unwrap();
+        assert_eq!(r, [-1.0, 1.0, 1.0]);
     }
 
     #[test]

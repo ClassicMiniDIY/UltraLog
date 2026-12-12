@@ -288,6 +288,9 @@ computed:
   help_basic_math: "Matematicas basicas"
   help_power: "Potencia (ej., RPM^2)"
   help_grouping: "Agrupacion"
+  help_compare: "Comparar (1 = verdadero, 0 = falso)"
+  help_logic: "Y, o, no"
+  help_if: "a si c es verdadero, si no b"
   help_functions: "Funciones"
   help_trig: "Trigonometria"
   help_sqrt_abs: "Raiz cuadrada, valor absoluto"
@@ -302,6 +305,7 @@ computed:
   help_ex_rate: "Cambio de RPM por muestra"
   help_ex_deviation: "% desviacion AFR"
   help_ex_zscore: "Puntuacion Z"
+  help_ex_conditional: "AFR por encima de 3000 rpm y 80 % de acelerador, si no 0"
 
 # Editor de normalizacion (src/ui/normalization_editor.rs)
 normalization:

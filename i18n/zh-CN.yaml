@@ -288,6 +288,9 @@ computed:
   help_basic_math: "基本运算"
   help_power: "幂运算 (例如 RPM^2)"
   help_grouping: "分组"
+  help_compare: "比较 (1 = 真，0 = 假)"
+  help_logic: "与、或、非"
+  help_if: "c 为真时取 a，否则取 b"
   help_functions: "函数"
   help_trig: "三角函数"
   help_sqrt_abs: "平方根, 绝对值"
@@ -302,6 +305,7 @@ computed:
   help_ex_rate: "每采样的 RPM 变化"
   help_ex_deviation: "AFR 百分比偏差"
   help_ex_zscore: "Z 分数"
+  help_ex_conditional: "转速高于 3000 rpm 且节气门 80 % 以上时的 AFR，否则为 0"
 
 # 字段标准化编辑器 (src/ui/normalization_editor.rs)
 normalization:

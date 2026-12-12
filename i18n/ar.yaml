@@ -310,6 +310,9 @@ computed:
   help_basic_math: "العمليات الأساسية"
   help_power: "الأس (مثال: RPM^2)"
   help_grouping: "التجميع"
+  help_compare: "مقارنة (1 = صحيح، 0 = خطأ)"
+  help_logic: "و، أو، ليس"
+  help_if: "a إذا كان c صحيحًا، وإلا b"
   help_functions: "الدوال"
   help_trig: "حساب المثلثات"
   help_sqrt_abs: "الجذر التربيعي، القيمة المطلقة"
@@ -324,6 +327,7 @@ computed:
   help_ex_rate: "تغير RPM لكل عينة"
   help_ex_deviation: "انحراف AFR %"
   help_ex_zscore: "Z-score"
+  help_ex_conditional: "AFR فوق 3000 دورة و80 % خانق، وإلا 0"
 
 # Normalization editor (src/ui/normalization_editor.rs)
 normalization:
