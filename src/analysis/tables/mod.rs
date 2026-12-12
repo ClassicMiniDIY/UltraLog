@@ -18,6 +18,7 @@ pub mod binning;
 pub mod channel_map;
 pub mod events;
 pub mod export;
+pub mod fuel_correction;
 pub mod lambda_delay;
 pub mod paste;
 pub mod stats;
@@ -64,6 +65,14 @@ pub enum RejectReason {
     GearShift,
     /// The ECU's accel-enrichment activity did not match the table kind.
     AeKindMismatch,
+    /// The engine had not run long enough, or the wideband read flat (sensor warm-up).
+    SensorNotReady,
+    /// A rev-limiter, launch, flat-shift or traction cut was active.
+    CutActive,
+    /// The ECU's acceleration enrichment was adding fuel.
+    AeActive,
+    /// A visit to a cell was too short to measure.
+    TooShort,
 }
 
 impl RejectReason {
@@ -82,6 +91,10 @@ impl RejectReason {
             Self::OutOfAxis => "out of axis",
             Self::GearShift => "gear shift",
             Self::AeKindMismatch => "AE kind mismatch",
+            Self::SensorNotReady => "sensor not ready",
+            Self::CutActive => "cut active",
+            Self::AeActive => "AE active",
+            Self::TooShort => "too short",
         }
     }
 }
@@ -103,7 +116,7 @@ impl MeasureSpec {
     pub fn lean_is_positive(&self) -> bool {
         matches!(
             self.key,
-            "correction_pct" | "depth_lambda" | "area_pct" | "area_lambda_s"
+            "correction_pct" | "depth_lambda" | "area_pct" | "area_lambda_s" | "lambda_error"
         )
     }
 }
@@ -152,11 +165,41 @@ pub struct RunReport {
     pub rejected: BTreeMap<RejectReason, usize>,
     pub warnings: Vec<String>,
     pub computation_time_ms: u64,
+    /// Generators that gate per sample (Fuel Correction): samples with the engine running.
+    #[serde(default)]
+    pub samples_running: usize,
+    /// Running samples that passed every gate.
+    #[serde(default)]
+    pub samples_used: usize,
+    /// Running samples rejected, by the first gate they failed.
+    #[serde(default)]
+    pub sample_rejects: BTreeMap<RejectReason, usize>,
 }
 
 impl RunReport {
     pub fn total_rejected(&self) -> usize {
         self.rejected.values().sum()
+    }
+
+    /// Per-sample gating line: `"62 % of running samples used; rejected: 18 % gear shift, ..."`.
+    /// `None` for generators that do not gate per sample.
+    pub fn sample_summary(&self) -> Option<String> {
+        if self.samples_running == 0 {
+            return None;
+        }
+        let pct = |n: usize| 100.0 * n as f64 / self.samples_running as f64;
+        let mut parts: Vec<(usize, RejectReason)> =
+            self.sample_rejects.iter().map(|(r, n)| (*n, *r)).collect();
+        parts.sort_by_key(|p| std::cmp::Reverse(p.0));
+        let detail: Vec<String> = parts
+            .iter()
+            .map(|(n, r)| format!("{:.0} % {}", pct(*n), r.label()))
+            .collect();
+        let mut s = format!("{:.0} % of running samples used", pct(self.samples_used));
+        if !detail.is_empty() {
+            s.push_str(&format!("; rejected: {}", detail.join(", ")));
+        }
+        Some(s)
     }
 
     /// `"41 events found · 39 rejected: 30 unsteady, 9 no response"`.
@@ -261,15 +304,21 @@ pub enum GeneratorKind {
     #[default]
     LambdaDelay,
     AccelEnrich,
+    FuelCorrection,
 }
 
 impl GeneratorKind {
-    pub const ALL: [GeneratorKind; 2] = [GeneratorKind::LambdaDelay, GeneratorKind::AccelEnrich];
+    pub const ALL: [GeneratorKind; 3] = [
+        GeneratorKind::LambdaDelay,
+        GeneratorKind::AccelEnrich,
+        GeneratorKind::FuelCorrection,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
             Self::LambdaDelay => lambda_delay::ID,
             Self::AccelEnrich => accel_enrich::ID,
+            Self::FuelCorrection => fuel_correction::ID,
         }
     }
 
@@ -281,6 +330,7 @@ impl GeneratorKind {
         match self {
             Self::LambdaDelay => Box::new(lambda_delay::LambdaDelayGenerator::default()),
             Self::AccelEnrich => Box::new(accel_enrich::AccelEnrichGenerator::default()),
+            Self::FuelCorrection => Box::new(fuel_correction::FuelCorrectionGenerator::default()),
         }
     }
 }
@@ -310,13 +360,22 @@ impl TableAccumulator {
         axes: (AxisSpec, AxisSpec),
         measures: Vec<MeasureSpec>,
     ) -> Self {
+        let rule = match generator {
+            // Correction % is near zero by design, so relative spread is meaningless: tiers come
+            // from visits, dwell and the absolute spread of the correction measure.
+            GeneratorKind::FuelCorrection => ConfidenceRule {
+                absolute: Some(fuel_correction::absolute_rule()),
+                ..ConfidenceRule::default()
+            },
+            _ => ConfidenceRule::default(),
+        };
         Self {
             generator,
             axes,
             measures,
             events: Vec::new(),
             logs: Vec::new(),
-            rule: ConfidenceRule::default(),
+            rule,
         }
     }
 
@@ -359,14 +418,30 @@ impl TableAccumulator {
     }
 
     /// Bin the accepted events for one measure.
+    ///
+    /// With an [`binning::AbsoluteRule`], every cell's confidence comes from the rule's primary
+    /// measure (and its dwell measure), whichever measure is shown, so a tier always means the
+    /// same evidence.
     pub fn grid(&self, measure: usize) -> TableGrid {
-        TableGrid::build(
-            self.axes.0.clone(),
-            self.axes.1.clone(),
-            self.accepted()
-                .map(|e| (e.rpm, e.axis_value, e.value(measure))),
-            self.rule,
-        )
+        let build = |m: usize| {
+            TableGrid::build(
+                self.axes.0.clone(),
+                self.axes.1.clone(),
+                self.accepted().map(|e| (e.rpm, e.axis_value, e.value(m))),
+                self.rule,
+            )
+        };
+        let mut grid = build(measure);
+        if let Some(abs) = self.rule.absolute {
+            let primary = if measure == abs.primary_measure {
+                grid.clone()
+            } else {
+                build(abs.primary_measure)
+            };
+            let dwell = abs.dwell_measure.map(build);
+            grid.apply_absolute_confidence(&primary, dwell.as_ref(), abs);
+        }
+        grid
     }
 
     /// Accepted events that fall in a given cell.

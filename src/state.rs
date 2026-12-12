@@ -423,16 +423,19 @@ pub enum ActiveTool {
     LambdaDelay,
     /// Acceleration enrichment table generator (RPM x TPS rate)
     AccelEnrich,
+    /// Fuel correction table on the tune's own breakpoints (RPM x load)
+    FuelCorrection,
 }
 
 impl ActiveTool {
     /// Every tool, in tool-switcher / menu / shortcut order (Cmd+1..5).
-    pub const ALL: [ActiveTool; 5] = [
+    pub const ALL: [ActiveTool; 6] = [
         ActiveTool::LogViewer,
         ActiveTool::ScatterPlot,
         ActiveTool::Histogram,
         ActiveTool::LambdaDelay,
         ActiveTool::AccelEnrich,
+        ActiveTool::FuelCorrection,
     ];
 
     /// Get the display name for this tool
@@ -443,6 +446,7 @@ impl ActiveTool {
             ActiveTool::Histogram => "Histogram",
             ActiveTool::LambdaDelay => "Lambda Delay",
             ActiveTool::AccelEnrich => "Accel Enrichment",
+            ActiveTool::FuelCorrection => "Fuel Correction",
         }
     }
 
@@ -455,6 +459,7 @@ impl ActiveTool {
         match self {
             ActiveTool::LambdaDelay => Some(GeneratorKind::LambdaDelay),
             ActiveTool::AccelEnrich => Some(GeneratorKind::AccelEnrich),
+            ActiveTool::FuelCorrection => Some(GeneratorKind::FuelCorrection),
             _ => None,
         }
     }
@@ -464,6 +469,7 @@ impl ActiveTool {
         match kind {
             GeneratorKind::LambdaDelay => ActiveTool::LambdaDelay,
             GeneratorKind::AccelEnrich => ActiveTool::AccelEnrich,
+            GeneratorKind::FuelCorrection => ActiveTool::FuelCorrection,
         }
     }
 }

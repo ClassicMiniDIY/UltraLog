@@ -303,6 +303,10 @@ impl Confidence {
 pub struct ConfidenceRule {
     pub min_samples: usize,
     pub good_samples: usize,
+    /// Absolute-spread mode (Fuel Correction). `None`: the relative rule of
+    /// [`Confidence::classify`].
+    #[serde(default)]
+    pub absolute: Option<AbsoluteRule>,
 }
 
 impl Default for ConfidenceRule {
@@ -310,6 +314,44 @@ impl Default for ConfidenceRule {
         Self {
             min_samples: 3,
             good_samples: 8,
+            absolute: None,
+        }
+    }
+}
+
+/// Confidence from the count, total dwell and *absolute* MAD of one primary measure, for a
+/// measure whose value is near zero by design (a correction %), where relative spread is
+/// meaningless. One tier per cell, applied to every measure.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AbsoluteRule {
+    /// Measure index the tiers are computed from.
+    pub primary_measure: usize,
+    /// Measure index summed for the dwell rule (seconds per event), if any.
+    pub dwell_measure: Option<usize>,
+    /// Low below this many events.
+    pub min_count: usize,
+    /// Low below this total dwell (s).
+    pub min_dwell_s: f64,
+    /// Low above this MAD (primary units).
+    pub low_mad: f64,
+    /// High needs this many events...
+    pub good_count: usize,
+    /// ...this total dwell (s)...
+    pub good_dwell_s: f64,
+    /// ...and at most this MAD.
+    pub high_mad: f64,
+}
+
+impl AbsoluteRule {
+    pub fn classify(&self, count: usize, dwell_s: f64, mad: f64) -> Confidence {
+        if count == 0 {
+            Confidence::Empty
+        } else if count < self.min_count || dwell_s < self.min_dwell_s || mad > self.low_mad {
+            Confidence::Low
+        } else if count >= self.good_count && dwell_s >= self.good_dwell_s && mad <= self.high_mad {
+            Confidence::High
+        } else {
+            Confidence::Medium
         }
     }
 }
@@ -391,6 +433,27 @@ impl TableGrid {
             y_axis,
             cells,
             rule,
+        }
+    }
+
+    /// Replace every cell's confidence with the [`AbsoluteRule`] tier of the same cell in
+    /// `primary` (and `dwell`, summed). The grids must share axes.
+    pub fn apply_absolute_confidence(
+        &mut self,
+        primary: &TableGrid,
+        dwell: Option<&TableGrid>,
+        rule: AbsoluteRule,
+    ) {
+        for (r, row) in self.cells.iter_mut().enumerate() {
+            for (c, cell) in row.iter_mut().enumerate() {
+                let Some(p) = primary.cell(r, c) else {
+                    continue;
+                };
+                let dwell_s = dwell.and_then(|d| d.cell(r, c)).map_or(f64::INFINITY, |d| {
+                    d.samples.iter().filter(|v| v.is_finite()).sum()
+                });
+                cell.confidence = rule.classify(p.count, dwell_s, p.mad);
+            }
         }
     }
 

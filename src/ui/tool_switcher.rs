@@ -30,6 +30,7 @@ impl ActiveTool {
             ActiveTool::Histogram => icon::GRID_FOUR,
             ActiveTool::LambdaDelay => icon::TIMER,
             ActiveTool::AccelEnrich => icon::CHART_LINE_UP,
+            ActiveTool::FuelCorrection => icon::GAS_PUMP,
         }
     }
 }
@@ -51,6 +52,7 @@ impl UltraLogApp {
                     ActiveTool::Histogram => t!("tools.histogram"),
                     ActiveTool::LambdaDelay => t!("tools.lambda_delay"),
                     ActiveTool::AccelEnrich => t!("tools.accel_enrich"),
+                    ActiveTool::FuelCorrection => t!("tools.fuel_correction"),
                 }
                 .to_uppercase();
 
