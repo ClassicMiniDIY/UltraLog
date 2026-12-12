@@ -7,6 +7,7 @@
 use eframe::egui;
 use rust_i18n::t;
 
+use crate::analysis::tables::binning::finite_bounds;
 use crate::app::UltraLogApp;
 use crate::normalize::sort_channels_by_priority;
 use std::sync::Arc;
@@ -75,7 +76,8 @@ pub struct HistogramBins {
 
 /// Bin every sample of `x` / `y` (and `z`) that passes `filters` into a
 /// `cols` x `rows` grid. Axis bounds are the custom range when it is valid, else the
-/// data's own min and max. `None` when `x` is empty or `x` and `y` differ in length.
+/// min and max of the finite data (the export's rule, so the two match). `None` when
+/// `x` is empty or `y` or `z` differs from `x` in length.
 pub(crate) fn bin_histogram(
     x: &[f64],
     y: &[f64],
@@ -85,15 +87,12 @@ pub(crate) fn bin_histogram(
     custom_x_range: Option<(f64, f64)>,
     custom_y_range: Option<(f64, f64)>,
 ) -> Option<HistogramBins> {
-    if x.is_empty() || y.is_empty() || x.len() != y.len() {
+    if x.is_empty() || x.len() != y.len() || z.is_some_and(|z| z.len() != x.len()) {
         return None;
     }
     let bounds = |custom: Option<(f64, f64)>, data: &[f64]| match custom {
         Some((min, max)) if max > min => (min, max),
-        _ => (
-            data.iter().cloned().fold(f64::INFINITY, f64::min),
-            data.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
-        ),
+        _ => finite_bounds(data).unwrap_or((0.0, 1.0)),
     };
     let (x_min, x_max) = bounds(custom_x_range, x);
     let (y_min, y_max) = bounds(custom_y_range, y);
@@ -2159,7 +2158,12 @@ impl UltraLogApp {
         let y_data = self.get_channel_data_ref(file_idx, y_idx);
         let z_data = z_idx.map(|z| self.get_channel_data_ref(file_idx, z));
 
-        if x_data.is_empty() || y_data.is_empty() {
+        // A short Y or Z column (ragged log, analysis-derived channel) would index
+        // out of bounds below.
+        if x_data.is_empty()
+            || x_data.len() != y_data.len()
+            || z_data.is_some_and(|z| z.len() != x_data.len())
+        {
             return;
         }
 
@@ -2280,7 +2284,12 @@ impl UltraLogApp {
         let y_data = self.get_channel_data_ref(file_idx, y_idx);
         let z_data = z_idx.map(|z| self.get_channel_data_ref(file_idx, z));
 
-        if x_data.is_empty() || y_data.is_empty() {
+        // A short Y or Z column (ragged log, analysis-derived channel) would index
+        // out of bounds below.
+        if x_data.is_empty()
+            || x_data.len() != y_data.len()
+            || z_data.is_some_and(|z| z.len() != x_data.len())
+        {
             return;
         }
 
@@ -2529,6 +2538,12 @@ mod tests {
         assert_eq!(b.hit_counts, vec![vec![1, 1], vec![0, 0]]);
 
         assert!(bin_histogram(&X, &Y[..3], None, &[], (2, 2), None, None).is_none());
+        assert!(bin_histogram(&X, &Y, Some(&Z[..3]), &[], (2, 2), None, None).is_none());
+
+        // Auto bounds ignore non-finite samples, as the export does
+        let x = [0.0, f64::INFINITY, 2.0, 3.0];
+        let b = bin_histogram(&x, &Y, None, &[], (2, 2), None, None).unwrap();
+        assert_eq!((b.x_min, b.x_max), (0.0, 3.0));
         assert!(bin_histogram(&[], &[], None, &[], (2, 2), None, None).is_none());
     }
 

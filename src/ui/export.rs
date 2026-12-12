@@ -385,7 +385,10 @@ impl UltraLogApp {
         let x_data = self.get_channel_data_ref(file_idx, x_idx);
         let y_data = self.get_channel_data_ref(file_idx, y_idx);
         let z_data = z_idx.map(|z| self.get_channel_data_ref(file_idx, z));
-        if x_data.is_empty() || x_data.len() != y_data.len() {
+        if x_data.is_empty()
+            || x_data.len() != y_data.len()
+            || z_data.is_some_and(|z| z.len() != x_data.len())
+        {
             return Err("No data available".into());
         }
 
