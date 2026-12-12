@@ -826,6 +826,37 @@ impl HistogramConfig {
             (size, size)
         }
     }
+
+    /// Fix the channel indices after the channel at `removed` (a computed channel of the
+    /// tab's file) is deleted: an axis on that channel is cleared, a sample filter on it is
+    /// dropped, and later indices shift down one, so the histogram never silently bins
+    /// another channel. Same rule as `ScatterPlotConfig::remap_after_channel_removed`.
+    pub fn remap_after_channel_removed(&mut self, removed: usize) {
+        let remap = |idx: Option<usize>| match idx {
+            Some(i) if i == removed => None,
+            Some(i) if i > removed => Some(i - 1),
+            other => other,
+        };
+        let before = (self.x_channel, self.y_channel, self.z_channel);
+        self.x_channel = remap(self.x_channel);
+        self.y_channel = remap(self.y_channel);
+        self.z_channel = remap(self.z_channel);
+        let filters_before = self.sample_filters.len();
+        self.sample_filters
+            .retain_mut(|f| match remap(Some(f.channel_idx)) {
+                Some(i) => {
+                    f.channel_idx = i;
+                    true
+                }
+                None => false,
+            });
+        if (self.x_channel, self.y_channel, self.z_channel) != before
+            || self.sample_filters.len() != filters_before
+        {
+            // The selected cell's statistics came from the old grid
+            self.selected_cell = None;
+        }
+    }
 }
 
 /// State for the histogram view
@@ -1562,5 +1593,52 @@ mod tests {
         let second = Tab::new(0, "second".to_string());
 
         assert_ne!(first.id, second.id);
+    }
+
+    #[test]
+    fn histogram_remap_clears_the_removed_channel_and_shifts_later_ones() {
+        use super::{HistogramConfig, SampleFilter, SelectedHistogramCell};
+        let filter = |channel_idx| SampleFilter {
+            channel_idx,
+            channel_name: String::new(),
+            min_value: Some(1.0),
+            max_value: None,
+            enabled: true,
+        };
+        // Channels 0..3 are raw; 3, 4 and 5 are computed. Channel 4 is removed.
+        let mut config = HistogramConfig {
+            x_channel: Some(3),
+            y_channel: Some(5),
+            z_channel: Some(4),
+            sample_filters: vec![filter(0), filter(4), filter(5)],
+            selected_cell: Some(SelectedHistogramCell::default()),
+            ..Default::default()
+        };
+        config.remap_after_channel_removed(4);
+
+        assert_eq!(config.x_channel, Some(3), "earlier index unchanged");
+        assert_eq!(config.y_channel, Some(4), "later index shifts down");
+        assert_eq!(config.z_channel, None, "the removed channel is cleared");
+        let filtered: Vec<usize> = config
+            .sample_filters
+            .iter()
+            .map(|f| f.channel_idx)
+            .collect();
+        assert_eq!(
+            filtered,
+            vec![0, 4],
+            "its filter is dropped, a later one shifts"
+        );
+        assert!(config.selected_cell.is_none());
+
+        // Removing a channel the histogram does not use keeps the selected cell
+        let mut config = HistogramConfig {
+            x_channel: Some(0),
+            y_channel: Some(1),
+            selected_cell: Some(SelectedHistogramCell::default()),
+            ..Default::default()
+        };
+        config.remap_after_channel_removed(4);
+        assert!(config.selected_cell.is_some());
     }
 }
