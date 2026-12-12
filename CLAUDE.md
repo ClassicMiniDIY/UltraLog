@@ -821,21 +821,26 @@ preferences convert them.
   wrong. Unknown codes keep the mbar scaling.
 - **ID 1 is AFR = 9 + raw / 100** - raw 0-900 in steps of 10, so 9.0-18.0 AFR in 0.1 steps,
   exactly as EM Soft shows it. Fitted against the issue #93 reporter's EM Soft export of the
-  boost run log (`270626.xlsx` on the issue, not in the repo): all 1873 exported rows match
-  with no residual. Up to 3.5.x it was read as a 0-1 V narrowband input named "Lambda Sensor
+  boost run log (`270626.xlsx` on the issue, not in the repo): every row EM Soft exported
+  matches with no residual (1873 of the 1895 records the parser keeps; EM Soft leaves out some
+  tied timestamps). Up to 3.5.x it was read as a 0-1 V narrowband input named "Lambda Sensor
   Voltage" (raw 260 showed 0.26 V where EM Soft shows 11.6 AFR). All four fixtures are from one
   car, and nothing in the `.lg2` says how the lambda input is set up, so a narrowband-only
   install may log ID 1 differently. Do not change the formula without an EM Soft reading from
-  such a log. `test_issue_93_afr_and_advance_match_em_soft` pins 28 EM Soft points.
-- **Repeated names get the channel ID appended** - IDs 21/24 and 45/46 share a name, and name
-  lookups return the first match. `disambiguate_names` keeps the plain name on a
+  such a log. `test_issue_93_afr_and_advance_match_em_soft` pins 28 EM Soft points. The rails
+  are real readings now: raw 900 (18.0, overrun / free air) is common, and one raw 0 (9.0) at
+  939 RPM in `short drive back diff channels` is a false reading the table generators can see.
+- **Repeated names get the channel ID appended** - IDs 21/24 and 1/45/46 share a name, and
+  name lookups return the first match. IDs 45/46 are unconfirmed and read about 3 AFR below ID 1
+  in the same car's logs (or 0), so since 3.6.0 a log with ID 1 and 45 shows `AFR` (ID 1) and
+  `AFR (ID 45)`; before, `AFR` was ID 45. `disambiguate_names` keeps the plain name on a
   `CONFIRMED_IDS` entry (else the first by slot) and appends ` (ID n)` to the others, so a
   formula bound to `Ignition Advance` does not change meaning with slot order.
 - **The value column is the slot number, not the list position** - `[chanN]` reads bytes
   `8 + (N-1)*2` of the record. `parse_lg2` drops slots outside 1-8 and repeated slots, so an
   unreadable or missing `[chanN]` cannot shift later channels onto the wrong data.
 - **Ign Adv (ID 24) is `raw * 0.1 - 50`** - confirmed against the issue #93 EM Soft export:
-  all 1873 rows match (14.5° to 28.5° in that log). It is not from Emerald documentation.
+  every exported row matches (14.5° to 28.5° in that log). It is not from Emerald documentation.
 - **EM Soft shows MAP as gauge bar, UltraLog shows absolute kPa** - with `[ValU]` pressure code
   `1`, raw 215 is 215 kPa absolute and EM Soft displays 1.15 Bar. Both are correct. EM Soft's
   bar is `kPa / 100 - 1.00` for every row of the issue #93 export (a 100 kPa reference, not

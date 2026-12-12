@@ -11,7 +11,8 @@
 //! The channel IDs map to specific ECU parameters (RPM, TPS, temperatures, etc.)
 //!
 //! LG1 values are stored as the logger's display value times a fixed factor
-//! (TPS 0-1000 for 0-100.0 %, AFR (AFR - 9) x 100), not as raw ECU bytes. Pressure is the exception:
+//! (TPS 0-1000 for 0-100.0 %, AFR as (AFR - 9) x 100), not as raw ECU
+//! bytes. Pressure is the exception:
 //! the `[ValU]` section of the LG2 records the pressure unit the logger was set
 //! to, and MAP is stored in that unit (see `PressureUnit`).
 
@@ -96,8 +97,9 @@ fn get_channel_definition(id: u8) -> ChannelDefinition {
         // "AFR/Lambda" in EM Soft, shown as AFR = 9 + raw / 100 (raw 0-900,
         // stored in steps of 10, so 9.0-18.0 AFR in 0.1 steps). Fitted
         // against the issue #93 reporter's EM Soft export of the boost run
-        // log: all 1873 exported rows match exactly. Before 3.6.0 it was read
-        // as a 0-1 V narrowband input ("Lambda Sensor Voltage").
+        // log: every row EM Soft exported matches exactly (1873 of the 1895
+        // records the parser keeps). Before 3.6.0 it was read as a 0-1 V
+        // narrowband input ("Lambda Sensor Voltage").
         1 => ChannelDefinition {
             name: "AFR",
             unit: "AFR",
@@ -239,8 +241,9 @@ fn get_channel_definition(id: u8) -> ChannelDefinition {
         },
         // "Ign Adv" in EM Soft. Stored in 0.5° steps with a +50° offset:
         // 555 at idle -> 5.5°, 850 at light-load cruise -> 35°, 640-675 at
-        // raw * 0.1 - 50. Confirmed against the issue #93 reporter's EM Soft
-        // export: every one of its 1873 rows matches.
+        // 230 kPa boost -> 14-17.5°. The value is raw * 0.1 - 50, confirmed
+        // against the issue #93 reporter's EM Soft export: it matches every
+        // row EM Soft exported (1873 of the 1895 records the parser keeps).
         24 => ChannelDefinition {
             name: "Ignition Advance",
             unit: "°",
@@ -355,8 +358,8 @@ fn get_channel_definition(id: u8) -> ChannelDefinition {
 
 /// Append the channel ID to repeated names.
 ///
-/// Several IDs share a name (21 and 24 are both ignition advance, 45 and 46
-/// are both AFR), and name lookups return the first match, so a repeat would
+/// Several IDs share a name (21 and 24 are both ignition advance; 1, 45 and
+/// 46 are all AFR), and name lookups return the first match, so a repeat would
 /// be unreachable by name. A confirmed ID keeps the plain name whatever slot
 /// it is in; the others get ` (ID n)`.
 fn disambiguate_names(channels: &mut [EmeraldChannel]) {
@@ -1118,6 +1121,31 @@ mod tests {
             .map(|c| c.name())
             .collect();
         assert_eq!(names, ["AFR", "AFR (ID 46)"]);
+
+        // The confirmed ID 1 owns "AFR" over 45 and 46 in either slot order.
+        // The "short drive" fixture logs IDs 1 and 45, and they read about
+        // 3 AFR apart, so they are not the same signal.
+        for channels in [vec![(1, 45), (2, 1)], vec![(1, 1), (2, 46)]] {
+            let config = Lg2Config {
+                channels,
+                pressure_unit: PressureUnit::Mbar,
+            };
+            let log = parse_config(&config, &record([0; 8]));
+            let plain = log
+                .channels
+                .iter()
+                .find(|c| c.name() == "AFR")
+                .expect("plain name kept");
+            let Channel::Emerald(ch) = plain else {
+                panic!("not an Emerald channel")
+            };
+            assert_eq!(ch.channel_id, 1);
+            assert!(
+                log.channels
+                    .iter()
+                    .any(|c| c.name().starts_with("AFR (ID 4"))
+            );
+        }
     }
 
     #[test]

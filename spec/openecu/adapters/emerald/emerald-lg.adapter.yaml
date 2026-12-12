@@ -126,6 +126,8 @@ channels:
     precision: 1
     source_names:
       - 'AFR'
+    # ID 1 is confirmed against EM Soft (issue #93). IDs 45/46 are unconfirmed
+    # guesses: in the same car's logs they read about 3 AFR below ID 1, or 0.
     internal_id: [1, 45, 46]
 
   - id: afr_target
