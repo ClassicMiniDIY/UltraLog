@@ -236,6 +236,55 @@ impl ToastType {
     }
 }
 
+/// Minimum and maximum of a channel's finite values, with the record index of each.
+///
+/// Held in `UltraLogApp::minmax_cache` so the channel cards and the chart's y scale
+/// read it instead of scanning the whole column every frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChannelExtrema {
+    pub min: f64,
+    pub max: f64,
+    /// Record of the first occurrence of `min`.
+    pub min_index: usize,
+    /// Record of the last occurrence of `max`.
+    pub max_index: usize,
+}
+
+impl ChannelExtrema {
+    /// One pass over `data`. NaN and infinite values are skipped; `None` when no value
+    /// is finite. Ties keep the first minimum and the last maximum, the same records
+    /// `Iterator::min_by` / `max_by` pick, which is what the cards used before.
+    pub fn of(data: &[f64]) -> Option<Self> {
+        let mut found: Option<Self> = None;
+        for (i, &v) in data.iter().enumerate() {
+            if !v.is_finite() {
+                continue;
+            }
+            match &mut found {
+                None => {
+                    found = Some(Self {
+                        min: v,
+                        max: v,
+                        min_index: i,
+                        max_index: i,
+                    })
+                }
+                Some(e) => {
+                    if v < e.min {
+                        e.min = v;
+                        e.min_index = i;
+                    }
+                    if v >= e.max {
+                        e.max = v;
+                        e.max_index = i;
+                    }
+                }
+            }
+        }
+        found
+    }
+}
+
 /// Cache key for downsampled data, uniquely identifying a channel's data
 #[derive(Hash, Eq, PartialEq, Clone)]
 pub struct CacheKey {

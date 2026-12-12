@@ -53,6 +53,12 @@ impl UltraLogApp {
             has_partner: bool,
         }
 
+        // Cached min/max per card; fills the cache on first sight of a channel.
+        let extrema: Vec<_> = selected_channels
+            .iter()
+            .map(|s| self.get_channel_extrema(s.file_index, s.channel_index))
+            .collect();
+
         let tab = self.active_tab.map(|idx| &self.tabs[idx]);
 
         let mut channel_cards: Vec<ChannelCardData> = Vec::with_capacity(selected_channels.len());
@@ -75,75 +81,26 @@ impl UltraLogApp {
                 channel_name
             };
 
-            // Get actual data min/max with record indices
+            // Min/max with record indices, from the cache (no per-frame column scan)
             let (min_str, max_str, min_record, max_record, min_time, max_time) =
-                if selected.file_index < self.files.len() {
-                    let file = &self.files[selected.file_index];
-                    let times = file.log.get_times_as_f64();
-
-                    // Get data from either regular channel or computed channel
-                    let data: Vec<f64> = if selected.channel.is_computed() {
-                        // For computed channels, get data from file_computed_channels
-                        let regular_count = file.log.channels.len();
-                        if selected.channel_index >= regular_count {
-                            let computed_idx = selected.channel_index - regular_count;
-                            self.file_computed_channels
-                                .get(&selected.file_index)
-                                .and_then(|channels| channels.get(computed_idx))
-                                .and_then(|c| c.cached_data.clone())
-                                .unwrap_or_default()
-                        } else {
-                            Vec::new()
-                        }
-                    } else {
-                        // Regular channel data
-                        file.log.get_channel_data(selected.channel_index)
-                    };
-
-                    if !data.is_empty() {
-                        // Find min and max with their indices (filter out NaN values)
-                        let valid_data: Vec<(usize, f64)> = data
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, v)| v.is_finite())
-                            .map(|(i, v)| (i, *v))
-                            .collect();
-
-                        if valid_data.is_empty() {
-                            (None, None, None, None, None, None)
-                        } else {
-                            let (min_idx, min_val) = valid_data
-                                .iter()
-                                .min_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap())
-                                .map(|(i, v)| (*i, *v))
-                                .unwrap();
-                            let (max_idx, max_val) = valid_data
-                                .iter()
-                                .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap())
-                                .map(|(i, v)| (*i, *v))
-                                .unwrap();
-
-                            let source_unit = selected.channel.unit();
-                            let (conv_min, display_unit) =
-                                self.unit_preferences.convert_value(min_val, source_unit);
-                            let (conv_max, _) =
-                                self.unit_preferences.convert_value(max_val, source_unit);
-                            card_unit = display_unit.to_string();
-
-                            (
-                                Some(format!("{conv_min:.1}")),
-                                Some(format!("{conv_max:.1}")),
-                                Some(min_idx),
-                                Some(max_idx),
-                                times.get(min_idx).copied(),
-                                times.get(max_idx).copied(),
-                            )
-                        }
-                    } else {
-                        (None, None, None, None, None, None)
+                match (extrema[idx], self.files.get(selected.file_index)) {
+                    (Some(e), Some(file)) => {
+                        let times = file.log.get_times_as_f64();
+                        let source_unit = selected.channel.unit();
+                        let (conv_min, display_unit) =
+                            self.unit_preferences.convert_value(e.min, source_unit);
+                        let (conv_max, _) = self.unit_preferences.convert_value(e.max, source_unit);
+                        card_unit = display_unit.to_string();
+                        (
+                            Some(format!("{conv_min:.1}")),
+                            Some(format!("{conv_max:.1}")),
+                            Some(e.min_index),
+                            Some(e.max_index),
+                            times.get(e.min_index).copied(),
+                            times.get(e.max_index).copied(),
+                        )
                     }
-                } else {
-                    (None, None, None, None, None, None)
+                    _ => (None, None, None, None, None, None),
                 };
 
             channel_cards.push(ChannelCardData {
