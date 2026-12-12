@@ -137,7 +137,7 @@ impl HistAxis {
     }
 
     /// Screen position (0 = left / bottom, 1 = right / top) of a value, or `None` when it is
-    /// outside the drawn axis.
+    /// outside a uniform axis. A breakpoint axis clamps, as its binning does.
     pub fn frac(&self, v: f64) -> Option<f32> {
         if !v.is_finite() {
             return None;
@@ -147,9 +147,9 @@ impl HistAxis {
             Self::Breakpoints { axis, .. } => {
                 let e = &axis.edges;
                 let n = axis.bins() as f64;
-                if v < e[0] || v > e[e.len() - 1] {
-                    return None;
-                }
+                // Beyond the outer edges a sample counts in the outer cell (the ECU clamps), so
+                // the cursor stays on that cell rather than disappearing.
+                let v = v.clamp(e[0], e[e.len() - 1]);
                 let b = e
                     .partition_point(|&x| x <= v)
                     .saturating_sub(1)
@@ -198,16 +198,12 @@ impl HistAxis {
         }
     }
 
-    /// Axis tick labels at screen positions 0..=1: five even ticks on a uniform axis (with
-    /// `decimals`), one per breakpoint at the cell centres on a breakpoint axis.
-    pub fn ticks(&self, decimals: usize) -> Vec<(f32, String)> {
+    /// Axis tick labels at screen positions 0..=1: five even ticks on a uniform axis (decimal
+    /// places from the range, as the export always had), one per breakpoint at the cell centres
+    /// on a breakpoint axis.
+    pub fn ticks(&self) -> Vec<(f32, String)> {
         match self {
-            Self::Uniform { min, range, .. } => (0..=4)
-                .map(|i| {
-                    let t = i as f64 / 4.0;
-                    (t as f32, format!("{:.*}", decimals, min + t * range))
-                })
-                .collect(),
+            Self::Uniform { min, range, .. } => crate::ui::export::even_ticks(*min, *range, 4),
             Self::Breakpoints { labels, .. } => {
                 let n = labels.len() as f32;
                 labels
@@ -484,7 +480,7 @@ impl UltraLogApp {
             .pasted_table
             .as_ref()
             .is_some_and(|p| p.grid.transpose);
-        let pasted_y_outside = self.pasted_y_outside(tab_idx);
+        let pasted_outside = self.pasted_outside(tab_idx);
 
         // Calculate dynamic data bounds for use as defaults when unchecking Auto
         // Data bounds (cached, finite values only) as defaults when Auto is unchecked
@@ -1028,7 +1024,21 @@ impl UltraLogApp {
                 if let Some(Err(e)) = &table_axes_state {
                     components::notice(ui, components::Status::Danger, "Table axes", e);
                 }
-                if let Some(frac) = pasted_y_outside
+                if let Some((x_frac, _)) = pasted_outside
+                    && x_frac > 0.3
+                {
+                    components::notice(
+                        ui,
+                        components::Status::Warning,
+                        "Axis mismatch",
+                        &format!(
+                            "{:.0} % of the log is outside the table's column axis. Check the \
+                             channel on X and that the axis was copied without digit grouping.",
+                            x_frac * 100.0
+                        ),
+                    );
+                }
+                if let Some((_, frac)) = pasted_outside
                     && frac > 0.3
                 {
                     components::notice(
@@ -1230,6 +1240,7 @@ impl UltraLogApp {
             config.y_channel = Some(y);
             config.selected_cell = None;
         }
+        let resuggest = new_y.is_some() || new_transpose.is_some();
         if let Some(z) = new_z {
             config.z_channel = Some(z);
             config.selected_cell = None;
@@ -1299,6 +1310,10 @@ impl UltraLogApp {
         // Add new filter
         if let Some(filter) = new_sample_filter {
             config.sample_filters.push(filter);
+        }
+
+        if resuggest {
+            self.resuggest_y_unit_map(tab_idx);
         }
 
         // Handle paste after all config updates are done
@@ -1456,9 +1471,10 @@ impl UltraLogApp {
                 .map(|row| row.iter().map(|&v| Some(v)).collect())
                 .collect();
 
-            // Calculate result by applying operation
-            let result_values =
-                Self::apply_table_operation(&cell_values, &resampled, table_operation);
+            // The same result *Copy result* writes (cells under the minimum hits have none).
+            let result_values = self.histogram_result(tab_idx, &bins).unwrap_or_else(|| {
+                Self::apply_table_operation(&cell_values, &resampled, table_operation)
+            });
 
             // Find min/max for pasted and result
             let mut pasted_min = f64::INFINITY;
@@ -1697,7 +1713,7 @@ impl UltraLogApp {
         let axis_title_color = t.ink_muted;
 
         // Y axis value labels (every breakpoint that fits, on a breakpoint axis)
-        let y_ticks = y_axis.ticks(1);
+        let y_ticks = y_axis.ticks();
         let y_step = tick_step(y_ticks.len(), plot_rect.height(), font_10 * 1.4);
         for (t, label) in y_ticks.iter().step_by(y_step) {
             let y_pos = plot_rect.bottom() - t * plot_rect.height();
@@ -1778,7 +1794,7 @@ impl UltraLogApp {
         }
 
         // X axis value labels
-        let x_ticks = x_axis.ticks(0);
+        let x_ticks = x_axis.ticks();
         let x_step = tick_step(x_ticks.len(), plot_rect.width(), font_10 * 4.0);
         for (t, label) in x_ticks.iter().step_by(x_step) {
             let x_pos = plot_rect.left() + t * plot_rect.width();
@@ -2277,7 +2293,7 @@ impl UltraLogApp {
     }
 
     /// Apply an operation between histogram values and pasted table values
-    /// For cells where histogram has no data but pasted does, use 0 for histogram value
+    /// A cell without histogram data, or a division by a zero cell, has no result (`None`).
     fn apply_table_operation(
         hist_values: &[Vec<Option<f64>>],
         pasted_values: &[Vec<f64>],
@@ -2305,13 +2321,9 @@ impl UltraLogApp {
                     TableOperation::Add => hist_val + pasted_val,
                     TableOperation::Subtract => hist_val - pasted_val,
                     TableOperation::Multiply => hist_val * pasted_val,
-                    TableOperation::Divide => {
-                        if pasted_val.abs() > f64::EPSILON {
-                            hist_val / pasted_val
-                        } else {
-                            0.0
-                        }
-                    }
+                    // Dividing by a zero cell has no result (it used to write 0).
+                    TableOperation::Divide if pasted_val.abs() <= f64::EPSILON => continue,
+                    TableOperation::Divide => hist_val / pasted_val,
                 };
                 result[y][x] = Some(res_val);
             }
@@ -2417,11 +2429,17 @@ impl UltraLogApp {
         let Ok(bins) = self.histogram_bins(tab_idx) else {
             return;
         };
-        let mode = self.tabs[tab_idx].histogram_state.config.mode;
+        let config = &self.tabs[tab_idx].histogram_state.config;
+        let (mode, min_hits) = (config.mode, config.min_hits_filter);
         let values = bins.cell_values(mode);
-        let tsv = grid_tsv(&bins, |x, y| match mode {
-            HistogramMode::HitCount => Some(format!("{}", bins.hit_counts[y][x])),
-            HistogramMode::AverageZ => values[y][x].map(|v| format!("{v:.2}")),
+        let tsv = grid_tsv(&bins, |x, y| {
+            if min_hits > 0 && bins.hit_counts[y][x] < min_hits {
+                return None;
+            }
+            match mode {
+                HistogramMode::HitCount => Some(format!("{}", bins.hit_counts[y][x])),
+                HistogramMode::AverageZ => values[y][x].map(|v| format!("{v:.2}")),
+            }
         });
         if let Ok(mut clipboard) = arboard::Clipboard::new() {
             let _ = clipboard.set_text(tsv);
@@ -2501,19 +2519,12 @@ impl UltraLogApp {
                 return;
             }
         };
-        let file_idx = self.tabs[tab_idx].file_index;
-        let y_channel = self.tabs[tab_idx].histogram_state.config.y_channel;
-        let suggestion = y_channel
-            .filter(|_| file_idx < self.files.len())
-            .and_then(|y| {
-                AxisUnitMap::suggest(grid.y_breakpoints(), self.get_channel_data_ref(file_idx, y))
-            });
         let config = &mut self.tabs[tab_idx].histogram_state.config;
         config.pasted_table = Some(PastedTable { grid });
         config.table_axes = true;
-        config.y_unit_map = suggestion.unwrap_or_default();
         config.show_comparison_view = true;
         config.selected_cell = None;
+        let suggestion = self.resuggest_y_unit_map(tab_idx);
         if let Some(map) = suggestion {
             self.show_toast_warning(&format!(
                 "The table's load axis and the log look like different pressure references. \
@@ -2523,18 +2534,35 @@ impl UltraLogApp {
         }
     }
 
-    /// Fraction of the Y channel outside the pasted Y axis, for the mismatch warning.
-    fn pasted_y_outside(&self, tab_idx: usize) -> Option<f64> {
+    /// Fraction of the X and Y channels outside the pasted axes, for the mismatch warning.
+    fn pasted_outside(&self, tab_idx: usize) -> Option<(f64, f64)> {
         let config = &self.tabs[tab_idx].histogram_state.config;
         let file_idx = self.tabs[tab_idx].file_index;
-        let y = config.y_channel.filter(|_| file_idx < self.files.len())?;
-        let Some(Ok((_, y_axis))) = config.breakpoint_axes() else {
+        if file_idx >= self.files.len() {
+            return None;
+        }
+        let (x, y) = (config.x_channel?, config.y_channel?);
+        let Some(Ok((x_axis, y_axis))) = config.breakpoint_axes() else {
             return None;
         };
-        Some(fraction_outside(
-            &y_axis,
-            self.get_channel_data_ref(file_idx, y),
+        Some((
+            fraction_outside(&x_axis, self.get_channel_data_ref(file_idx, x)),
+            fraction_outside(&y_axis, self.get_channel_data_ref(file_idx, y)),
         ))
+    }
+
+    /// Suggest the load-axis unit map again for the current Y channel and axis orientation
+    /// (after a paste, a swap of axes or a new Y channel). `Same` when nothing looks wrong.
+    fn resuggest_y_unit_map(&mut self, tab_idx: usize) -> Option<AxisUnitMap> {
+        let file_idx = self.tabs[tab_idx].file_index;
+        let config = &self.tabs[tab_idx].histogram_state.config;
+        let grid = &config.pasted_table.as_ref()?.grid;
+        let y = config.y_channel.filter(|_| file_idx < self.files.len());
+        let suggestion = y.and_then(|y| {
+            AxisUnitMap::suggest(grid.y_breakpoints(), self.get_channel_data_ref(file_idx, y))
+        });
+        self.tabs[tab_idx].histogram_state.config.y_unit_map = suggestion.unwrap_or_default();
+        suggestion
     }
 }
 
@@ -2687,14 +2715,15 @@ mod tests {
         assert_eq!(a.frac(500.0), Some(0.0));
         assert_eq!(a.frac(1500.0), Some(1.0 / 3.0));
         assert_eq!(a.frac(4000.0), Some((2.0 + 1.0 / 2.0) / 3.0));
-        assert_eq!(a.frac(6000.0), None);
+        assert_eq!(a.frac(6000.0), Some(1.0));
+        assert_eq!(a.frac(f64::NAN), None);
         for v in [600.0, 1200.0, 2500.0, 4900.0] {
             let f = a.frac(v).unwrap() as f64;
             assert!((a.value_at(f) - v).abs() < 1e-3, "{v}");
         }
         assert_eq!(a.cell_range(1), (1500.0, 3000.0));
         assert_eq!(a.cell_label(2), "4000");
-        let ticks = a.ticks(0);
+        let ticks = a.ticks();
         assert_eq!(ticks.len(), 3);
         assert_eq!(ticks[0], (1.0 / 6.0, "1000".to_string()));
     }
@@ -2705,6 +2734,10 @@ mod tests {
         let table = vec![vec![10.0, 20.0]];
         let r = UltraLogApp::apply_table_operation(&hist, &table, TableOperation::Multiply);
         assert_eq!(r, vec![vec![Some(20.0), None]]);
+        let zero = vec![vec![0.0, 20.0]];
+        let hist = vec![vec![Some(2.0), Some(4.0)]];
+        let r = UltraLogApp::apply_table_operation(&hist, &zero, TableOperation::Divide);
+        assert_eq!(r, vec![vec![None, Some(0.2)]]);
     }
 
     #[test]

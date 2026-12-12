@@ -60,6 +60,8 @@ pub struct PasteFormat {
     pub y_text: Vec<String>,
     /// Decimal places of each value as pasted (`None` for exponent notation).
     pub decimals: Vec<Vec<Option<usize>>>,
+    /// Each value's text as pasted; an unchanged value is written back exactly so.
+    pub cells: Vec<Vec<String>>,
 }
 
 /// A table as pasted: values in pasted row and column order, with its axes.
@@ -136,13 +138,22 @@ impl AxisUnitMap {
         if !bp_min.is_finite() {
             return None;
         }
-        if bp_min >= 0.0 && median < 0.0 {
-            Some(Self::KpaAbsToGauge)
+        let candidate = if bp_min >= 0.0 && median < 0.0 {
+            Self::KpaAbsToGauge
         } else if bp_min < 0.0 && data_min >= 0.0 && median > 50.0 {
-            Some(Self::KpaGaugeToAbs)
+            Self::KpaGaugeToAbs
         } else {
-            None
-        }
+            return None;
+        };
+        // Only when the map plainly fits the data better. RPM breakpoints against a gauge MAP
+        // log (a load axis across the top) pass the sign test but not this one.
+        let outside = |bps: &[f64]| {
+            super::AxisSpec::from_breakpoints("", "", bps)
+                .map(|a| fraction_outside(&a, data))
+                .unwrap_or(1.0)
+        };
+        let mapped: Vec<f64> = breakpoints.iter().map(|&b| candidate.apply(b)).collect();
+        (outside(&mapped) + 0.2 < outside(breakpoints)).then_some(candidate)
     }
 }
 
@@ -198,7 +209,14 @@ pub fn parse_table(text: &str) -> Result<PastedGrid, String> {
     let decimal = if sep == FieldSep::Comma {
         '.'
     } else {
-        let any = |c: char| rows.iter().flatten().any(|cell| cell.contains(c));
+        // The corner cell is text (`Fuel Tbl.`), not a number: leave it out.
+        let has_corner = rows[0].len() == rows.get(1).map_or(0, Vec::len);
+        let any = |c: char| {
+            rows.iter()
+                .enumerate()
+                .flat_map(|(i, r)| r.iter().skip(usize::from(i == 0 && has_corner)))
+                .any(|cell| cell.contains(c))
+        };
         match (any('.'), any(',')) {
             (true, true) => {
                 return Err(
@@ -268,6 +286,7 @@ pub fn parse_table(text: &str) -> Result<PastedGrid, String> {
     let mut y_text = Vec::with_capacity(rows.len() - 1);
     let mut values = Vec::with_capacity(rows.len() - 1);
     let mut decimals = Vec::with_capacity(rows.len() - 1);
+    let mut cells = Vec::with_capacity(rows.len() - 1);
     for (i, r) in rows.iter().enumerate().skip(1) {
         let y = number(&r[0])
             .ok_or_else(|| format!("Row {} breakpoint ('{}') is not a number", i + 1, r[0]))?;
@@ -289,7 +308,10 @@ pub fn parse_table(text: &str) -> Result<PastedGrid, String> {
         }
         values.push(row);
         decimals.push(dec);
+        cells.push(r[1..].to_vec());
     }
+
+    refuse_thousands_separators(&x_text, &y_text, &cells, decimal)?;
 
     check_axis("column", &col_breakpoints)?;
     check_axis("row", &row_breakpoints)?;
@@ -308,9 +330,48 @@ pub fn parse_table(text: &str) -> Result<PastedGrid, String> {
             x_text,
             y_text,
             decimals,
+            cells,
         },
         transpose: false,
     })
+}
+
+/// Refuse a table whose axes may use a thousands separator: every axis cell with the decimal mark
+/// has exactly three digits after it and a non-zero whole part (`1,000`, `2.500`), and no value
+/// uses the mark. Read as decimals such an axis is 1, 2, 3 and every sample would clamp into the
+/// last cell.
+fn refuse_thousands_separators(
+    x_text: &[String],
+    y_text: &[String],
+    cells: &[Vec<String>],
+    decimal: char,
+) -> Result<(), String> {
+    let marked: Vec<&String> = x_text
+        .iter()
+        .chain(y_text)
+        .filter(|c| c.contains(decimal))
+        .collect();
+    if marked.is_empty() || cells.iter().flatten().any(|c| c.contains(decimal)) {
+        return Ok(());
+    }
+    let grouped = marked.iter().all(|c| {
+        c.split_once(decimal).is_some_and(|(whole, frac)| {
+            let whole = whole.trim_start_matches(['-', '+']);
+            frac.len() == 3
+                && frac.chars().all(|ch| ch.is_ascii_digit())
+                && !whole.is_empty()
+                && whole.chars().all(|ch| ch.is_ascii_digit())
+                && !whole.trim_start_matches('0').is_empty()
+        })
+    });
+    if grouped {
+        return Err(format!(
+            "An axis value such as '{}' may use '{decimal}' as a thousands separator. Copy the \
+             table again without digit grouping",
+            marked[0]
+        ));
+    }
+    Ok(())
 }
 
 fn check_axis(name: &str, bps: &[f64]) -> Result<(), String> {
@@ -450,6 +511,16 @@ impl PastedGrid {
         let sep = fmt.sep.as_str();
         let eol = if fmt.crlf { "\r\n" } else { "\n" };
         let mut lines: Vec<String> = Vec::with_capacity(self.values.len() + 1);
+        // A changed value gets the table's largest decimal places, so a cell pasted as `100`
+        // beside `99.5` is not rounded to a whole number.
+        let places = fmt
+            .decimals
+            .iter()
+            .flatten()
+            .flatten()
+            .copied()
+            .max()
+            .unwrap_or(2);
 
         let mut head: Vec<String> = Vec::new();
         if let Some(corner) = &fmt.corner {
@@ -471,9 +542,9 @@ impl PastedGrid {
                 };
                 let new = f(xi, yi, old);
                 let text = if new == old {
-                    format_value(old, fmt.decimals[r][c], fmt.decimal)
+                    fmt.cells[r][c].clone()
                 } else {
-                    format_value(new, fmt.decimals[r][c], fmt.decimal)
+                    format_value(new, Some(places), fmt.decimal)
                 };
                 cells.push(text);
             }
@@ -570,7 +641,7 @@ mod tests {
         assert_eq!(g.format.decimal, ',');
         assert_eq!(g.value(0, 0), 0.95);
         let out = g.render(|_, _, v| v * 2.0);
-        assert_eq!(out, "1000;2000\n50;1,90;1,950\n100;1,80;1,84\n");
+        assert_eq!(out, "1000;2000\n50;1,900;1,950\n100;1,800;1,840\n");
     }
 
     #[test]
@@ -651,5 +722,39 @@ mod tests {
 
         let axis = super::super::AxisSpec::from_breakpoints("MAP", "kPa", &abs_axis).unwrap();
         assert_eq!(fraction_outside(&axis, &gauge_log), 0.6);
+    }
+
+    #[test]
+    fn rpm_breakpoints_never_get_a_pressure_map() {
+        // A load axis across the top leaves RPM on the rows: same sign test, no better fit.
+        let gauge_log = [-60.0, -40.0, -20.0, 10.0, 80.0];
+        assert_eq!(
+            AxisUnitMap::suggest(&[500.0, 1000.0, 2000.0, 4000.0, 7000.0], &gauge_log),
+            None
+        );
+    }
+
+    #[test]
+    fn thousands_separators_are_refused() {
+        let err = |t: &str| parse_table(t).unwrap_err();
+        assert!(
+            err("\t1,000\t2,000\t3,000\n30\t20\t22\t24\n60\t30\t32\t34\n").contains("thousands")
+        );
+        assert!(err("\t1.000\t2.000\n30\t20\t22\n60\t30\t32\n").contains("thousands"));
+        // Real three-place decimals stay: a zero whole part, or values that use the mark.
+        assert!(parse_table("\t0,850\t0,900\n30\t20\t22\n60\t30\t32\n").is_ok());
+        assert!(parse_table("\t1,000\t2,000\n30\t20,5\t22\n60\t30\t32\n").is_ok());
+        // A text corner with a dot does not count as a decimal mark.
+        assert!(parse_table("Fuel Tbl.\t1000\t2000\n30\t20,5\t22\n60\t30\t32\n").is_ok());
+    }
+
+    #[test]
+    fn changed_cells_use_the_tables_decimal_places() {
+        let g = parse_table("\t1000\t2000\n30\t100\t99.5\n60\t1e2\t+5\n").unwrap();
+        // Unchanged cells keep their text; a changed one gets one decimal place.
+        assert_eq!(
+            g.render(|x, y, v| if (x, y) == (0, 0) { 97.34 } else { v }),
+            "\t1000\t2000\n30\t97.3\t99.5\n60\t1e2\t+5\n"
+        );
     }
 }

@@ -369,7 +369,9 @@ impl HistogramCacheKey {
                     x.edges.iter().map(|e| e.to_bits()).collect(),
                     y.edges.iter().map(|e| e.to_bits()).collect(),
                 )),
-                _ => None,
+                // A failed axis must not share the uniform grid's key.
+                Some(Err(_)) => Some((Vec::new(), Vec::new())),
+                None => None,
             },
         }
     }
