@@ -2155,9 +2155,9 @@ impl UltraLogApp {
         let mode = config.mode;
         let z_idx = config.z_channel;
 
-        let x_data = self.get_channel_data(file_idx, x_idx);
-        let y_data = self.get_channel_data(file_idx, y_idx);
-        let z_data = z_idx.map(|z| self.get_channel_data(file_idx, z));
+        let x_data = self.get_channel_data_ref(file_idx, x_idx);
+        let y_data = self.get_channel_data_ref(file_idx, y_idx);
+        let z_data = z_idx.map(|z| self.get_channel_data_ref(file_idx, z));
 
         if x_data.is_empty() || y_data.is_empty() {
             return;
@@ -2276,9 +2276,9 @@ impl UltraLogApp {
         let z_idx = config.z_channel;
         let table_operation = config.table_operation;
 
-        let x_data = self.get_channel_data(file_idx, x_idx);
-        let y_data = self.get_channel_data(file_idx, y_idx);
-        let z_data = z_idx.map(|z| self.get_channel_data(file_idx, z));
+        let x_data = self.get_channel_data_ref(file_idx, x_idx);
+        let y_data = self.get_channel_data_ref(file_idx, y_idx);
+        let z_data = z_idx.map(|z| self.get_channel_data_ref(file_idx, z));
 
         if x_data.is_empty() || y_data.is_empty() {
             return;

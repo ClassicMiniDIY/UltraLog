@@ -382,9 +382,9 @@ impl UltraLogApp {
             ),
             HistogramMode::HitCount => None,
         };
-        let x_data = self.get_channel_data(file_idx, x_idx);
-        let y_data = self.get_channel_data(file_idx, y_idx);
-        let z_data = z_idx.map(|z| self.get_channel_data(file_idx, z));
+        let x_data = self.get_channel_data_ref(file_idx, x_idx);
+        let y_data = self.get_channel_data_ref(file_idx, y_idx);
+        let z_data = z_idx.map(|z| self.get_channel_data_ref(file_idx, z));
         if x_data.is_empty() || x_data.len() != y_data.len() {
             return Err("No data available".into());
         }
@@ -401,7 +401,7 @@ impl UltraLogApp {
             .sample_filters
             .iter()
             .filter(|f| f.enabled)
-            .map(|f| (f, self.get_channel_data(file_idx, f.channel_idx)))
+            .map(|f| (f, self.get_channel_data_ref(file_idx, f.channel_idx)))
             .collect();
 
         // Same binning as `render_histogram_grid` (`binning::uniform_bin`).
