@@ -163,6 +163,7 @@ impl UltraLogApp {
                 ActiveTool::Histogram => "histogram".to_string(),
                 ActiveTool::LambdaDelay => "lambda_delay".to_string(),
                 ActiveTool::AccelEnrich => "accel_enrich".to_string(),
+                ActiveTool::FuelCorrection => "fuel_correction".to_string(),
             },
         };
 

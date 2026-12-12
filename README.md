@@ -101,9 +101,10 @@ Configurable units for 8 measurement categories:
 - **Scatter Plot** - XY scatter visualization for channel correlation analysis
 - **Histogram** - 2D heatmap visualization with configurable grid sizes for analyzing channel distributions, coloured with the theme's colour-blind safe maps
 - **MCP Server** - Built-in Model Context Protocol server lets Claude Desktop (or any MCP client) control UltraLog — load files, select channels, get stats, create computed channels, and run analysis via `http://localhost:52453/mcp`
-- **Table Generators** - Mine logged events into tuning tables. Each is a tool tab beside Histogram (⌘4 / ⌘5), with setup in the Tool Properties panel and CSV, clipboard, PNG and PDF export:
+- **Table Generators** - Mine logged events into tuning tables. Each is a tool tab beside Histogram (⌘4 / ⌘5 / ⌘6), with setup in the Tool Properties panel and CSV, clipboard, PNG and PDF export:
   - **Lambda Delay Table** - time from injector pulse-width steps to the wideband response, binned by RPM × load, for closed-loop O2 delay tables (ms, engine cycles or ignition events)
   - **Acceleration Enrichment Table** - tip-in lean/rich excursion depth, duration and a suggested starting correction, binned by RPM × throttle rate, with lambda-delay compensation from a table generated in the same session
+  - **Fuel Correction Table** - the fuel change per cell that would have put measured lambda on target, from steady-state samples only, with the ECU's own fuel trims folded in. Paste your fuel table to bin on its own breakpoints and copy back a corrected table in the same layout; cells with a lean-out risk (large corrections, high injector duty, low fuel pressure) keep their value
   - Auto-suggested channel roles, per-cell sample counts and confidence, multi-log accumulation, event inspector with jump-to-time, CSV export and tab-separated clipboard copy
 - **Analysis Tools** - Built-in signal processing and statistics:
   - **Filters** - Moving average, Kalman filter, and other signal processing tools
@@ -555,7 +556,7 @@ What each tool exports:
 - **Log Viewer** - the visible time range of the chart, every selected channel with its unit in the legend
 - **Scatter Plots** - both density plots side by side
 - **Histogram** - the grid as the tool shows it (custom ranges, sample filters and minimum hits applied)
-- **Lambda Delay / Accel Enrichment** - the table with values, count badges and edge labels
+- **Lambda Delay / Accel Enrichment / Fuel Correction** - the table with values, count badges and edge labels
 
 ### Scatter Plot Tool
 

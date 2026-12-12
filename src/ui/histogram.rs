@@ -7,15 +7,18 @@
 use eframe::egui;
 use rust_i18n::t;
 
+use crate::analysis::tables::AxisSpec;
 use crate::analysis::tables::binning::finite_bounds;
+use crate::analysis::tables::paste::{AxisUnitMap, fraction_outside, parse_table};
 use crate::app::UltraLogApp;
 use crate::normalize::sort_channels_by_priority;
 use std::sync::Arc;
 
 use crate::state::{
-    HISTOGRAM_CACHE_MAX_ENTRIES, HistogramCacheKey, HistogramMode, PastedTable, SampleFilter,
-    SelectedHistogramCell, TableOperation,
+    HISTOGRAM_CACHE_MAX_ENTRIES, HistogramCacheKey, HistogramConfig, HistogramMode, PastedTable,
+    SampleFilter, SelectedHistogramCell, TableOperation,
 };
+use crate::ui::components;
 use crate::ui::fonts::{self, style};
 use crate::ui::heatmap::{self, MapKind};
 use crate::ui::theme::{self, tokens::radius};
@@ -40,10 +43,13 @@ fn calculate_bin(normalized: f32, grid_size: usize) -> usize {
     crate::analysis::tables::binning::uniform_bin(normalized as f64, 0.0, 1.0, grid_size)
 }
 
-/// Calculate which bin a data value falls into given the data range.
-#[inline]
-fn calculate_data_bin(value: f64, min: f64, range: f64, grid_size: usize) -> usize {
-    crate::analysis::tables::binning::uniform_bin(value, min, range, grid_size)
+/// Draw every `n`-th of `count` tick labels so labels `min_gap` apart fit in `length` points.
+fn tick_step(count: usize, length: f32, min_gap: f32) -> usize {
+    if count == 0 || length <= 0.0 {
+        return 1;
+    }
+    let fits = (length / min_gap).floor().max(1.0) as usize;
+    count.div_ceil(fits).max(1)
 }
 
 /// Truncate a string to max length with ellipsis
@@ -55,55 +61,258 @@ fn truncate_label(s: &str, max_len: usize) -> String {
     }
 }
 
-/// One binned histogram grid with its axis bounds, as `render_histogram_grid` draws it.
+/// One histogram axis: a uniform split of a value range, or a pasted table's breakpoints.
+///
+/// Cells are drawn the same size on screen either way; only the mapping between a value and a
+/// screen position differs (piecewise linear across a breakpoint axis's uneven cells).
+#[derive(Debug, Clone, PartialEq)]
+pub enum HistAxis {
+    Uniform {
+        min: f64,
+        max: f64,
+        /// `max - min`, or 1.0 when that is zero.
+        range: f64,
+        n: usize,
+        /// A custom range is set: values outside `[min, max]` are skipped, not clamped.
+        strict: bool,
+    },
+    Breakpoints {
+        axis: AxisSpec,
+        /// Breakpoint text as pasted, ascending, one per bin.
+        labels: Vec<String>,
+    },
+}
+
+impl HistAxis {
+    /// A uniform axis over the custom range when it is valid, else the finite data bounds.
+    pub fn uniform(custom: Option<(f64, f64)>, data: &[f64], n: usize) -> Self {
+        let (min, max, strict) = match custom {
+            Some((lo, hi)) if hi > lo => (lo, hi, true),
+            _ => {
+                let (lo, hi) = finite_bounds(data).unwrap_or((0.0, 1.0));
+                (lo, hi, false)
+            }
+        };
+        let range = if (max - min).abs() < f64::EPSILON {
+            1.0
+        } else {
+            max - min
+        };
+        Self::Uniform {
+            min,
+            max,
+            range,
+            n: n.max(1),
+            strict,
+        }
+    }
+
+    /// Number of cells.
+    pub fn n(&self) -> usize {
+        match self {
+            Self::Uniform { n, .. } => *n,
+            Self::Breakpoints { axis, .. } => axis.bins(),
+        }
+    }
+
+    /// The cell a value falls in, or `None` when it is skipped.
+    pub fn bin(&self, v: f64) -> Option<usize> {
+        match self {
+            Self::Uniform {
+                min,
+                max,
+                range,
+                n,
+                strict,
+            } => {
+                if *strict && (v < *min || v > *max) {
+                    return None;
+                }
+                Some(crate::analysis::tables::binning::uniform_bin(
+                    v, *min, *range, *n,
+                ))
+            }
+            Self::Breakpoints { axis, .. } => axis.bin_index(v),
+        }
+    }
+
+    /// Screen position (0 = left / bottom, 1 = right / top) of a value, or `None` when it is
+    /// outside a uniform axis. A breakpoint axis clamps, as its binning does.
+    pub fn frac(&self, v: f64) -> Option<f32> {
+        if !v.is_finite() {
+            return None;
+        }
+        let f = match self {
+            Self::Uniform { min, range, .. } => (v - min) / range,
+            Self::Breakpoints { axis, .. } => {
+                let e = &axis.edges;
+                let n = axis.bins() as f64;
+                // Beyond the outer edges a sample counts in the outer cell (the ECU clamps), so
+                // the cursor stays on that cell rather than disappearing.
+                let v = v.clamp(e[0], e[e.len() - 1]);
+                let b = e
+                    .partition_point(|&x| x <= v)
+                    .saturating_sub(1)
+                    .min(e.len() - 2);
+                let t = ((v - e[b]) / (e[b + 1] - e[b])).clamp(0.0, 1.0);
+                (b as f64 + t) / n
+            }
+        };
+        (0.0..=1.0).contains(&f).then_some(f as f32)
+    }
+
+    /// The value at a screen position (inverse of [`Self::frac`]).
+    pub fn value_at(&self, frac: f64) -> f64 {
+        match self {
+            Self::Uniform { min, range, .. } => min + frac * range,
+            Self::Breakpoints { axis, .. } => {
+                let e = &axis.edges;
+                let pos = (frac * axis.bins() as f64).clamp(0.0, axis.bins() as f64);
+                let b = (pos.floor() as usize).min(axis.bins() - 1);
+                e[b] + (pos - b as f64) * (e[b + 1] - e[b])
+            }
+        }
+    }
+
+    /// The value range a cell covers. A breakpoint axis's outer cells are open-ended; their
+    /// drawn edges are returned.
+    pub fn cell_range(&self, bin: usize) -> (f64, f64) {
+        match self {
+            Self::Uniform { min, range, n, .. } => {
+                let w = range / *n as f64;
+                (min + bin as f64 * w, min + (bin + 1) as f64 * w)
+            }
+            Self::Breakpoints { axis, .. } => (axis.edges[bin], axis.edges[bin + 1]),
+        }
+    }
+
+    /// Text that labels a cell in a copied table: the pasted breakpoint, or a uniform cell's
+    /// centre.
+    pub fn cell_label(&self, bin: usize) -> String {
+        match self {
+            Self::Uniform { .. } => {
+                let (lo, hi) = self.cell_range(bin);
+                format!("{:.1}", (lo + hi) / 2.0)
+            }
+            Self::Breakpoints { labels, .. } => labels[bin].clone(),
+        }
+    }
+
+    /// Axis tick labels at screen positions 0..=1: five even ticks on a uniform axis (decimal
+    /// places from the range, as the export always had), one per breakpoint at the cell centres
+    /// on a breakpoint axis.
+    pub fn ticks(&self) -> Vec<(f32, String)> {
+        match self {
+            Self::Uniform { min, range, .. } => crate::ui::export::even_ticks(*min, *range, 4),
+            Self::Breakpoints { labels, .. } => {
+                let n = labels.len() as f32;
+                labels
+                    .iter()
+                    .enumerate()
+                    .map(|(i, l)| ((i as f32 + 0.5) / n, l.clone()))
+                    .collect()
+            }
+        }
+    }
+
+    pub fn is_breakpoints(&self) -> bool {
+        matches!(self, Self::Breakpoints { .. })
+    }
+}
+
+/// The X and Y axes the histogram bins on: the pasted table's breakpoints when
+/// [`HistogramConfig::table_axes`] is on, else a uniform grid. `Err` when the pasted breakpoints
+/// cannot make an axis.
+pub(crate) fn histogram_axes(
+    config: &HistogramConfig,
+    x: &[f64],
+    y: &[f64],
+) -> Result<(HistAxis, HistAxis), String> {
+    match config.breakpoint_axes() {
+        Some(Ok((xa, ya))) => {
+            let grid = &config
+                .pasted_table
+                .as_ref()
+                .expect("breakpoint axes come from a pasted table")
+                .grid;
+            Ok((
+                HistAxis::Breakpoints {
+                    axis: xa,
+                    labels: grid.x_labels_ascending(),
+                },
+                HistAxis::Breakpoints {
+                    axis: ya,
+                    labels: grid.y_labels_ascending(),
+                },
+            ))
+        }
+        Some(Err(e)) => Err(e),
+        None => {
+            let (cols, rows) = config.effective_grid_size();
+            Ok((
+                HistAxis::uniform(config.custom_x_range, x, cols),
+                HistAxis::uniform(config.custom_y_range, y, rows),
+            ))
+        }
+    }
+}
+
+/// One binned histogram grid with its axes, as `render_histogram_grid` draws it.
 /// Grids are `[row][col] = [y][x]`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HistogramBins {
-    pub x_min: f64,
-    pub x_max: f64,
-    pub y_min: f64,
-    pub y_max: f64,
-    /// `x_max - x_min`, or 1.0 when that is zero.
-    pub x_range: f64,
-    /// `y_max - y_min`, or 1.0 when that is zero.
-    pub y_range: f64,
+    pub x_axis: HistAxis,
+    pub y_axis: HistAxis,
     pub hit_counts: Vec<Vec<u32>>,
     pub z_sums: Vec<Vec<f64>>,
     pub z_sum_sq: Vec<Vec<f64>>,
     pub z_mins: Vec<Vec<f64>>,
     pub z_maxs: Vec<Vec<f64>>,
+    /// Samples that landed in a cell.
+    pub samples: usize,
 }
 
-/// Bin every sample of `x` / `y` (and `z`) that passes `filters` into a
-/// `cols` x `rows` grid. Axis bounds are the custom range when it is valid, else the
-/// min and max of the finite data (the export's rule, so the two match). `None` when
-/// `x` is empty or `y` or `z` differs from `x` in length.
+impl HistogramBins {
+    /// Per-cell value (hit count or mean Z), `None` for a cell without hits.
+    pub fn cell_values(&self, mode: HistogramMode) -> Vec<Vec<Option<f64>>> {
+        self.hit_counts
+            .iter()
+            .zip(&self.z_sums)
+            .map(|(hits, sums)| {
+                hits.iter()
+                    .zip(sums)
+                    .map(|(&h, &sum)| {
+                        (h > 0).then(|| match mode {
+                            HistogramMode::HitCount => h as f64,
+                            HistogramMode::AverageZ => sum / h as f64,
+                        })
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+}
+
+/// Bin every sample of `x` / `y` (and `z`) that passes `filters` onto the given axes. `None`
+/// when `x` is empty or `y` or `z` differs from `x` in length.
 pub(crate) fn bin_histogram(
     x: &[f64],
     y: &[f64],
     z: Option<&[f64]>,
     filters: &[(&SampleFilter, &[f64])],
-    (cols, rows): (usize, usize),
-    custom_x_range: Option<(f64, f64)>,
-    custom_y_range: Option<(f64, f64)>,
+    x_axis: HistAxis,
+    y_axis: HistAxis,
 ) -> Option<HistogramBins> {
     if x.is_empty() || x.len() != y.len() || z.is_some_and(|z| z.len() != x.len()) {
         return None;
     }
-    let bounds = |custom: Option<(f64, f64)>, data: &[f64]| match custom {
-        Some((min, max)) if max > min => (min, max),
-        _ => finite_bounds(data).unwrap_or((0.0, 1.0)),
-    };
-    let (x_min, x_max) = bounds(custom_x_range, x);
-    let (y_min, y_max) = bounds(custom_y_range, y);
-    let nonzero = |r: f64| if r.abs() < f64::EPSILON { 1.0 } else { r };
-    let (x_range, y_range) = (nonzero(x_max - x_min), nonzero(y_max - y_min));
-
+    let (cols, rows) = (x_axis.n(), y_axis.n());
     let mut hit_counts = vec![vec![0u32; cols]; rows];
     let mut z_sums = vec![vec![0.0f64; cols]; rows];
     let mut z_sum_sq = vec![vec![0.0f64; cols]; rows];
     let mut z_mins = vec![vec![f64::INFINITY; cols]; rows];
     let mut z_maxs = vec![vec![f64::NEG_INFINITY; cols]; rows];
+    let mut samples = 0usize;
 
     'sample_loop: for i in 0..x.len() {
         // Check all sample filters (AND logic)
@@ -123,17 +332,11 @@ pub(crate) fn bin_histogram(
             }
         }
 
-        // Skip samples outside custom range (if set)
-        if custom_x_range.is_some() && (x[i] < x_min || x[i] > x_max) {
+        let (Some(x_bin), Some(y_bin)) = (x_axis.bin(x[i]), y_axis.bin(y[i])) else {
             continue;
-        }
-        if custom_y_range.is_some() && (y[i] < y_min || y[i] > y_max) {
-            continue;
-        }
+        };
 
-        let x_bin = calculate_data_bin(x[i], x_min, x_range, cols);
-        let y_bin = calculate_data_bin(y[i], y_min, y_range, rows);
-
+        samples += 1;
         hit_counts[y_bin][x_bin] += 1;
         if let Some(z) = z {
             let z_val = z[i];
@@ -145,21 +348,57 @@ pub(crate) fn bin_histogram(
     }
 
     Some(HistogramBins {
-        x_min,
-        x_max,
-        y_min,
-        y_max,
-        x_range,
-        y_range,
+        x_axis,
+        y_axis,
         hit_counts,
         z_sums,
         z_sum_sq,
         z_mins,
         z_maxs,
+        samples,
     })
 }
 
 impl UltraLogApp {
+    /// Bin the tab's histogram as configured: axes (breakpoints or uniform), enabled sample
+    /// filters, custom ranges. The one binning path for the view, both clipboard copies and the
+    /// export, so they always agree.
+    pub(crate) fn histogram_bins(&self, tab_idx: usize) -> Result<HistogramBins, String> {
+        let config = &self.tabs[tab_idx].histogram_state.config;
+        let file_idx = self.tabs[tab_idx].file_index;
+        if file_idx >= self.files.len() {
+            return Err("No file".to_string());
+        }
+        let x_idx = config.x_channel.ok_or("X axis not selected")?;
+        let y_idx = config.y_channel.ok_or("Y axis not selected")?;
+        let z_idx = match config.mode {
+            HistogramMode::AverageZ => Some(
+                config
+                    .z_channel
+                    .ok_or("Z axis not selected for Average mode")?,
+            ),
+            HistogramMode::HitCount => None,
+        };
+        let x = self.get_channel_data_ref(file_idx, x_idx);
+        let y = self.get_channel_data_ref(file_idx, y_idx);
+        let (x_axis, y_axis) = histogram_axes(config, x, y)?;
+        let filter_data: Vec<(&SampleFilter, &[f64])> = config
+            .sample_filters
+            .iter()
+            .filter(|f| f.enabled)
+            .map(|f| (f, self.get_channel_data_ref(file_idx, f.channel_idx)))
+            .collect();
+        bin_histogram(
+            x,
+            y,
+            z_idx.map(|z| self.get_channel_data_ref(file_idx, z)),
+            &filter_data,
+            x_axis,
+            y_axis,
+        )
+        .ok_or_else(|| "No data available".to_string())
+    }
+
     /// Main entry point: render the histogram view
     pub fn render_histogram_view(&mut self, ui: &mut egui::Ui) {
         if self.active_tab.is_none() || self.files.is_empty() {
@@ -233,6 +472,15 @@ impl UltraLogApp {
         let has_pasted_table = config.pasted_table.is_some();
         let current_table_op = config.table_operation;
         let current_show_compare = config.show_comparison_view;
+        let table_axes_state = config.breakpoint_axes();
+        let on_table_axes = matches!(table_axes_state, Some(Ok(_)));
+        let current_table_axes = config.table_axes;
+        let current_y_unit_map = config.y_unit_map;
+        let current_transpose = config
+            .pasted_table
+            .as_ref()
+            .is_some_and(|p| p.grid.transpose);
+        let pasted_outside = self.pasted_outside(tab_idx);
 
         // Calculate dynamic data bounds for use as defaults when unchecking Auto
         // Data bounds (cached, finite values only) as defaults when Auto is unchecked
@@ -262,6 +510,9 @@ impl UltraLogApp {
         let mut new_table_op: Option<TableOperation> = None;
         let mut new_show_compare: Option<bool> = None;
         let mut clear_pasted_table = false;
+        let mut new_table_axes: Option<bool> = None;
+        let mut new_y_unit_map: Option<AxisUnitMap> = None;
+        let mut new_transpose: Option<bool> = None;
         let mut do_paste = false;
         let mut sample_filter_updates: Vec<(usize, SampleFilter)> = Vec::new();
         let mut sample_filters_to_remove: Vec<usize> = Vec::new();
@@ -429,40 +680,53 @@ impl UltraLogApp {
 
         ui.add_space(8.0);
 
-        // Grid columns
-        ui.label(egui::RichText::new("Columns (X bins)").text_style(egui::TextStyle::Body));
-        let effective_cols = if current_custom_grid_cols > 0 {
-            current_custom_grid_cols
+        if on_table_axes {
+            let (cols, rows) = self.tabs[tab_idx]
+                .histogram_state
+                .config
+                .effective_grid_size();
+            ui.label(
+                egui::RichText::new(format!(
+                    "Cells follow the pasted table's breakpoints ({cols} × {rows})"
+                ))
+                .color(self.tokens.ink_muted),
+            );
         } else {
-            current_grid_size.size()
-        };
-        let mut cols_value = effective_cols as i32;
-        ui.add(
-            egui::DragValue::new(&mut cols_value)
-                .range(4..=256)
-                .speed(1.0),
-        );
-        if cols_value != effective_cols as i32 {
-            new_custom_grid_cols = Some(cols_value.clamp(4, 256) as usize);
-        }
+            // Grid columns
+            ui.label(egui::RichText::new("Columns (X bins)").text_style(egui::TextStyle::Body));
+            let effective_cols = if current_custom_grid_cols > 0 {
+                current_custom_grid_cols
+            } else {
+                current_grid_size.size()
+            };
+            let mut cols_value = effective_cols as i32;
+            ui.add(
+                egui::DragValue::new(&mut cols_value)
+                    .range(4..=256)
+                    .speed(1.0),
+            );
+            if cols_value != effective_cols as i32 {
+                new_custom_grid_cols = Some(cols_value.clamp(4, 256) as usize);
+            }
 
-        ui.add_space(8.0);
+            ui.add_space(8.0);
 
-        // Grid rows
-        ui.label(egui::RichText::new("Rows (Y bins)").text_style(egui::TextStyle::Body));
-        let effective_rows = if current_custom_grid_rows > 0 {
-            current_custom_grid_rows
-        } else {
-            current_grid_size.size()
-        };
-        let mut rows_value = effective_rows as i32;
-        ui.add(
-            egui::DragValue::new(&mut rows_value)
-                .range(4..=256)
-                .speed(1.0),
-        );
-        if rows_value != effective_rows as i32 {
-            new_custom_grid_rows = Some(rows_value.clamp(4, 256) as usize);
+            // Grid rows
+            ui.label(egui::RichText::new("Rows (Y bins)").text_style(egui::TextStyle::Body));
+            let effective_rows = if current_custom_grid_rows > 0 {
+                current_custom_grid_rows
+            } else {
+                current_grid_size.size()
+            };
+            let mut rows_value = effective_rows as i32;
+            ui.add(
+                egui::DragValue::new(&mut rows_value)
+                    .range(4..=256)
+                    .speed(1.0),
+            );
+            if rows_value != effective_rows as i32 {
+                new_custom_grid_rows = Some(rows_value.clamp(4, 256) as usize);
+            }
         }
 
         ui.add_space(8.0);
@@ -489,51 +753,67 @@ impl UltraLogApp {
         ui.label(egui::RichText::new("📏 Data Range").heading().strong());
         ui.add_space(8.0);
 
-        // X Range
-        ui.label(egui::RichText::new(t!("histogram.x_range")).text_style(egui::TextStyle::Body));
-        let mut x_auto = current_custom_x.is_none();
-        if ui.checkbox(&mut x_auto, t!("histogram.auto")).changed() {
-            if x_auto {
-                new_custom_x = Some(None);
-            } else {
-                new_custom_x = Some(Some((dynamic_x_min, dynamic_x_max)));
+        if on_table_axes {
+            ui.label(
+                egui::RichText::new(
+                    "Set by the pasted table: data beyond its outer breakpoints counts toward the \
+                     outer cells, as the ECU's lookup clamps there.",
+                )
+                .color(self.tokens.ink_muted),
+            );
+        } else {
+            // X Range
+            ui.label(
+                egui::RichText::new(t!("histogram.x_range")).text_style(egui::TextStyle::Body),
+            );
+            let mut x_auto = current_custom_x.is_none();
+            if ui.checkbox(&mut x_auto, t!("histogram.auto")).changed() {
+                if x_auto {
+                    new_custom_x = Some(None);
+                } else {
+                    new_custom_x = Some(Some((dynamic_x_min, dynamic_x_max)));
+                }
             }
-        }
-        if !x_auto {
-            let (mut x_min, mut x_max) = current_custom_x.unwrap_or((dynamic_x_min, dynamic_x_max));
-            ui.horizontal(|ui| {
-                ui.label("Min:");
-                ui.add(egui::DragValue::new(&mut x_min).speed(1.0));
-                ui.label("Max:");
-                ui.add(egui::DragValue::new(&mut x_max).speed(1.0));
-            });
-            if x_max > x_min {
-                new_custom_x = Some(Some((x_min, x_max)));
+            if !x_auto {
+                let (mut x_min, mut x_max) =
+                    current_custom_x.unwrap_or((dynamic_x_min, dynamic_x_max));
+                ui.horizontal(|ui| {
+                    ui.label("Min:");
+                    ui.add(egui::DragValue::new(&mut x_min).speed(1.0));
+                    ui.label("Max:");
+                    ui.add(egui::DragValue::new(&mut x_max).speed(1.0));
+                });
+                if x_max > x_min {
+                    new_custom_x = Some(Some((x_min, x_max)));
+                }
             }
-        }
 
-        ui.add_space(8.0);
+            ui.add_space(8.0);
 
-        // Y Range
-        ui.label(egui::RichText::new(t!("histogram.y_range")).text_style(egui::TextStyle::Body));
-        let mut y_auto = current_custom_y.is_none();
-        if ui.checkbox(&mut y_auto, t!("histogram.auto")).changed() {
-            if y_auto {
-                new_custom_y = Some(None);
-            } else {
-                new_custom_y = Some(Some((dynamic_y_min, dynamic_y_max)));
+            // Y Range
+            ui.label(
+                egui::RichText::new(t!("histogram.y_range")).text_style(egui::TextStyle::Body),
+            );
+            let mut y_auto = current_custom_y.is_none();
+            if ui.checkbox(&mut y_auto, t!("histogram.auto")).changed() {
+                if y_auto {
+                    new_custom_y = Some(None);
+                } else {
+                    new_custom_y = Some(Some((dynamic_y_min, dynamic_y_max)));
+                }
             }
-        }
-        if !y_auto {
-            let (mut y_min, mut y_max) = current_custom_y.unwrap_or((dynamic_y_min, dynamic_y_max));
-            ui.horizontal(|ui| {
-                ui.label("Min:");
-                ui.add(egui::DragValue::new(&mut y_min).speed(1.0));
-                ui.label("Max:");
-                ui.add(egui::DragValue::new(&mut y_max).speed(1.0));
-            });
-            if y_max > y_min {
-                new_custom_y = Some(Some((y_min, y_max)));
+            if !y_auto {
+                let (mut y_min, mut y_max) =
+                    current_custom_y.unwrap_or((dynamic_y_min, dynamic_y_max));
+                ui.horizontal(|ui| {
+                    ui.label("Min:");
+                    ui.add(egui::DragValue::new(&mut y_min).speed(1.0));
+                    ui.label("Max:");
+                    ui.add(egui::DragValue::new(&mut y_max).speed(1.0));
+                });
+                if y_max > y_min {
+                    new_custom_y = Some(Some((y_min, y_max)));
+                }
             }
         }
 
@@ -708,6 +988,71 @@ impl UltraLogApp {
         // Comparison controls (shown when table is pasted)
         if has_pasted_table {
             ui.add_space(12.0);
+
+            let mut table_axes = current_table_axes;
+            if ui
+                .checkbox(&mut table_axes, "Bin on the table's breakpoints")
+                .on_hover_text(
+                    "One cell per breakpoint, centred on it, so the result lines up with the \
+                     table. Off: a uniform grid that the table is resampled onto.",
+                )
+                .changed()
+            {
+                new_table_axes = Some(table_axes);
+            }
+            if current_table_axes {
+                let mut transpose = current_transpose;
+                if ui
+                    .checkbox(&mut transpose, "Swap axes (load across the top)")
+                    .changed()
+                {
+                    new_transpose = Some(transpose);
+                }
+                ui.label(egui::RichText::new("Load axis unit").text_style(egui::TextStyle::Body));
+                egui::ComboBox::from_id_salt("histogram_y_unit_map")
+                    .selected_text(current_y_unit_map.label())
+                    .show_ui(ui, |ui| {
+                        for map in AxisUnitMap::ALL {
+                            if ui
+                                .selectable_label(map == current_y_unit_map, map.label())
+                                .clicked()
+                            {
+                                new_y_unit_map = Some(map);
+                            }
+                        }
+                    });
+                if let Some(Err(e)) = &table_axes_state {
+                    components::notice(ui, components::Status::Danger, "Table axes", e);
+                }
+                if let Some((x_frac, _)) = pasted_outside
+                    && x_frac > 0.3
+                {
+                    components::notice(
+                        ui,
+                        components::Status::Warning,
+                        "Axis mismatch",
+                        &format!(
+                            "{:.0} % of the log is outside the table's column axis. Check the \
+                             channel on X and that the axis was copied without digit grouping.",
+                            x_frac * 100.0
+                        ),
+                    );
+                }
+                if let Some((_, frac)) = pasted_outside
+                    && frac > 0.3
+                {
+                    components::notice(
+                        ui,
+                        components::Status::Warning,
+                        "Load axis mismatch",
+                        &format!(
+                            "{:.0} % of the log is outside the table's load axis. Check the load \
+                             axis unit (gauge or absolute) and that the right channel is on Y.",
+                            frac * 100.0
+                        ),
+                    );
+                }
+            }
 
             ui.label(
                 egui::RichText::new(t!("histogram.operation"))
@@ -895,6 +1240,7 @@ impl UltraLogApp {
             config.y_channel = Some(y);
             config.selected_cell = None;
         }
+        let resuggest = new_y.is_some() || new_transpose.is_some();
         if let Some(z) = new_z {
             config.z_channel = Some(z);
             config.selected_cell = None;
@@ -928,6 +1274,20 @@ impl UltraLogApp {
         if let Some(show) = new_show_compare {
             config.show_comparison_view = show;
         }
+        if let Some(on) = new_table_axes {
+            config.table_axes = on;
+            config.selected_cell = None;
+        }
+        if let Some(map) = new_y_unit_map {
+            config.y_unit_map = map;
+            config.selected_cell = None;
+        }
+        if let Some(t) = new_transpose
+            && let Some(pasted) = config.pasted_table.as_mut()
+        {
+            pasted.grid.transpose = t;
+            config.selected_cell = None;
+        }
         if clear_pasted_table {
             config.pasted_table = None;
             config.show_comparison_view = false;
@@ -952,6 +1312,10 @@ impl UltraLogApp {
             config.sample_filters.push(filter);
         }
 
+        if resuggest {
+            self.resuggest_y_unit_map(tab_idx);
+        }
+
         // Handle paste after all config updates are done
         if do_paste {
             self.paste_table_from_clipboard(tab_idx);
@@ -967,11 +1331,7 @@ impl UltraLogApp {
         let config = &self.tabs[tab_idx].histogram_state.config;
         let file_idx = self.tabs[tab_idx].file_index;
         let mode = config.mode;
-        let (grid_cols, grid_rows) = config.effective_grid_size();
         let min_hits_filter = config.min_hits_filter;
-        let custom_x_range = config.custom_x_range;
-        let custom_y_range = config.custom_y_range;
-        let sample_filters = config.sample_filters.clone();
         let show_comparison = config.show_comparison_view && config.pasted_table.is_some();
         let pasted_table = config.pasted_table.clone();
         let table_operation = config.table_operation;
@@ -1030,30 +1390,29 @@ impl UltraLogApp {
             x_idx,
             y_idx,
             z_idx,
-            (grid_cols, grid_rows),
+            self.tabs[tab_idx]
+                .histogram_state
+                .config
+                .effective_grid_size(),
             &self.tabs[tab_idx].histogram_state.config,
         );
         let bins = match self.histogram_grid_cache.get(&key) {
             Some(bins) => Arc::clone(bins),
             None => {
-                let binned = {
-                    let filter_data: Vec<(&SampleFilter, &[f64])> = sample_filters
-                        .iter()
-                        .filter(|f| f.enabled)
-                        .map(|f| (f, self.get_channel_data_ref(file_idx, f.channel_idx)))
-                        .collect();
-                    bin_histogram(
-                        self.get_channel_data_ref(file_idx, x_idx),
-                        self.get_channel_data_ref(file_idx, y_idx),
-                        z_idx.map(|z| self.get_channel_data_ref(file_idx, z)),
-                        &filter_data,
-                        (grid_cols, grid_rows),
-                        custom_x_range,
-                        custom_y_range,
-                    )
-                };
-                let Some(binned) = binned else {
-                    return;
+                let binned = match self.histogram_bins(tab_idx) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let available = ui.available_size();
+                        let (rect, _) = ui.allocate_exact_size(available, egui::Sense::hover());
+                        ui.painter().text(
+                            rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            e,
+                            egui::FontId::proportional(font_16),
+                            self.tokens.ink_subtle,
+                        );
+                        return;
+                    }
                 };
                 let bins = Arc::new(binned);
                 if self.histogram_grid_cache.len() >= HISTOGRAM_CACHE_MAX_ENTRIES {
@@ -1064,10 +1423,8 @@ impl UltraLogApp {
             }
         };
         let HistogramBins {
-            x_min,
-            y_min,
-            x_range,
-            y_range,
+            ref x_axis,
+            ref y_axis,
             ref hit_counts,
             ref z_sums,
             ref z_sum_sq,
@@ -1083,24 +1440,15 @@ impl UltraLogApp {
             Some((x, y))
         });
 
+        let (grid_cols, grid_rows) = (x_axis.n(), y_axis.n());
+
         // Calculate cell values and find min/max for color scaling
-        let mut cell_values = vec![vec![None::<f64>; grid_cols]; grid_rows];
+        let cell_values = bins.cell_values(mode);
         let mut min_value: f64 = f64::INFINITY;
         let mut max_value: f64 = f64::NEG_INFINITY;
-
-        for y_bin in 0..grid_rows {
-            for x_bin in 0..grid_cols {
-                let hits = hit_counts[y_bin][x_bin];
-                if hits > 0 {
-                    let value = match mode {
-                        HistogramMode::HitCount => hits as f64,
-                        HistogramMode::AverageZ => z_sums[y_bin][x_bin] / hits as f64,
-                    };
-                    cell_values[y_bin][x_bin] = Some(value);
-                    min_value = min_value.min(value);
-                    max_value = max_value.max(value);
-                }
-            }
+        for v in cell_values.iter().flatten().flatten() {
+            min_value = min_value.min(*v);
+            max_value = max_value.max(*v);
         }
 
         // Handle case where all values are the same
@@ -1112,16 +1460,21 @@ impl UltraLogApp {
 
         // Comparison view: show Histogram, Pasted Table, and Result side-by-side
         if show_comparison && let Some(ref pasted) = pasted_table {
-            // Resample pasted table to match grid size
-            let resampled = Self::resample_table(pasted, grid_cols, grid_rows);
+            // On breakpoint axes the table already is the grid; otherwise resample it.
+            let resampled = if x_axis.is_breakpoints() {
+                pasted.grid.ascending_grid()
+            } else {
+                Self::resample_table(&pasted.grid.ascending_grid(), grid_cols, grid_rows)
+            };
             let pasted_values: Vec<Vec<Option<f64>>> = resampled
                 .iter()
                 .map(|row| row.iter().map(|&v| Some(v)).collect())
                 .collect();
 
-            // Calculate result by applying operation
-            let result_values =
-                Self::apply_table_operation(&cell_values, &resampled, table_operation);
+            // The same result *Copy result* writes (cells under the minimum hits have none).
+            let result_values = self.histogram_result(tab_idx, &bins).unwrap_or_else(|| {
+                Self::apply_table_operation(&cell_values, &resampled, table_operation)
+            });
 
             // Find min/max for pasted and result
             let mut pasted_min = f64::INFINITY;
@@ -1359,15 +1712,15 @@ impl UltraLogApp {
         let text_color = t.plot_axis;
         let axis_title_color = t.ink_muted;
 
-        // Y axis value labels
-        for i in 0..=4 {
-            let t = i as f64 / 4.0;
-            let value = y_min + t * y_range;
-            let y_pos = plot_rect.bottom() - t as f32 * plot_rect.height();
+        // Y axis value labels (every breakpoint that fits, on a breakpoint axis)
+        let y_ticks = y_axis.ticks();
+        let y_step = tick_step(y_ticks.len(), plot_rect.height(), font_10 * 1.4);
+        for (t, label) in y_ticks.iter().step_by(y_step) {
+            let y_pos = plot_rect.bottom() - t * plot_rect.height();
             painter.text(
                 egui::pos2(plot_rect.left() - 8.0, y_pos),
                 egui::Align2::RIGHT_CENTER,
-                format!("{:.1}", value),
+                label,
                 egui::FontId::monospace(font_10),
                 text_color,
             );
@@ -1441,14 +1794,14 @@ impl UltraLogApp {
         }
 
         // X axis value labels
-        for i in 0..=4 {
-            let t = i as f64 / 4.0;
-            let value = x_min + t * x_range;
-            let x_pos = plot_rect.left() + t as f32 * plot_rect.width();
+        let x_ticks = x_axis.ticks();
+        let x_step = tick_step(x_ticks.len(), plot_rect.width(), font_10 * 4.0);
+        for (t, label) in x_ticks.iter().step_by(x_step) {
+            let x_pos = plot_rect.left() + t * plot_rect.width();
             painter.text(
                 egui::pos2(x_pos, plot_rect.bottom() + 5.0),
                 egui::Align2::CENTER_TOP,
-                format!("{:.0}", value),
+                label,
                 egui::FontId::monospace(font_10),
                 text_color,
             );
@@ -1490,57 +1843,54 @@ impl UltraLogApp {
         }
 
         // Draw current position indicator (cursor time)
-        if let Some((cursor_x, cursor_y)) = cursor_xy {
-            let rel_x = ((cursor_x - x_min) / x_range) as f32;
-            let rel_y = ((cursor_y - y_min) / y_range) as f32;
+        if let Some((cursor_x, cursor_y)) = cursor_xy
+            && let (Some(rel_x), Some(rel_y)) = (x_axis.frac(cursor_x), y_axis.frac(cursor_y))
+        {
+            let pos_x = plot_rect.left() + rel_x * plot_rect.width();
+            let pos_y = plot_rect.bottom() - rel_y * plot_rect.height();
 
-            if (0.0..=1.0).contains(&rel_x) && (0.0..=1.0).contains(&rel_y) {
-                let pos_x = plot_rect.left() + rel_x * plot_rect.width();
-                let pos_y = plot_rect.bottom() - rel_y * plot_rect.height();
+            // Draw grey crosshairs tracking the cursor position
+            painter.line_segment(
+                [
+                    egui::pos2(pos_x, plot_rect.top()),
+                    egui::pos2(pos_x, plot_rect.bottom()),
+                ],
+                egui::Stroke::new(1.0, t.plot_grid_major),
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(plot_rect.left(), pos_y),
+                    egui::pos2(plot_rect.right(), pos_y),
+                ],
+                egui::Stroke::new(1.0, t.plot_grid_major),
+            );
 
-                // Draw grey crosshairs tracking the cursor position
-                painter.line_segment(
-                    [
-                        egui::pos2(pos_x, plot_rect.top()),
-                        egui::pos2(pos_x, plot_rect.bottom()),
-                    ],
-                    egui::Stroke::new(1.0, t.plot_grid_major),
-                );
-                painter.line_segment(
-                    [
-                        egui::pos2(plot_rect.left(), pos_y),
-                        egui::pos2(plot_rect.right(), pos_y),
-                    ],
-                    egui::Stroke::new(1.0, t.plot_grid_major),
-                );
+            // Highlight the cell containing the cursor
+            let cell_x_bin = calculate_bin(rel_x, grid_cols);
+            let cell_y_bin = calculate_bin(rel_y, grid_rows);
 
-                // Highlight the cell containing the cursor
-                let cell_x_bin = calculate_bin(rel_x, grid_cols);
-                let cell_y_bin = calculate_bin(rel_y, grid_rows);
+            let highlight_x = plot_rect.left() + cell_x_bin as f32 * cell_width;
+            let highlight_y = plot_rect.bottom() - (cell_y_bin + 1) as f32 * cell_height;
 
-                let highlight_x = plot_rect.left() + cell_x_bin as f32 * cell_width;
-                let highlight_y = plot_rect.bottom() - (cell_y_bin + 1) as f32 * cell_height;
+            let highlight_rect = egui::Rect::from_min_size(
+                egui::pos2(highlight_x, highlight_y),
+                egui::vec2(cell_width, cell_height),
+            );
+            painter.rect_stroke(
+                highlight_rect.shrink(1.0),
+                egui::CornerRadius::same(2),
+                egui::Stroke::new(1.0, t.ink),
+                egui::StrokeKind::Inside,
+            );
 
-                let highlight_rect = egui::Rect::from_min_size(
-                    egui::pos2(highlight_x, highlight_y),
-                    egui::vec2(cell_width, cell_height),
-                );
-                painter.rect_stroke(
-                    highlight_rect.shrink(1.0),
-                    egui::CornerRadius::same(2),
-                    egui::Stroke::new(1.0, t.ink),
-                    egui::StrokeKind::Inside,
-                );
-
-                // Draw circle at exact position
-                // Current position: a plot_cursor dot with a bg_void ring
-                painter.circle(
-                    egui::pos2(pos_x, pos_y),
-                    5.0,
-                    t.plot_cursor,
-                    egui::Stroke::new(2.0, t.bg_void),
-                );
-            }
+            // Draw circle at exact position
+            // Current position: a plot_cursor dot with a bg_void ring
+            painter.circle(
+                egui::pos2(pos_x, pos_y),
+                5.0,
+                t.plot_cursor,
+                egui::Stroke::new(2.0, t.bg_void),
+            );
         }
 
         // Handle hover tooltip
@@ -1551,8 +1901,8 @@ impl UltraLogApp {
             let rel_y = 1.0 - (pos.y - plot_rect.top()) / plot_rect.height();
 
             if (0.0..=1.0).contains(&rel_x) && (0.0..=1.0).contains(&rel_y) {
-                let x_val = x_min + rel_x as f64 * x_range;
-                let y_val = y_min + rel_y as f64 * y_range;
+                let x_val = x_axis.value_at(rel_x as f64);
+                let y_val = y_axis.value_at(rel_y as f64);
 
                 let x_bin = calculate_bin(rel_x, grid_cols);
                 let y_bin = calculate_bin(rel_y, grid_rows);
@@ -1627,12 +1977,8 @@ impl UltraLogApp {
                 let hits = hit_counts[y_bin][x_bin];
 
                 // Calculate cell value ranges
-                let bin_width_x = x_range / grid_cols as f64;
-                let bin_width_y = y_range / grid_rows as f64;
-                let cell_x_min = x_min + x_bin as f64 * bin_width_x;
-                let cell_x_max = cell_x_min + bin_width_x;
-                let cell_y_min = y_min + y_bin as f64 * bin_width_y;
-                let cell_y_max = cell_y_min + bin_width_y;
+                let (cell_x_min, cell_x_max) = x_axis.cell_range(x_bin);
+                let (cell_y_min, cell_y_max) = y_axis.cell_range(y_bin);
 
                 // Calculate statistics
                 let mean = if hits > 0 {
@@ -1916,91 +2262,38 @@ impl UltraLogApp {
         }
     }
 
-    /// Resample a pasted table to target dimensions using bilinear interpolation
+    /// Resample a table (`[y][x]`, both ascending) to the target grid by bilinear
+    /// interpolation over cell index, for a uniform histogram grid that does not use the table's
+    /// breakpoints.
     #[allow(clippy::needless_range_loop)]
-    fn resample_table(
-        table: &PastedTable,
-        target_cols: usize,
-        target_rows: usize,
-    ) -> Vec<Vec<f64>> {
-        let src_rows = table.data.len();
-        let src_cols = if src_rows > 0 { table.data[0].len() } else { 0 };
-
+    fn resample_table(table: &[Vec<f64>], target_cols: usize, target_rows: usize) -> Vec<Vec<f64>> {
+        let src_rows = table.len();
+        let src_cols = table.first().map_or(0, Vec::len);
         if src_rows == 0 || src_cols == 0 {
             return vec![vec![0.0; target_cols]; target_rows];
         }
-
-        // If dimensions match, just reverse Y (pasted table has 0 = top, we need 0 = bottom)
         if src_rows == target_rows && src_cols == target_cols {
-            let mut result = Vec::with_capacity(target_rows);
-            for y in 0..target_rows {
-                result.push(table.data[src_rows - 1 - y].clone());
-            }
-            return result;
+            return table.to_vec();
         }
-
         let mut result = vec![vec![0.0; target_cols]; target_rows];
-
-        for target_y in 0..target_rows {
-            for target_x in 0..target_cols {
-                // Map target coordinates to source coordinates
-                let src_x =
-                    target_x as f64 * (src_cols - 1) as f64 / (target_cols - 1).max(1) as f64;
-                let src_y =
-                    target_y as f64 * (src_rows - 1) as f64 / (target_rows - 1).max(1) as f64;
-
-                // Bilinear interpolation
-                let x0 = src_x.floor() as usize;
-                let y0 = src_y.floor() as usize;
-                let x1 = (x0 + 1).min(src_cols - 1);
-                let y1 = (y0 + 1).min(src_rows - 1);
-
-                let fx = src_x - x0 as f64;
-                let fy = src_y - y0 as f64;
-
-                // Note: y index in pasted table is reversed (0 = top, but we want 0 = bottom)
-                let src_y0 = src_rows - 1 - y0;
-                let src_y1 = src_rows - 1 - y1;
-
-                let v00 = table
-                    .data
-                    .get(src_y0)
-                    .and_then(|r| r.get(x0))
-                    .copied()
-                    .unwrap_or(0.0);
-                let v10 = table
-                    .data
-                    .get(src_y0)
-                    .and_then(|r| r.get(x1))
-                    .copied()
-                    .unwrap_or(0.0);
-                let v01 = table
-                    .data
-                    .get(src_y1)
-                    .and_then(|r| r.get(x0))
-                    .copied()
-                    .unwrap_or(0.0);
-                let v11 = table
-                    .data
-                    .get(src_y1)
-                    .and_then(|r| r.get(x1))
-                    .copied()
-                    .unwrap_or(0.0);
-
-                let value = v00 * (1.0 - fx) * (1.0 - fy)
-                    + v10 * fx * (1.0 - fy)
-                    + v01 * (1.0 - fx) * fy
-                    + v11 * fx * fy;
-
-                result[target_y][target_x] = value;
+        for ty in 0..target_rows {
+            for tx in 0..target_cols {
+                let sx = tx as f64 * (src_cols - 1) as f64 / (target_cols - 1).max(1) as f64;
+                let sy = ty as f64 * (src_rows - 1) as f64 / (target_rows - 1).max(1) as f64;
+                let (x0, y0) = (sx.floor() as usize, sy.floor() as usize);
+                let (x1, y1) = ((x0 + 1).min(src_cols - 1), (y0 + 1).min(src_rows - 1));
+                let (fx, fy) = (sx - x0 as f64, sy - y0 as f64);
+                result[ty][tx] = table[y0][x0] * (1.0 - fx) * (1.0 - fy)
+                    + table[y0][x1] * fx * (1.0 - fy)
+                    + table[y1][x0] * (1.0 - fx) * fy
+                    + table[y1][x1] * fx * fy;
             }
         }
-
         result
     }
 
     /// Apply an operation between histogram values and pasted table values
-    /// For cells where histogram has no data but pasted does, use 0 for histogram value
+    /// A cell without histogram data, or a division by a zero cell, has no result (`None`).
     fn apply_table_operation(
         hist_values: &[Vec<Option<f64>>],
         pasted_values: &[Vec<f64>],
@@ -2019,23 +2312,18 @@ impl UltraLogApp {
                     .copied()
                     .unwrap_or(0.0);
 
-                // Only skip if pasted value is effectively zero (no data there either)
-                if pasted_val.abs() < f64::EPSILON && hist_values[y][x].is_none() {
+                // A cell without log data has no result. (It used to count as 0, so a
+                // multiply or divide wrote 0 into the copied fuel table.)
+                let Some(hist_val) = hist_values[y][x] else {
                     continue;
-                }
-
-                let hist_val = hist_values[y][x].unwrap_or(0.0);
+                };
                 let res_val = match operation {
                     TableOperation::Add => hist_val + pasted_val,
                     TableOperation::Subtract => hist_val - pasted_val,
                     TableOperation::Multiply => hist_val * pasted_val,
-                    TableOperation::Divide => {
-                        if pasted_val.abs() > f64::EPSILON {
-                            hist_val / pasted_val
-                        } else {
-                            0.0
-                        }
-                    }
+                    // Dividing by a zero cell has no result (it used to write 0).
+                    TableOperation::Divide if pasted_val.abs() <= f64::EPSILON => continue,
+                    TableOperation::Divide => hist_val / pasted_val,
                 };
                 result[y][x] = Some(res_val);
             }
@@ -2138,355 +2426,165 @@ impl UltraLogApp {
 
     /// Copy histogram data to clipboard as TSV (tab-separated values)
     fn copy_histogram_to_clipboard(&self, tab_idx: usize) {
+        let Ok(bins) = self.histogram_bins(tab_idx) else {
+            return;
+        };
         let config = &self.tabs[tab_idx].histogram_state.config;
-        let file_idx = self.tabs[tab_idx].file_index;
-
-        if file_idx >= self.files.len() {
-            return;
-        }
-
-        let (x_idx, y_idx) = match (config.x_channel, config.y_channel) {
-            (Some(x), Some(y)) => (x, y),
-            _ => return,
-        };
-
-        let (grid_cols, grid_rows) = config.effective_grid_size();
-        let mode = config.mode;
-        let z_idx = config.z_channel;
-
-        let x_data = self.get_channel_data_ref(file_idx, x_idx);
-        let y_data = self.get_channel_data_ref(file_idx, y_idx);
-        let z_data = z_idx.map(|z| self.get_channel_data_ref(file_idx, z));
-
-        // A short Y or Z column (ragged log, analysis-derived channel) would index
-        // out of bounds below.
-        if x_data.is_empty()
-            || x_data.len() != y_data.len()
-            || z_data.is_some_and(|z| z.len() != x_data.len())
-        {
-            return;
-        }
-
-        // Calculate data bounds
-        let (x_min, x_max) = match config.custom_x_range {
-            Some((min, max)) if max > min => (min, max),
-            _ => {
-                let min = x_data.iter().cloned().fold(f64::INFINITY, f64::min);
-                let max = x_data.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-                (min, max)
+        let (mode, min_hits) = (config.mode, config.min_hits_filter);
+        let values = bins.cell_values(mode);
+        let tsv = grid_tsv(&bins, |x, y| {
+            if min_hits > 0 && bins.hit_counts[y][x] < min_hits {
+                return None;
             }
-        };
-        let (y_min, y_max) = match config.custom_y_range {
-            Some((min, max)) if max > min => (min, max),
-            _ => {
-                let min = y_data.iter().cloned().fold(f64::INFINITY, f64::min);
-                let max = y_data.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-                (min, max)
+            match mode {
+                HistogramMode::HitCount => Some(format!("{}", bins.hit_counts[y][x])),
+                HistogramMode::AverageZ => values[y][x].map(|v| format!("{v:.2}")),
             }
-        };
-
-        let x_range = if (x_max - x_min).abs() < f64::EPSILON {
-            1.0
-        } else {
-            x_max - x_min
-        };
-        let y_range = if (y_max - y_min).abs() < f64::EPSILON {
-            1.0
-        } else {
-            y_max - y_min
-        };
-
-        // Build histogram grid
-        let mut hit_counts = vec![vec![0u32; grid_cols]; grid_rows];
-        let mut z_sums = vec![vec![0.0f64; grid_cols]; grid_rows];
-
-        for i in 0..x_data.len() {
-            let x_bin = calculate_data_bin(x_data[i], x_min, x_range, grid_cols);
-            let y_bin = calculate_data_bin(y_data[i], y_min, y_range, grid_rows);
-            hit_counts[y_bin][x_bin] += 1;
-            if let Some(z) = z_data {
-                z_sums[y_bin][x_bin] += z[i];
-            }
-        }
-
-        // Generate TSV string
-        let mut tsv = String::new();
-
-        // Header row: X breakpoints
-        tsv.push('\t'); // Empty cell for Y label column
-        for x_bin in 0..grid_cols {
-            let x_val = x_min + (x_bin as f64 + 0.5) * (x_range / grid_cols as f64);
-            tsv.push_str(&format!("{:.1}", x_val));
-            if x_bin < grid_cols - 1 {
-                tsv.push('\t');
-            }
-        }
-        tsv.push('\n');
-
-        // Data rows (from top to bottom, so reverse Y order)
-        for y_bin in (0..grid_rows).rev() {
-            // Y label
-            let y_val = y_min + (y_bin as f64 + 0.5) * (y_range / grid_rows as f64);
-            tsv.push_str(&format!("{:.1}\t", y_val));
-
-            for x_bin in 0..grid_cols {
-                let value = match mode {
-                    HistogramMode::HitCount => hit_counts[y_bin][x_bin] as f64,
-                    HistogramMode::AverageZ => {
-                        let hits = hit_counts[y_bin][x_bin];
-                        if hits > 0 {
-                            z_sums[y_bin][x_bin] / hits as f64
-                        } else {
-                            0.0
-                        }
-                    }
-                };
-                tsv.push_str(&format!("{:.2}", value));
-                if x_bin < grid_cols - 1 {
-                    tsv.push('\t');
-                }
-            }
-            tsv.push('\n');
-        }
-
-        // Copy to clipboard
+        });
         if let Ok(mut clipboard) = arboard::Clipboard::new() {
             let _ = clipboard.set_text(tsv);
         }
     }
 
-    /// Copy the result of histogram + pasted table operation to clipboard
-    fn copy_result_to_clipboard(&self, tab_idx: usize) {
+    /// The histogram ⊕ pasted table result per cell (`[y][x]`, ascending), with cells under the
+    /// minimum-hits filter treated as having no data. `None` when there is no pasted table.
+    pub(crate) fn histogram_result(
+        &self,
+        tab_idx: usize,
+        bins: &HistogramBins,
+    ) -> Option<Vec<Vec<Option<f64>>>> {
         let config = &self.tabs[tab_idx].histogram_state.config;
-        let file_idx = self.tabs[tab_idx].file_index;
-
-        if file_idx >= self.files.len() {
-            return;
-        }
-
-        // Need a pasted table to have a result
-        let pasted_table = match &config.pasted_table {
-            Some(table) => table,
-            None => return,
-        };
-
-        let (x_idx, y_idx) = match (config.x_channel, config.y_channel) {
-            (Some(x), Some(y)) => (x, y),
-            _ => return,
-        };
-
-        let (grid_cols, grid_rows) = config.effective_grid_size();
-        let mode = config.mode;
-        let z_idx = config.z_channel;
-        let table_operation = config.table_operation;
-
-        let x_data = self.get_channel_data_ref(file_idx, x_idx);
-        let y_data = self.get_channel_data_ref(file_idx, y_idx);
-        let z_data = z_idx.map(|z| self.get_channel_data_ref(file_idx, z));
-
-        // A short Y or Z column (ragged log, analysis-derived channel) would index
-        // out of bounds below.
-        if x_data.is_empty()
-            || x_data.len() != y_data.len()
-            || z_data.is_some_and(|z| z.len() != x_data.len())
-        {
-            return;
-        }
-
-        // Calculate data bounds
-        let (x_min, x_max) = match config.custom_x_range {
-            Some((min, max)) if max > min => (min, max),
-            _ => {
-                let min = x_data.iter().cloned().fold(f64::INFINITY, f64::min);
-                let max = x_data.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-                (min, max)
-            }
-        };
-        let (y_min, y_max) = match config.custom_y_range {
-            Some((min, max)) if max > min => (min, max),
-            _ => {
-                let min = y_data.iter().cloned().fold(f64::INFINITY, f64::min);
-                let max = y_data.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-                (min, max)
-            }
-        };
-
-        let x_range = if (x_max - x_min).abs() < f64::EPSILON {
-            1.0
-        } else {
-            x_max - x_min
-        };
-        let y_range = if (y_max - y_min).abs() < f64::EPSILON {
-            1.0
-        } else {
-            y_max - y_min
-        };
-
-        // Build histogram grid
-        let mut hit_counts = vec![vec![0u32; grid_cols]; grid_rows];
-        let mut z_sums = vec![vec![0.0f64; grid_cols]; grid_rows];
-
-        for i in 0..x_data.len() {
-            let x_bin = calculate_data_bin(x_data[i], x_min, x_range, grid_cols);
-            let y_bin = calculate_data_bin(y_data[i], y_min, y_range, grid_rows);
-            hit_counts[y_bin][x_bin] += 1;
-            if let Some(z) = z_data {
-                z_sums[y_bin][x_bin] += z[i];
-            }
-        }
-
-        // Build histogram values
-        let hist_values: Vec<Vec<Option<f64>>> = (0..grid_rows)
-            .map(|y_bin| {
-                (0..grid_cols)
-                    .map(|x_bin| {
-                        let hits = hit_counts[y_bin][x_bin];
-                        if hits > 0 {
-                            Some(match mode {
-                                HistogramMode::HitCount => hits as f64,
-                                HistogramMode::AverageZ => z_sums[y_bin][x_bin] / hits as f64,
-                            })
-                        } else {
-                            None
-                        }
-                    })
-                    .collect()
-            })
-            .collect();
-
-        // Resample pasted table and apply operation
-        let resampled = Self::resample_table(pasted_table, grid_cols, grid_rows);
-        let result_values = Self::apply_table_operation(&hist_values, &resampled, table_operation);
-
-        // Generate TSV string with pasted table's breakpoints
-        let mut tsv = String::new();
-
-        // Header row: X breakpoints (use pasted table's breakpoints if they match grid size)
-        tsv.push('\t'); // Empty cell for Y label column
-        for x_bin in 0..grid_cols {
-            let x_val = if !pasted_table.x_breakpoints.is_empty()
-                && pasted_table.x_breakpoints.len() == grid_cols
-            {
-                pasted_table.x_breakpoints[x_bin]
-            } else {
-                x_min + (x_bin as f64 + 0.5) * (x_range / grid_cols as f64)
-            };
-            tsv.push_str(&format!("{:.1}", x_val));
-            if x_bin < grid_cols - 1 {
-                tsv.push('\t');
-            }
-        }
-        tsv.push('\n');
-
-        // Data rows (from top to bottom, so reverse Y order)
-        for y_bin in (0..grid_rows).rev() {
-            // Y label (use pasted table's breakpoints if they match grid size)
-            let y_val = if !pasted_table.y_breakpoints.is_empty()
-                && pasted_table.y_breakpoints.len() == grid_rows
-            {
-                pasted_table.y_breakpoints[grid_rows - 1 - y_bin]
-            } else {
-                y_min + (y_bin as f64 + 0.5) * (y_range / grid_rows as f64)
-            };
-            tsv.push_str(&format!("{:.1}\t", y_val));
-
-            for (x_bin, val) in result_values[y_bin].iter().enumerate().take(grid_cols) {
-                let value = val.unwrap_or(0.0);
-                tsv.push_str(&format!("{:.2}", value));
-                if x_bin < grid_cols - 1 {
-                    tsv.push('\t');
+        let pasted = config.pasted_table.as_ref()?;
+        let min_hits = config.min_hits_filter;
+        let mut hist = bins.cell_values(config.mode);
+        for (row, hits) in hist.iter_mut().zip(&bins.hit_counts) {
+            for (v, &h) in row.iter_mut().zip(hits) {
+                if min_hits > 0 && h < min_hits {
+                    *v = None;
                 }
             }
-            tsv.push('\n');
         }
-
-        // Copy to clipboard
-        if let Ok(mut clipboard) = arboard::Clipboard::new() {
-            let _ = clipboard.set_text(tsv);
-        }
+        let (cols, rows) = (bins.x_axis.n(), bins.y_axis.n());
+        let table = if bins.x_axis.is_breakpoints() {
+            pasted.grid.ascending_grid()
+        } else {
+            Self::resample_table(&pasted.grid.ascending_grid(), cols, rows)
+        };
+        Some(Self::apply_table_operation(
+            &hist,
+            &table,
+            config.table_operation,
+        ))
     }
 
-    /// Paste table data from clipboard for comparison operations
+    /// Copy the result of histogram + pasted table operation to clipboard. On the table's own
+    /// breakpoints the result is written in the pasted layout (axes, separators, decimal mark,
+    /// decimal places, row order), and a cell without log data keeps the pasted value, so it can
+    /// be pasted straight back into the ECU software.
+    fn copy_result_to_clipboard(&mut self, tab_idx: usize) {
+        let Ok(bins) = self.histogram_bins(tab_idx) else {
+            return;
+        };
+        let Some(result) = self.histogram_result(tab_idx, &bins) else {
+            return;
+        };
+        let config = &self.tabs[tab_idx].histogram_state.config;
+        let text = match &config.pasted_table {
+            Some(pasted) if bins.x_axis.is_breakpoints() => pasted
+                .grid
+                .render(|x, y, old| result[y][x].filter(|v| v.is_finite()).unwrap_or(old)),
+            _ => grid_tsv(&bins, |x, y| result[y][x].map(|v| format!("{v:.2}"))),
+        };
+        if let Ok(mut clipboard) = arboard::Clipboard::new() {
+            let _ = clipboard.set_text(text);
+        }
+        self.show_toast_success("Result copied");
+    }
+
+    /// Paste a table from the clipboard. It is parsed strictly
+    /// ([`crate::analysis::tables::paste::parse_table`]); a table that cannot be read exactly is
+    /// refused with the reason, never half-read.
     fn paste_table_from_clipboard(&mut self, tab_idx: usize) {
-        let clipboard_text = match arboard::Clipboard::new() {
-            Ok(mut clipboard) => match clipboard.get_text() {
-                Ok(text) => text,
-                Err(_) => return,
-            },
-            Err(_) => return,
-        };
-
-        // Parse TSV
-        let lines: Vec<&str> = clipboard_text.lines().collect();
-        if lines.is_empty() {
+        let Some(text) = arboard::Clipboard::new()
+            .ok()
+            .and_then(|mut c| c.get_text().ok())
+        else {
+            self.show_toast_error("The clipboard holds no text");
             return;
-        }
-
-        // Helper to parse numbers that may have comma thousands separators (e.g., "1,234.56")
-        let parse_number = |s: &str| -> Option<f64> {
-            let cleaned = s.trim().replace(',', "");
-            cleaned.parse::<f64>().ok()
         };
-
-        // Try to parse first row as X breakpoints
-        let first_row: Vec<&str> = lines[0].split('\t').collect();
-        let x_start = if first_row
-            .first()
-            .map(|s| s.trim().is_empty())
-            .unwrap_or(true)
-        {
-            1
-        } else {
-            0
+        let grid = match parse_table(&text) {
+            Ok(grid) => grid,
+            Err(e) => {
+                self.show_toast_error(&format!("Could not read the table: {e}"));
+                return;
+            }
         };
-        let x_breakpoints: Vec<f64> = first_row[x_start..]
-            .iter()
-            .filter_map(|s| parse_number(s))
-            .collect();
-
-        let mut y_breakpoints = Vec::new();
-        let mut data = Vec::new();
-
-        for line in &lines[1..] {
-            let cells: Vec<&str> = line.split('\t').collect();
-            if cells.is_empty() {
-                continue;
-            }
-
-            // First cell is Y breakpoint
-            if let Some(y_val) = parse_number(cells[0]) {
-                y_breakpoints.push(y_val);
-            }
-
-            // Remaining cells are data
-            let row: Vec<f64> = cells[1..].iter().filter_map(|s| parse_number(s)).collect();
-            if !row.is_empty() {
-                data.push(row);
-            }
+        let config = &mut self.tabs[tab_idx].histogram_state.config;
+        config.pasted_table = Some(PastedTable { grid });
+        config.table_axes = true;
+        config.show_comparison_view = true;
+        config.selected_cell = None;
+        let suggestion = self.resuggest_y_unit_map(tab_idx);
+        if let Some(map) = suggestion {
+            self.show_toast_warning(&format!(
+                "The table's load axis and the log look like different pressure references. \
+                 Using: {}. Check it under the pasted table",
+                map.label()
+            ));
         }
-
-        if data.is_empty() {
-            return;
-        }
-
-        let original_rows = data.len();
-        let original_cols = data.first().map(|r| r.len()).unwrap_or(0);
-
-        let pasted_table = PastedTable {
-            data,
-            x_breakpoints,
-            y_breakpoints,
-            original_rows,
-            original_cols,
-            is_resampled: false,
-        };
-
-        self.tabs[tab_idx].histogram_state.config.pasted_table = Some(pasted_table);
-        self.tabs[tab_idx]
-            .histogram_state
-            .config
-            .show_comparison_view = true;
     }
+
+    /// Fraction of the X and Y channels outside the pasted axes, for the mismatch warning.
+    fn pasted_outside(&self, tab_idx: usize) -> Option<(f64, f64)> {
+        let config = &self.tabs[tab_idx].histogram_state.config;
+        let file_idx = self.tabs[tab_idx].file_index;
+        if file_idx >= self.files.len() {
+            return None;
+        }
+        let (x, y) = (config.x_channel?, config.y_channel?);
+        let Some(Ok((x_axis, y_axis))) = config.breakpoint_axes() else {
+            return None;
+        };
+        Some((
+            fraction_outside(&x_axis, self.get_channel_data_ref(file_idx, x)),
+            fraction_outside(&y_axis, self.get_channel_data_ref(file_idx, y)),
+        ))
+    }
+
+    /// Suggest the load-axis unit map again for the current Y channel and axis orientation
+    /// (after a paste, a swap of axes or a new Y channel). `Same` when nothing looks wrong.
+    fn resuggest_y_unit_map(&mut self, tab_idx: usize) -> Option<AxisUnitMap> {
+        let file_idx = self.tabs[tab_idx].file_index;
+        let config = &self.tabs[tab_idx].histogram_state.config;
+        let grid = &config.pasted_table.as_ref()?.grid;
+        let y = config.y_channel.filter(|_| file_idx < self.files.len());
+        let suggestion = y.and_then(|y| {
+            AxisUnitMap::suggest(grid.y_breakpoints(), self.get_channel_data_ref(file_idx, y))
+        });
+        self.tabs[tab_idx].histogram_state.config.y_unit_map = suggestion.unwrap_or_default();
+        suggestion
+    }
+}
+
+/// A binned grid as TSV: a header row of X cell labels, then rows from the highest Y down, each
+/// led by its Y label. `cell` gives a cell's text, `None` for an empty cell.
+fn grid_tsv(bins: &HistogramBins, cell: impl Fn(usize, usize) -> Option<String>) -> String {
+    let (cols, rows) = (bins.x_axis.n(), bins.y_axis.n());
+    let mut tsv = String::new();
+    for x in 0..cols {
+        tsv.push('\t');
+        tsv.push_str(&bins.x_axis.cell_label(x));
+    }
+    tsv.push('\n');
+    for y in (0..rows).rev() {
+        tsv.push_str(&bins.y_axis.cell_label(y));
+        for x in 0..cols {
+            tsv.push('\t');
+            tsv.push_str(&cell(x, y).unwrap_or_default());
+        }
+        tsv.push('\n');
+    }
+    tsv
 }
 
 #[cfg(test)]
@@ -2508,43 +2606,145 @@ mod tests {
         }
     }
 
+    /// The default uniform 2 × 2 axes over `X` / `Y`.
+    fn bin2(
+        x: &[f64],
+        y: &[f64],
+        z: Option<&[f64]>,
+        filters: &[(&SampleFilter, &[f64])],
+        custom_x: Option<(f64, f64)>,
+    ) -> Option<HistogramBins> {
+        bin_histogram(
+            x,
+            y,
+            z,
+            filters,
+            HistAxis::uniform(custom_x, x, 2),
+            HistAxis::uniform(None, y, 2),
+        )
+    }
+
     #[test]
     fn bins_match_a_hand_computed_grid() {
-        let b = bin_histogram(&X, &Y, Some(&Z), &[], (2, 2), None, None).unwrap();
-        assert_eq!((b.x_min, b.x_max, b.x_range), (0.0, 3.0, 3.0));
-        assert_eq!((b.y_min, b.y_max, b.y_range), (0.0, 3.0, 3.0));
+        let b = bin2(&X, &Y, Some(&Z), &[], None).unwrap();
+        assert!(matches!(
+            b.x_axis,
+            HistAxis::Uniform {
+                min: 0.0,
+                max: 3.0,
+                range: 3.0,
+                ..
+            }
+        ));
         assert_eq!(b.hit_counts, vec![vec![2, 0], vec![0, 2]]);
         assert_eq!(b.z_sums, vec![vec![30.0, 0.0], vec![0.0, 70.0]]);
         assert_eq!(b.z_sum_sq, vec![vec![500.0, 0.0], vec![0.0, 2500.0]]);
         assert_eq!(b.z_mins[0][0], 10.0);
         assert_eq!(b.z_maxs[1][1], 40.0);
         assert_eq!(b.z_mins[0][1], f64::INFINITY);
+        assert_eq!(b.samples, 4);
+        assert_eq!(
+            b.cell_values(HistogramMode::AverageZ),
+            vec![vec![Some(15.0), None], vec![None, Some(35.0)]]
+        );
     }
 
     #[test]
     fn bins_apply_filters_and_custom_ranges() {
         let gate = [0.0, 5.0, 5.0, 5.0];
         let f = filter(9, Some(1.0));
-        let b = bin_histogram(&X, &Y, None, &[(&f, &gate)], (2, 2), None, None).unwrap();
+        let b = bin2(&X, &Y, None, &[(&f, &gate)], None).unwrap();
         assert_eq!(b.hit_counts, vec![vec![1, 0], vec![0, 2]]);
 
         // A filter column shorter than X drops the records it does not cover
         let short = [5.0, 5.0];
-        let b = bin_histogram(&X, &Y, None, &[(&f, &short)], (2, 2), None, None).unwrap();
+        let b = bin2(&X, &Y, None, &[(&f, &short)], None).unwrap();
         assert_eq!(b.hit_counts, vec![vec![2, 0], vec![0, 0]]);
 
-        let b = bin_histogram(&X, &Y, None, &[], (2, 2), Some((0.0, 1.5)), None).unwrap();
-        assert_eq!(b.x_range, 1.5);
+        let b = bin2(&X, &Y, None, &[], Some((0.0, 1.5))).unwrap();
+        assert!(matches!(b.x_axis, HistAxis::Uniform { range: 1.5, .. }));
         assert_eq!(b.hit_counts, vec![vec![1, 1], vec![0, 0]]);
+        assert_eq!(b.samples, 2);
 
-        assert!(bin_histogram(&X, &Y[..3], None, &[], (2, 2), None, None).is_none());
-        assert!(bin_histogram(&X, &Y, Some(&Z[..3]), &[], (2, 2), None, None).is_none());
+        assert!(bin2(&X, &Y[..3], None, &[], None).is_none());
+        assert!(bin2(&X, &Y, Some(&Z[..3]), &[], None).is_none());
 
         // Auto bounds ignore non-finite samples, as the export does
         let x = [0.0, f64::INFINITY, 2.0, 3.0];
-        let b = bin_histogram(&x, &Y, None, &[], (2, 2), None, None).unwrap();
-        assert_eq!((b.x_min, b.x_max), (0.0, 3.0));
-        assert!(bin_histogram(&[], &[], None, &[], (2, 2), None, None).is_none());
+        let b = bin2(&x, &Y, None, &[], None).unwrap();
+        assert!(matches!(
+            b.x_axis,
+            HistAxis::Uniform {
+                min: 0.0,
+                max: 3.0,
+                ..
+            }
+        ));
+        assert!(bin2(&[], &[], None, &[], None).is_none());
+    }
+
+    fn breakpoint_axis(bps: &[f64]) -> HistAxis {
+        HistAxis::Breakpoints {
+            axis: AxisSpec::from_breakpoints("x", "", bps).unwrap(),
+            labels: bps.iter().map(|b| b.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn breakpoint_axes_bin_to_the_nearest_breakpoint_and_clamp() {
+        let rpm = [900.0, 1400.0, 1600.0, 2900.0, 7000.0];
+        let map = [20.0, 20.0, 80.0, 80.0, 300.0];
+        let b = bin_histogram(
+            &rpm,
+            &map,
+            None,
+            &[],
+            breakpoint_axis(&[1000.0, 2000.0, 3000.0]),
+            breakpoint_axis(&[30.0, 100.0]),
+        )
+        .unwrap();
+        // 900 and 1400 -> 1000 rpm; 1600 -> 2000; 2900 and 7000 (clamped) -> 3000.
+        assert_eq!(b.hit_counts, vec![vec![2, 0, 0], vec![0, 1, 2]]);
+        assert_eq!(b.samples, 5);
+    }
+
+    #[test]
+    fn breakpoint_axis_screen_mapping_round_trips() {
+        let a = breakpoint_axis(&[1000.0, 2000.0, 4000.0]);
+        // Edges 500 / 1500 / 3000 / 5000; each cell a third of the screen.
+        assert_eq!(a.frac(500.0), Some(0.0));
+        assert_eq!(a.frac(1500.0), Some(1.0 / 3.0));
+        assert_eq!(a.frac(4000.0), Some((2.0 + 1.0 / 2.0) / 3.0));
+        assert_eq!(a.frac(6000.0), Some(1.0));
+        assert_eq!(a.frac(f64::NAN), None);
+        for v in [600.0, 1200.0, 2500.0, 4900.0] {
+            let f = a.frac(v).unwrap() as f64;
+            assert!((a.value_at(f) - v).abs() < 1e-3, "{v}");
+        }
+        assert_eq!(a.cell_range(1), (1500.0, 3000.0));
+        assert_eq!(a.cell_label(2), "4000");
+        let ticks = a.ticks();
+        assert_eq!(ticks.len(), 3);
+        assert_eq!(ticks[0], (1.0 / 6.0, "1000".to_string()));
+    }
+
+    #[test]
+    fn a_cell_without_log_data_has_no_result() {
+        let hist = vec![vec![Some(2.0), None]];
+        let table = vec![vec![10.0, 20.0]];
+        let r = UltraLogApp::apply_table_operation(&hist, &table, TableOperation::Multiply);
+        assert_eq!(r, vec![vec![Some(20.0), None]]);
+        let zero = vec![vec![0.0, 20.0]];
+        let hist = vec![vec![Some(2.0), Some(4.0)]];
+        let r = UltraLogApp::apply_table_operation(&hist, &zero, TableOperation::Divide);
+        assert_eq!(r, vec![vec![None, Some(0.2)]]);
+    }
+
+    #[test]
+    fn tick_step_thins_labels_that_would_overlap() {
+        assert_eq!(tick_step(16, 800.0, 40.0), 1);
+        assert_eq!(tick_step(32, 400.0, 40.0), 4);
+        assert_eq!(tick_step(0, 400.0, 40.0), 1);
     }
 
     fn app_with_xyz() -> UltraLogApp {

@@ -154,6 +154,7 @@ impl UltraLogApp {
                         ActiveTool::Histogram => t!("menu.histogram"),
                         ActiveTool::LambdaDelay => t!("menu.lambda_delay"),
                         ActiveTool::AccelEnrich => t!("menu.accel_enrich"),
+                        ActiveTool::FuelCorrection => t!("menu.fuel_correction"),
                     };
                     if ui
                         .radio(self.active_tool == tool, label.as_ref())
