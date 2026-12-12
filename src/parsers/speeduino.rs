@@ -10,7 +10,7 @@
 use serde::Serialize;
 use std::error::Error;
 
-use super::types::{Log, Parseable, Value};
+use super::types::{ColumnStore, Log, Parseable, Value};
 
 /// MLG field data types (from mlg-converter)
 #[derive(Clone, Copy, Debug)]
@@ -298,14 +298,22 @@ impl Speeduino {
         offset = data_begin_index;
         // Estimate record count: remaining data / approximate record size (timestamp + data + CRC)
         // Each record is roughly: 1 (block type) + 2 (timestamp) + num_fields * ~4 bytes + 1 (CRC)
+        // A data record is 4 header bytes (block type, counter, u16 timestamp),
+        // the fields and a CRC byte, so remaining bytes / record size is an
+        // upper bound on the records (marker blocks only make it smaller).
+        let mut required_bytes = 0;
+        for channel in &channels {
+            if let Some(field_type) = FieldType::from_u8(channel.field_type) {
+                required_bytes += field_type.byte_size();
+            }
+        }
+        required_bytes += 1; // Add CRC byte
         let remaining_data = data.len().saturating_sub(data_begin_index);
-        let estimated_record_size = 4 + channels.len() * 4;
-        // `estimated_record_size` is always >= 4, but guard the division anyway.
-        let estimated_records = remaining_data
-            .checked_div(estimated_record_size)
-            .unwrap_or(1000); // Fallback estimate
+        let estimated_records = remaining_data / (4 + required_bytes);
+        let channel_count = channels.len();
         let mut times: Vec<f64> = Vec::with_capacity(estimated_records);
-        let mut data_records: Vec<Vec<Value>> = Vec::with_capacity(estimated_records);
+        let mut store = ColumnStore::with_capacity(channel_count, estimated_records);
+        let mut row: Vec<f64> = Vec::with_capacity(channel_count);
 
         // Track u16 timestamp wraparound. Per the EFI Analytics MLG Binary
         // Log Format spec, each tick is 10 µs, so the u16 wraps every
@@ -347,15 +355,7 @@ impl Speeduino {
                 (raw_timestamp as f64 + wrap_count as f64 * MLG_WRAP_TICKS) * MLG_TICK_SECONDS;
 
             if block_type == 0 {
-                // Data record - calculate required bytes for all channels
-                let mut required_bytes = 0;
-                for channel in &channels {
-                    if let Some(field_type) = FieldType::from_u8(channel.field_type) {
-                        required_bytes += field_type.byte_size();
-                    }
-                }
-                required_bytes += 1; // Add CRC byte
-
+                // Data record: `required_bytes` covers every field and the CRC.
                 // Check if we have enough data for this record BEFORE adding timestamp
                 if offset + required_bytes > data.len() {
                     tracing::debug!(
@@ -368,7 +368,7 @@ impl Speeduino {
                 }
 
                 // Now it's safe to add the timestamp and read the record
-                let mut record = Vec::new();
+                row.clear();
 
                 for channel in &channels {
                     if let Some(field_type) = FieldType::from_u8(channel.field_type) {
@@ -445,15 +445,26 @@ impl Speeduino {
                                 Value::Float(0.0) // Bitfields not fully supported yet
                             }
                         };
-                        record.push(value);
+                        row.push(value.as_f64());
                     } else {
                         return Err(format!("Unknown field type: {}", channel.field_type).into());
                     }
                 }
 
+                // Every channel has a value, so the columns stay aligned.
+                if row.len() != channel_count {
+                    return Err(format!(
+                        "Data integrity error: record {} has {} values but {} channels expected",
+                        store.len(),
+                        row.len(),
+                        channel_count
+                    )
+                    .into());
+                }
+
                 // Only add the timestamp and record together to ensure they stay in sync
                 times.push(timestamp);
-                data_records.push(record);
+                store.push_row(&row);
 
                 // Skip CRC (1 byte)
                 offset += 1;
@@ -478,7 +489,8 @@ impl Speeduino {
             }
         }
 
-        tracing::debug!("DEBUG: Parsed {} data records", data_records.len());
+        store.finish();
+        tracing::debug!("DEBUG: Parsed {} data records", store.len());
         tracing::debug!("DEBUG: Times vector length: {}", times.len());
 
         // Debug: Check if timestamps are monotonically increasing
@@ -521,48 +533,24 @@ impl Speeduino {
         }
 
         // Debug: Show first few records to verify data structure
-        if !data_records.is_empty() {
-            tracing::debug!("DEBUG: First record (time={}):", times[0]);
-            for (idx, val) in data_records[0].iter().enumerate() {
-                if idx < channels.len() {
-                    tracing::debug!("  [{}] {} = {:.3}", idx, channels[idx].name, val.as_f64());
-                }
-            }
-            if data_records.len() > 1 {
-                tracing::debug!("DEBUG: Second record (time={}):", times[1]);
-                for (idx, val) in data_records[1].iter().enumerate() {
-                    if idx < channels.len() {
-                        tracing::debug!("  [{}] {} = {:.3}", idx, channels[idx].name, val.as_f64());
-                    }
-                }
+        for (record, time) in times.iter().enumerate().take(store.len().min(2)) {
+            tracing::debug!("DEBUG: Record {} (time={}):", record, time);
+            for (idx, channel) in channels.iter().enumerate() {
+                let val = store.value(record, idx).unwrap_or(0.0);
+                tracing::debug!("  [{}] {} = {:.3}", idx, channel.name, val);
             }
         }
 
         // Validate that times and data match
-        if times.len() != data_records.len() {
+        if times.len() != store.len() {
             return Err(format!(
                 "Data integrity error: {} timestamps but {} data records",
                 times.len(),
-                data_records.len()
+                store.len()
             )
             .into());
         }
 
-        // Validate that all data records have the correct number of values
-        let channel_count = channels.len();
-        for (i, record) in data_records.iter().enumerate() {
-            if record.len() != channel_count {
-                return Err(format!(
-                    "Data integrity error: record {} has {} values but {} channels expected",
-                    i,
-                    record.len(),
-                    channel_count
-                )
-                .into());
-            }
-        }
-
-        let n_channels = channels.len();
         Ok(Log {
             meta: super::types::Meta::Speeduino(meta),
             channels: channels
@@ -570,7 +558,7 @@ impl Speeduino {
                 .map(super::types::Channel::Speeduino)
                 .collect(),
             times,
-            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data_records),
+            columns: store,
         })
     }
 }

@@ -10,7 +10,7 @@
 use serde::Serialize;
 use std::error::Error;
 
-use super::types::{Channel, Log, Meta, Parseable, Value};
+use super::types::{Channel, ColumnStore, Log, Meta, Parseable};
 
 /// Link ECU channel metadata
 #[derive(Clone, Debug, Serialize)]
@@ -311,7 +311,7 @@ impl Link {
         }
 
         // Normalize to a f64 seconds axis starting at 0. Cap at the same
-        // 50_001 ceiling the inner loop enforces on data_matrix so we don't
+        // 50_001 ceiling the columns are cut to so we don't
         // allocate a huge times vector that will be truncated anyway.
         let first_time = *all_times.first().unwrap();
         let times: Vec<f64> = all_times
@@ -320,53 +320,56 @@ impl Link {
             .map(|t| (*t - first_time) as f64)
             .collect();
 
-        // Build the data matrix with last-observation-carried-forward semantics.
-        let row_cap = channels.len();
-        let mut data_matrix: Vec<Vec<Value>> = Vec::with_capacity(all_times.len());
-        for (time_idx, &time) in all_times.iter().enumerate() {
-            let mut row: Vec<Value> = Vec::with_capacity(row_cap);
-            for points in &channel_samples {
-                let value = if points.is_empty() {
-                    0.0
-                } else {
-                    match points.binary_search_by(|probe| {
-                        probe
-                            .0
-                            .partial_cmp(&time)
-                            .unwrap_or(std::cmp::Ordering::Equal)
-                    }) {
-                        Ok(idx) => points[idx].1,
-                        Err(idx) => {
-                            if idx == 0 {
-                                points[0].1
-                            } else {
-                                points[idx - 1].1
-                            }
-                        }
-                    }
-                };
-                row.push(Value::Float(value as f64));
-            }
-            data_matrix.push(row);
-            if time_idx >= 50_000 {
-                tracing::warn!("Truncating Link log timeline at 50000 samples");
-                break;
-            }
+        // Build each channel's column on the common timeline with
+        // last-observation-carried-forward semantics. The samples are
+        // already per channel, so no row is ever built.
+        if all_times.len() > times.len() {
+            tracing::warn!("Truncating Link log timeline at 50000 samples");
         }
+        let columns: Vec<Vec<f64>> = channel_samples
+            .iter()
+            .map(|points| {
+                all_times[..times.len()]
+                    .iter()
+                    .map(|&time| {
+                        let value = if points.is_empty() {
+                            0.0
+                        } else {
+                            match points.binary_search_by(|probe| {
+                                probe
+                                    .0
+                                    .partial_cmp(&time)
+                                    .unwrap_or(std::cmp::Ordering::Equal)
+                            }) {
+                                Ok(idx) => points[idx].1,
+                                Err(idx) => {
+                                    if idx == 0 {
+                                        points[0].1
+                                    } else {
+                                        points[idx - 1].1
+                                    }
+                                }
+                            }
+                        };
+                        value as f64
+                    })
+                    .collect()
+            })
+            .collect();
+        let store = ColumnStore::from_columns(times.len(), columns);
 
         tracing::info!(
             "Parsed Link log: {} channels, {} timeline samples, ECU: {}",
             channels.len(),
-            data_matrix.len(),
+            store.len(),
             meta.ecu_model
         );
 
-        let n_channels = channels.len();
         Ok(Log {
             meta: Meta::Link(meta),
             channels: channels.into_iter().map(Channel::Link).collect(),
             times,
-            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data_matrix),
+            columns: store,
         })
     }
 }

@@ -381,9 +381,9 @@ impl ColumnStore {
     }
 
     /// Build a store from row-major rows, freeing each row as it is copied.
-    /// The columns are reserved up front, so the allocated peak is the rows
-    /// plus the columns; freed rows return to the allocator, not the OS. A
-    /// stopgap for parsers that still build rows: prefer [`ColumnStore::push_row`].
+    /// For tests and small fixtures only: the allocated peak is the rows plus
+    /// the columns, and freed rows return to the allocator, not the OS. No
+    /// parser uses it; a parser calls [`ColumnStore::push_row`] per record.
     pub fn from_rows(channels: usize, rows: Vec<Vec<Value>>) -> Self {
         let mut store = Self::with_capacity(channels, rows.len());
         for row in rows {
@@ -503,8 +503,8 @@ impl ColumnStore {
     }
 }
 
-/// Rows to columns, as wide as the widest row. For tests and fixtures; a
-/// parser knows its channel count and calls [`ColumnStore::from_rows`].
+/// Rows to columns, as wide as the widest row. For tests and fixtures only
+/// (see [`ColumnStore::from_rows`]).
 impl From<Vec<Vec<Value>>> for ColumnStore {
     fn from(rows: Vec<Vec<Value>>) -> Self {
         let width = rows.iter().map(Vec::len).max().unwrap_or(0);
