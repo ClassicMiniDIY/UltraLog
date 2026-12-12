@@ -110,6 +110,11 @@ fn drops_trailing_empty_column() {
     let log = Woolich.parse(SAMPLE).expect("parses");
     assert_eq!(log.channels.len(), 8);
     assert_eq!(log.columns.channel_count(), 8);
+    assert_eq!(
+        log.columns.dropped_values(),
+        0,
+        "rows wider than the channel list"
+    );
 }
 
 // ============================================

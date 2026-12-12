@@ -349,6 +349,10 @@ pub struct ColumnStore {
     columns: Vec<Vec<f64>>,
     /// Number of rows pushed (records), whatever their width.
     records: usize,
+    /// Values dropped because a row was wider than the channel count. Always
+    /// 0 for a correct parser; tests assert it, since the old row store kept
+    /// such values and its per-row width checks caught them.
+    dropped_values: usize,
 }
 
 impl ColumnStore {
@@ -364,11 +368,14 @@ impl ColumnStore {
         Self {
             columns: (0..channels).map(|_| Vec::with_capacity(records)).collect(),
             records: 0,
+            dropped_values: 0,
         }
     }
 
-    /// Build a store from row-major rows, freeing each row as it is copied, so
-    /// the peak stays near one copy of the data.
+    /// Build a store from row-major rows, freeing each row as it is copied.
+    /// The columns are reserved up front, so the allocated peak is the rows
+    /// plus the columns; freed rows return to the allocator, not the OS. A
+    /// stopgap for parsers that still build rows: prefer [`ColumnStore::push_row`].
     pub fn from_rows(channels: usize, rows: Vec<Vec<Value>>) -> Self {
         let mut store = Self::with_capacity(channels, rows.len());
         for row in rows {
@@ -385,6 +392,7 @@ impl ColumnStore {
         let mut store = Self {
             columns: Vec::with_capacity(columns.len()),
             records,
+            dropped_values: 0,
         };
         for column in columns {
             store.push_column(column);
@@ -405,6 +413,7 @@ impl ColumnStore {
         for (column, &v) in self.columns.iter_mut().zip(row) {
             column.push(v);
         }
+        self.dropped_values += row.len().saturating_sub(self.columns.len());
         self.records += 1;
     }
 
@@ -414,6 +423,7 @@ impl ColumnStore {
         for (column, v) in self.columns.iter_mut().zip(row) {
             column.push(v.as_f64());
         }
+        self.dropped_values += row.len().saturating_sub(self.columns.len());
         self.records += 1;
     }
 
@@ -440,6 +450,13 @@ impl ColumnStore {
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.records == 0
+    }
+
+    /// Values dropped because a row was wider than the channel count (see
+    /// the field docs). Parser tests assert this is 0.
+    #[inline]
+    pub fn dropped_values(&self) -> usize {
+        self.dropped_values
     }
 
     /// Number of columns.
@@ -665,8 +682,9 @@ mod tests {
         assert_eq!(store.column(0), Some(&[1.0, 2.0, 3.0][..]));
         // One short, and misaligned from record 1 on.
         assert_eq!(store.column(1), Some(&[10.0, 30.0][..]));
-        // The extra value past the channel count is dropped.
+        // The extra value past the channel count is dropped, and counted.
         assert_eq!(store.channel_count(), 2);
+        assert_eq!(store.dropped_values(), 1);
     }
 
     #[test]

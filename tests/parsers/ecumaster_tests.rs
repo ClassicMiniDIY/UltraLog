@@ -110,6 +110,12 @@ fn test_parse_ecumaster_multiple_channels() {
     assert_eq!(log.record_count(), 3);
 
     assert_eq!(log.columns.channel_count(), 3);
+
+    assert_eq!(
+        log.columns.dropped_values(),
+        0,
+        "rows wider than the channel list"
+    );
     for c in 0..3 {
         assert_eq!(log.channel(c).map_or(0, <[f64]>::len), log.record_count());
     }
@@ -171,6 +177,11 @@ fn test_ecumaster_sparse_data_interpolation() {
 
     // All records should have 2 values
     assert_eq!(log.columns.channel_count(), 2);
+    assert_eq!(
+        log.columns.dropped_values(),
+        0,
+        "rows wider than the channel list"
+    );
     for c in 0..2 {
         assert_eq!(log.channel(c).map_or(0, <[f64]>::len), log.record_count());
     }
@@ -393,6 +404,11 @@ fn test_ecumaster_many_channels() {
 
     assert_eq!(log.channels.len(), 50);
     assert_eq!(log.columns.channel_count(), 50);
+    assert_eq!(
+        log.columns.dropped_values(),
+        0,
+        "rows wider than the channel list"
+    );
 }
 
 #[test]

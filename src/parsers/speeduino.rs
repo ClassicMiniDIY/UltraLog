@@ -744,6 +744,11 @@ mod tests {
             assert!((log.times[1] - 0.02).abs() < 1e-12);
             assert_eq!(log.record_count(), 2);
             assert_eq!(log.columns.channel_count(), 1096);
+            assert_eq!(
+                log.columns.dropped_values(),
+                0,
+                "rows wider than the channel list"
+            );
             for record in 0..log.record_count() {
                 for i in 0..1096 {
                     assert_eq!(log.value(record, i), Some((i % 256) as f64));
@@ -876,6 +881,11 @@ mod tests {
         // Verify all records have correct channel count
         let channel_count = log.channels.len();
         assert_eq!(log.columns.channel_count(), channel_count);
+        assert_eq!(
+            log.columns.dropped_values(),
+            0,
+            "rows wider than the channel list"
+        );
         for c in 0..log.columns.channel_count() {
             assert_eq!(
                 log.channel(c).map_or(0, <[f64]>::len),

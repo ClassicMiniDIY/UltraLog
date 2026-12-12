@@ -178,6 +178,11 @@ fn assert_data_alignment(log: &Log, format: &str) {
     // Each record should have correct number of values
     let channel_count = log.channels.len();
     assert_eq!(log.columns.channel_count(), channel_count);
+    assert_eq!(
+        log.columns.dropped_values(),
+        0,
+        "rows wider than the channel list"
+    );
     for c in 0..log.columns.channel_count() {
         assert_eq!(
             log.channel(c).map_or(0, <[f64]>::len),
@@ -327,18 +332,14 @@ fn test_channel_data_extraction_consistency() {
     let content = read_example_file(HALTECH_SMALL);
     let log = Haltech.parse(&content).expect("Should parse");
 
-    // Verify get_channel_data returns consistent data
+    // Every channel is one value per record, aligned with `times`, and no
+    // parsed field was dropped for falling past the channel list.
+    assert_eq!(log.times.len(), log.record_count());
+    assert_eq!(log.columns.dropped_values(), 0);
     for idx in 0..log.channels.len() {
         let data = log.get_channel_data(idx);
-
-        // Length should match data rows
-        assert_eq!(data.len(), log.record_count());
-
-        // Values should match direct access
-        for (i, &value) in data.iter().enumerate() {
-            let direct = log.value(i, idx).unwrap();
-            assert_eq!(value, direct, "Channel {} data at row {} mismatch", idx, i);
-        }
+        assert_eq!(data.len(), log.record_count(), "channel {idx} length");
+        assert_eq!(Some(data.as_slice()), log.channel(idx));
     }
 }
 

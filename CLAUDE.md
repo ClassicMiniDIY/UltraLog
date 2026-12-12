@@ -911,8 +911,13 @@ channel on the UI thread the first time any channel was read (599 ms and +840 MB
   `filter_map` over rows returned, so every fixture is bit-identical. A ragged column is
   *misaligned* with `times`, and every consumer that pairs them checks lengths
   (`channel_series`, `tables::mapped_column`, the chart, CSV export). Values past the channel
-  count are dropped. `Log::value(record, i)` reads position `record` of the column, which for a
-  ragged log is not the value from row `record` of the file.
+  count are dropped and counted in `ColumnStore::dropped_values()`, which parser tests assert is
+  0 (the old per-row width checks caught such rows). `Log::value(record, i)` reads position
+  `record` of the column, which for a ragged log is not the value from row `record` of the file.
+  The same holds for computed channels: the expression engine reads `value(record, i)`, so on a
+  ragged log every record after the short row evaluates against the next row's value (the old
+  row store gave 0.0 for the missing cell and kept later rows in place). No parser produces
+  ragged rows today; a parser that can must not rely on either behaviour.
 - **The expression engine takes `&ColumnStore`** (`evaluate_all_records*`, `generate_preview`,
   `compute_*_statistics`; pass `&log.columns`). The record count is `ColumnStore::len()`.
 - **Parsers** end in a `ColumnStore` sized to `channels.len()`. In 3.6.0 work in progress most

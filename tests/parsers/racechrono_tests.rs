@@ -35,6 +35,11 @@ fn test_parse_racechrono_example_file() {
 
     // Every row is aligned with the channel list
     assert_eq!(log.columns.channel_count(), log.channels.len());
+    assert_eq!(
+        log.columns.dropped_values(),
+        0,
+        "rows wider than the channel list"
+    );
     for c in 0..log.channels.len() {
         assert_eq!(log.channel(c).unwrap().len(), log.record_count());
     }

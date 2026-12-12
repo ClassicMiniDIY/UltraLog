@@ -283,6 +283,12 @@ fn test_romraider_multiple_channels() {
     assert_eq!(log.record_count(), 4);
 
     assert_eq!(log.columns.channel_count(), 4);
+
+    assert_eq!(
+        log.columns.dropped_values(),
+        0,
+        "rows wider than the channel list"
+    );
     for c in 0..log.columns.channel_count() {
         assert_eq!(log.channel(c).map_or(0, <[f64]>::len), log.record_count());
     }
@@ -361,6 +367,11 @@ fn test_romraider_missing_values() {
 
     // All records should have 3 values (filled with 0 or skipped)
     assert_eq!(log.columns.channel_count(), 3);
+    assert_eq!(
+        log.columns.dropped_values(),
+        0,
+        "rows wider than the channel list"
+    );
     for c in 0..log.columns.channel_count() {
         assert_eq!(log.channel(c).map_or(0, <[f64]>::len), log.record_count());
     }

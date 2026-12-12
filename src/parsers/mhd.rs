@@ -470,6 +470,11 @@ mod tests {
         // it is the last column, and its data must not shift the others.
         assert_eq!(log.channels.len(), 5);
         assert_eq!(log.columns.channel_count(), 5);
+        assert_eq!(
+            log.columns.dropped_values(),
+            0,
+            "rows wider than the channel list"
+        );
         assert_eq!(log.value(0, 4).unwrap(), 1346.0, "RPM must stay aligned");
 
         match log.meta {

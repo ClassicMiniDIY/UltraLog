@@ -519,6 +519,11 @@ mod tests {
         // Without the Dummy column, 12 real channels remain.
         assert_eq!(log.channels.len(), 12);
         assert_eq!(log.columns.channel_count(), 12);
+        assert_eq!(
+            log.columns.dropped_values(),
+            0,
+            "rows wider than the channel list"
+        );
     }
 
     #[test]

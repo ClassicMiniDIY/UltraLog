@@ -207,6 +207,11 @@ fn test_speeduino_data_integrity() {
     // Verify each record has correct channel count
     let channel_count = log.channels.len();
     assert_eq!(log.columns.channel_count(), channel_count);
+    assert_eq!(
+        log.columns.dropped_values(),
+        0,
+        "rows wider than the channel list"
+    );
     for c in 0..log.columns.channel_count() {
         assert_eq!(log.channel(c).map_or(0, <[f64]>::len), log.record_count());
     }

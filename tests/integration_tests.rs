@@ -49,6 +49,11 @@ fn test_haltech_example_log_parsing() {
     // All records should have same number of values as channels
     let channel_count = log.channels.len();
     assert_eq!(log.columns.channel_count(), channel_count);
+    assert_eq!(
+        log.columns.dropped_values(),
+        0,
+        "rows wider than the channel list"
+    );
     for c in 0..log.columns.channel_count() {
         assert_eq!(log.channel(c).map_or(0, <[f64]>::len), log.record_count());
     }
@@ -248,6 +253,11 @@ fn test_romraider_parsing() {
 
     let channel_count = log.channels.len();
     assert_eq!(log.columns.channel_count(), channel_count);
+    assert_eq!(
+        log.columns.dropped_values(),
+        0,
+        "rows wider than the channel list"
+    );
     for c in 0..log.columns.channel_count() {
         assert_eq!(log.channel(c).map_or(0, <[f64]>::len), log.record_count());
     }
@@ -286,6 +296,11 @@ fn test_speeduino_mlg_parsing() {
     // Verify all records have correct number of values
     let channel_count = log.channels.len();
     assert_eq!(log.columns.channel_count(), channel_count);
+    assert_eq!(
+        log.columns.dropped_values(),
+        0,
+        "rows wider than the channel list"
+    );
     for c in 0..log.columns.channel_count() {
         assert_eq!(log.channel(c).map_or(0, <[f64]>::len), log.record_count());
     }
