@@ -1,6 +1,6 @@
 # Columnar log store (large-log phase 2)
 
-Status: **in progress** — PR 1 (#141) and PR 2 (#142) merged, PR 3 (#143) open, PR 4 (binary parsers) done; measured results at the end. Target release: 3.6.0 (`release/3.6.0`).
+Status: **complete** — PRs #141–#144 merged into `release/3.6.0`, shipped in 3.6.0; measured results at the end. Target release: 3.6.0 (`release/3.6.0`).
 Research: `workbench/research/2026-12-10-ultralog-large-logs.md`, options 2, 3 and 8. Phase 1
 (frame-time caches, borrowed slices) shipped in 3.5.0.
 
