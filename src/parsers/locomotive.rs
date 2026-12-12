@@ -1,9 +1,9 @@
 use chrono::NaiveDateTime;
-use rayon::prelude::*;
 use serde::Serialize;
 use std::error::Error;
 
-use super::types::{Channel, Log, Meta, Parseable, Value};
+use super::par_lines;
+use super::types::{Channel, ColumnStore, Log, Meta, Parseable};
 
 /// Locomotive log file metadata
 #[derive(Clone, Debug, Default, Serialize)]
@@ -127,82 +127,53 @@ impl Parseable for Locomotive {
             }
         }
 
-        // Phase 2: Parse data rows in parallel
-        let parsed_rows: Vec<(f64, Vec<Value>)> = data_lines
-            .par_iter()
-            .filter_map(|line| {
-                let parts: Vec<&str> = line.split(',').collect();
-                if parts.is_empty() {
-                    return None;
-                }
-
-                // First column is timestamp
-                let timestamp_str = parts[0].trim();
-                let timestamp_secs = Self::parse_timestamp(timestamp_str)?;
-
-                // Parse remaining values as f64
-                let values: Vec<Value> = parts[1..]
-                    .iter()
-                    .filter_map(|v| {
-                        let v = v.trim();
-                        if v.is_empty() {
-                            None
-                        } else {
-                            v.parse::<f64>().ok().map(Value::Float)
-                        }
-                    })
-                    .collect();
-
-                if values.is_empty() {
-                    None
-                } else {
-                    Some((timestamp_secs, values))
-                }
-            })
-            .collect();
-
-        // Phase 3: Post-process results (sequential for ordering)
-        let data_count = parsed_rows.len();
-        let mut times: Vec<f64> = Vec::with_capacity(data_count);
-        let mut data: Vec<Vec<Value>> = Vec::with_capacity(data_count);
-
-        if !parsed_rows.is_empty() {
-            // First timestamp is the base for relative times
-            let first_timestamp = parsed_rows[0].0;
-
-            for (timestamp, values) in parsed_rows {
-                times.push(timestamp - first_timestamp);
-                data.push(values);
-            }
-        }
-
-        // Verify data integrity - filter out rows that don't match channel count
+        // Phase 2: parse the data rows in parallel chunks and write them into
+        // the columns in file order (`par_lines`). Blank and unparseable fields
+        // are skipped, so later values move left (the format has always been
+        // read this way); a row left with fewer values than channels is dropped.
         let channel_count = channels.len();
-        if channel_count > 0 {
-            let mut filtered_times = Vec::with_capacity(times.len());
-            let mut filtered_data = Vec::with_capacity(data.len());
-            for (time, row) in times.into_iter().zip(data) {
-                if row.len() >= channel_count {
-                    filtered_times.push(time);
-                    filtered_data.push(row);
+        let mut times: Vec<f64> = Vec::with_capacity(data_lines.len());
+        let mut store = ColumnStore::with_capacity(channel_count, data_lines.len());
+        // First timestamp is the base for relative times.
+        let mut first_timestamp: Option<f64> = None;
+
+        par_lines::parse_lines(
+            &data_lines,
+            |line, out: &mut Vec<f64>| {
+                let mut parts = line.split(',');
+                let timestamp_secs = Self::parse_timestamp(parts.next()?.trim())?;
+                let start = out.len();
+                out.extend(parts.filter_map(|v| {
+                    let v = v.trim();
+                    if v.is_empty() {
+                        None
+                    } else {
+                        v.parse::<f64>().ok()
+                    }
+                }));
+                (out.len() > start).then_some(timestamp_secs)
+            },
+            |timestamp, values| {
+                let first = *first_timestamp.get_or_insert(timestamp);
+                if channel_count == 0 || values.len() >= channel_count {
+                    times.push(timestamp - first);
+                    store.push_row(values);
                 }
-            }
-            times = filtered_times;
-            data = filtered_data;
-        }
+            },
+        );
+        store.finish();
 
         tracing::info!(
             "Parsed Locomotive log: {} channels, {} data points",
             channels.len(),
-            data.len()
+            store.len()
         );
 
-        let n_channels = channels.len();
         Ok(Log {
             meta: Meta::Locomotive(meta),
             channels,
             times,
-            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
+            columns: store,
         })
     }
 }

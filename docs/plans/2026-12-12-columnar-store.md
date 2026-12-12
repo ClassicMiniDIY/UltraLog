@@ -1,6 +1,6 @@
 # Columnar log store (large-log phase 2)
 
-Status: **in progress** — PR 1 open (#141), PR 2 (text parsers) done; measured results at the end. Target release: 3.6.0 (`release/3.6.0`).
+Status: **in progress** — PR 1 (#141) and PR 2 (#142) merged, PR 3 (Haltech, Locomotive) done; measured results at the end. Target release: 3.6.0 (`release/3.6.0`).
 Research: `workbench/research/2026-12-10-ultralog-large-logs.md`, options 2, 3 and 8. Phase 1
 (frame-time caches, borrowed slices) shipped in 3.5.0.
 
@@ -220,3 +220,21 @@ Each PR re-runs it and the hashes must match.
   AiM from the loader's bytes gave no time gain (0.23 s) but drops a second heap copy of the
   file, so it is kept. Emerald needs two files and they are small, so it is unchanged.
 - Every PR re-ran the fixture hashes: all 62 files in `exampleLogs/` are bit-identical.
+
+### PR 3: Haltech and Locomotive (generated 377 MB Haltech export, 830,000 × 100)
+
+| | Before (release/3.6.0 at #142) | PR 3 |
+|---|---|---|
+| Load time (warm) | 0.9 s | 0.6–0.9 s |
+| Heap peak during load | 2,036 MB | **726 MB** |
+| RSS after load | 2,278 MB | **766 MB** |
+| RSS max during load (includes the map) | 2,655 MB | **1,145 MB** |
+
+- Before, the parse held every row three times over: parsed `Option<Value>` rows (16 bytes a
+  value), the filled `Vec<Value>` rows, the length-filtered copy, then the columns.
+- `par_lines` parses one batch of 512-line chunks (2 per worker thread) in parallel, then feeds
+  them to a sequential sink in file order. 4,096- and 1,024-line chunks peaked at 992 and 764 MB
+  with the same load time, so 512 was kept. The transient is chunk × width × 16 bytes × threads.
+- Besides the fixtures, a generated 20,000-row Haltech file (midnight wrap, a backwards jitter,
+  sentinels, `N/A`, blank, short and wide rows, two `Log :` lines, 39 chunks over two batches) and
+  a 15,000-row Locomotive file hash identically through the old and the new parser.

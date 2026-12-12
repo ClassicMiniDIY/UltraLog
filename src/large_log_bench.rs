@@ -12,7 +12,9 @@
 //! `ULTRALOG_BENCH_ROWS` (default 830,000) and `ULTRALOG_BENCH_CHANNELS`
 //! (default 100) size the file; the defaults are about 500 MB, the size the
 //! 2026-12-10 large-log research used. `ULTRALOG_BENCH_FRAMES` (default 20)
-//! sets the timed frames per view.
+//! sets the timed frames per view. `ULTRALOG_BENCH_FORMAT=haltech` writes a
+//! Haltech NSP export of the same size instead of the generic `Time,...` CSV,
+//! to measure the chunked parallel Haltech parse.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::io::{BufWriter, Write};
@@ -202,6 +204,45 @@ fn report(label: &str, first: Duration, mut steady: Vec<Duration>) {
     );
 }
 
+/// Write `rows` x `channels` as a Haltech NSP export at 100 Hz (raw integer
+/// values, a mix of channel types so the conversions run). Returns the path.
+fn generate_haltech(rows: usize, channels: usize) -> PathBuf {
+    const TYPES: [&str; 4] = ["Raw", "Percentage", "Pressure", "Lambda"];
+    let path = std::env::temp_dir().join(format!("ultralog_bench_haltech_{rows}x{channels}.csv"));
+    if path.exists() {
+        return path;
+    }
+    let tmp = path.with_extension("csv.part");
+    let mut w = BufWriter::with_capacity(1 << 20, std::fs::File::create(&tmp).unwrap());
+    writeln!(w, "%DataLog%\nDataLogVersion : 1.1\nSoftware : Haltech NSP").unwrap();
+    for c in 0..channels {
+        let ty = TYPES[c % TYPES.len()];
+        writeln!(w, "Channel : Channel {c:03}\nID : {c}\nType : {ty}").unwrap();
+        writeln!(w, "DisplayMaxMin : 32000,-32000").unwrap();
+    }
+    writeln!(w, "Log : 20251212 10:00:00").unwrap();
+    for r in 0..rows {
+        let ms = 36_000_000 + r as u64 * 10;
+        let (h, m, sec, milli) = (
+            ms / 3_600_000 % 24,
+            ms / 60_000 % 60,
+            ms / 1000 % 60,
+            ms % 1000,
+        );
+        write!(w, "{h:02}:{m:02}:{sec:02}.{milli:03}").unwrap();
+        let t = r as f64 * 0.01;
+        for c in 0..channels {
+            let v = (1000.0 * ((t * 0.05 * (c + 1) as f64).sin() + 1.0)) as i64 + c as i64;
+            write!(w, ",{v}").unwrap();
+        }
+        writeln!(w).unwrap();
+    }
+    w.flush().unwrap();
+    drop(w);
+    std::fs::rename(&tmp, &path).unwrap();
+    path
+}
+
 #[test]
 #[ignore = "benchmark: generates and loads a ~500 MB CSV; run explicitly with --ignored"]
 fn bench_large_log_frames() {
@@ -210,7 +251,10 @@ fn bench_large_log_frames() {
     let frames = env_usize("ULTRALOG_BENCH_FRAMES", 20).max(1);
 
     let t0 = Instant::now();
-    let path = generate_csv(rows, channels);
+    let path = match std::env::var("ULTRALOG_BENCH_FORMAT").as_deref() {
+        Ok("haltech") => generate_haltech(rows, channels),
+        _ => generate_csv(rows, channels),
+    };
     let size_mb = std::fs::metadata(&path).unwrap().len() as f64 / 1e6;
     eprintln!(
         "file {} ({size_mb:.0} MB) ready in {:.1} s",

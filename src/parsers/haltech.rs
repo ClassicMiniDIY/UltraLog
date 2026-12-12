@@ -1,4 +1,3 @@
-use rayon::prelude::*;
 use regex::Regex;
 use serde::Serialize;
 use std::error::Error;
@@ -10,7 +9,8 @@ use strum::{AsRefStr, EnumString};
 static TIMESTAMP_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\d{1,2}:\d{2}:\d{2}").expect("Invalid timestamp regex"));
 
-use super::types::{Channel, Log, Meta, Parseable, Value};
+use super::par_lines;
+use super::types::{Channel, ColumnStore, Log, Meta, Parseable};
 use crate::analysis::tables::events::is_invalid_sample;
 
 /// Haltech channel types - comprehensive list from actual log files
@@ -403,29 +403,35 @@ impl Parseable for Haltech {
             }
         }
 
-        // Phase 2: Parse data rows in parallel
-        // Each row is parsed independently, returning (timestamp, values).
-        // Unparseable fields (blank, "N/A", text gears) become None so the
-        // row keeps positional alignment with the channel list.
-        let parsed_rows: Vec<(f64, Vec<Option<Value>>)> = data_lines
-            .par_iter()
-            .filter_map(|line| {
-                let parts: Vec<&str> = line.split(',').collect();
-                if parts.is_empty() {
-                    return None;
-                }
+        // Phase 2: parse the data rows in parallel chunks and write them into
+        // the columns in file order (`par_lines`). Unparseable fields (blank,
+        // "N/A", text gears) and NSP's "no reading" sentinels are `None` and
+        // take the last known value for that column (0.0 before the first
+        // valid sample), matching the ECUMaster parser.
+        let channel_count = channels.len();
+        let mut times: Vec<f64> = Vec::with_capacity(data_lines.len());
+        let mut store = ColumnStore::with_capacity(channel_count, data_lines.len());
+        let mut last_values: Vec<f64> = vec![0.0; channel_count];
+        let mut row: Vec<f64> = Vec::with_capacity(channel_count + 1);
+        // First timestamp is the base for relative times.
+        let mut first_timestamp: Option<f64> = None;
+        // Timestamps are wall-clock time-of-day, so a session crossing
+        // midnight wraps from ~86400 back to 0. Accumulate a 24h offset
+        // on each backwards jump (>1s guard skips timestamp jitter) to
+        // keep `times` monotonic — computed-channel time-shift lookups
+        // binary-search this vector and require sorted order.
+        let mut prev_raw = f64::NEG_INFINITY;
+        let mut day_offset = 0.0_f64;
 
-                // First column is timestamp
-                let timestamp_str = parts[0].trim();
-                let timestamp_secs = Self::parse_timestamp(timestamp_str)?;
-
-                // Parse remaining values and apply unit conversions
-                let values: Vec<Option<Value>> = parts[1..]
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, v)| {
-                        let v = v.trim();
-                        let raw_value: f64 = v.parse().ok()?;
+        par_lines::parse_lines(
+            &data_lines,
+            |line, out: &mut Vec<Option<f64>>| {
+                let mut parts = line.split(',');
+                let timestamp_secs = Self::parse_timestamp(parts.next()?.trim())?;
+                let start = out.len();
+                // Apply the unit conversion of the channel at each position
+                for (idx, v) in parts.enumerate() {
+                    out.push(v.trim().parse::<f64>().ok().and_then(|raw_value| {
                         // NSP writes an i32 sentinel family (-2147483617, ...)
                         // for "no reading". Scaled by the channel conversion it
                         // becomes a plausible-looking huge number (lambda / 1000
@@ -434,96 +440,56 @@ impl Parseable for Haltech {
                         if is_invalid_sample(raw_value) {
                             return None;
                         }
-
-                        // Apply conversion based on channel type if available
-                        let converted = if let Some(Channel::Haltech(ch)) = channels.get(idx) {
-                            ch.r#type.convert_value(raw_value)
-                        } else {
-                            raw_value
-                        };
-                        Some(Value::Float(converted))
-                    })
-                    .collect();
-
-                if values.is_empty() {
-                    None
-                } else {
-                    Some((timestamp_secs, values))
+                        Some(match channels.get(idx) {
+                            Some(Channel::Haltech(ch)) => ch.r#type.convert_value(raw_value),
+                            _ => raw_value,
+                        })
+                    }));
                 }
-            })
-            .collect();
-
-        // Phase 3: Post-process results (sequential for ordering).
-        // Fill unparseable fields with the last known value for that column
-        // (0.0 before the first valid sample), matching the ECUMaster parser.
-        let data_count = parsed_rows.len();
-        let mut times: Vec<f64> = Vec::with_capacity(data_count);
-        let mut data: Vec<Vec<Value>> = Vec::with_capacity(data_count);
-
-        if !parsed_rows.is_empty() {
-            // First timestamp is the base for relative times
-            let first_timestamp = parsed_rows[0].0;
-            let mut last_values: Vec<Value> = vec![Value::Float(0.0); channels.len()];
-            // Timestamps are wall-clock time-of-day, so a session crossing
-            // midnight wraps from ~86400 back to 0. Accumulate a 24h offset
-            // on each backwards jump (>1s guard skips timestamp jitter) to
-            // keep `times` monotonic — computed-channel time-shift lookups
-            // binary-search this vector and require sorted order.
-            let mut prev_raw = f64::NEG_INFINITY;
-            let mut day_offset = 0.0_f64;
-
-            for (timestamp, values) in parsed_rows {
+                (out.len() > start).then_some(timestamp_secs)
+            },
+            |timestamp, values| {
+                let first = *first_timestamp.get_or_insert(timestamp);
                 if timestamp + 1.0 < prev_raw {
                     day_offset += 86_400.0;
                 }
                 prev_raw = timestamp;
-                let timestamp = timestamp + day_offset;
-                let row: Vec<Value> = values
-                    .into_iter()
-                    .enumerate()
-                    .map(|(idx, value)| match value {
+
+                // Fill every field, so a later row sees this row's values even
+                // when this row is too short to keep.
+                row.clear();
+                for (idx, value) in values.iter().enumerate() {
+                    row.push(match *value {
                         Some(v) => {
                             if let Some(slot) = last_values.get_mut(idx) {
                                 *slot = v;
                             }
                             v
                         }
-                        None => last_values.get(idx).copied().unwrap_or(Value::Float(0.0)),
-                    })
-                    .collect();
-                times.push(timestamp - first_timestamp);
-                data.push(row);
-            }
-        }
-
-        // Verify data integrity
-        let channel_count = channels.len();
-        if channel_count > 0 {
-            // Filter out data rows that don't match channel count
-            let mut filtered_times = Vec::with_capacity(times.len());
-            let mut filtered_data = Vec::with_capacity(data.len());
-            for (time, row) in times.into_iter().zip(data) {
-                if row.len() >= channel_count {
-                    filtered_times.push(time);
-                    filtered_data.push(row);
+                        None => last_values.get(idx).copied().unwrap_or(0.0),
+                    });
                 }
-            }
-            times = filtered_times;
-            data = filtered_data;
-        }
+
+                // Data integrity: drop a row with fewer values than channels.
+                if channel_count == 0 || values.len() >= channel_count {
+                    times.push(timestamp + day_offset - first);
+                    store.push_row(&row);
+                }
+            },
+        );
+        store.finish();
 
         tracing::info!(
             "Parsed Haltech log: {} channels, {} data points",
             channels.len(),
-            data.len()
+            store.len()
         );
 
-        let n_channels = channels.len();
         Ok(Log {
             meta: Meta::Haltech(meta),
             channels,
             times,
-            columns: crate::parsers::types::ColumnStore::from_rows(n_channels, data),
+            columns: store,
         })
     }
 }
