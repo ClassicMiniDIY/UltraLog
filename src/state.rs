@@ -331,6 +331,8 @@ pub struct HistogramCacheKey {
     pub filters: Vec<(usize, Option<u64>, Option<u64>)>,
     /// Breakpoint axes' edges (bits), when the histogram bins on a pasted table's axes.
     pub axes: Option<(Vec<u64>, Vec<u64>)>,
+    /// The active expression filter's formula.
+    pub expression: Option<String>,
 }
 
 impl HistogramCacheKey {
@@ -373,6 +375,10 @@ impl HistogramCacheKey {
                 Some(Err(_)) => Some((Vec::new(), Vec::new())),
                 None => None,
             },
+            expression: config
+                .expression_filter
+                .is_active()
+                .then(|| config.expression_filter.formula.clone()),
         }
     }
 }
@@ -803,6 +809,9 @@ pub struct HistogramConfig {
     pub custom_y_range: Option<(f64, f64)>,
     /// Sample filters - all must pass for sample to be included (AND logic)
     pub sample_filters: Vec<SampleFilter>,
+    /// A formula filter, ANDed with `sample_filters`. An invalid formula filters nothing (its
+    /// error shows under the field). It names channels, not indices, so no remap is needed.
+    pub expression_filter: crate::expression::filter::ExpressionFilter,
     /// Pasted table for comparison operations
     pub pasted_table: Option<PastedTable>,
     /// Operation to apply between histogram and pasted table

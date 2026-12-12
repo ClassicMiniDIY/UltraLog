@@ -10,6 +10,7 @@
 //! formula across a large log does no per-record parsing or allocation.
 
 mod engine;
+pub mod filter;
 
 use crate::computed::{ChannelReference, TimeShift};
 use crate::parsers::types::ColumnStore;

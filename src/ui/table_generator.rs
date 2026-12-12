@@ -70,6 +70,8 @@ pub struct TableGeneratorState {
     pub export: ExportOptions,
     show_warnings: bool,
     pub(crate) fuel: FuelPaste,
+    /// Fuel Correction's expression filter (session-only). An invalid one blocks the run.
+    pub(crate) fuel_filter: crate::expression::filter::ExpressionFilter,
 }
 
 impl Default for TableGeneratorState {
@@ -89,6 +91,7 @@ impl Default for TableGeneratorState {
             export: ExportOptions::default(),
             show_warnings: false,
             fuel: FuelPaste::default(),
+            fuel_filter: Default::default(),
         }
     }
 }
@@ -547,6 +550,13 @@ impl UltraLogApp {
             kind == GeneratorKind::FuelCorrection && self.table_generator.fuel.grid.is_some();
         if kind == GeneratorKind::FuelCorrection {
             ui.add_space(6.0);
+            crate::ui::expression_filter::editor(
+                ui,
+                "fuel_correction",
+                &mut self.table_generator.fuel_filter,
+                &self.files[file_index].log,
+            );
+            ui.add_space(6.0);
             ui.label(egui::RichText::new(t!("fuel.table")).strong());
             ui.horizontal(|ui| {
                 if ui
@@ -866,8 +876,25 @@ impl UltraLogApp {
         } else {
             None
         };
+        // Fuel Correction's expression filter. An invalid formula blocks the run, because a
+        // table built while the user believes samples are filtered would be wrong.
+        let filter = &self.table_generator.fuel_filter;
+        let keep = if kind == GeneratorKind::FuelCorrection && filter.is_active() {
+            match crate::expression::filter::evaluate_filter(&filter.formula, &file.log) {
+                Ok(k) => Some(k),
+                Err(e) => {
+                    let msg = t!("filter.blocked", error = e).to_string();
+                    self.table_generator.last_error.insert(kind, msg.clone());
+                    self.show_toast_warning(&msg);
+                    return;
+                }
+            }
+        } else {
+            None
+        };
         let ctx = GeneratorContext {
             delay_table: delay_grid.as_ref(),
+            keep: keep.as_deref(),
         };
         let generator = &self.table_generator.generators[&kind];
         let axes_match = self

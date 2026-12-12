@@ -293,17 +293,23 @@ impl HistogramBins {
     }
 }
 
-/// Bin every sample of `x` / `y` (and `z`) that passes `filters` onto the given axes. `None`
-/// when `x` is empty or `y` or `z` differs from `x` in length.
+/// Bin every sample of `x` / `y` (and `z`) that passes `filters` (and `keep`, the expression
+/// filter's mask) onto the given axes. `None` when `x` is empty or `y`, `z` or `keep` differs
+/// from `x` in length.
 pub(crate) fn bin_histogram(
     x: &[f64],
     y: &[f64],
     z: Option<&[f64]>,
     filters: &[(&SampleFilter, &[f64])],
+    keep: Option<&[bool]>,
     x_axis: HistAxis,
     y_axis: HistAxis,
 ) -> Option<HistogramBins> {
-    if x.is_empty() || x.len() != y.len() || z.is_some_and(|z| z.len() != x.len()) {
+    if x.is_empty()
+        || x.len() != y.len()
+        || z.is_some_and(|z| z.len() != x.len())
+        || keep.is_some_and(|k| k.len() != x.len())
+    {
         return None;
     }
     let (cols, rows) = (x_axis.n(), y_axis.n());
@@ -315,6 +321,9 @@ pub(crate) fn bin_histogram(
     let mut samples = 0usize;
 
     'sample_loop: for i in 0..x.len() {
+        if keep.is_some_and(|k| !k[i]) {
+            continue;
+        }
         // Check all sample filters (AND logic)
         for (filter, data) in filters {
             let Some(&val) = data.get(i) else {
@@ -388,11 +397,24 @@ impl UltraLogApp {
             .filter(|f| f.enabled)
             .map(|f| (f, self.get_channel_data_ref(file_idx, f.channel_idx)))
             .collect();
+        // An invalid formula filters nothing; the editor shows its error.
+        let keep = config
+            .expression_filter
+            .is_active()
+            .then(|| {
+                crate::expression::filter::evaluate_filter(
+                    &config.expression_filter.formula,
+                    &self.files[file_idx].log,
+                )
+                .ok()
+            })
+            .flatten();
         bin_histogram(
             x,
             y,
             z_idx.map(|z| self.get_channel_data_ref(file_idx, z)),
             &filter_data,
+            keep.as_deref(),
             x_axis,
             y_axis,
         )
@@ -517,6 +539,7 @@ impl UltraLogApp {
         let mut sample_filter_updates: Vec<(usize, SampleFilter)> = Vec::new();
         let mut sample_filters_to_remove: Vec<usize> = Vec::new();
         let mut new_sample_filter: Option<SampleFilter> = None;
+        let mut new_expression_filter = None;
 
         // Pre-compute scaled font sizes
 
@@ -940,6 +963,21 @@ impl UltraLogApp {
                         }
                     }
                 });
+
+            ui.add_space(8.0);
+            let mut expression = self.tabs[tab_idx]
+                .histogram_state
+                .config
+                .expression_filter
+                .clone();
+            if crate::ui::expression_filter::editor(
+                ui,
+                "histogram",
+                &mut expression,
+                &self.files[file_idx].log,
+            ) {
+                new_expression_filter = Some(expression);
+            }
         });
 
         ui.add_space(16.0);
@@ -1310,6 +1348,10 @@ impl UltraLogApp {
         // Add new filter
         if let Some(filter) = new_sample_filter {
             config.sample_filters.push(filter);
+        }
+        if let Some(filter) = new_expression_filter {
+            config.expression_filter = filter;
+            config.selected_cell = None;
         }
 
         if resuggest {
@@ -2619,6 +2661,7 @@ mod tests {
             y,
             z,
             filters,
+            None,
             HistAxis::uniform(custom_x, x, 2),
             HistAxis::uniform(None, y, 2),
         )
@@ -2699,6 +2742,7 @@ mod tests {
             &map,
             None,
             &[],
+            None,
             breakpoint_axis(&[1000.0, 2000.0, 3000.0]),
             breakpoint_axis(&[30.0, 100.0]),
         )
@@ -2819,7 +2863,34 @@ mod tests {
         frame(&ctx, &mut app);
         app.tabs[0].histogram_state.config.mode = HistogramMode::HitCount;
         frame(&ctx, &mut app);
-        assert_eq!(app.histogram_grid_cache.len(), 4);
+        app.tabs[0].histogram_state.config.expression_filter =
+            crate::expression::filter::ExpressionFilter::new("Z > 15");
+        frame(&ctx, &mut app);
+        assert_eq!(app.histogram_grid_cache.len(), 5);
+    }
+
+    #[test]
+    fn the_expression_filter_drops_samples_and_an_invalid_one_drops_none() {
+        let mut app = app_with_xyz();
+        let total = app.histogram_bins(0).unwrap().samples;
+        assert_eq!(total, 4);
+        app.tabs[0].histogram_state.config.expression_filter =
+            crate::expression::filter::ExpressionFilter::new("Z > 15 && Z < 35");
+        assert_eq!(app.histogram_bins(0).unwrap().samples, 2);
+        // ANDed with a range filter.
+        app.tabs[0]
+            .histogram_state
+            .config
+            .sample_filters
+            .push(filter(2, Some(25.0)));
+        assert_eq!(app.histogram_bins(0).unwrap().samples, 1);
+        app.tabs[0].histogram_state.config.sample_filters.clear();
+        // Turned off, or invalid: filters nothing.
+        app.tabs[0].histogram_state.config.expression_filter.enabled = false;
+        assert_eq!(app.histogram_bins(0).unwrap().samples, 4);
+        app.tabs[0].histogram_state.config.expression_filter =
+            crate::expression::filter::ExpressionFilter::new("Boost > 1");
+        assert_eq!(app.histogram_bins(0).unwrap().samples, 4);
     }
 
     #[test]

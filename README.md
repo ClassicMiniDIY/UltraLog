@@ -592,6 +592,7 @@ The histogram tool creates 2D heatmap visualizations for analyzing channel distr
 - Cell statistics on hover/click
 - Cursor position tracking during playback
 - Analyze data distributions and correlations
+- **Formula filter** - keep only samples where a formula is true, e.g. `abs(TPS - TPS@-0.2s) < 2` (steady throttle); combined with the range filters. Presets (steady throttle, not in fuel cut, engine warm, closed or open loop) appear when the log has the channels. An invalid formula filters nothing and shows its error. The Fuel Correction tool has the same filter, where an invalid formula stops the run.
 
 ### Analysis Tools
 

@@ -629,12 +629,20 @@ impl UltraLogApp {
         };
 
         let file = &self.files[file_idx];
+        let mut meta = vec![
+            format!("{cols} \u{00D7} {rows}"),
+            format!("{} samples", group_thousands(samples)),
+        ];
+        // The expression filter changes which samples are counted, so the sheet names it (only
+        // when it is valid, since an invalid one filters nothing).
+        let expr = &config.expression_filter;
+        if expr.is_active() && crate::ui::expression_filter::check(&expr.formula, &file.log).is_ok()
+        {
+            meta.push(format!("filter: {}", expr.formula.trim()));
+        }
         Ok(Sheet {
             title: file.name.clone(),
-            meta: vec![
-                format!("{cols} \u{00D7} {rows}"),
-                format!("{} samples", group_thousands(samples)),
-            ],
+            meta,
             body: Body::Grids(vec![GridModel {
                 caption: None,
                 x_title: self.export_channel_name(file_idx, x_idx),
