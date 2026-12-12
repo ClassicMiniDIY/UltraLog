@@ -15,8 +15,9 @@ that, winget-pkgs is the source of truth and this folder is not updated per rele
 first one is a manual pull request.
 
 1. **Submit 3.5.2 or later, not 3.5.1:** only builds from 3.5.2 send a winget copy to
-   `winget upgrade` (see "The in-app updater under winget" below). The committed folder is
-   `3.5.1`, so after the release is published, rename it to the new version and update
+   `winget upgrade` (see "The in-app updater under winget" below). Submitted as
+   [microsoft/winget-pkgs#504774](https://github.com/microsoft/winget-pkgs/pull/504774) on
+   2026-12-12. For another manual submission, rename the folder to the new version and update
    `PackageVersion` (all three files), the `InstallerUrl` tag, `InstallerSha256` (the GitHub asset
    digest, upper case), `ReleaseDate` and `ReleaseNotesUrl`. winget-pkgs rejects a folder name
    that differs from `PackageVersion`.
