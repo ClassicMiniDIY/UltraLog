@@ -1366,6 +1366,15 @@ the tokens, and the CI colour gate keeps it that way.
   `components::finish_window` after `.show(..)` (redline, Esc closes the topmost window). Use
   `components::button(.., Kind::..)` instead of hand-built `Frame` buttons; one primary per view.
   Status is always icon + word (`components::Status`), never colour alone.
+- **A number field the caller refuses, clamps or rescales goes through `components::number_field`**
+  (pass it the built `DragValue`), not `ui.add(DragValue)`. egui commits a `DragValue` on every
+  keystroke; when the value it reads back differs from the one it wrote (Max below Min refused,
+  `pct / 100` not round-tripping), it treats the typed text as stale and puts the old value
+  back under the cursor, so the next digits land inside it (`8000` over `7000` became `70000`,
+  issue #152). `number_field` commits on Enter, Tab or a click elsewhere, and Escape drops the
+  text (egui alone applies it a frame after Escape). Users: Histogram Data Range, Track Map
+  colour range, Fuel Correction apply fraction, Log Compare offset. A field stored exactly as
+  typed (or only clamped by its own `.range`) may stay a plain `DragValue`.
 - **Charts** draw series through `plot_style::draw_series` and the legend through
   `plot_style::legend_overlay` (egui_plot's built-in `Legend` is off: it cannot show the Cursor row,
   live mono values or the solo fade). The soloed series is kept per plot in egui temp memory

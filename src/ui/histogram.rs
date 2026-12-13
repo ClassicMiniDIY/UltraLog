@@ -811,9 +811,9 @@ impl UltraLogApp {
                     current_custom_x.unwrap_or((dynamic_x_min, dynamic_x_max));
                 ui.horizontal(|ui| {
                     ui.label("Min:");
-                    ui.add(egui::DragValue::new(&mut x_min).speed(1.0));
+                    components::number_field(ui, egui::DragValue::new(&mut x_min).speed(1.0));
                     ui.label("Max:");
-                    ui.add(egui::DragValue::new(&mut x_max).speed(1.0));
+                    components::number_field(ui, egui::DragValue::new(&mut x_max).speed(1.0));
                 });
                 if x_max > x_min {
                     new_custom_x = Some(Some((x_min, x_max)));
@@ -839,9 +839,9 @@ impl UltraLogApp {
                     current_custom_y.unwrap_or((dynamic_y_min, dynamic_y_max));
                 ui.horizontal(|ui| {
                     ui.label("Min:");
-                    ui.add(egui::DragValue::new(&mut y_min).speed(1.0));
+                    components::number_field(ui, egui::DragValue::new(&mut y_min).speed(1.0));
                     ui.label("Max:");
-                    ui.add(egui::DragValue::new(&mut y_max).speed(1.0));
+                    components::number_field(ui, egui::DragValue::new(&mut y_max).speed(1.0));
                 });
                 if y_max > y_min {
                     new_custom_y = Some(Some((y_min, y_max)));

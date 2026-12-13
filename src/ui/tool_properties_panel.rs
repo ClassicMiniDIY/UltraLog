@@ -394,7 +394,10 @@ impl UltraLogApp {
 
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(t!("compare.offset")).text_style(egui::TextStyle::Body));
-            ui.add(
+            // Rounded to 3 decimals before it is stored, so a typed 4th decimal would not
+            // round-trip: number_field keeps the typed text intact (issue #152).
+            components::number_field(
+                ui,
                 egui::DragValue::new(&mut offset)
                     .speed(0.01)
                     .fixed_decimals(2)
