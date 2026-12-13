@@ -1065,15 +1065,17 @@ impl UltraLogApp {
                 let apply = &mut self.table_generator.fuel.apply;
                 let mut pct = apply.fraction * 100.0;
                 ui.label(t!("fuel.apply_fraction"));
-                if ui
-                    .add(
-                        egui::DragValue::new(&mut pct)
-                            .range(0.0..=100.0)
-                            .speed(1.0)
-                            .suffix(" %"),
-                    )
-                    .on_hover_text(t!("fuel.apply_fraction_hint"))
-                    .changed()
+                // Stored as pct / 100, which does not round-trip for every value (7, 28.5):
+                // number_field keeps the typed text intact (issue #152).
+                if components::number_field(
+                    ui,
+                    egui::DragValue::new(&mut pct)
+                        .range(0.0..=100.0)
+                        .speed(1.0)
+                        .suffix(" %"),
+                )
+                .on_hover_text(t!("fuel.apply_fraction_hint"))
+                .changed()
                 {
                     apply.fraction = pct / 100.0;
                 }

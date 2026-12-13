@@ -13,20 +13,43 @@ use crate::ui::theme::{
     tokens::{radius, space, stroke},
 };
 
-/// A number field for one bound of a min/max range. Typed text is committed on Enter or when
-/// the field loses focus, never per keystroke; dragging still updates live.
+/// A `DragValue` whose typed text is committed on Enter or when the field loses focus (click
+/// elsewhere, Tab), never per keystroke. Escape drops the typed text. Dragging still updates
+/// live. Pass the field fully built (`range`, `suffix`, ...); this sets
+/// `update_while_editing(false)` on it.
 ///
-/// Use it wherever the caller rejects or clamps the value against the other bound. egui's
-/// `DragValue` sets the value on every keystroke by default, and when the caller then refuses
-/// it (typing `8000` into Max passes `8` first, which is below Min), egui sees a value it did
-/// not write, takes the typed text as stale, and swaps the old value back into the field under
-/// the cursor. The rest of the typing then lands inside the old number (issue #152).
-pub fn range_bound_field(ui: &mut Ui, value: &mut f64, speed: f64) -> Response {
-    ui.add(
-        egui::DragValue::new(value)
-            .speed(speed)
-            .update_while_editing(false),
-    )
+/// Use it wherever the caller refuses, clamps or rescales the value instead of storing it as
+/// typed. egui sets a `DragValue` on every keystroke by default, and when the value it reads
+/// back next frame differs from the one it wrote (typing `8000` into Max passes `8` first,
+/// which is below Min and refused), it takes the typed text as stale and puts the formatted
+/// value back under the cursor. The rest of the typing then lands inside the old number
+/// (issue #152: `8000` over `7000` became `70000`).
+///
+/// Escape: egui reports `lost_focus` for one more frame after it, without the Escape key, and
+/// would then parse the abandoned text. So the frame after an Escape uses a parser that
+/// accepts nothing, which makes egui drop that text.
+///
+/// Known egui behaviour: an Up/Down arrow while text is uncommitted steps the old value and
+/// drops the text. An edit is lost too when the field is not drawn in the frame it loses focus
+/// (a click that switches the side panel away).
+pub fn number_field(ui: &mut Ui, field: egui::DragValue<'_>) -> Response {
+    // `DragValue::ui` takes its id from `next_auto_id`, so this is the field's id.
+    let id = ui.next_auto_id();
+    let escaped_key = id.with("number_field_escaped");
+    let escaped = ui
+        .data_mut(|data| data.remove_temp::<bool>(escaped_key))
+        .unwrap_or(false);
+    let mut field = field.update_while_editing(false);
+    if escaped {
+        field = field.custom_parser(|_| None);
+    }
+    let response = ui.add(field);
+    if ui.input(|i| i.key_pressed(egui::Key::Escape))
+        && ui.memory(|mem| mem.had_focus_last_frame(id) && !mem.has_focus(id))
+    {
+        ui.data_mut(|data| data.insert_temp(escaped_key, true));
+    }
+    response
 }
 
 /// A mutually exclusive choice of 2-5 short options shown at once. The active segment is
@@ -282,8 +305,10 @@ mod tests {
         let mut output = ctx.run_ui(input, |ui| {
             let (mut lo, mut hi) = *range;
             ui.horizontal(|ui| {
-                range_bound_field(ui, &mut lo, 1.0);
-                max_centre = range_bound_field(ui, &mut hi, 1.0).rect.center();
+                number_field(ui, egui::DragValue::new(&mut lo).speed(1.0));
+                max_centre = number_field(ui, egui::DragValue::new(&mut hi).speed(1.0))
+                    .rect
+                    .center();
             });
             if hi > lo {
                 *range = (lo, hi);
@@ -302,28 +327,60 @@ mod tests {
         }
     }
 
+    /// Clicks the Max field (which selects its text) and types `text`, one frame per character.
+    fn type_into_max(ctx: &egui::Context, range: &mut (f64, f64), text: &str) {
+        let at = range_frame(ctx, range, vec![]);
+        // A click (no drag) on a DragValue starts text editing with the whole value selected.
+        range_frame(
+            ctx,
+            range,
+            vec![egui::Event::PointerMoved(at), click(at, true)],
+        );
+        range_frame(ctx, range, vec![click(at, false)]);
+        range_frame(ctx, range, vec![]);
+        for c in text.chars() {
+            range_frame(ctx, range, vec![egui::Event::Text(c.to_string())]);
+            assert_eq!(*range, (1000.0, 7000.0), "nothing commits while typing");
+        }
+    }
+
     #[test]
     fn typing_a_range_max_digit_by_digit_is_not_merged_with_the_old_value() {
         // Issue #152: Max 7000 selected, the user types 8000. With per-keystroke commits the
         // first digit (8 < Min 1000) was refused and the old 7000 came back under the cursor.
         let ctx = egui::Context::default();
         let mut range = (1000.0, 7000.0);
-        let at = range_frame(&ctx, &mut range, vec![]);
-        // A click (no drag) on a DragValue starts text editing with the whole value selected.
-        range_frame(
-            &ctx,
-            &mut range,
-            vec![egui::Event::PointerMoved(at), click(at, true)],
-        );
-        range_frame(&ctx, &mut range, vec![click(at, false)]);
-        range_frame(&ctx, &mut range, vec![]);
-        for digit in ["8", "0", "0", "0"] {
-            range_frame(&ctx, &mut range, vec![egui::Event::Text(digit.into())]);
-            assert_eq!(range, (1000.0, 7000.0), "nothing commits while typing");
-        }
+        type_into_max(&ctx, &mut range, "8000");
         range_frame(&ctx, &mut range, vec![key(egui::Key::Enter)]);
         range_frame(&ctx, &mut range, vec![]);
         assert_eq!(range, (1000.0, 8000.0));
+    }
+
+    #[test]
+    fn tab_out_of_a_range_field_commits_the_typed_value() {
+        let ctx = egui::Context::default();
+        let mut range = (1000.0, 7000.0);
+        type_into_max(&ctx, &mut range, "8000");
+        range_frame(&ctx, &mut range, vec![key(egui::Key::Tab)]);
+        range_frame(&ctx, &mut range, vec![]);
+        assert_eq!(range, (1000.0, 8000.0));
+    }
+
+    #[test]
+    fn escape_in_a_range_field_drops_the_typed_value() {
+        let ctx = egui::Context::default();
+        let mut range = (1000.0, 7000.0);
+        type_into_max(&ctx, &mut range, "8000");
+        range_frame(&ctx, &mut range, vec![key(egui::Key::Escape)]);
+        for _ in 0..3 {
+            range_frame(&ctx, &mut range, vec![]);
+            assert_eq!(range, (1000.0, 7000.0));
+        }
+        // The field still commits normally afterwards.
+        type_into_max(&ctx, &mut range, "9000");
+        range_frame(&ctx, &mut range, vec![key(egui::Key::Enter)]);
+        range_frame(&ctx, &mut range, vec![]);
+        assert_eq!(range, (1000.0, 9000.0));
     }
 
     #[test]

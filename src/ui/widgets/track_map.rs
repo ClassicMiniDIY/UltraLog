@@ -442,10 +442,20 @@ fn render_toolbar(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize) {
             let speed = ((auto_max - auto_min).abs() / 200.0).max(0.01);
             let mut min_value = st.color_min.unwrap_or(auto_min);
             let mut max_value = st.color_max.unwrap_or(auto_max);
-            if crate::ui::components::range_bound_field(ui, &mut min_value, speed).changed() {
+            if crate::ui::components::number_field(
+                ui,
+                egui::DragValue::new(&mut min_value).speed(speed),
+            )
+            .changed()
+            {
                 st.color_min = Some(min_value.min(max_value));
             }
-            if crate::ui::components::range_bound_field(ui, &mut max_value, speed).changed() {
+            if crate::ui::components::number_field(
+                ui,
+                egui::DragValue::new(&mut max_value).speed(speed),
+            )
+            .changed()
+            {
                 st.color_max = Some(max_value.max(min_value));
             }
             if (st.color_min.is_some() || st.color_max.is_some())
