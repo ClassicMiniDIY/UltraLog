@@ -1366,6 +1366,12 @@ the tokens, and the CI colour gate keeps it that way.
   `components::finish_window` after `.show(..)` (redline, Esc closes the topmost window). Use
   `components::button(.., Kind::..)` instead of hand-built `Frame` buttons; one primary per view.
   Status is always icon + word (`components::Status`), never colour alone.
+- **A number field the caller may refuse or clamp uses `components::range_bound_field`**, not a
+  bare `DragValue`. egui commits a `DragValue` on every keystroke; when the caller then drops
+  the value (Max below Min), egui treats the typed text as stale and puts the old value back
+  under the cursor, so the next digits land inside it (`8000` over `7000` became `70000`,
+  issue #152). The helper commits on Enter or focus loss only. Histogram Data Range and the
+  Track Map colour range use it.
 - **Charts** draw series through `plot_style::draw_series` and the legend through
   `plot_style::legend_overlay` (egui_plot's built-in `Legend` is off: it cannot show the Cursor row,
   live mono values or the solo fade). The soloed series is kept per plot in egui temp memory

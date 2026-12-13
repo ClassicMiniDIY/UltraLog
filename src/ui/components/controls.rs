@@ -13,6 +13,22 @@ use crate::ui::theme::{
     tokens::{radius, space, stroke},
 };
 
+/// A number field for one bound of a min/max range. Typed text is committed on Enter or when
+/// the field loses focus, never per keystroke; dragging still updates live.
+///
+/// Use it wherever the caller rejects or clamps the value against the other bound. egui's
+/// `DragValue` sets the value on every keystroke by default, and when the caller then refuses
+/// it (typing `8000` into Max passes `8` first, which is below Min), egui sees a value it did
+/// not write, takes the typed text as stale, and swaps the old value back into the field under
+/// the cursor. The rest of the typing then lands inside the old number (issue #152).
+pub fn range_bound_field(ui: &mut Ui, value: &mut f64, speed: f64) -> Response {
+    ui.add(
+        egui::DragValue::new(value)
+            .speed(speed)
+            .update_while_editing(false),
+    )
+}
+
 /// A mutually exclusive choice of 2-5 short options shown at once. The active segment is
 /// `cyan_soft` with `cyan` text and a 1px cyan inset; the others `ink_muted` on `bg_field`.
 /// Returns true when the value changed.
@@ -253,6 +269,61 @@ mod tests {
         });
         output.textures_delta.clear();
         focused
+    }
+
+    /// One frame of a Min / Max pair that keeps a new range only when max > min, as the
+    /// histogram's Data Range does. Returns the centre of the Max field.
+    fn range_frame(ctx: &egui::Context, range: &mut (f64, f64), events: Vec<egui::Event>) -> Pos2 {
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let mut max_centre = Pos2::ZERO;
+        let mut output = ctx.run_ui(input, |ui| {
+            let (mut lo, mut hi) = *range;
+            ui.horizontal(|ui| {
+                range_bound_field(ui, &mut lo, 1.0);
+                max_centre = range_bound_field(ui, &mut hi, 1.0).rect.center();
+            });
+            if hi > lo {
+                *range = (lo, hi);
+            }
+        });
+        output.textures_delta.clear();
+        max_centre
+    }
+
+    fn click(at: Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    #[test]
+    fn typing_a_range_max_digit_by_digit_is_not_merged_with_the_old_value() {
+        // Issue #152: Max 7000 selected, the user types 8000. With per-keystroke commits the
+        // first digit (8 < Min 1000) was refused and the old 7000 came back under the cursor.
+        let ctx = egui::Context::default();
+        let mut range = (1000.0, 7000.0);
+        let at = range_frame(&ctx, &mut range, vec![]);
+        // A click (no drag) on a DragValue starts text editing with the whole value selected.
+        range_frame(
+            &ctx,
+            &mut range,
+            vec![egui::Event::PointerMoved(at), click(at, true)],
+        );
+        range_frame(&ctx, &mut range, vec![click(at, false)]);
+        range_frame(&ctx, &mut range, vec![]);
+        for digit in ["8", "0", "0", "0"] {
+            range_frame(&ctx, &mut range, vec![egui::Event::Text(digit.into())]);
+            assert_eq!(range, (1000.0, 7000.0), "nothing commits while typing");
+        }
+        range_frame(&ctx, &mut range, vec![key(egui::Key::Enter)]);
+        range_frame(&ctx, &mut range, vec![]);
+        assert_eq!(range, (1000.0, 8000.0));
     }
 
     #[test]
