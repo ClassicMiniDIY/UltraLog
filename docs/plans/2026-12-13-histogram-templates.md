@@ -81,7 +81,9 @@ the Log Viewer. This change does the same for the Histogram and reuses the same 
 ```
 
 Unknown fields are ignored and missing ones default, so later versions can add fields
-(for example the pasted table, if D4 changes) without breaking older files.
+(for example the pasted table, if D4 changes) without breaking older files. A new `mode` or
+`grid` value is not a field: an older build fails to parse it, so it needs a version bump.
+Non-finite ranges and filter bounds are not saved (JSON has no infinity).
 
 ## UI
 

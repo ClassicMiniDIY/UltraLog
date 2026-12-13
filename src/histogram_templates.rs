@@ -157,7 +157,7 @@ impl UltraLogApp {
             self.file_computed_channels
                 .get(&file_index)
                 .and_then(|c| c.get(idx - regular))
-                .map(|c| format!("📊 {}", c.template.name))
+                .map(|c| crate::ui::histogram::computed_channel_label(&c.template.name))
                 .unwrap_or_default()
         }
     }
@@ -181,8 +181,10 @@ impl UltraLogApp {
             grid: config.grid_size,
             custom_columns: config.custom_grid_columns,
             custom_rows: config.custom_grid_rows,
-            x_range: config.custom_x_range,
-            y_range: config.custom_y_range,
+            // JSON has no infinity: serde_json writes it as null, which then fails to load and
+            // takes the whole file with it. Save only what apply would accept.
+            x_range: valid_range(config.custom_x_range),
+            y_range: valid_range(config.custom_y_range),
             min_hits: config.min_hits_filter,
             sample_filters: config
                 .sample_filters
@@ -190,8 +192,8 @@ impl UltraLogApp {
                 .filter_map(|f| {
                     Some(TemplateFilter {
                         channel: self.template_channel(file, f.channel_idx)?,
-                        min: f.min_value,
-                        max: f.max_value,
+                        min: f.min_value.filter(|v| v.is_finite()),
+                        max: f.max_value.filter(|v| v.is_finite()),
                         enabled: f.enabled,
                     })
                 })
@@ -472,6 +474,28 @@ mod tests {
             c.custom_x_range,
             Some((500.0, 7000.0)),
             "the rest still applies"
+        );
+    }
+
+    #[test]
+    fn non_finite_values_are_not_saved() {
+        let mut app = app(vec![file(&["RPM", "MAP"])]);
+        let c = &mut app.tabs[0].histogram_state.config;
+        c.x_channel = Some(0);
+        c.y_channel = Some(1);
+        c.custom_x_range = Some((500.0, f64::INFINITY));
+        let mut f = SampleFilter::new(1, "MAP".into());
+        f.min_value = Some(f64::INFINITY);
+        c.sample_filters = vec![f];
+        let template = app.capture_histogram_template(0, "t");
+        assert_eq!(template.x_range, None);
+        assert_eq!(template.sample_filters[0].min, None);
+        let mut lib = HistogramTemplateLibrary::default();
+        lib.upsert(template);
+        let text = serde_json::to_string(&lib).unwrap();
+        assert!(
+            HistogramTemplateLibrary::parse(&text).is_ok(),
+            "the file reads back: {text}"
         );
     }
 

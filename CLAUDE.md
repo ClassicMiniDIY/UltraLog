@@ -1114,7 +1114,10 @@ Tool Properties → Histogram → *Histogram templates* (the same `saved_library
 - **`histogram_templates.json`, through `JsonLibrary`** (list key `templates`, version 1), never a
   field of `plot_layouts.json` or `UserSettings`. `HistogramMode` (`average_z`, `hit_count`) and
   `HistogramGridSize` (`"16"`, `"32"`, `"64"`) serialize by those names; renaming a variant or its
-  `serde` name breaks every saved file.
+  `serde` name breaks every saved file. A **new variant needs a format version bump**: an older
+  build cannot parse an unknown enum value, fails the whole file and backs it up, while a higher
+  `version` makes it load read-only instead. Capture saves only finite ranges and filter bounds
+  (serde_json writes infinity as `null`, which then fails to load).
 - In memory under `UltraLogApp::default()`, like plot layouts; only `new` loads the file.
 - Save needs X and Y. Stored by name, so `remap_selections_after_computed_removed` does not touch
   templates.

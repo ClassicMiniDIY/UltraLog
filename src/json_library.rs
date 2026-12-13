@@ -9,7 +9,6 @@
 //! `docs/plans/2026-12-08-plot-layouts.md` (D2a) and `docs/plans/2026-12-13-histogram-templates.md`.
 
 use std::io::Write;
-use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -45,7 +44,6 @@ pub struct JsonLibrary<T: LibraryItem> {
     read_only: Option<String>,
     /// A problem found by `load`, for the app to show once.
     load_warning: Option<String>,
-    _kind: PhantomData<T>,
 }
 
 impl<T: LibraryItem> Default for JsonLibrary<T> {
@@ -56,7 +54,6 @@ impl<T: LibraryItem> Default for JsonLibrary<T> {
             path: None,
             read_only: None,
             load_warning: None,
-            _kind: PhantomData,
         }
     }
 }
