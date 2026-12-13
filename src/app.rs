@@ -3231,18 +3231,15 @@ impl eframe::App for UltraLogApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.render_root(ui);
+        let _side_panel_width = self.render_root(ui);
     }
 }
 
-/// Temp-data key under which `render_root` records the side panel width in tests.
-#[cfg(test)]
-const SIDE_PANEL_WIDTH_PROBE: &str = "test_side_panel_width";
-
 impl UltraLogApp {
     /// The whole window's UI (menu bar, tool switcher, panels, central view). `eframe::App::ui`
-    /// only calls this, so a test can run real frames without an `eframe::Frame`.
-    pub(crate) fn render_root(&mut self, ui: &mut egui::Ui) {
+    /// only calls this, so a test can run real frames without an `eframe::Frame`. Returns the
+    /// side panel's width, which `side_panel_width_tests` checks.
+    pub(crate) fn render_root(&mut self, ui: &mut egui::Ui) -> f32 {
         // Menu bar at top with padding
         let menu_frame = egui::Frame::NONE
             .fill(self.tokens.bg_void)
@@ -3296,8 +3293,7 @@ impl UltraLogApp {
             });
 
         // Side panel (context-sensitive based on activity bar selection)
-        #[cfg_attr(not(test), allow(unused_variables))]
-        let side = egui::Panel::left("side_panel")
+        let side_panel_width = egui::Panel::left("side_panel")
             .default_size(crate::ui::side_panel::SIDE_PANEL_WIDTH)
             .min_size(crate::ui::side_panel::SIDE_PANEL_MIN_WIDTH)
             // A cap, so a row that is too wide for the panel can never push the chart off the
@@ -3310,15 +3306,10 @@ impl UltraLogApp {
             .frame(panel_frame)
             .show(ui, |ui| {
                 self.render_side_panel(ui);
-            });
-        // Tests read the width back to check it does not grow (`side_panel_width_tests`).
-        #[cfg(test)]
-        ui.ctx().data_mut(|d| {
-            d.insert_temp(
-                egui::Id::unique(SIDE_PANEL_WIDTH_PROBE),
-                side.response.rect.width(),
-            )
-        });
+            })
+            .response
+            .rect
+            .width();
 
         // Bottom panel for timeline scrubber (visible in LogViewer and Histogram modes)
         let show_timeline = self.get_time_range().is_some()
@@ -3413,6 +3404,7 @@ impl UltraLogApp {
 
         // One focus ring for every control, after everything else has laid out.
         crate::ui::theme::paint::keyboard_focus_ring(ui.ctx(), &self.tokens, self.high_contrast);
+        side_panel_width
     }
 }
 
@@ -4420,6 +4412,17 @@ mod side_panel_width_tests {
 
     const HALTECH: &str = "exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv";
 
+    /// Widest the side panel may settle at, from its 280 px default. The table tools' role grid
+    /// (label, a combo of at least 120 px, a warning icon) needs about 320-400 px; the other
+    /// tools fit the default to within a few pixels.
+    fn max_settled_width(tool: ActiveTool) -> f32 {
+        if tool.generator_kind().is_some() {
+            420.0
+        } else {
+            300.0
+        }
+    }
+
     /// Side panel widths over `frames` frames, each with a pointer move and an arrow key.
     fn widths(
         font_scale: FontScale,
@@ -4479,10 +4482,10 @@ mod side_panel_width_tests {
                     repeat: false,
                     modifiers: Default::default(),
                 });
-                let mut out = ctx.run_ui(input, |ui| app.render_root(ui));
+                let mut width = 0.0;
+                let mut out = ctx.run_ui(input, |ui| width = app.render_root(ui));
                 out.textures_delta.clear();
-                ctx.data(|d| d.get_temp::<f32>(egui::Id::unique(SIDE_PANEL_WIDTH_PROBE)))
-                    .expect("render_root records the side panel width under test")
+                width
             })
             .collect()
     }
@@ -4505,17 +4508,20 @@ mod side_panel_width_tests {
                 ActivePanel::Tools,
                 ActivePanel::Settings,
             ] {
-                for tool in [
-                    ActiveTool::LogViewer,
-                    ActiveTool::ScatterPlot,
-                    ActiveTool::Histogram,
-                ] {
+                for tool in ActiveTool::ALL {
                     let w = widths(font_scale, ppp, panel, tool, 12);
-                    // A row may widen the panel once on the first frames; after that it is fixed.
-                    assert_eq!(
-                        w[3], w[11],
-                        "{font_scale:?} @{ppp} {} {}: side panel kept growing: {w:?}",
-                        panel as u8, tool as u8
+                    let label = format!("{font_scale:?} @{ppp} {} {}", panel as u8, tool as u8);
+                    // A row may widen the panel on the first frames; after that it is fixed.
+                    assert!(
+                        (w[11] - w[3]).abs() < 0.5,
+                        "{label}: side panel kept growing: {w:?}"
+                    );
+                    // And it stays near its default: a row that is too wide must not open it
+                    // to the 60 % cap either (egui keeps the wider width after a tool switch).
+                    assert!(
+                        w[11] < max_settled_width(tool),
+                        "{label}: side panel opened at {}: {w:?}",
+                        w[11]
                     );
                 }
             }

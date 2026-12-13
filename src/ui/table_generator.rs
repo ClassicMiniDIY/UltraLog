@@ -472,6 +472,8 @@ impl UltraLogApp {
                         spec.role
                     ))
                     .width((ui.available_width() - 40.0).clamp(120.0, 320.0))
+                    // A long channel name would otherwise widen the side panel.
+                    .truncate()
                     .selected_text(shown)
                     .show_ui(ui, |ui| {
                         if ui

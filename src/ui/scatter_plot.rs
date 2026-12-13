@@ -769,6 +769,7 @@ impl UltraLogApp {
                     egui::ComboBox::from_id_salt(format!("{side}_{salt}_sidebar"))
                         .selected_text(name_of(current))
                         .width(ui.available_width())
+                        .truncate()
                         .show_ui(ui, |ui| {
                             for (idx, name, _) in channels {
                                 if ui.selectable_label(current == Some(*idx), name).clicked() {
@@ -789,6 +790,7 @@ impl UltraLogApp {
                 egui::ComboBox::from_id_salt(format!("{side}_z_sidebar"))
                     .selected_text(z_text)
                     .width(ui.available_width())
+                    .truncate()
                     .show_ui(ui, |ui| {
                         if ui
                             .selectable_label(
