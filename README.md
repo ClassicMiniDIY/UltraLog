@@ -6,7 +6,7 @@ A high-performance, cross-platform ECU log viewer written in Rust.
 
 ![CI](https://github.com/ClassicMiniDIY/UltraLog/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)
-![Version](https://img.shields.io/badge/version-3.6.1-green.svg)
+![Version](https://img.shields.io/badge/version-3.7.0-green.svg)
 
 ---
 
@@ -593,6 +593,7 @@ The histogram tool creates 2D heatmap visualizations for analyzing channel distr
 - Cursor position tracking during playback
 - Analyze data distributions and correlations
 - **Formula filter** - keep only samples where a formula is true, e.g. `abs(TPS - TPS@-0.2s) < 2` (steady throttle); combined with the range filters. Presets (steady throttle, not in fuel cut, engine warm, closed or open loop) appear when the log has the channels. An invalid formula filters nothing and shows its error. The Fuel Correction tool has the same filter, where an invalid formula stops the run.
+- **Histogram templates** - save the axes, cell mode, grid, Data Range, minimum hits and filters under a name in Tool Properties, then apply them to the next log in one click. Channels match by name, like plot layouts. A pasted table is not saved in a template
 
 ### Analysis Tools
 

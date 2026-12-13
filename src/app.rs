@@ -220,6 +220,15 @@ pub struct UltraLogApp {
     pub(crate) plot_layout_name: String,
     /// Layout whose Delete was clicked once; a second click deletes it
     pub(crate) confirm_delete_layout: Option<String>,
+    /// Saved histogram templates (issue #154). In memory under `default()`, like
+    /// `plot_layouts`; only `new` loads the file.
+    pub(crate) histogram_templates: crate::histogram_templates::HistogramTemplateLibrary,
+    /// The template picked in the Histogram's Templates section.
+    pub(crate) selected_histogram_template: Option<String>,
+    /// Text of the Histogram's template name field.
+    pub(crate) histogram_template_name: String,
+    /// The template whose Delete was clicked once and waits for the second click.
+    pub(crate) confirm_delete_histogram_template: Option<String>,
     /// Table generator window state (lambda delay / accel enrichment tables)
     pub(crate) table_generator: TableGeneratorState,
     // === Track Map / Data Panel Preferences ===
@@ -328,6 +337,10 @@ impl Default for UltraLogApp {
             selected_plot_layout: None,
             plot_layout_name: String::new(),
             confirm_delete_layout: None,
+            histogram_templates: Default::default(),
+            selected_histogram_template: None,
+            histogram_template_name: String::new(),
+            confirm_delete_histogram_template: None,
             table_generator: TableGeneratorState::default(),
             tile_provider: TileProviderId::default(),
             tile_cache_max_mb: 256,
@@ -379,6 +392,7 @@ impl UltraLogApp {
             tile_privacy_notice_seen: user_settings.tile_privacy_notice_seen,
             hidden_widgets: user_settings.hidden_widgets.clone(),
             plot_layouts: PlotLayoutLibrary::load(),
+            histogram_templates: crate::histogram_templates::HistogramTemplateLibrary::load(),
             ..Self::default()
         };
 
@@ -418,6 +432,9 @@ impl UltraLogApp {
 
         if let Some(warning) = app.plot_layouts.take_load_warning() {
             app.show_toast_warning(&t!("layouts.load_problem", details = warning));
+        }
+        if let Some(warning) = app.histogram_templates.take_load_warning() {
+            app.show_toast_warning(&t!("histogram_templates.load_problem", details = warning));
         }
 
         app.sync_fonts(&cc.egui_ctx);
@@ -2405,7 +2422,7 @@ impl UltraLogApp {
 
     /// The log channel of `file_index` a layout entry called `name` means (D4): exact name,
     /// then case-insensitive, then the same `pair_key` (normalized display name).
-    fn resolve_layout_channel(&self, file_index: usize, name: &str) -> Option<usize> {
+    pub(crate) fn resolve_layout_channel(&self, file_index: usize, name: &str) -> Option<usize> {
         let channels = &self.files.get(file_index)?.log.channels;
         let names: Vec<String> = channels.iter().map(|c| c.name()).collect();
         let lower = name.to_lowercase();
@@ -2418,7 +2435,7 @@ impl UltraLogApp {
 
     /// The virtual channel index of the computed channel called `name` already applied to
     /// `file_index`. Layouts never create computed channels (D4).
-    fn resolve_layout_computed(&self, file_index: usize, name: &str) -> Option<usize> {
+    pub(crate) fn resolve_layout_computed(&self, file_index: usize, name: &str) -> Option<usize> {
         let regular = self.files.get(file_index)?.log.channels.len();
         self.file_computed_channels
             .get(&file_index)?
@@ -4263,16 +4280,16 @@ mod tests {
         assert!(app.save_plot_layout(" pull "));
         app.add_channel(0, 1);
         assert!(app.save_plot_layout("pull"));
-        assert_eq!(app.plot_layouts.layouts.len(), 1);
+        assert_eq!(app.plot_layouts.items.len(), 1);
         assert_eq!(
-            app.plot_layouts.layouts[0].name, "pull",
+            app.plot_layouts.items[0].name, "pull",
             "the name is trimmed"
         );
-        assert_eq!(app.plot_layouts.layouts[0].channel_count(), 2);
+        assert_eq!(app.plot_layouts.items[0].channel_count(), 2);
         assert_eq!(app.selected_plot_layout.as_deref(), Some("pull"));
 
         app.delete_plot_layout("pull");
-        assert!(app.plot_layouts.layouts.is_empty());
+        assert!(app.plot_layouts.items.is_empty());
         assert_eq!(app.selected_plot_layout, None);
     }
 

@@ -99,6 +99,28 @@ layouts:
   over_capacity: "%{count} 件をスキップしました (プロットが満杯)。"
   load_problem: "プロットレイアウト: %{details}"
 
+# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+histogram_templates:
+  title: "ヒストグラムのプリセット"
+  none_saved: "保存されたプリセットはまだありません。ヒストグラムを設定してここで保存してください。"
+  choose: "プリセットを選択"
+  apply: "適用"
+  apply_hint: "このタブの軸、グリッド、データ範囲、フィルターを置き換えます。貼り付けたテーブルは保持されます。"
+  delete: "削除"
+  confirm_delete: "もう一度クリックで削除"
+  name_hint: "プリセット名"
+  save: "保存"
+  save_hint: "このヒストグラムの軸、グリッド、データ範囲、フィルターを保存します。同じ名前のプリセットは置き換えられます。"
+  name_required: "プリセット名を入力してください。"
+  nothing_to_save: "プリセットを保存する前に X と Y のチャンネルを選択してください。"
+  saved: "プリセット「%{name}」を保存しました"
+  replaced: "プリセット「%{name}」を置き換えました"
+  deleted: "プリセット「%{name}」を削除しました"
+  save_failed: "ヒストグラムのプリセットを保存できませんでした: %{error}"
+  applied: "「%{name}」を適用しました: %{total} チャンネル中 %{matched}。"
+  missing: "このログにありません: %{names}。"
+  load_problem: "ヒストグラムのプリセット: %{details}"
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "言語"

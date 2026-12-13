@@ -482,7 +482,7 @@ impl UltraLogApp {
                 // Add with is_priority=false (computed channels listed after prioritized channels)
                 sorted_channels.push((
                     channel_idx,
-                    format!("📊 {}", computed.template.name),
+                    computed_channel_label(&computed.template.name),
                     false,
                 ));
             }
@@ -2604,7 +2604,7 @@ impl UltraLogApp {
 
     /// Suggest the load-axis unit map again for the current Y channel and axis orientation
     /// (after a paste, a swap of axes or a new Y channel). `Same` when nothing looks wrong.
-    fn resuggest_y_unit_map(&mut self, tab_idx: usize) -> Option<AxisUnitMap> {
+    pub(crate) fn resuggest_y_unit_map(&mut self, tab_idx: usize) -> Option<AxisUnitMap> {
         let file_idx = self.tabs[tab_idx].file_index;
         let config = &self.tabs[tab_idx].histogram_state.config;
         let grid = &config.pasted_table.as_ref()?.grid;
@@ -2615,6 +2615,11 @@ impl UltraLogApp {
         self.tabs[tab_idx].histogram_state.config.y_unit_map = suggestion.unwrap_or_default();
         suggestion
     }
+}
+
+/// How the histogram's channel pickers (and a sample filter's name) show a computed channel.
+pub(crate) fn computed_channel_label(name: &str) -> String {
+    format!("📊 {name}")
 }
 
 /// A binned grid as TSV: a header row of X cell labels, then rows from the highest Y down, each

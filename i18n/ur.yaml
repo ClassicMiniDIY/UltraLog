@@ -100,6 +100,28 @@ layouts:
   over_capacity: "%{count} چھوڑ دیے گئے (پلاٹ بھرا ہوا)۔"
   load_problem: "پلاٹ لے آؤٹس: %{details}"
 
+# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+histogram_templates:
+  title: "ہسٹوگرام پری سیٹس"
+  none_saved: "ابھی کوئی محفوظ پری سیٹ نہیں۔ ہسٹوگرام ترتیب دیں، پھر یہاں محفوظ کریں۔"
+  choose: "پری سیٹ منتخب کریں"
+  apply: "لاگو کریں"
+  apply_hint: "اس ٹیب کے محور، گرڈ، ڈیٹا رینج اور فلٹرز کو بدل دیتا ہے۔ چسپاں کیا گیا ٹیبل برقرار رہتا ہے۔"
+  delete: "حذف کریں"
+  confirm_delete: "حذف کرنے کے لیے دوبارہ کلک کریں"
+  name_hint: "پری سیٹ کا نام"
+  save: "محفوظ کریں"
+  save_hint: "اس ہسٹوگرام کے محور، گرڈ، ڈیٹا رینج اور فلٹرز محفوظ کرتا ہے۔ اسی نام کا پری سیٹ بدل دیا جاتا ہے۔"
+  name_required: "پری سیٹ کا نام درج کریں۔"
+  nothing_to_save: "پری سیٹ محفوظ کرنے سے پہلے X اور Y چینلز منتخب کریں۔"
+  saved: "پری سیٹ \"%{name}\" محفوظ ہو گیا"
+  replaced: "پری سیٹ \"%{name}\" بدل دیا گیا"
+  deleted: "پری سیٹ \"%{name}\" حذف ہو گیا"
+  save_failed: "ہسٹوگرام پری سیٹس محفوظ نہیں ہو سکے: %{error}"
+  applied: "\"%{name}\" لاگو ہو گیا: %{total} میں سے %{matched} چینلز۔"
+  missing: "اس لاگ میں نہیں: %{names}۔"
+  load_problem: "ہسٹوگرام پری سیٹس: %{details}"
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "زبان"

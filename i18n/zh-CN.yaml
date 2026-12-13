@@ -77,6 +77,28 @@ layouts:
   over_capacity: "已跳过 %{count} 个（绘图已满）。"
   load_problem: "绘图布局：%{details}"
 
+# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+histogram_templates:
+  title: "直方图预设"
+  none_saved: "尚无已保存的预设。设置好直方图后在此保存。"
+  choose: "选择预设"
+  apply: "应用"
+  apply_hint: "替换此标签页中的坐标轴、网格、数据范围和筛选器。粘贴的表格会保留。"
+  delete: "删除"
+  confirm_delete: "再次点击以删除"
+  name_hint: "预设名称"
+  save: "保存"
+  save_hint: "保存此直方图的坐标轴、网格、数据范围和筛选器。同名预设将被替换。"
+  name_required: "请输入预设名称。"
+  nothing_to_save: "保存预设前请先选择 X 和 Y 通道。"
+  saved: "已保存预设“%{name}”"
+  replaced: "已替换预设“%{name}”"
+  deleted: "已删除预设“%{name}”"
+  save_failed: "无法保存直方图预设：%{error}"
+  applied: "已应用“%{name}”：%{matched}/%{total} 个通道。"
+  missing: "此日志中没有：%{names}。"
+  load_problem: "直方图预设：%{details}"
+
 # 设置面板 (src/ui/settings_panel.rs)
 settings:
   language: "语言"

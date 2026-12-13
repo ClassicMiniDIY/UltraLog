@@ -99,6 +99,28 @@ layouts:
   over_capacity: "%{count}টি বাদ দেওয়া হয়েছে (প্লট পূর্ণ)।"
   load_problem: "প্লট লেআউট: %{details}"
 
+# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+histogram_templates:
+  title: "হিস্টোগ্রাম প্রিসেট"
+  none_saved: "এখনও কোনো সংরক্ষিত প্রিসেট নেই। হিস্টোগ্রাম সাজিয়ে এখানে সংরক্ষণ করুন।"
+  choose: "একটি প্রিসেট বেছে নিন"
+  apply: "প্রয়োগ করুন"
+  apply_hint: "এই ট্যাবের অক্ষ, গ্রিড, ডেটা রেঞ্জ ও ফিল্টার প্রতিস্থাপন করে। পেস্ট করা টেবিল অক্ষুণ্ণ থাকে।"
+  delete: "মুছুন"
+  confirm_delete: "মুছতে আবার ক্লিক করুন"
+  name_hint: "প্রিসেটের নাম"
+  save: "সংরক্ষণ"
+  save_hint: "এই হিস্টোগ্রামের অক্ষ, গ্রিড, ডেটা রেঞ্জ ও ফিল্টার সংরক্ষণ করে। একই নামের প্রিসেট প্রতিস্থাপিত হয়।"
+  name_required: "প্রিসেটের জন্য একটি নাম লিখুন।"
+  nothing_to_save: "প্রিসেট সংরক্ষণের আগে X ও Y চ্যানেল বেছে নিন।"
+  saved: "প্রিসেট \"%{name}\" সংরক্ষিত হয়েছে"
+  replaced: "প্রিসেট \"%{name}\" প্রতিস্থাপিত হয়েছে"
+  deleted: "প্রিসেট \"%{name}\" মুছে ফেলা হয়েছে"
+  save_failed: "হিস্টোগ্রাম প্রিসেট সংরক্ষণ করা যায়নি: %{error}"
+  applied: "\"%{name}\" প্রয়োগ হয়েছে: %{total}টির মধ্যে %{matched}টি চ্যানেল।"
+  missing: "এই লগে নেই: %{names}।"
+  load_problem: "হিস্টোগ্রাম প্রিসেট: %{details}"
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "ভাষা"

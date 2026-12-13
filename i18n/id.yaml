@@ -99,6 +99,28 @@ layouts:
   over_capacity: "%{count} dilewati (plot penuh)."
   load_problem: "Tata letak plot: %{details}"
 
+# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+histogram_templates:
+  title: "Preset histogram"
+  none_saved: "Belum ada preset tersimpan. Atur histogram, lalu simpan di sini."
+  choose: "Pilih preset"
+  apply: "Terapkan"
+  apply_hint: "Mengganti sumbu, kisi, rentang data, dan filter di tab ini. Tabel yang ditempel dipertahankan."
+  delete: "Hapus"
+  confirm_delete: "Klik lagi untuk menghapus"
+  name_hint: "Nama preset"
+  save: "Simpan"
+  save_hint: "Menyimpan sumbu, kisi, rentang data, dan filter histogram ini. Preset dengan nama yang sama akan diganti."
+  name_required: "Masukkan nama untuk preset."
+  nothing_to_save: "Pilih kanal X dan Y sebelum menyimpan preset."
+  saved: "Preset “%{name}” disimpan"
+  replaced: "Preset “%{name}” diganti"
+  deleted: "Preset “%{name}” dihapus"
+  save_failed: "Tidak dapat menyimpan preset histogram: %{error}"
+  applied: "“%{name}” diterapkan: %{matched} dari %{total} kanal."
+  missing: "Tidak ada di log ini: %{names}."
+  load_problem: "Preset histogram: %{details}"
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "Bahasa"

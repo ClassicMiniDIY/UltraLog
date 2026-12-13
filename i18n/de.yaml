@@ -99,6 +99,28 @@ layouts:
   over_capacity: "%{count} übersprungen (Plot voll)."
   load_problem: "Plot-Layouts: %{details}"
 
+# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+histogram_templates:
+  title: "Histogramm-Voreinstellungen"
+  none_saved: "Noch keine gespeicherten Voreinstellungen. Richten Sie das Histogramm ein und speichern Sie es hier."
+  choose: "Voreinstellung wählen"
+  apply: "Anwenden"
+  apply_hint: "Ersetzt die Achsen, das Raster, den Datenbereich und die Filter in diesem Tab. Eine eingefügte Tabelle bleibt erhalten."
+  delete: "Löschen"
+  confirm_delete: "Zum Löschen erneut klicken"
+  name_hint: "Name der Voreinstellung"
+  save: "Speichern"
+  save_hint: "Speichert die Achsen, das Raster, den Datenbereich und die Filter dieses Histogramms. Eine Voreinstellung mit demselben Namen wird ersetzt."
+  name_required: "Geben Sie einen Namen für die Voreinstellung ein."
+  nothing_to_save: "Wählen Sie X- und Y-Kanäle, bevor Sie eine Voreinstellung speichern."
+  saved: "Voreinstellung „%{name}“ gespeichert"
+  replaced: "Voreinstellung „%{name}“ ersetzt"
+  deleted: "Voreinstellung „%{name}“ gelöscht"
+  save_failed: "Histogramm-Voreinstellungen konnten nicht gespeichert werden: %{error}"
+  applied: "„%{name}“ angewendet: %{matched} von %{total} Kanälen."
+  missing: "Nicht in diesem Log: %{names}."
+  load_problem: "Histogramm-Voreinstellungen: %{details}"
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "Sprache"

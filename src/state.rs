@@ -639,8 +639,10 @@ pub struct ScatterPlotState {
 // Histogram Types
 // ============================================================================
 
-/// Display mode for histogram cell values
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+/// Display mode for histogram cell values. Serialized in histogram templates
+/// (`histogram_templates.json`); the names are part of that file format.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum HistogramMode {
     /// Show average Z-channel value in cells
     #[default]
@@ -649,15 +651,19 @@ pub enum HistogramMode {
     HitCount,
 }
 
-/// Grid size options for histogram
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+/// Grid size options for histogram. Serialized in histogram templates as `"16"`, `"32"`,
+/// `"64"`; the names are part of that file format.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, serde::Serialize, serde::Deserialize)]
 pub enum HistogramGridSize {
     /// 16x16 grid
+    #[serde(rename = "16")]
     Size16,
     /// 32x32 grid
     #[default]
+    #[serde(rename = "32")]
     Size32,
     /// 64x64 grid
+    #[serde(rename = "64")]
     Size64,
 }
 
