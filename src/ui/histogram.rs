@@ -2604,7 +2604,7 @@ impl UltraLogApp {
 
     /// Suggest the load-axis unit map again for the current Y channel and axis orientation
     /// (after a paste, a swap of axes or a new Y channel). `Same` when nothing looks wrong.
-    fn resuggest_y_unit_map(&mut self, tab_idx: usize) -> Option<AxisUnitMap> {
+    pub(crate) fn resuggest_y_unit_map(&mut self, tab_idx: usize) -> Option<AxisUnitMap> {
         let file_idx = self.tabs[tab_idx].file_index;
         let config = &self.tabs[tab_idx].histogram_state.config;
         let grid = &config.pasted_table.as_ref()?.grid;

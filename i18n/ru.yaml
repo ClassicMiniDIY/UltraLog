@@ -99,6 +99,28 @@ layouts:
   over_capacity: "Пропущено: %{count} (график заполнен)."
   load_problem: "Макеты графиков: %{details}"
 
+# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+histogram_templates:
+  title: "Пресеты гистограммы"
+  none_saved: "Сохранённых пресетов пока нет. Настройте гистограмму и сохраните её здесь."
+  choose: "Выберите пресет"
+  apply: "Применить"
+  apply_hint: "Заменяет оси, сетку, диапазон данных и фильтры на этой вкладке. Вставленная таблица сохраняется."
+  delete: "Удалить"
+  confirm_delete: "Нажмите ещё раз, чтобы удалить"
+  name_hint: "Имя пресета"
+  save: "Сохранить"
+  save_hint: "Сохраняет оси, сетку, диапазон данных и фильтры этой гистограммы. Пресет с тем же именем будет заменён."
+  name_required: "Введите имя пресета."
+  nothing_to_save: "Выберите каналы X и Y перед сохранением пресета."
+  saved: "Пресет «%{name}» сохранён"
+  replaced: "Пресет «%{name}» заменён"
+  deleted: "Пресет «%{name}» удалён"
+  save_failed: "Не удалось сохранить пресеты гистограммы: %{error}"
+  applied: "Применён «%{name}»: %{matched} из %{total} каналов."
+  missing: "Нет в этом логе: %{names}."
+  load_problem: "Пресеты гистограммы: %{details}"
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "Язык"

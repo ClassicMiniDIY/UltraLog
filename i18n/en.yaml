@@ -100,6 +100,28 @@ layouts:
   over_capacity: "%{count} skipped (plot full)."
   load_problem: "Plot layouts: %{details}"
 
+# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+histogram_templates:
+  title: "Histogram templates"
+  none_saved: "No saved templates yet. Set up the histogram, then save it here."
+  choose: "Choose a template"
+  apply: "Apply"
+  apply_hint: "Replaces the axes, grid, data range and filters in this tab. A pasted table is kept."
+  delete: "Delete"
+  confirm_delete: "Click again to delete"
+  name_hint: "Template name"
+  save: "Save"
+  save_hint: "Saves this histogram's axes, grid, data range and filters. A template with the same name is replaced."
+  name_required: "Enter a name for the template."
+  nothing_to_save: "Choose X and Y channels before you save a template."
+  saved: "Saved template “%{name}”"
+  replaced: "Replaced template “%{name}”"
+  deleted: "Deleted template “%{name}”"
+  save_failed: "Could not save histogram templates: %{error}"
+  applied: "Applied “%{name}”: %{matched} of %{total} channels."
+  missing: "Not in this log: %{names}."
+  load_problem: "Histogram templates: %{details}"
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "Language"

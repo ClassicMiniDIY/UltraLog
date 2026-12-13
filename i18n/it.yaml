@@ -99,6 +99,28 @@ layouts:
   over_capacity: "%{count} saltati (grafico pieno)."
   load_problem: "Layout dei grafici: %{details}"
 
+# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+histogram_templates:
+  title: "Preset istogramma"
+  none_saved: "Nessun preset salvato. Imposta l'istogramma, poi salvalo qui."
+  choose: "Scegli un preset"
+  apply: "Applica"
+  apply_hint: "Sostituisce assi, griglia, intervallo dei dati e filtri in questa scheda. Una tabella incollata viene mantenuta."
+  delete: "Elimina"
+  confirm_delete: "Fai clic di nuovo per eliminare"
+  name_hint: "Nome del preset"
+  save: "Salva"
+  save_hint: "Salva assi, griglia, intervallo dei dati e filtri di questo istogramma. Un preset con lo stesso nome viene sostituito."
+  name_required: "Inserisci un nome per il preset."
+  nothing_to_save: "Seleziona i canali X e Y prima di salvare un preset."
+  saved: "Preset “%{name}” salvato"
+  replaced: "Preset “%{name}” sostituito"
+  deleted: "Preset “%{name}” eliminato"
+  save_failed: "Impossibile salvare i preset dell'istogramma: %{error}"
+  applied: "“%{name}” applicato: %{matched} canali su %{total}."
+  missing: "Non presenti in questo log: %{names}."
+  load_problem: "Preset istogramma: %{details}"
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "Lingua"

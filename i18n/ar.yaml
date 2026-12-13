@@ -99,6 +99,28 @@ layouts:
   over_capacity: "تم تخطي %{count} (الرسم ممتلئ)."
   load_problem: "تخطيطات الرسوم: %{details}"
 
+# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+histogram_templates:
+  title: "إعدادات المدرج التكراري المحفوظة"
+  none_saved: "لا توجد إعدادات محفوظة بعد. اضبط المدرج التكراري ثم احفظه هنا."
+  choose: "اختر إعدادًا"
+  apply: "تطبيق"
+  apply_hint: "يستبدل المحاور والشبكة ونطاق البيانات والمرشحات في علامة التبويب هذه. يُحتفظ بالجدول الملصوق."
+  delete: "حذف"
+  confirm_delete: "انقر مرة أخرى للحذف"
+  name_hint: "اسم الإعداد"
+  save: "حفظ"
+  save_hint: "يحفظ محاور هذا المدرج وشبكته ونطاق بياناته ومرشحاته. يُستبدل الإعداد الذي يحمل الاسم نفسه."
+  name_required: "أدخل اسمًا للإعداد."
+  nothing_to_save: "اختر محوري X وY قبل حفظ الإعداد."
+  saved: "تم حفظ الإعداد «%{name}»"
+  replaced: "تم استبدال الإعداد «%{name}»"
+  deleted: "تم حذف الإعداد «%{name}»"
+  save_failed: "تعذّر حفظ إعدادات المدرج التكراري: %{error}"
+  applied: "تم تطبيق «%{name}»: %{matched} من %{total} قناة."
+  missing: "غير موجودة في هذا السجل: %{names}."
+  load_problem: "إعدادات المدرج التكراري: %{details}"
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "اللغة"

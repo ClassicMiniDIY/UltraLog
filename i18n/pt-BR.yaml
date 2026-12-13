@@ -77,6 +77,28 @@ layouts:
   over_capacity: "%{count} ignorados (gráfico cheio)."
   load_problem: "Layouts de gráficos: %{details}"
 
+# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+histogram_templates:
+  title: "Predefinições de histograma"
+  none_saved: "Nenhuma predefinição salva ainda. Configure o histograma e salve-o aqui."
+  choose: "Escolher uma predefinição"
+  apply: "Aplicar"
+  apply_hint: "Substitui os eixos, a grade, o intervalo de dados e os filtros desta aba. Uma tabela colada é mantida."
+  delete: "Excluir"
+  confirm_delete: "Clique de novo para excluir"
+  name_hint: "Nome da predefinição"
+  save: "Salvar"
+  save_hint: "Salva os eixos, a grade, o intervalo de dados e os filtros deste histograma. Uma predefinição com o mesmo nome é substituída."
+  name_required: "Digite um nome para a predefinição."
+  nothing_to_save: "Selecione os canais X e Y antes de salvar uma predefinição."
+  saved: "Predefinição “%{name}” salva"
+  replaced: "Predefinição “%{name}” substituída"
+  deleted: "Predefinição “%{name}” excluída"
+  save_failed: "Não foi possível salvar as predefinições de histograma: %{error}"
+  applied: "“%{name}” aplicada: %{matched} de %{total} canais."
+  missing: "Não estão neste log: %{names}."
+  load_problem: "Predefinições de histograma: %{details}"
+
 # Painel de configurações (src/ui/settings_panel.rs)
 settings:
   language: "Idioma"

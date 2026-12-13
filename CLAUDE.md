@@ -100,6 +100,8 @@ src/
 ├── colormap.rs        # Colour-map entry point: theme Sequential / Diverging maps (no rainbow LUTs)
 ├── laps.rs            # GPS coordinate-format normalization, track sanitization, lap detection
 ├── layouts.rs         # Saved plot layouts (issue #124): PlotLayoutLibrary in plot_layouts.json
+├── histogram_templates.rs # Saved histogram templates (issue #154): capture/apply, histogram_templates.json
+├── json_library.rs    # JsonLibrary<T>: the safe JSON file behind plot layouts and histogram templates
 ├── tiles.rs           # Map tile providers, bounded worker pool, disk/texture caches
 ├── expression/
 │   ├── mod.rs         # Formula parsing, channel refs, time shifts, evaluation
@@ -1063,7 +1065,12 @@ channels. Design: `docs/plans/2026-12-08-plot-layouts.md` (decisions D1-D8). UI:
   uses. Do not store normalized names: the user may turn normalization off.
 - **Its own file, not `UserSettings`.** `{config_dir}/plot_layouts.json`, written at once on every
   save or delete: a per-process temp file, `sync_all`, then a rename, so neither a crash nor a
-  power loss truncates it.
+  power loss truncates it. Since 3.7.0 the file handling (this rule and the next) is the generic
+  `JsonLibrary<T>` in `src/json_library.rs`, shared with histogram templates;
+  `PlotLayoutLibrary = JsonLibrary<PlotLayout>`. The format did not change: list key `layouts`,
+  version 1. A new library kind implements `LibraryItem` and gets its own file and list key;
+  never add a field to an existing library file, because an older build that saves it drops the
+  unknown field.
 - **Never write over layouts the app could not read.** A file that exists but does not read
   (I/O error, not UTF-8, bad JSON) is copied to `plot_layouts.json.bak` and the startup toast
   names the copy; if the copy fails too, `save` refuses. A leading UTF-8 BOM is accepted. A file
@@ -1082,6 +1089,35 @@ channels. Design: `docs/plans/2026-12-08-plot-layouts.md` (decisions D1-D8). UI:
   already applied to that file (by template name). Applying a layout never creates one.
 - No cache needs clearing on apply: the downsample, min/max and scatter caches key on file and
   channel index, which a layout does not change.
+
+### Histogram Template Contract (issue #154)
+
+A saved histogram template (`src/histogram_templates.rs`) records the Histogram setup so it can
+be applied to the next log. Design: `docs/plans/2026-12-13-histogram-templates.md` (D1-D8). UI:
+Tool Properties → Histogram → *Histogram templates* (the same `saved_library_section` widget as
+*Plot layouts*, in `src/ui/tool_properties_panel.rs`).
+
+- **What it holds:** X, Y and Z by raw channel name (with the `computed` flag, plot layouts D3),
+  cell mode, grid preset and custom columns/rows, X and Y Data Range (raw channel units, as
+  `HistogramConfig` stores them), minimum hits, sample filters (channel by name, min, max,
+  enabled) and the formula filter (text and enabled).
+- **The pasted table is never in a template** (D4): not the table, its operation, the comparison
+  view, *Table axes* or the Y unit map. Apply keeps whatever is pasted. The table is the user's
+  tune; a template that restored an old one would compare the log with the wrong table.
+- **Resolution** is the plot-layout rule (`resolve_layout_channel` / `resolve_layout_computed`):
+  exact, case-insensitive, then `pair_key`, against the tab's own file. An axis that does not
+  resolve is left empty, a filter that does not resolve is dropped, and the toast names them.
+  A Data Range that is not finite with min < max is not applied.
+- **Apply writes every field above and clears the selected cell.** When Y changes and a table is
+  pasted it calls `resuggest_y_unit_map`, as a Y pick does. No cache is cleared:
+  `HistogramCacheKey` holds every binning input.
+- **`histogram_templates.json`, through `JsonLibrary`** (list key `templates`, version 1), never a
+  field of `plot_layouts.json` or `UserSettings`. `HistogramMode` (`average_z`, `hit_count`) and
+  `HistogramGridSize` (`"16"`, `"32"`, `"64"`) serialize by those names; renaming a variant or its
+  `serde` name breaks every saved file.
+- In memory under `UltraLogApp::default()`, like plot layouts; only `new` loads the file.
+- Save needs X and Y. Stored by name, so `remap_selections_after_computed_removed` does not touch
+  templates.
 
 ### Pasted Table Contract (src/analysis/tables/paste.rs, src/ui/histogram.rs)
 
@@ -1475,6 +1511,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Scatter Plot Tool** - XY scatter plot for analyzing channel correlations; colour each cell by hit count or by the mean, min or max of a third channel (e.g. AFR over RPM × MAP, issue #114), also settable through MCP `show_scatter_plot` (`z_channel`, `z_stat`)
 - **Histogram Tool** - 2D heatmap view of channel distributions
 - **Export Options** - Export the chart, scatter plots, histogram or a tuning table as PNG or PDF on the Paper or Graphite sheet, or copy it as an image for pasting; export the Log Viewer's selected channels as CSV (full log or visible range, legend names, display units)
+- **Histogram Templates** - Save the Histogram's axes, grid, Data Range and filters under a name and apply them to the next log (issue #154); the pasted table is not saved (see the Histogram Template Contract)
 - **Plot Layouts** - Save the Log Viewer's plot mode, plot areas, heights and channels under a name and apply them to any log (issue #124); channels match by name (see the Plot Layout Contract)
 - **Log Compare** - Overlay a second log in the same tab (issue #98): channels pair by name, log B is dashed in its pair's colour on a shared scale, with a time offset, Align at cursor, A/B tags and compare-aware exports (see the Log Compare Contract)
 - **Night Drive design system** - one dark theme with an Ultra intensity slider (Stealth · Night Drive · Ultra), Color blind mode (Okabe-Ito series, cividis and blue/orange maps) and High contrast; tokens generated from `design/tokens/tokens.json` (see the Theme Contract)

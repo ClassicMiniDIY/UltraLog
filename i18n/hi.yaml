@@ -99,6 +99,28 @@ layouts:
   over_capacity: "%{count} छोड़े गए (प्लॉट भरा है)।"
   load_problem: "प्लॉट लेआउट: %{details}"
 
+# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+histogram_templates:
+  title: "हिस्टोग्राम प्रीसेट"
+  none_saved: "अभी तक कोई सहेजा गया प्रीसेट नहीं। हिस्टोग्राम सेट करें, फिर उसे यहाँ सहेजें।"
+  choose: "प्रीसेट चुनें"
+  apply: "लागू करें"
+  apply_hint: "इस टैब के एक्सिस, ग्रिड, डेटा रेंज और फ़िल्टर बदल देता है। चिपकाई गई तालिका रखी जाती है।"
+  delete: "हटाएँ"
+  confirm_delete: "हटाने के लिए फिर से क्लिक करें"
+  name_hint: "प्रीसेट का नाम"
+  save: "सहेजें"
+  save_hint: "इस हिस्टोग्राम के एक्सिस, ग्रिड, डेटा रेंज और फ़िल्टर सहेजता है। समान नाम वाला प्रीसेट बदल दिया जाता है।"
+  name_required: "प्रीसेट के लिए नाम दर्ज करें।"
+  nothing_to_save: "प्रीसेट सहेजने से पहले X और Y चैनल चुनें।"
+  saved: "प्रीसेट \"%{name}\" सहेजा गया"
+  replaced: "प्रीसेट \"%{name}\" बदला गया"
+  deleted: "प्रीसेट \"%{name}\" हटाया गया"
+  save_failed: "हिस्टोग्राम प्रीसेट सहेजे नहीं जा सके: %{error}"
+  applied: "\"%{name}\" लागू किया गया: %{total} में से %{matched} चैनल।"
+  missing: "इस लॉग में नहीं: %{names}।"
+  load_problem: "हिस्टोग्राम प्रीसेट: %{details}"
+
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "भाषा"

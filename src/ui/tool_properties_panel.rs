@@ -191,115 +191,61 @@ impl UltraLogApp {
     /// Plot layouts (issue #124): pick a saved layout and apply or delete it, or save this
     /// tab's plots and channels under a name.
     fn render_plot_layouts(&mut self, ui: &mut egui::Ui, tab_idx: usize) {
-        ui.label(egui::RichText::new(t!("layouts.title")).heading().strong());
-        ui.add_space(4.0);
-
         // Forget a pick whose layout is gone (deleted, or a different file on disk).
         if let Some(name) = &self.selected_plot_layout
             && self.plot_layouts.find(name).is_none()
         {
             self.selected_plot_layout = None;
         }
-
-        let mut apply: Option<String> = None;
-        let mut delete: Option<String> = None;
-        if self.plot_layouts.layouts.is_empty() {
-            ui.label(
-                egui::RichText::new(t!("layouts.none_saved"))
-                    .small()
-                    .color(self.tokens.ink_subtle),
-            );
-        } else {
-            let selected_text = self
-                .selected_plot_layout
-                .clone()
-                .unwrap_or_else(|| t!("layouts.choose").to_string());
-            let names: Vec<String> = self
-                .plot_layouts
-                .layouts
-                .iter()
-                .map(|l| l.name.clone())
-                .collect();
-            egui::ComboBox::from_id_salt(("plot_layout", self.tabs[tab_idx].id))
-                .selected_text(selected_text)
-                .width(ui.available_width() - space::SPACE_2)
-                .show_ui(ui, |ui| {
-                    for name in &names {
-                        let on = self.selected_plot_layout.as_deref() == Some(name.as_str());
-                        if ui.selectable_label(on, name).clicked() {
-                            self.selected_plot_layout = Some(name.clone());
-                        }
-                    }
-                });
-            ui.add_space(4.0);
-            let picked = self.selected_plot_layout.clone();
-            ui.horizontal(|ui| {
-                ui.add_enabled_ui(picked.is_some(), |ui| {
-                    if components::button_sm(ui, Kind::Secondary, None, t!("layouts.apply"))
-                        .on_hover_text(t!("layouts.apply_hint"))
-                        .clicked()
-                    {
-                        apply = picked.clone();
-                    }
-                    // Delete takes two clicks: it is permanent and sits next to Apply.
-                    let armed = picked.is_some() && self.confirm_delete_layout == picked;
-                    let (kind, label) = if armed {
-                        (Kind::Danger, t!("layouts.confirm_delete"))
-                    } else {
-                        (Kind::Ghost, t!("layouts.delete"))
-                    };
-                    if components::button_sm(ui, kind, Some(icon::TRASH), label).clicked() {
-                        if armed {
-                            delete = picked.clone();
-                        } else {
-                            self.confirm_delete_layout = picked.clone();
-                        }
-                    }
-                });
-            });
-        }
-
-        ui.add_space(6.0);
-        let mut save = false;
-        ui.horizontal(|ui| {
-            let field = ui.add(
-                egui::TextEdit::singleline(&mut self.plot_layout_name)
-                    .hint_text(t!("layouts.name_hint"))
-                    .desired_width(ui.available_width() - 72.0),
-            );
-            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            let has_name = !self.plot_layout_name.trim().is_empty();
-            let clicked = ui
-                .add_enabled_ui(has_name, |ui| {
-                    components::button_sm(
-                        ui,
-                        Kind::Secondary,
-                        Some(icon::FLOPPY_DISK),
-                        t!("layouts.save"),
-                    )
-                    .on_hover_text(t!("layouts.save_hint"))
-                    .clicked()
-                })
-                .inner;
-            save = has_name && (clicked || enter);
-        });
-
-        // A pending delete is cancelled by picking another layout or doing anything else here.
-        if self.confirm_delete_layout != self.selected_plot_layout || apply.is_some() || save {
-            self.confirm_delete_layout = None;
-        }
-        if let Some(name) = apply {
-            self.apply_saved_plot_layout(&name);
-        }
-        if let Some(name) = delete {
-            self.confirm_delete_layout = None;
-            self.delete_plot_layout(&name);
-        }
-        if save {
-            let name = self.plot_layout_name.clone();
-            if self.save_plot_layout(&name) {
-                self.plot_layout_name.clear();
+        let names = self.plot_layouts.names();
+        let action = saved_library_section(
+            ui,
+            self.tokens.ink_subtle,
+            "layouts",
+            ("plot_layout", self.tabs[tab_idx].id),
+            &names,
+            &mut self.selected_plot_layout,
+            &mut self.confirm_delete_layout,
+            &mut self.plot_layout_name,
+        );
+        match action {
+            Some(LibraryAction::Apply(name)) => self.apply_saved_plot_layout(&name),
+            Some(LibraryAction::Delete(name)) => self.delete_plot_layout(&name),
+            // The name field is cleared only when the save went into the library.
+            Some(LibraryAction::Save(name)) if self.save_plot_layout(&name) => {
+                self.plot_layout_name.clear()
             }
+            Some(LibraryAction::Save(_)) | None => {}
+        }
+    }
+
+    /// Histogram templates (issue #154): pick a saved template and apply or delete it, or save
+    /// this tab's histogram setup under a name.
+    fn render_histogram_templates(&mut self, ui: &mut egui::Ui, tab_idx: usize) {
+        if let Some(name) = &self.selected_histogram_template
+            && self.histogram_templates.find(name).is_none()
+        {
+            self.selected_histogram_template = None;
+        }
+        let names = self.histogram_templates.names();
+        let action = saved_library_section(
+            ui,
+            self.tokens.ink_subtle,
+            "histogram_templates",
+            ("histogram_template", self.tabs[tab_idx].id),
+            &names,
+            &mut self.selected_histogram_template,
+            &mut self.confirm_delete_histogram_template,
+            &mut self.histogram_template_name,
+        );
+        match action {
+            Some(LibraryAction::Apply(name)) => self.apply_saved_histogram_template(&name),
+            Some(LibraryAction::Delete(name)) => self.delete_histogram_template(&name),
+            // The name field is cleared only when the save went into the library.
+            Some(LibraryAction::Save(name)) if self.save_histogram_template(&name) => {
+                self.histogram_template_name.clear()
+            }
+            Some(LibraryAction::Save(_)) | None => {}
         }
     }
 
@@ -1059,9 +1005,16 @@ impl UltraLogApp {
         }
     }
 
-    /// Render Histogram properties (controls for histogram tool)
+    /// Render Histogram properties: saved templates, then the histogram controls.
     fn render_histogram_properties(&mut self, ui: &mut egui::Ui) {
-        // Call the histogram controls function from histogram.rs
+        if let Some(tab_idx) = self.active_tab
+            && self.tabs[tab_idx].file_index < self.files.len()
+        {
+            self.render_histogram_templates(ui, tab_idx);
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(8.0);
+        }
         self.render_histogram_controls(ui);
     }
 
@@ -1070,4 +1023,116 @@ impl UltraLogApp {
         // Call the scatter plot controls function from scatter_plot.rs
         self.render_scatter_plot_controls(ui);
     }
+}
+
+/// What the user did in a saved-library section (plot layouts, histogram templates).
+enum LibraryAction {
+    Apply(String),
+    Delete(String),
+    Save(String),
+}
+
+/// A saved-library section: a heading, a picker with Apply and two-click Delete, and a name
+/// field with Save. Strings come from the `{key}.*` locale table (`title`, `none_saved`,
+/// `choose`, `apply`, `apply_hint`, `delete`, `confirm_delete`, `name_hint`, `save`,
+/// `save_hint`). The caller removes a `selected` name that is no longer in `names`.
+#[expect(clippy::too_many_arguments)]
+fn saved_library_section(
+    ui: &mut egui::Ui,
+    subtle: egui::Color32,
+    key: &str,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    names: &[String],
+    selected: &mut Option<String>,
+    confirm_delete: &mut Option<String>,
+    name_field: &mut String,
+) -> Option<LibraryAction> {
+    let text = |k: &str| {
+        let full = format!("{key}.{k}");
+        t!(&full).to_string()
+    };
+    ui.label(egui::RichText::new(text("title")).heading().strong());
+    ui.add_space(4.0);
+
+    let mut apply: Option<String> = None;
+    let mut delete: Option<String> = None;
+    if names.is_empty() {
+        ui.label(
+            egui::RichText::new(text("none_saved"))
+                .small()
+                .color(subtle),
+        );
+    } else {
+        let selected_text = selected.clone().unwrap_or_else(|| text("choose"));
+        egui::ComboBox::from_id_salt(id_salt)
+            .selected_text(selected_text)
+            .width(ui.available_width() - space::SPACE_2)
+            .show_ui(ui, |ui| {
+                for name in names {
+                    let on = selected.as_deref() == Some(name.as_str());
+                    if ui.selectable_label(on, name).clicked() {
+                        *selected = Some(name.clone());
+                    }
+                }
+            });
+        ui.add_space(4.0);
+        let picked = selected.clone();
+        ui.horizontal(|ui| {
+            ui.add_enabled_ui(picked.is_some(), |ui| {
+                if components::button_sm(ui, Kind::Secondary, None, text("apply"))
+                    .on_hover_text(text("apply_hint"))
+                    .clicked()
+                {
+                    apply = picked.clone();
+                }
+                // Delete takes two clicks: it is permanent and sits next to Apply.
+                let armed = picked.is_some() && *confirm_delete == picked;
+                let (kind, label) = if armed {
+                    (Kind::Danger, text("confirm_delete"))
+                } else {
+                    (Kind::Ghost, text("delete"))
+                };
+                if components::button_sm(ui, kind, Some(icon::TRASH), label).clicked() {
+                    if armed {
+                        delete = picked.clone();
+                    } else {
+                        *confirm_delete = picked.clone();
+                    }
+                }
+            });
+        });
+    }
+
+    ui.add_space(6.0);
+    let mut save = false;
+    ui.horizontal(|ui| {
+        let field = ui.add(
+            egui::TextEdit::singleline(name_field)
+                .hint_text(text("name_hint"))
+                .desired_width(ui.available_width() - 72.0),
+        );
+        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let has_name = !name_field.trim().is_empty();
+        let clicked = ui
+            .add_enabled_ui(has_name, |ui| {
+                components::button_sm(ui, Kind::Secondary, Some(icon::FLOPPY_DISK), text("save"))
+                    .on_hover_text(text("save_hint"))
+                    .clicked()
+            })
+            .inner;
+        save = has_name && (clicked || enter);
+    });
+
+    // A pending delete is cancelled by picking another item or doing anything else here.
+    if *confirm_delete != *selected || apply.is_some() || save {
+        *confirm_delete = None;
+    }
+    if let Some(name) = apply {
+        return Some(LibraryAction::Apply(name));
+    }
+    if let Some(name) = delete {
+        *confirm_delete = None;
+        return Some(LibraryAction::Delete(name));
+    }
+    save.then(|| LibraryAction::Save(name_field.clone()))
 }

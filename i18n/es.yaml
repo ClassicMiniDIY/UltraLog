@@ -77,6 +77,28 @@ layouts:
   over_capacity: "%{count} omitidos (gráfico lleno)."
   load_problem: "Diseños de gráficos: %{details}"
 
+# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+histogram_templates:
+  title: "Preajustes de histograma"
+  none_saved: "Aún no hay preajustes guardados. Configure el histograma y guárdelo aquí."
+  choose: "Elegir un preajuste"
+  apply: "Aplicar"
+  apply_hint: "Reemplaza los ejes, la cuadrícula, el rango de datos y los filtros de esta pestaña. Una tabla pegada se conserva."
+  delete: "Eliminar"
+  confirm_delete: "Haga clic de nuevo para eliminar"
+  name_hint: "Nombre del preajuste"
+  save: "Guardar"
+  save_hint: "Guarda los ejes, la cuadrícula, el rango de datos y los filtros de este histograma. Un preajuste con el mismo nombre se reemplaza."
+  name_required: "Escriba un nombre para el preajuste."
+  nothing_to_save: "Elija los canales X e Y antes de guardar un preajuste."
+  saved: "Preajuste «%{name}» guardado"
+  replaced: "Preajuste «%{name}» reemplazado"
+  deleted: "Preajuste «%{name}» eliminado"
+  save_failed: "No se pudieron guardar los preajustes de histograma: %{error}"
+  applied: "«%{name}» aplicado: %{matched} de %{total} canales."
+  missing: "No están en este registro: %{names}."
+  load_problem: "Preajustes de histograma: %{details}"
+
 # Panel de configuracion (src/ui/settings_panel.rs)
 settings:
   language: "Idioma"
