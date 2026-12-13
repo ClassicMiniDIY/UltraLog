@@ -1105,22 +1105,36 @@ fn saved_library_section(
 
     ui.add_space(6.0);
     let mut save = false;
+    // Right to left: the Save button is laid out first and the name field takes what is left.
+    // The field used to be `available_width() - 72`, a guess at the button's width. At the
+    // Large and Extra large font sizes the button is wider, so the row overflowed, the side
+    // panel grew to fit it, and the next frame's field filled the new width: the panel grew on
+    // every repaint until the chart left the window (a 3.6.1 report from Windows).
+    // The outer `horizontal` keeps the row one line high: `with_layout` alone takes all the
+    // height left and would centre the row in it.
     ui.horizontal(|ui| {
-        let field = ui.add(
-            egui::TextEdit::singleline(name_field)
-                .hint_text(text("name_hint"))
-                .desired_width(ui.available_width() - 72.0),
-        );
-        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let has_name = !name_field.trim().is_empty();
-        let clicked = ui
-            .add_enabled_ui(has_name, |ui| {
-                components::button_sm(ui, Kind::Secondary, Some(icon::FLOPPY_DISK), text("save"))
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let has_name = !name_field.trim().is_empty();
+            let clicked = ui
+                .add_enabled_ui(has_name, |ui| {
+                    components::button_sm(
+                        ui,
+                        Kind::Secondary,
+                        Some(icon::FLOPPY_DISK),
+                        text("save"),
+                    )
                     .on_hover_text(text("save_hint"))
                     .clicked()
-            })
-            .inner;
-        save = has_name && (clicked || enter);
+                })
+                .inner;
+            let field = ui.add(
+                egui::TextEdit::singleline(name_field)
+                    .hint_text(text("name_hint"))
+                    .desired_width(ui.available_width()),
+            );
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            save = has_name && (clicked || enter);
+        });
     });
 
     // A pending delete is cancelled by picking another item or doing anything else here.

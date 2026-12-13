@@ -3231,6 +3231,18 @@ impl eframe::App for UltraLogApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.render_root(ui);
+    }
+}
+
+/// Temp-data key under which `render_root` records the side panel width in tests.
+#[cfg(test)]
+const SIDE_PANEL_WIDTH_PROBE: &str = "test_side_panel_width";
+
+impl UltraLogApp {
+    /// The whole window's UI (menu bar, tool switcher, panels, central view). `eframe::App::ui`
+    /// only calls this, so a test can run real frames without an `eframe::Frame`.
+    pub(crate) fn render_root(&mut self, ui: &mut egui::Ui) {
         // Menu bar at top with padding
         let menu_frame = egui::Frame::NONE
             .fill(self.tokens.bg_void)
@@ -3284,14 +3296,29 @@ impl eframe::App for UltraLogApp {
             });
 
         // Side panel (context-sensitive based on activity bar selection)
-        egui::Panel::left("side_panel")
+        #[cfg_attr(not(test), allow(unused_variables))]
+        let side = egui::Panel::left("side_panel")
             .default_size(crate::ui::side_panel::SIDE_PANEL_WIDTH)
             .min_size(crate::ui::side_panel::SIDE_PANEL_MIN_WIDTH)
+            // A cap, so a row that is too wide for the panel can never push the chart off the
+            // window (it did in 3.6.1 at the Large font sizes; see `side_panel_width_tests`).
+            .max_size(
+                (ui.available_width() * crate::ui::side_panel::SIDE_PANEL_MAX_FRACTION)
+                    .max(crate::ui::side_panel::SIDE_PANEL_MIN_WIDTH),
+            )
             .resizable(true)
             .frame(panel_frame)
             .show(ui, |ui| {
                 self.render_side_panel(ui);
             });
+        // Tests read the width back to check it does not grow (`side_panel_width_tests`).
+        #[cfg(test)]
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(
+                egui::Id::unique(SIDE_PANEL_WIDTH_PROBE),
+                side.response.rect.width(),
+            )
+        });
 
         // Bottom panel for timeline scrubber (visible in LogViewer and Histogram modes)
         let show_timeline = self.get_time_range().is_some()
@@ -4380,5 +4407,118 @@ mod tests {
 
         assert!(app.set_assumed_time_unit(0, TimeUnit::Milliseconds));
         assert!(app.minmax_cache.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod side_panel_width_tests {
+    //! The side panel must keep the width it has. A 3.6.1 report from Windows: every mouse move
+    //! or arrow key moved the Log Viewer to the right until it left the window. At the Large and
+    //! Extra large font sizes the Plot layouts name row was a little wider than the panel, the
+    //! panel grew to fit it, and the next frame filled the new width again.
+    use super::*;
+
+    const HALTECH: &str = "exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv";
+
+    /// Side panel widths over `frames` frames, each with a pointer move and an arrow key.
+    fn widths(
+        font_scale: FontScale,
+        ppp: f32,
+        panel: ActivePanel,
+        tool: ActiveTool,
+        frames: usize,
+    ) -> Vec<f32> {
+        let mut app = UltraLogApp {
+            font_scale,
+            ..Default::default()
+        };
+        let ctx = egui::Context::default();
+        ctx.set_pixels_per_point(ppp);
+        app.sync_fonts(&ctx);
+        app.sync_theme(&ctx);
+
+        let LoadResult::Success(file) = UltraLogApp::load_file_sync(PathBuf::from(HALTECH)) else {
+            panic!("fixture did not load");
+        };
+        let times = file.log.get_times_as_f64().to_vec();
+        let name = file.name.clone();
+        app.files.push(*file);
+        let mut tab = Tab::new(0, name);
+        tab.time_range = Some((times[0], times[times.len() - 1]));
+        tab.cursor_time = Some(times[0]);
+        tab.cursor_record = Some(0);
+        app.tabs.push(tab);
+        app.active_tab = Some(0);
+        app.selected_file = Some(0);
+        app.update_time_range();
+        app.active_panel = panel;
+        app.active_tool = tool;
+
+        (0..frames)
+            .map(|i| {
+                let mut input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1712.0, 690.0) / ppp,
+                    )),
+                    ..Default::default()
+                };
+                input
+                    .viewports
+                    .entry(egui::ViewportId::ROOT)
+                    .or_default()
+                    .native_pixels_per_point = Some(ppp);
+                input.events.push(egui::Event::PointerMoved(egui::pos2(
+                    700.0 + i as f32,
+                    300.0,
+                )));
+                input.events.push(egui::Event::Key {
+                    key: egui::Key::ArrowRight,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Default::default(),
+                });
+                let mut out = ctx.run_ui(input, |ui| app.render_root(ui));
+                out.textures_delta.clear();
+                ctx.data(|d| d.get_temp::<f32>(egui::Id::unique(SIDE_PANEL_WIDTH_PROBE)))
+                    .expect("render_root records the side panel width under test")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn side_panel_does_not_grow_on_repaint() {
+        // Steve's laptop: 1712 x 720 physical pixels, tried at 100 % and 150 % scaling.
+        for (font_scale, ppp) in [
+            FontScale::Small,
+            FontScale::Medium,
+            FontScale::Large,
+            FontScale::ExtraLarge,
+        ]
+        .into_iter()
+        .flat_map(|f| [1.0, 1.25, 1.5].map(|p| (f, p)))
+        {
+            for panel in [
+                ActivePanel::Files,
+                ActivePanel::ToolProperties,
+                ActivePanel::Tools,
+                ActivePanel::Settings,
+            ] {
+                for tool in [
+                    ActiveTool::LogViewer,
+                    ActiveTool::ScatterPlot,
+                    ActiveTool::Histogram,
+                ] {
+                    let w = widths(font_scale, ppp, panel, tool, 12);
+                    // A row may widen the panel once on the first frames; after that it is fixed.
+                    assert_eq!(
+                        w[3], w[11],
+                        "{font_scale:?} @{ppp} {} {}: side panel kept growing: {w:?}",
+                        panel as u8, tool as u8
+                    );
+                }
+            }
+        }
     }
 }
