@@ -1127,6 +1127,29 @@ mod tests {
             );
         }
 
+        // The confirmed ID 16 keeps "Boost Target" over ID 10 in either slot order
+        for channels in [
+            vec![(1, 10), (2, BOOST_TARGET_ID)],
+            vec![(1, BOOST_TARGET_ID), (2, 10)],
+        ] {
+            let config = Lg2Config {
+                channels,
+                pressure_unit: PressureUnit::Mbar,
+            };
+            let log = parse_config(&config, &record([0; 8]));
+            for channel in &log.channels {
+                let Channel::Emerald(ch) = channel else {
+                    panic!("not an Emerald channel")
+                };
+                let expected = if ch.channel_id == BOOST_TARGET_ID {
+                    "Boost Target"
+                } else {
+                    "Boost Target (ID 10)"
+                };
+                assert_eq!(ch.name, expected);
+            }
+        }
+
         // Neither AFR ID is confirmed: the first keeps the plain name
         let config = Lg2Config {
             channels: vec![(1, 45), (2, 46)],
@@ -1380,10 +1403,9 @@ mod tests {
             for (c, &em) in em_soft.iter().enumerate() {
                 // EM Soft shows MAP and the boost target in gauge bar; the
                 // parser gives absolute kPa
-                let expected = if c == 3 || c == 4 {
-                    (em + 1.0) * 100.0
-                } else {
-                    em
+                let expected = match names[c].as_str() {
+                    "MAP" | "Boost Target" => (em + 1.0) * 100.0,
+                    _ => em,
                 };
                 assert!(
                     (columns[c][i] - expected).abs() < 1e-9,

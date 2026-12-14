@@ -817,23 +817,24 @@ preferences convert them.
 
 - **Channel IDs come from EM Soft's variable list, and most are unconfirmed** - the `[chanN]`
   value in the `.lg2` is an ID into EM Soft's logger variable list, which Emerald does not
-  document. Only IDs 1, 2, 15, 16, 20, 24, 26, 31, 32, 33 and 41 are confirmed: the first
-  eight by issue #93 (reporter's EM Soft labels and export), 2, 16 and 33 by a user's
-  K3 log and its EM Soft export (2026-12). The rest are original guesses. ID 1 is EM Soft's
-  AFR/Lambda (not TPS), 41 is TPS, 31 is the 0-15 load site (not injector duty), 33 is the
-  speed site (not barometric pressure), 16 is the boost target (not vehicle speed). Confirm
-  an ID against an EM Soft screenshot or export before renaming it. A rename must also go into the `source_names` of
-  `spec/openecu/adapters/emerald/emerald-lg.adapter.yaml` in this repo; spec normalization
-  matches on those names. Its `internal_id` field documents the IDs but UltraLog does not
-  read it.
+  document. Only IDs 1, 2, 15, 16, 20, 24, 26, 31, 32, 33 and 41 are confirmed: 1, 15, 20, 24,
+  26, 31, 32 and 41 by issue #93 (reporter's EM Soft labels and export), 2, 16 and 33 by a
+  user's K3 log and its EM Soft export (2026-12). The rest are original guesses. ID 1 is EM
+  Soft's AFR/Lambda (not TPS), 41 is TPS, 31 is the 0-15 load site (not injector duty), 33 is
+  the speed site (not barometric pressure), 16 is the boost target (not vehicle speed). Confirm
+  an ID against an EM Soft screenshot or export before renaming it. A rename must also go into
+  the `source_names` of `spec/openecu/adapters/emerald/emerald-lg.adapter.yaml` in this repo;
+  spec normalization matches on those names. Its `internal_id` field documents the IDs but
+  UltraLog does not read it.
 - **MAP scaling depends on `[ValU]`** - the second `[ValU]` value is the logger's pressure unit:
   `1` stores MAP in whole kPa, `2` in mbar. Hardcoding either one makes the other log read 10x
   wrong. Unknown codes keep the mbar scaling. The boost target (ID 16) gets the same scaling,
   but only raw 0 (-1.0 bar in EM Soft) has been seen, so its non-zero scale is inferred.
 - **K3 EM Soft fit** - `EM Log K3 idle` is the first 500 records of a user's `new.lg1` (sent
   by email). Its EM Soft export (`new ul.xls`, 248 rows at a 50 % sample, not in the repo)
-  matches the parser on every row and channel. EM Soft shows MAP and BoostTarget in gauge bar (kPa / 100 - 1).
-  AirTemp (ID 2) is `raw - 30` °C. `test_k3_channels_match_em_soft` pins 15 rows. The +30
+  matches the parser on every row and channel, so it also confirms IDs 1, 20, 31, 32 and 41
+  on a second car. EM Soft shows MAP and BoostTarget in gauge bar (kPa / 100 - 1). AirTemp
+  (ID 2) is `raw - 30` °C. `test_k3_channels_match_em_soft` pins 15 rows. The +30
   offset is confirmed for ID 2 only; do not copy it to the coolant or other temperature IDs
   without an EM Soft reading.
 - **ID 1 is AFR = 9 + raw / 100** - raw 0-900 in steps of 10, so 9.0-18.0 AFR in 0.1 steps,
@@ -841,18 +842,19 @@ preferences convert them.
   boost run log (`270626.xlsx` on the issue, not in the repo): every row EM Soft exported
   matches with no residual (1873 of the 1895 records the parser keeps; EM Soft leaves out some
   tied timestamps). Up to 3.5.x it was read as a 0-1 V narrowband input named "Lambda Sensor
-  Voltage" (raw 260 showed 0.26 V where EM Soft shows 11.6 AFR). All four fixtures are from one
-  car, and nothing in the `.lg2` says how the lambda input is set up, so a narrowband-only
-  install may log ID 1 differently. Do not change the formula without an EM Soft reading from
+  Voltage" (raw 260 showed 0.26 V where EM Soft shows 11.6 AFR). The formula holds on two cars
+  (the four MG ZS K6 fixtures and the K3 excerpt), both with a wideband. Nothing in the `.lg2`
+  says how the lambda input is set up, so a narrowband-only install may log ID 1 differently. Do not change the formula without an EM Soft reading from
   such a log. `test_issue_93_afr_and_advance_match_em_soft` pins 28 EM Soft points. The rails
   are real readings now: raw 900 (18.0, overrun / free air) is common, and one raw 0 (9.0) at
   939 RPM in `short drive back diff channels` is a false reading the table generators can see.
-- **Repeated names get the channel ID appended** - IDs 21/24 and 1/45/46 share a name, and
+- **Repeated names get the channel ID appended** - IDs 21/24, 10/16 and 1/45/46 share a name, and
   name lookups return the first match. IDs 45/46 are unconfirmed and read about 3 AFR below ID 1
   in the same car's logs (or 0), so since 3.6.0 a log with ID 1 and 45 shows `AFR` (ID 1) and
   `AFR (ID 45)`; before, `AFR` was ID 45. `disambiguate_names` keeps the plain name on a
   `CONFIRMED_IDS` entry (else the first by slot) and appends ` (ID n)` to the others, so a
-  formula bound to `Ignition Advance` does not change meaning with slot order.
+  formula bound to `Ignition Advance` does not change meaning with slot order. The same holds
+  for `Boost Target`: ID 16 keeps it and the unconfirmed ID 10 becomes `Boost Target (ID 10)`.
 - **The value column is the slot number, not the list position** - `[chanN]` reads bytes
   `8 + (N-1)*2` of the record. `parse_lg2` drops slots outside 1-8 and repeated slots, so an
   unreadable or missing `[chanN]` cannot shift later channels onto the wrong data.
