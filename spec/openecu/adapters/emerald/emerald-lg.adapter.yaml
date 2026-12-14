@@ -88,19 +88,6 @@ channels:
       - 'Load'
     internal_id: 12
 
-  - id: barometric
-    name: 'Barometric Pressure'
-    description: 'Ambient barometric pressure'
-    category: pressure
-    data_type: float
-    unit: kpa
-    min: 80
-    max: 110
-    precision: 1
-    source_names:
-      - 'Barometric Pressure'
-    internal_id: 33
-
   # Fuel System
   - id: lambda
     name: 'Lambda'
@@ -318,7 +305,7 @@ channels:
     precision: 1
     source_names:
       - 'Boost Target'
-    internal_id: 10
+    internal_id: [16, 10]
 
   - id: boost_duty
     name: 'Boost Duty'
@@ -347,20 +334,7 @@ channels:
       - 'Battery'
     internal_id: 17
 
-  # Speed & Drivetrain
-  - id: vehicle_speed
-    name: 'Vehicle Speed'
-    description: 'Vehicle speed from ECU'
-    category: speed
-    data_type: float
-    unit: kph
-    min: 0
-    max: 300
-    precision: 1
-    source_names:
-      - 'Speed'
-    internal_id: 16
-
+  # Drivetrain
   - id: gear
     name: 'Gear Position'
     description: 'Current gear (calculated or from sensor)'

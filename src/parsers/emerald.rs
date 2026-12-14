@@ -40,8 +40,10 @@ struct ChannelDefinition {
 /// kPa (25-235), with `2` it is stored in mbar (586 at idle, 2327 on boost).
 /// Any other code keeps the mbar scaling the parser has always used.
 ///
-/// Only ID 32 is known to follow this setting. The other pressure IDs (3, 10,
-/// 33) are unconfirmed and keep a fixed x0.1 until a log shows otherwise.
+/// MAP (ID 32) follows this setting. The boost target (ID 16) is given the
+/// same scaling: EM Soft shows both in the same unit, but only a raw 0 has been
+/// seen for it. The other pressure IDs (3, 10) are unconfirmed and keep a fixed
+/// x0.1 until a log shows otherwise.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum PressureUnit {
     Kpa,
@@ -74,13 +76,17 @@ struct Lg2Config {
     pressure_unit: PressureUnit,
 }
 
-/// Channel ID of MAP, the one channel scaled by the `[ValU]` pressure unit
+/// Channel ID of MAP, scaled by the `[ValU]` pressure unit
 const MAP_ID: u8 = 32;
 
-/// Channel IDs confirmed against EM Soft by the log attached to issue #93
-/// (MG ZS turbo). The other IDs are unconfirmed guesses from the original
-/// reverse engineering.
-const CONFIRMED_IDS: [u8; 8] = [1, 15, 20, 24, 26, 31, MAP_ID, 41];
+/// Channel ID of the boost target, scaled by the `[ValU]` pressure unit
+const BOOST_TARGET_ID: u8 = 16;
+
+/// Channel IDs confirmed against EM Soft: 1, 15, 20, 24, 26, 31, 32 and 41 by
+/// the log attached to issue #93 (MG ZS turbo), 2, 16 and 33 by a K3 log with
+/// its EM Soft export (sent by email, 2026-12). The other IDs are unconfirmed
+/// guesses from the original reverse engineering.
+const CONFIRMED_IDS: [u8; 11] = [1, 2, 15, BOOST_TARGET_ID, 20, 24, 26, 31, MAP_ID, 33, 41];
 
 /// Number of value slots in an LG1 record (`[chan1]`..`[chan8]`)
 const SLOTS: u8 = 8;
@@ -106,11 +112,13 @@ fn get_channel_definition(id: u8) -> ChannelDefinition {
             scale: 0.01,
             offset: 9.0,
         },
+        // "AirTemp" in EM Soft. Stored with a +30 °C offset: raw 45 -> 15 °C,
+        // 46 -> 16 °C in the K3 EM Soft export (`new ul.xls`).
         2 => ChannelDefinition {
             name: "Air Temp",
             unit: "°C",
             scale: 1.0,
-            offset: 0.0,
+            offset: -30.0,
         },
         3 => ChannelDefinition {
             name: "MAP",
@@ -191,9 +199,15 @@ fn get_channel_definition(id: u8) -> ChannelDefinition {
             scale: 0.1,
             offset: 0.0,
         },
-        16 => ChannelDefinition {
-            name: "Speed",
-            unit: "km/h",
+        // "BoostTarget" in EM Soft, which shows it in gauge bar like MAP. Raw
+        // 0 -> -1.0 bar (0 kPa absolute) in the K3 EM Soft export. Absolute
+        // pressure in the [ValU] pressure unit, like MAP: the scale here is
+        // the mbar default and parse_binary_with_channels replaces it. Only
+        // raw 0 has been seen, so the non-zero scale is inferred from MAP.
+        // Before 3.7.2 it was read as vehicle speed.
+        BOOST_TARGET_ID => ChannelDefinition {
+            name: "Boost Target",
+            unit: "kPa",
             scale: 0.1,
             offset: 0.0,
         },
@@ -302,10 +316,13 @@ fn get_channel_definition(id: u8) -> ChannelDefinition {
             scale: 0.1,
             offset: 0.0,
         },
+        // "Speed Site" in EM Soft: the fuel/ignition map column index (RPM
+        // site), the partner of Load Site (31). Raw value, matched 1:1 in the
+        // K3 EM Soft export. Before 3.7.2 it was read as barometric pressure.
         33 => ChannelDefinition {
-            name: "Barometric Pressure",
-            unit: "kPa",
-            scale: 0.1,
+            name: "Speed Site",
+            unit: "",
+            scale: 1.0,
             offset: 0.0,
         },
         34 => ChannelDefinition {
@@ -636,7 +653,7 @@ impl Emerald {
             } else {
                 def.name.to_string()
             };
-            let scale = if *channel_id == MAP_ID {
+            let scale = if *channel_id == MAP_ID || *channel_id == BOOST_TARGET_ID {
                 config.pressure_unit.kpa_scale()
             } else {
                 def.scale
@@ -1253,11 +1270,128 @@ mod tests {
     fn test_map_scale_follows_pressure_unit() {
         for (unit, expected) in [(PressureUnit::Kpa, 150.0), (PressureUnit::Mbar, 15.0)] {
             let config = Lg2Config {
-                channels: vec![(1, MAP_ID)],
+                channels: vec![(1, MAP_ID), (2, BOOST_TARGET_ID)],
                 pressure_unit: unit,
             };
-            let log = parse_config(&config, &record([150, 0, 0, 0, 0, 0, 0, 0]));
+            let log = parse_config(&config, &record([150, 150, 0, 0, 0, 0, 0, 0]));
             assert_eq!(log.value(0, 0).unwrap(), expected);
+            assert_eq!(log.value(0, 1).unwrap(), expected);
+        }
+    }
+
+    /// Rows of the EM Soft export (`new ul.xls`, 50 % data sample) of the K3
+    /// log whose first 500 records are `EM Log K3 idle`: clock, then EM Soft's
+    /// Engine Speed, Throttle Pos, AFR/Lambda, MAP (bar, gauge), BoostTarget
+    /// (bar, gauge), AirTemp, Speed Site and Load Site. Chosen to cover every
+    /// air temperature, speed site and load site value, and the extremes of
+    /// the other channels. All 248 exported rows match the parser.
+    const K3_EM_SOFT: [(&str, [f64; 8]); 15] = [
+        (
+            "14:00:32.954",
+            [1286.0, 7.0, 14.2, -0.33, -1.0, 15.0, 4.0, 2.0],
+        ),
+        (
+            "14:00:33.438",
+            [1396.0, 5.0, 15.7, -0.38, -1.0, 15.0, 5.0, 2.0],
+        ),
+        (
+            "14:00:33.657",
+            [1412.0, 3.0, 15.4, -0.50, -1.0, 15.0, 5.0, 1.0],
+        ),
+        (
+            "14:00:33.845",
+            [1395.0, 0.0, 14.8, -0.61, -1.0, 15.0, 5.0, 0.0],
+        ),
+        (
+            "14:00:34.376",
+            [1311.0, 0.0, 16.5, -0.71, -1.0, 15.0, 4.0, 0.0],
+        ),
+        (
+            "14:00:35.188",
+            [1207.0, 0.0, 17.9, -0.69, -1.0, 15.0, 4.0, 0.0],
+        ),
+        (
+            "14:00:35.782",
+            [1102.0, 0.0, 17.9, -0.66, -1.0, 15.0, 3.0, 0.0],
+        ),
+        (
+            "14:00:37.235",
+            [921.0, 1.0, 15.6, -0.53, -1.0, 15.0, 2.0, 1.0],
+        ),
+        (
+            "14:00:43.141",
+            [788.0, 0.0, 14.4, -0.57, -1.0, 16.0, 2.0, 0.0],
+        ),
+        (
+            "14:00:44.063",
+            [810.0, 0.0, 13.9, -0.58, -1.0, 16.0, 2.0, 0.0],
+        ),
+        (
+            "14:00:44.766",
+            [768.0, 0.0, 14.5, -0.56, -1.0, 16.0, 2.0, 0.0],
+        ),
+        (
+            "14:00:49.266",
+            [943.0, 17.0, 15.1, -0.15, -1.0, 16.0, 3.0, 4.0],
+        ),
+        (
+            "14:00:49.329",
+            [1123.0, 18.0, 14.7, -0.09, -1.0, 16.0, 3.0, 5.0],
+        ),
+        (
+            "14:00:49.470",
+            [1660.0, 0.0, 16.4, -0.52, -1.0, 16.0, 6.0, 0.0],
+        ),
+        (
+            "14:00:49.516",
+            [1644.0, 0.0, 16.5, -0.60, -1.0, 16.0, 6.0, 0.0],
+        ),
+    ];
+
+    #[test]
+    fn test_k3_channels_match_em_soft() {
+        let path = Path::new("exampleLogs/emerald/EM Log K3 idle.lg1");
+        let log = Emerald::parse_file(path).expect("Should parse successfully");
+        let names: Vec<String> = log.channels.iter().map(|c| c.name()).collect();
+        assert_eq!(
+            names,
+            [
+                "RPM",
+                "TPS",
+                "AFR",
+                "MAP",
+                "Boost Target",
+                "Air Temp",
+                "Speed Site",
+                "Load Site"
+            ]
+        );
+        let columns: Vec<&[f64]> = (0..8).map(|c| log.channel(c).unwrap()).collect();
+
+        // The first record is at 14:00:32.938
+        let start = clock_seconds("14:00:32.938");
+        for (clock, em_soft) in K3_EM_SOFT {
+            let t = clock_seconds(clock) - start;
+            let i = log
+                .times
+                .iter()
+                .position(|&x| (x - t).abs() < 0.0005)
+                .unwrap_or_else(|| panic!("no record at {clock}"));
+            for (c, &em) in em_soft.iter().enumerate() {
+                // EM Soft shows MAP and the boost target in gauge bar; the
+                // parser gives absolute kPa
+                let expected = if c == 3 || c == 4 {
+                    (em + 1.0) * 100.0
+                } else {
+                    em
+                };
+                assert!(
+                    (columns[c][i] - expected).abs() < 1e-9,
+                    "{} at {clock}: {} vs EM Soft {em}",
+                    names[c],
+                    columns[c][i]
+                );
+            }
         }
     }
 
