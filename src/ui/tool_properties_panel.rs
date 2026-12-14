@@ -273,6 +273,7 @@ impl UltraLogApp {
         egui::ComboBox::from_id_salt(("compare_file", self.tabs[tab_idx].id))
             .selected_text(selected_text)
             .width(ui.available_width() - space::SPACE_2)
+            .truncate()
             .show_ui(ui, |ui| {
                 if ui
                     .selectable_label(current.is_none(), t!("compare.none"))
@@ -1067,6 +1068,7 @@ fn saved_library_section(
         egui::ComboBox::from_id_salt(id_salt)
             .selected_text(selected_text)
             .width(ui.available_width() - space::SPACE_2)
+            .truncate()
             .show_ui(ui, |ui| {
                 for name in names {
                     let on = selected.as_deref() == Some(name.as_str());
@@ -1105,22 +1107,36 @@ fn saved_library_section(
 
     ui.add_space(6.0);
     let mut save = false;
+    // The field is sized from the Save button's width in the last frame. It used to be
+    // `available_width() - 72`, a guess at the button's width. At the Large and Extra large
+    // font sizes the button is wider, so the row overflowed, the side panel grew to fit it, and
+    // the next frame's field filled the new width: the panel grew on every repaint until the
+    // chart left the window (a 3.6.1 report from Windows). The button's width does not depend
+    // on the space left, so the measured width settles after one frame. Until it is measured
+    // the guess is generous: a field one frame too narrow is not seen, while one frame too wide
+    // widens the panel for good (egui keeps a panel's widest width). The field stays first so
+    // Tab goes field, then Save.
+    let button_w_id = ui.scope_id().with((key, "save_button_width"));
+    let button_w = ui
+        .ctx()
+        .data(|d| d.get_temp::<f32>(button_w_id))
+        .unwrap_or(160.0);
     ui.horizontal(|ui| {
+        let field_w = (ui.available_width() - button_w - ui.spacing().item_spacing.x).max(40.0);
         let field = ui.add(
             egui::TextEdit::singleline(name_field)
                 .hint_text(text("name_hint"))
-                .desired_width(ui.available_width() - 72.0),
+                .desired_width(field_w),
         );
         let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let has_name = !name_field.trim().is_empty();
-        let clicked = ui
-            .add_enabled_ui(has_name, |ui| {
-                components::button_sm(ui, Kind::Secondary, Some(icon::FLOPPY_DISK), text("save"))
-                    .on_hover_text(text("save_hint"))
-                    .clicked()
-            })
-            .inner;
-        save = has_name && (clicked || enter);
+        let button = ui.add_enabled_ui(has_name, |ui| {
+            components::button_sm(ui, Kind::Secondary, Some(icon::FLOPPY_DISK), text("save"))
+                .on_hover_text(text("save_hint"))
+        });
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(button_w_id, button.inner.rect.width()));
+        save = has_name && (button.inner.clicked() || enter);
     });
 
     // A pending delete is cancelled by picking another item or doing anything else here.

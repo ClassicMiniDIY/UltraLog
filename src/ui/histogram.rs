@@ -567,6 +567,7 @@ impl UltraLogApp {
                     .unwrap_or("Select..."),
             )
             .width(ui.available_width())
+            .truncate()
             .show_ui(ui, |ui| {
                 for (idx, name, _) in &sorted_channels {
                     if ui.selectable_label(current_x == Some(*idx), name).clicked() {
@@ -586,6 +587,7 @@ impl UltraLogApp {
                     .unwrap_or("Select..."),
             )
             .width(ui.available_width())
+            .truncate()
             .show_ui(ui, |ui| {
                 for (idx, name, _) in &sorted_channels {
                     if ui.selectable_label(current_y == Some(*idx), name).clicked() {
@@ -615,6 +617,7 @@ impl UltraLogApp {
                         .unwrap_or("Select..."),
                 )
                 .width(ui.available_width())
+                .truncate()
                 .show_ui(ui, |ui| {
                     for (idx, name, _) in &sorted_channels {
                         if ui.selectable_label(current_z == Some(*idx), name).clicked() {
@@ -965,6 +968,7 @@ impl UltraLogApp {
             egui::ComboBox::from_id_salt("add_sample_filter")
                 .selected_text(t!("histogram.filter_channel"))
                 .width(ui.available_width())
+                .truncate()
                 .show_ui(ui, |ui| {
                     for (idx, name, _) in &sorted_channels {
                         if ui.selectable_label(false, name).clicked() {
