@@ -52,11 +52,12 @@ impl LibraryItem for Marker {
 }
 
 impl Marker {
-    /// A marker on `first..=last` of `file`, or `None` when the log has no such record.
+    /// A marker on `first..=last` of `file`, or `None` when the log has no such record or the
+    /// record has no usable time (JSON cannot hold NaN, and the file would not load again).
     pub fn new(file: &LoadedFile, first: usize, last: Option<usize>, text: &str) -> Option<Self> {
         let times = file.log.get_times_as_f64();
         let scale = parsed_time_scale(file);
-        let time = |i: usize| times.get(i).map(|t| t * scale);
+        let time = |i: usize| times.get(i).map(|t| t * scale).filter(|t| t.is_finite());
         let last = last.filter(|l| *l > first);
         Some(Self {
             id: new_id(),

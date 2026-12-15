@@ -270,7 +270,11 @@ impl UltraLogApp {
                 times.last().unwrap_or(&0.0)
             ));
         };
-        let Some(marker) = Marker::new(file, first, end_time.and_then(at), text) else {
+        let last = end_time.and_then(at);
+        if last == Some(first) {
+            return IpcResponse::error("The range has only one record. Leave out end_time");
+        }
+        let Some(marker) = Marker::new(file, first, last, text) else {
             return IpcResponse::error("The log has no record at that time");
         };
         let id = marker.id.clone();
@@ -287,7 +291,7 @@ impl UltraLogApp {
             Ok(idx) => idx,
             Err(e) => return IpcResponse::error(e),
         };
-        if self.delete_markers(idx, std::slice::from_ref(&marker_id)) == 0 {
+        if self.delete_markers(idx, std::slice::from_ref(&marker_id), false) == 0 {
             return IpcResponse::error(format!("No marker with ID {marker_id}"));
         }
         IpcResponse::ok()
@@ -1464,6 +1468,7 @@ mod tests {
             add(99.0, None, ""),
             add(5.0, Some(99.0), ""),
             add(5.0, Some(4.0), ""),
+            add(5.0, Some(5.01), ""),
             add(f64::NAN, None, ""),
             IpcCommand::DeleteMarker {
                 file_id: "0".into(),

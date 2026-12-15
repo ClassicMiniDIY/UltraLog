@@ -32,6 +32,8 @@ pub struct PendingImport {
     library: MarkerLibrary,
 }
 
+/// Largest marker file read on import. A full one is about 200 KB.
+const MAX_IMPORT_BYTES: u64 = 4 * 1024 * 1024;
 /// Places turned into markers by one *Mark all*.
 const MAX_MARK_ALL: usize = 100;
 
@@ -145,7 +147,7 @@ impl UltraLogApp {
         }
     }
 
-    fn edit_marker(&mut self, file_index: usize, id: &str) {
+    pub(crate) fn edit_marker(&mut self, file_index: usize, id: &str) {
         self.commit_marker_edit();
         let text = self.markers(file_index).iter().find(|m| m.id == id);
         let (Some(text), Some(file)) = (text.map(|m| m.text.clone()), self.files.get(file_index))
@@ -196,8 +198,14 @@ impl UltraLogApp {
         }
     }
 
-    /// Delete markers by id, with undo. Returns how many were there.
-    pub(crate) fn delete_markers(&mut self, file_index: usize, ids: &[String]) -> usize {
+    /// Delete markers by id. Returns how many were there. `undo` is false for a delete over MCP,
+    /// which must not replace what the user can bring back.
+    pub(crate) fn delete_markers(
+        &mut self,
+        file_index: usize,
+        ids: &[String],
+        undo: bool,
+    ) -> usize {
         let removed = self
             .change_markers(file_index, |items, _| {
                 let (gone, keep) = std::mem::take(items)
@@ -208,7 +216,8 @@ impl UltraLogApp {
             })
             .unwrap_or_default();
         let count = removed.len();
-        if count > 0
+        if undo
+            && count > 0
             && let Some(file) = self.files.get(file_index)
         {
             self.deleted_markers = Some((marker_key(file).into_owned(), removed));
@@ -292,8 +301,13 @@ impl UltraLogApp {
         let Some(file) = self.files.get(file_index) else {
             return;
         };
-        let read = std::fs::read_to_string(path)
-            .map_err(|e| e.to_string())
+        let too_large = std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_IMPORT_BYTES);
+        let text = if too_large {
+            Err("the file is too large for a marker file".to_string())
+        } else {
+            std::fs::read_to_string(path).map_err(|e| e.to_string())
+        };
+        let read = text
             .and_then(|text| MarkerLibrary::parse(&text))
             .and_then(|library| {
                 use crate::json_library::LibraryItem;
@@ -417,7 +431,7 @@ impl UltraLogApp {
                         .iter()
                         .map(|m| m.id.clone())
                         .collect();
-                    self.delete_markers(file_index, &ids);
+                    self.delete_markers(file_index, &ids, true);
                 }
             }
             let can_undo = self
@@ -484,10 +498,27 @@ impl UltraLogApp {
         // Taken out while the rows borrow the markers.
         let mut edit = self.marker_edit.take();
         let times = self.files[file_index].log.get_times_as_f64();
+        // Heights of a row without and with text, measured as rows are drawn. A row out of view
+        // is skipped with its height, so 500 markers cost what the visible ones cost.
+        let heights_id = ui.scope_id().with("row_heights");
+        let mut heights: [f32; 2] = ui.data(|d| d.get_temp(heights_id)).unwrap_or_default();
         for m in self.markers(file_index) {
             let Some((start, end)) = m.span(times) else {
                 continue;
             };
+            let editing = edit.as_ref().is_some_and(|e| e.id == m.id && e.key == key);
+            let top = ui.cursor().min;
+            let height = &mut heights[usize::from(!m.text.is_empty())];
+            if !editing && *height > 0.0 {
+                let row = egui::Rect::from_min_size(top, egui::vec2(1.0, *height));
+                if !ui.is_rect_visible(row) {
+                    ui.add_space(*height);
+                    // The id the row would have used, or the rows after it change theirs and
+                    // a note being typed loses the focus
+                    ui.skip_ahead_auto_ids(1);
+                    continue;
+                }
+            }
             ui.push_id(&m.id, |ui| {
                 ui.horizontal(|ui| {
                     let label = match end {
@@ -564,7 +595,11 @@ impl UltraLogApp {
                 }
             });
             ui.add_space(space::SPACE_1);
+            if !editing {
+                *height = ui.cursor().top() - top.y;
+            }
         }
+        ui.data_mut(|d| d.insert_temp(heights_id, heights));
         self.marker_edit = edit;
         // Any action on a row first saves the text that was being typed.
         match action {
@@ -574,7 +609,7 @@ impl UltraLogApp {
             Some(Action::Edit(id)) => self.edit_marker(file_index, &id),
             Some(Action::Delete(id)) => {
                 self.commit_marker_edit();
-                self.delete_markers(file_index, &[id]);
+                self.delete_markers(file_index, &[id], true);
             }
             Some(Action::Stats(range)) => self.set_stats_range(Some(range)),
             None => {}
@@ -651,6 +686,7 @@ impl UltraLogApp {
         // Shift+drag and Align at cursor have the plot to themselves.
         let clickable = !self.selecting_range(ui) && !self.picking_alignment();
         let mut clicked = None;
+        let mut text_end = f32::NEG_INFINITY;
         for (i, f) in flags.iter().enumerate() {
             if let Some(end) = f.end {
                 let band = egui::Rect::from_x_y_ranges(f.x..=end, frame.y_range());
@@ -674,13 +710,21 @@ impl UltraLogApp {
                 (false, _) => f.marker.text.clone(),
             };
             let text_x = flag.right() + 3.0;
-            let next = flags.get(i + 1).map_or(frame.right(), |n| n.x);
+            // A flag at the same place does not take the room; the first text there is drawn
+            let next = flags[i + 1..]
+                .iter()
+                .find(|n| n.x > flag.right())
+                .map_or(frame.right(), |n| n.x);
             let room = (next - text_x - 6.0).min(180.0);
-            if !text.is_empty() && room >= if f.marker.text.is_empty() { 10.0 } else { 40.0 } {
+            if !text.is_empty()
+                && text_x > text_end
+                && room >= if f.marker.text.is_empty() { 10.0 } else { 40.0 }
+            {
                 let mut job =
                     egui::text::LayoutJob::simple_singleline(text.clone(), font.clone(), t.ink);
                 job.wrap = egui::text::TextWrapping::truncate_at_width(room);
                 let galley = painter.layout_job(job);
+                text_end = text_x + galley.size().x;
                 let at = egui::pos2(text_x, flag.center().y - galley.size().y / 2.0);
                 painter.rect_filled(
                     egui::Rect::from_min_size(at, galley.size()).expand(2.0),

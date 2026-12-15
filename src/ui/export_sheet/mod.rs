@@ -326,7 +326,9 @@ fn draw_sheet(c: &mut dyn Canvas, sheet: &Sheet, theme: ExportTheme, page: Rect,
     };
     let legend_lines = legend.iter().map(|e| e.line + 1).max().unwrap_or(1);
     let markers = match &sheet.body {
-        Body::Chart(chart) => marker_list(chart),
+        // A long legend needs the space itself
+        Body::Chart(chart) if legend_lines > 4 => marker_list(chart, 2),
+        Body::Chart(chart) => marker_list(chart, MAX_LISTED_MARKERS),
         Body::Grids(_) => Vec::new(),
     };
     let marker_rows = markers.len().div_ceil(MARKER_COLUMNS);
@@ -533,15 +535,15 @@ const MAX_LISTED_MARKERS: usize = 10;
 const MARKER_COLUMNS: usize = 2;
 
 /// The marker list: `1  0:12.345  knock`, then how many are not listed.
-fn marker_list(chart: &ChartModel) -> Vec<String> {
+fn marker_list(chart: &ChartModel, max: usize) -> Vec<String> {
     let mut lines: Vec<String> = chart
         .markers
         .iter()
-        .take(MAX_LISTED_MARKERS)
+        .take(max)
         .enumerate()
         .map(|(i, m)| format!("{}  {}", i + 1, m.label))
         .collect();
-    if let Some(more) = chart.markers.len().checked_sub(MAX_LISTED_MARKERS + 1) {
+    if let Some(more) = chart.markers.len().checked_sub(max + 1) {
         lines.push(t!("markers.more", count = more + 1).to_string());
     }
     lines
@@ -1130,7 +1132,7 @@ mod tests {
                 label: format!("0:{i:02}.000  {}", "knock at part load ".repeat(i as usize)),
             })
             .collect();
-        let list = marker_list(chart);
+        let list = marker_list(chart, MAX_LISTED_MARKERS);
         assert_eq!(list.len(), MAX_LISTED_MARKERS + 1);
         assert!(list[10].contains('4'), "{}", list[10]);
         for line in &list {

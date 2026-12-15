@@ -1549,6 +1549,8 @@ impl UltraLogApp {
     /// Remove a loaded file
     pub fn remove_file(&mut self, index: usize) {
         if index < self.files.len() {
+            // A marker note being typed may belong to this file
+            self.commit_marker_edit();
             // Find and close the tab for this file
             if let Some(tab_idx) = self.tabs.iter().position(|t| t.file_index == index) {
                 self.close_tab(tab_idx);
@@ -3597,11 +3599,52 @@ mod tests {
 
         // Delete all, undo
         let ids: Vec<String> = app.markers(0).iter().map(|m| m.id.clone()).collect();
-        assert_eq!(app.delete_markers(0, &ids), 2);
+        assert_eq!(app.delete_markers(0, &ids, true), 2);
+        assert_eq!(app.delete_markers(0, &ids, false), 0);
         assert!(app.markers(0).is_empty());
         let (_, removed) = app.deleted_markers.take().unwrap();
         app.add_markers(0, removed);
         assert_eq!(app.markers(0).len(), 2);
+    }
+
+    #[test]
+    fn a_note_out_of_view_in_a_long_list_can_be_typed() {
+        let mut app = UltraLogApp::default();
+        app.files
+            .push(file_with_times("a.csv", (0..400).map(f64::from).collect()));
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        app.active_tab = Some(0);
+        let new = (0..300).map(|i| {
+            let text = if i % 2 == 0 { "knock" } else { "" };
+            crate::markers::Marker::new(&app.files[0], i, None, text).unwrap()
+        });
+        let new: Vec<_> = new.collect();
+        app.add_markers(0, new);
+        let ctx = egui::Context::default();
+        app.sync_theme(&ctx);
+        app.sync_fonts(&ctx);
+        let run = |app: &mut UltraLogApp, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                app.check_marker_edit();
+                app.render_tool_properties_panel_content(ui);
+            });
+            out.textures_delta.clear();
+        };
+        for _ in 0..4 {
+            run(&mut app, vec![]);
+        }
+
+        let id = app.markers(0)[290].id.clone();
+        app.edit_marker(0, &id);
+        for _ in 0..3 {
+            run(&mut app, vec![]);
+        }
+        run(&mut app, vec![egui::Event::Text("!".into())]);
+        assert!(app.marker_edit.as_ref().unwrap().text.contains('!'));
     }
 
     #[test]
@@ -3649,6 +3692,40 @@ mod tests {
         fresh.import_markers(0, &export);
         assert!(fresh.markers(0).is_empty());
         assert!(fresh.pending_marker_import.is_some());
+
+        // A failed save: the change stays in memory and goes out with the next save
+        let mut full = open("a.csv");
+        let before = full.markers(0).len();
+        assert!(before > 0);
+        // A directory where the temporary file goes makes the write fail
+        let block = saved.with_extension(format!("json.{}.tmp", std::process::id()));
+        std::fs::create_dir(&block).unwrap();
+        let m = |r| crate::markers::Marker::new(&file_with_times("x", vec![0.0; 50]), r, None, "");
+        full.add_markers(0, vec![m(30).unwrap()]);
+        std::fs::remove_dir(&block).unwrap();
+        assert_eq!(open("a.csv").markers(0).len(), before);
+        full.add_markers(0, vec![m(31).unwrap()]);
+        assert_eq!(full.markers(0).len(), before + 2);
+        assert_eq!(open("a.csv").markers(0).len(), before + 2);
+
+        // A newer UltraLog writes the file while this one has it open
+        let mut old = open("a.csv");
+        let v2 = r#"{"version": 2, "markers": [], "future": 1}"#;
+        std::fs::write(&saved, v2).unwrap();
+        old.add_markers(0, vec![m(40).unwrap()]);
+        assert_eq!(std::fs::read_to_string(&saved).unwrap(), v2);
+
+        // Closing the file keeps the note being typed
+        std::fs::write(&saved, r#"{"markers": []}"#).unwrap();
+        let mut closing = open("a.csv");
+        closing.add_markers(0, vec![m(3).unwrap()]);
+        let id = closing.markers(0)[0].id.clone();
+        closing.edit_marker(0, &id);
+        closing.marker_edit.as_mut().unwrap().text = "typed".into();
+        closing.remove_file(0);
+        assert_eq!(open("a.csv").markers(0)[0].text, "typed");
+        let nan = file_with_times("nan", vec![f64::NAN]);
+        assert!(crate::markers::Marker::new(&nan, 0, None, "").is_none());
 
         std::fs::write(&saved, "not json").unwrap();
         let mut bad = open("a.csv");

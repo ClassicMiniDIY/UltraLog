@@ -1128,6 +1128,11 @@ Named points and ranges on a log, kept for the next time it opens. Design:
 - `JsonLibrary::header` keeps the other top-level fields of a library file and writes them back; a
   marker file has `log`, `log_id` and `records` there. An export is the same format, so any marker
   file can be imported. One from another log is placed by time, after the user agrees.
+- **A failed save stays in memory** (`JsonLibrary::unsaved`): `refresh()` then keeps the list instead
+  of reading the older file. `refresh()` also makes the library read-only when a newer UltraLog has
+  written the file since it was loaded.
+- eframe's auto-save (about 30 s) saves a note while it is typed, so Escape brings back the last
+  saved text, not always the text from before the edit.
 - The note field takes the focus **after** it is drawn, or the M that added the marker is typed into it.
 - `UltraLogApp::default()` has no `markers_dir`, so tests never touch the user's markers.
 - Log B's markers show at `t + offset_s` with a `B` tag. *Add marker* always writes to log A.
