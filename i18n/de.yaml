@@ -348,7 +348,7 @@ computed:
   help_aero_hp: "Leistung gegen den Luftwiderstand"
   help_roll_hp: "Leistung gegen den Rollwiderstand"
   help_lb: "Pfund in kg"
-  help_power_units: "Ein Geschwindigkeitskanal wird in der Einheit des Logs gelesen. Jeder andere Geschwindigkeitsausdruck ist km/h."
+  help_power_units: "Ein Geschwindigkeitskanal wird in der Einheit des Logs gelesen. Rechnungen mit * / ^ auf einer Geschwindigkeit gelten als km/h."
   help_power_limits: "Wind, Steigung und die Trägheit von Rädern und Motor werden nicht berücksichtigt."
   help_statistics: "Statistik (für Anomalieerkennung)"
   help_mean: "Mittelwert des gesamten RPM-Kanals"

@@ -348,7 +348,7 @@ computed:
   help_aero_hp: "Daya melawan hambatan udara"
   help_roll_hp: "Daya melawan hambatan gelinding"
   help_lb: "Pon ke kg"
-  help_power_units: "Kanal kecepatan dibaca dalam satuan log itu sendiri. Ekspresi kecepatan lainnya dalam km/h."
+  help_power_units: "Kanal kecepatan dibaca dalam satuan log itu sendiri. Perhitungan * / ^ pada kecepatan dibaca sebagai km/h."
   help_power_limits: "Mengabaikan angin, kemiringan jalan, serta inersia roda dan mesin."
   help_statistics: "Statistik (untuk deteksi anomali)"
   help_mean: "Rata-rata seluruh kanal RPM"

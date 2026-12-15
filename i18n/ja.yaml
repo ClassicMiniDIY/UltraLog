@@ -348,7 +348,7 @@ computed:
   help_aero_hp: "空気抵抗に対する出力"
   help_roll_hp: "転がり抵抗に対する出力"
   help_lb: "ポンドからkgへ"
-  help_power_units: "速度チャンネルはログ自体の単位で読み取ります。それ以外の速度の式はkm/hです。"
+  help_power_units: "速度チャンネルはログ自体の単位で読み取ります。速度に * / ^ を使った計算結果はkm/hとして扱います。"
   help_power_limits: "風、路面の勾配、ホイールとエンジンの慣性は考慮しません。"
   help_statistics: "統計（異常検出用）"
   help_mean: "RPMチャンネル全体の平均"

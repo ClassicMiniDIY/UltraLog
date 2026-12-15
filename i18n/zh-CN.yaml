@@ -326,7 +326,7 @@ computed:
   help_aero_hp: "克服空气阻力的功率"
   help_roll_hp: "克服滚动阻力的功率"
   help_lb: "磅转换为 kg"
-  help_power_units: "速度通道按日志自身的单位读取。其他速度表达式均为 km/h。"
+  help_power_units: "速度通道按日志自身的单位读取。对速度进行 * / ^ 运算的结果按 km/h 读取。"
   help_power_limits: "不考虑风、道路坡度以及车轮和发动机的惯性。"
   help_statistics: "统计 (用于异常检测)"
   help_mean: "整个 RPM 通道的平均值"

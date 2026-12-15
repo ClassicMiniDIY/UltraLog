@@ -581,21 +581,86 @@ fn constant_seconds(name: &str, instrs: &[Instr]) -> Result<f64, String> {
     }
 }
 
-/// Speed argument to m/s. A plain channel, or `smooth` of one, is in the channel's own unit;
-/// anything else is km/h.
+/// What a variable is to a power function that reads it as a speed.
+pub enum SpeedUnit {
+    /// A speed; the m/s in one of its units.
+    Mps(f64),
+    /// Not a speed, or of unknown unit. The text tells the user what to write.
+    Unknown(String),
+}
+
+/// The variables and constants of an argument, through nested `smooth` and `rate` calls.
+/// Returns whether the math can change the unit (`*`, `/`, `^` or `rate`).
+fn scan_speed_arg(
+    arg: &[Instr],
+    series: &[SeriesCall],
+    vars: &mut Vec<usize>,
+    constants: &mut Vec<f64>,
+) -> bool {
+    let mut changes_unit = false;
+    for instr in arg {
+        match instr {
+            Instr::Var(slot) => vars.push(*slot),
+            Instr::Const(c) => constants.push(*c),
+            Instr::Bin(BinOp::Mul | BinOp::Div | BinOp::Pow) => changes_unit = true,
+            Instr::Series(call) => {
+                let call = &series[*call];
+                changes_unit |= call.func == SeriesFunc::Rate;
+                changes_unit |= scan_speed_arg(&call.arg, series, vars, constants);
+            }
+            _ => {}
+        }
+    }
+    changes_unit
+}
+
+/// Speed argument to m/s.
+///
+/// - Math that keeps the unit (a plain channel, `smooth`, `abs`, `max(Speed, 0)`, `A + B`) is in
+///   the channel's own unit.
+/// - Math that can change it (`*`, `/`, `^`) is km/h. On a channel in another unit that is
+///   accepted only with the conversion to km/h in it (`Speed * 1.609344`): `(A + B) / 2` on an
+///   mph log would otherwise be read as km/h with no sign of it.
 fn speed_to_mps(
     arg: &[Instr],
     series: &[SeriesCall],
     var_names: &[String],
-    speed_unit: &dyn Fn(&str) -> Result<f64, String>,
+    speed_unit: &dyn Fn(&str) -> SpeedUnit,
 ) -> Result<f64, String> {
-    match arg {
-        [Instr::Var(slot)] => speed_unit(&var_names[*slot]),
-        [Instr::Series(call)] if series[*call].func == SeriesFunc::Smooth => {
-            speed_to_mps(&series[*call].arg, series, var_names, speed_unit)
+    let (mut vars, mut constants) = (Vec::new(), Vec::new());
+    let changes_unit = scan_speed_arg(arg, series, &mut vars, &mut constants);
+    let mut speed: Option<f64> = None;
+    let mut unknown = None;
+    for slot in vars {
+        match speed_unit(&var_names[slot]) {
+            SpeedUnit::Mps(mps) if speed.is_some_and(|s| s != mps) => {
+                return Err("the speed mixes channels in different units".to_string());
+            }
+            SpeedUnit::Mps(mps) => speed = Some(mps),
+            SpeedUnit::Unknown(why) => unknown = unknown.or(Some(why)),
         }
-        _ => Ok(KMH),
     }
+    if !changes_unit {
+        return match (speed, unknown) {
+            (Some(mps), _) => Ok(mps),
+            (None, Some(why)) => Err(why),
+            (None, None) => Ok(KMH),
+        };
+    }
+    let factor = speed.unwrap_or(KMH) / KMH;
+    let near = |a: f64| (a - 1.0).abs() < 0.01;
+    if near(factor)
+        || constants
+            .iter()
+            .any(|c| near(c / factor) || near(c * factor))
+    {
+        return Ok(KMH);
+    }
+    Err(format!(
+        "the speed channel is not in km/h, and math with * / ^ is read as km/h. Multiply the \
+         speed by {} to convert it",
+        (factor * 1e6).round() / 1e6
+    ))
 }
 
 fn add_series(
@@ -620,7 +685,7 @@ fn expand_call(
     args: &mut [Vec<Instr>],
     series: &mut Vec<SeriesCall>,
     var_names: &[String],
-    speed_unit: &dyn Fn(&str) -> Result<f64, String>,
+    speed_unit: &dyn Fn(&str) -> SpeedUnit,
 ) -> Result<Option<Vec<Instr>>, String> {
     let (arity, usage) = match name {
         "smooth" => (2, "value, seconds"),
@@ -704,11 +769,8 @@ impl CompiledExpr {
     /// order).
     ///
     /// `speed_unit` gives the m/s in one unit of a variable that a power function reads as a
-    /// speed, or an error when the variable is not a speed.
-    pub fn parse_with(
-        input: &str,
-        speed_unit: &dyn Fn(&str) -> Result<f64, String>,
-    ) -> Result<Self, String> {
+    /// speed.
+    pub fn parse_with(input: &str, speed_unit: &dyn Fn(&str) -> SpeedUnit) -> Result<Self, String> {
         let rpn = to_rpn(tokenize(input)?)?;
         let mut series: Vec<SeriesCall> = Vec::new();
         // Where each operand on the (compile-time) stack starts in `instrs`, so a call can take
@@ -856,7 +918,7 @@ impl CompiledExpr {
     /// [`parse_with`](Self::parse_with) for formulas whose speeds are all km/h.
     #[cfg(test)]
     pub fn parse(input: &str) -> Result<Self, String> {
-        Self::parse_with(input, &|_| Ok(KMH))
+        Self::parse_with(input, &|_| SpeedUnit::Mps(KMH))
     }
 
     /// The calls to evaluate over the whole log, in this order, before the formula itself.

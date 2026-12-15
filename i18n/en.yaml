@@ -352,7 +352,7 @@ computed:
   help_aero_hp: "Power against air drag"
   help_roll_hp: "Power against rolling resistance"
   help_lb: "Pounds to kg"
-  help_power_units: "A speed channel is read in the log's own unit. Any other speed expression is km/h."
+  help_power_units: "A speed channel is read in the log's own unit. Math with * / ^ on a speed is read as km/h."
   help_power_limits: "Ignores wind, road grade and the inertia of wheels and engine."
   help_statistics: "Statistics (for anomaly detection)"
   help_mean: "Mean of entire RPM channel"

@@ -348,7 +348,7 @@ computed:
   help_aero_hp: "Puissance contre la traînée de l'air"
   help_roll_hp: "Puissance contre la résistance au roulement"
   help_lb: "Livres en kg"
-  help_power_units: "Un canal de vitesse est lu dans l'unité du journal. Toute autre expression de vitesse est en km/h."
+  help_power_units: "Un canal de vitesse est lu dans l'unité du journal. Un calcul * / ^ sur une vitesse est lu en km/h."
   help_power_limits: "Ignore le vent, la pente et l'inertie des roues et du moteur."
   help_statistics: "Statistiques (pour la detection d'anomalies)"
   help_mean: "Moyenne de l'ensemble du canal RPM"

@@ -326,7 +326,7 @@ computed:
   help_aero_hp: "Potência contra o arrasto do ar"
   help_roll_hp: "Potência contra a resistência ao rolamento"
   help_lb: "Libras para kg"
-  help_power_units: "Um canal de velocidade é lido na unidade do próprio log. Qualquer outra expressão de velocidade é km/h."
+  help_power_units: "Um canal de velocidade é lido na unidade do próprio log. Contas com * / ^ sobre uma velocidade são lidas em km/h."
   help_power_limits: "Ignora vento, inclinação da pista e a inércia das rodas e do motor."
   help_statistics: "Estatísticas (para detecção de anomalias)"
   help_mean: "Média de todo o canal RPM"

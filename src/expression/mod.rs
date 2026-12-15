@@ -20,7 +20,7 @@ mod window;
 
 use crate::computed::{ChannelReference, TimeShift};
 use crate::parsers::types::{ColumnStore, Log};
-use engine::{CompiledExpr, SeriesFunc};
+use engine::{CompiledExpr, SeriesFunc, SpeedUnit};
 use regex::Regex;
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -323,7 +323,7 @@ pub fn validate_formula(formula: &str, available_channels: &[String]) -> Result<
 /// names, then parse with the expression engine. For checks only: it takes every speed as km/h.
 fn compile_formula(formula: &str, refs: &[ChannelReference]) -> Result<CompiledExpr, String> {
     let prepared = prepare_formula(formula, refs);
-    CompiledExpr::parse_with(&prepared, &|_| Ok(engine::KMH))
+    CompiledExpr::parse_with(&prepared, &|_| SpeedUnit::Mps(engine::KMH))
         .map_err(|e| format!("Parse error: {e}"))
 }
 
@@ -336,28 +336,30 @@ fn compile_for_units(
     bindings: &HashMap<String, usize>,
     log: Option<&Log>,
 ) -> Result<CompiledExpr, String> {
-    let speed_unit = |var: &str| -> Result<f64, String> {
-        let Some(r) = refs
-            .iter()
-            .find(|r| sanitize_var_name(&r.full_match) == var)
-        else {
-            return Ok(engine::KMH);
+    let speed_unit = |var: &str| {
+        // A statistic of a channel (`_mean_Speed`) has the channel's unit
+        let channel = match STATS_PREFIXES.iter().find_map(|p| var.strip_prefix(p)) {
+            Some(name) => log.and_then(|log| {
+                log.channels
+                    .iter()
+                    .find(|c| sanitize_var_name(&c.name()) == name)
+            }),
+            None => refs
+                .iter()
+                .find(|r| sanitize_var_name(&r.full_match) == var)
+                .and_then(|r| bindings.get(&r.name))
+                .and_then(|&i| log?.channels.get(i)),
         };
-        let unit = log
-            .zip(bindings.get(&r.name))
-            .and_then(|(log, &i)| log.channels.get(i))
-            .map_or("", |c| c.unit());
-        speed_unit_to_mps(unit).ok_or_else(|| {
-            let name = &r.name;
-            if unit.trim().is_empty() {
-                format!(
-                    "the log gives no unit for '{name}'. Write the speed in km/h: \"{name}\" * 1 \
-                     if it is km/h, \"{name}\" * 1.609344 if it is mph"
-                )
-            } else {
-                format!("'{name}' is in {unit}, which is not a speed")
-            }
-        })
+        let name = channel.map_or_else(|| var.to_string(), |c| c.name());
+        let unit = channel.map_or("", |c| c.unit());
+        match speed_unit_to_mps(unit) {
+            Some(mps) => SpeedUnit::Mps(mps),
+            None if unit.trim().is_empty() => SpeedUnit::Unknown(format!(
+                "the log gives no unit for '{name}'. Write the speed in km/h: \"{name}\" * 1 \
+                 if it is km/h, \"{name}\" * 1.609344 if it is mph"
+            )),
+            None => SpeedUnit::Unknown(format!("'{name}' is in {unit}, which is not a speed")),
+        }
     };
     let prepared = prepare_formula(formula, refs);
     CompiledExpr::parse_with(&prepared, &speed_unit).map_err(|e| format!("Parse error: {e}"))
@@ -587,7 +589,8 @@ fn evaluate(
     };
 
     // Window functions first: each call's argument over the whole log, then the window over that
-    // column. NaN stays NaN here, so a missing sample is left out of the window, not read as 0.
+    // column. A NaN in the log or from the argument stays NaN here, so the window leaves it out. (A
+    // cell that a ragged log does not have reads 0, as in any formula.)
     let mut series: Vec<Vec<f64>> = Vec::with_capacity(compiled.series().len());
     let mut series_now: Vec<f64> = Vec::with_capacity(compiled.series().len());
     if !compiled.series().is_empty() {
@@ -1053,6 +1056,37 @@ mod window_function_tests {
         );
         // rate and smooth take any unit.
         assert!((eval("rate(Speed, 0.5)", &log).unwrap()[100] - 2.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn math_on_a_speed_that_is_not_kmh_is_never_guessed() {
+        let log = accelerating("mph", 1.0 / 0.44704);
+        let want = eval("roll_hp(Speed, 700, 0.015)", &log).unwrap()[100];
+        let got = |f: &str| eval(f, &log).map(|v| v[100]);
+        // Math that keeps the unit: still mph
+        for speed in [
+            "abs(Speed)",
+            "max(Speed, 0)",
+            "if(RPM > 0, Speed, 0)",
+            "smooth(max(Speed, 0), 0.2)",
+            // Converted by hand, either way
+            "Speed * 1.609344",
+            "Speed / 0.621371",
+            "(Speed + Speed) / 2 * 1.609",
+        ] {
+            let hp = got(&format!("roll_hp({speed}, 700, 0.015)")).unwrap();
+            assert!((hp / want - 1.0).abs() < 1e-3, "{speed}: {hp} vs {want}");
+        }
+        // Math that may change it: refused, with the factor to use
+        for speed in ["(Speed + Speed) / 2", "Speed * 2", "smooth(Speed, 1) * 2"] {
+            let e = got(&format!("roll_hp({speed}, 700, 0.015)")).unwrap_err();
+            assert!(e.contains("1.609344"), "{speed}: {e}");
+        }
+        let mean = got("roll_hp(_mean_Speed, 700, 0.015)").unwrap();
+        assert!((mean / want - 1.0).abs() < 0.01, "{mean} vs {want}");
+        // A km/h log takes any math
+        let log = accelerating("km/h", 3.6);
+        assert!(eval("roll_hp((Speed + Speed) / 2, 700, 0.015)", &log).is_ok());
     }
 
     #[test]

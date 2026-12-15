@@ -30,9 +30,11 @@ impl UltraLogApp {
             self.cancel_alignment(tab_idx);
         }
 
-        // A selection whose plot went away mid-drag would keep every plot from panning.
-        if self.range_drag.is_some()
-            && ui.input(|i| !i.pointer.primary_down() && !i.pointer.primary_released())
+        // Drop a selection whose plot went away mid-drag (it would keep every plot from panning)
+        // or whose tab changed.
+        if let Some(drag) = self.range_drag
+            && (drag.tabs != (self.active_tab, self.tabs.len())
+                || ui.input(|i| !i.pointer.primary_down() && !i.pointer.primary_released()))
         {
             self.range_drag = None;
         }
@@ -1382,6 +1384,28 @@ mod tests {
             assert_eq!(app.stats_range(), None);
             assert_eq!(app.get_cursor_time(), cursor);
         }
+    }
+
+    #[test]
+    fn closing_the_tab_mid_drag_selects_nothing_on_the_next_tab() {
+        let mut app = comparing_app();
+        app.tabs.push(Tab::new(1, "b.csv".to_string()));
+        app.update_tab_time_range(1);
+        let ctx = egui::Context::default();
+        app.sync_theme(&ctx);
+        app.sync_fonts(&ctx);
+        let moved = |x: f32| egui::Event::PointerMoved(egui::pos2(x, 200.0));
+        frame(&mut app, &ctx, true, vec![moved(300.0)]);
+        frame(&mut app, &ctx, true, vec![moved(300.0)]);
+        frame(&mut app, &ctx, true, vec![press(300.0, 200.0, true, true)]);
+        frame(&mut app, &ctx, true, vec![moved(400.0)]);
+        assert!(app.range_drag.is_some());
+        app.close_tab(0);
+        frame(&mut app, &ctx, true, vec![moved(500.0)]);
+        frame(&mut app, &ctx, true, vec![press(500.0, 200.0, false, true)]);
+        frame(&mut app, &ctx, false, vec![]);
+        assert!(app.range_drag.is_none());
+        assert_eq!(app.stats_range(), None);
     }
 
     #[test]

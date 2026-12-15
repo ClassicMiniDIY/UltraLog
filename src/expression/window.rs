@@ -43,6 +43,20 @@ struct Sums {
     x: f64,
     tt: f64,
     tx: f64,
+    /// Digits lost from `x` and `tx` (Neumaier), so one huge spike does not leave an error behind
+    /// when it leaves the window.
+    lost_x: f64,
+    lost_tx: f64,
+}
+
+fn add_exact(sum: &mut f64, lost: &mut f64, v: f64) {
+    let next = *sum + v;
+    *lost += if sum.abs() >= v.abs() {
+        (*sum - next) + v
+    } else {
+        (v - next) + *sum
+    };
+    *sum = next;
 }
 
 impl Sums {
@@ -59,9 +73,9 @@ impl Sums {
             let (t, x) = (t - self.t0, x - self.x0);
             self.n += 1;
             self.t += t;
-            self.x += x;
+            add_exact(&mut self.x, &mut self.lost_x, x);
             self.tt += t * t;
-            self.tx += t * x;
+            add_exact(&mut self.tx, &mut self.lost_tx, t * x);
         }
     }
 
@@ -70,9 +84,9 @@ impl Sums {
             let (t, x) = (t - self.t0, x - self.x0);
             self.n -= 1;
             self.t -= t;
-            self.x -= x;
+            add_exact(&mut self.x, &mut self.lost_x, -x);
             self.tt -= t * t;
-            self.tx -= t * x;
+            add_exact(&mut self.tx, &mut self.lost_tx, -(t * x));
         }
     }
 
@@ -80,7 +94,7 @@ impl Sums {
         if self.n == 0 {
             f64::NAN
         } else {
-            self.x0 + self.x / self.n as f64
+            self.x0 + (self.x + self.lost_x) / self.n as f64
         }
     }
 
@@ -91,7 +105,8 @@ impl Sums {
         }
         let n = self.n as f64;
         let den = self.tt - self.t * self.t / n;
-        (den > 1e-9 * seconds * seconds).then(|| (self.tx - self.t * self.x / n) / den)
+        (den > 1e-9 * seconds * seconds)
+            .then(|| (self.tx + self.lost_tx - self.t * (self.x + self.lost_x) / n) / den)
     }
 }
 
@@ -110,7 +125,12 @@ fn slide(times: &[f64], values: &[f64], seconds: f64, mut f: impl FnMut(usize, &
             hi += 1;
         }
         if i == 0 || lo >= old_hi || t - sums.t0 > REBUILD_WINDOWS * seconds {
-            let x0 = values[lo..hi].iter().copied().find(|v| v.is_finite());
+            // The smallest value, never a spike: an origin of 1e17 would round the others away
+            let x0 = values[lo..hi]
+                .iter()
+                .copied()
+                .filter(|v| v.is_finite())
+                .min_by(|a, b| a.abs().total_cmp(&b.abs()));
             sums = Sums::at(t, x0.unwrap_or(0.0));
             for k in lo..hi {
                 sums.add(times[k], values[k]);
@@ -269,5 +289,21 @@ mod tests {
         assert!(check_times(&[], 0).is_ok());
         assert!(check_times(&[0.0, 2.0, 1.0], 3).is_err());
         assert!(check_times(&[0.0, 1.0], 3).is_err());
+    }
+
+    #[test]
+    fn a_huge_spike_leaves_no_error_behind() {
+        let times: Vec<f64> = (0..400).map(|i| i as f64 * 0.01).collect();
+        let clean: Vec<f64> = times.iter().map(|t| 3.0 + 0.5 * (9.0 * t).sin()).collect();
+        for at in [0, 50, 60] {
+            let mut spiked = clean.clone();
+            spiked[at] = 1e17;
+            for f in [smooth, rate] {
+                let (a, b) = (f(&times, &clean, 0.1), f(&times, &spiked, 0.1));
+                for i in at + 6..400 {
+                    assert!((a[i] - b[i]).abs() < 1e-6, "{at} {i}: {} {}", a[i], b[i]);
+                }
+            }
+        }
     }
 }

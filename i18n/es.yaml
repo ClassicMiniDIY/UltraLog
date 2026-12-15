@@ -326,7 +326,7 @@ computed:
   help_aero_hp: "Potencia contra la resistencia del aire"
   help_roll_hp: "Potencia contra la resistencia a la rodadura"
   help_lb: "Libras a kg"
-  help_power_units: "Un canal de velocidad se lee en la unidad propia del registro. Cualquier otra expresión de velocidad es km/h."
+  help_power_units: "Un canal de velocidad se lee en la unidad propia del registro. Las operaciones * / ^ sobre una velocidad se leen como km/h."
   help_power_limits: "No tiene en cuenta el viento, la pendiente ni la inercia de las ruedas y el motor."
   help_statistics: "Estadisticas (para deteccion de anomalias)"
   help_mean: "Media del canal RPM completo"

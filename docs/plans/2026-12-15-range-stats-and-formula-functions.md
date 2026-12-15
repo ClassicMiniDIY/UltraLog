@@ -89,11 +89,13 @@ The car values are placeholders that show the syntax, not Mini specifications.
   changes with the log rate. A window of `s` covers `t - s/2` to `t + s/2`. It is centred, so it
   adds no lag. At the log edges it uses the samples that exist.
 - **B2. Speed in the log's own unit** (changed at approval). Formulas read raw log values, so the
-  functions must know the unit. When the speed argument is a plain channel (a time shift is
-  allowed), or `smooth()` of one, its unit comes from the log: km/h, mph, m/s, knots or ft/s.
-  Any other expression is read as km/h, so a hand conversion such as `Speed * 1.609344` is not
-  converted twice. A plain channel with no unit, or with one that is not a speed, is an error
-  that says what to write: a guess would give a wrong power with no sign of it. Mass is kg, area
+  functions must know the unit. Math that keeps the unit (a plain channel, with or without a time
+  shift, `smooth`, `abs`, `max(Speed, 0)`, `A + B`) is read in the channel's own unit: km/h, mph,
+  m/s, knots or ft/s. Math that can change it (`*`, `/`, `^`, `rate`) is read as km/h, so a hand
+  conversion such as `Speed * 1.609344` is not converted twice. On a channel in another unit it
+  must contain that conversion, or it is an error: `(A + B) / 2` on an mph log would otherwise be
+  read as km/h. A channel with no unit, or with one that is not a speed, is an error that says
+  what to write. A guess would give a wrong power with no sign of it. Mass is kg, area
   is m², and `lb()` converts pounds. 1 hp = 745.7 W.
 - **B3. Physics.** With `v` in m/s:
   - `accel_hp = mass * smooth(v, s) * rate(v, s) / 745.7`

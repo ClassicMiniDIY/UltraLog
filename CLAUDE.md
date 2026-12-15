@@ -268,9 +268,10 @@ src/
     it, and the call becomes a slot. Inside a window NaN and infinity are left out, never turned
     into 0. These names are **not** in `RESERVED_NAMES`: they are functions only where a `(`
     follows, so an unquoted channel called `rate` keeps working
-  - **Speed units:** a plain speed channel (or `smooth()` of one) in a power function is read in the
-    log's own unit (`speed_unit_to_mps`); any other speed expression is km/h; a plain channel with
-    no speed unit is an error, never a guess. Only `validate_for_log` / `evaluate_for_log` know the
+  - **Speed units** (`engine::speed_to_mps`): math that keeps the unit (a plain channel, `smooth`,
+    `abs`, `max(Speed, 0)`, `A + B`, `_mean_Speed`) is read in the log's own unit. Math with `*`,
+    `/`, `^` or `rate` is km/h, and on a channel in another unit it needs the conversion factor in
+    it (`Speed * 1.609344`) or it is an error. No speed unit is an error too, never a guess. Only `validate_for_log` / `evaluate_for_log` know the
     units, so **app code must use those**, not `validate_formula` / `evaluate_all_records*`
   - A formula with a window function depends on the time axis like an `@` shift does:
     `formula_depends_on_time` decides what the assumed-time-unit switch re-evaluates

@@ -14,6 +14,9 @@ use crate::ui::theme::tokens::{space, stroke};
 /// A Shift+drag in progress, in tab time.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RangeDrag {
+    /// The active tab and the number of tabs when it started. egui keeps a drag going on the next
+    /// tab's plot, where the start time means nothing.
+    pub tabs: (Option<usize>, usize),
     /// The plot area it started on.
     pub plot_area_id: usize,
     pub start: f64,
@@ -77,6 +80,7 @@ impl UltraLogApp {
             {
                 let start = time_at(origin);
                 self.range_drag = Some(RangeDrag {
+                    tabs: (self.active_tab, self.tabs.len()),
                     plot_area_id,
                     start,
                     end: start,
@@ -221,7 +225,10 @@ impl UltraLogApp {
                 name = format!("{tag} · {name}");
             }
             // The text is pasted into a spreadsheet, where a name from the log could be a formula.
-            let name = crate::csv_export::sanitize_header(&name).replace(['\t', '\n', '\r'], " ");
+            // A unit can come from the file too.
+            let cell =
+                |s: &str| crate::csv_export::sanitize_header(s).replace(['\t', '\n', '\r'], " ");
+            let (name, unit) = (cell(&name), cell(&unit));
             match stats {
                 Some(s) => out.push_str(&format!(
                     "{name}\t{unit}\t{}\t{}\t{}\t{}\t{}\n",

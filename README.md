@@ -507,8 +507,9 @@ written as 0. `if` is reserved: quote a channel named `If` (`"If"`).
 **Wheel power (hp, estimated):** `accel_hp(speed, kg, seconds)` accelerates the car,
 `aero_hp(speed, cd, m2)` works against air drag and `roll_hp(speed, kg, crr)` against rolling
 resistance; `lb(x)` converts pounds to kg. A speed channel is read in the log's own unit (km/h, mph,
-m/s, knots, ft/s); any other speed expression is read as km/h, and a channel with no speed unit is
-an error. Wind, road grade and the inertia of wheels and engine are ignored.
+m/s, knots, ft/s), also inside `smooth`, `abs`, `min` and `max`. Math with `*`, `/` or `^` on a speed
+is read as km/h: on a log in another unit, convert in the same formula (`(A + B) / 2 * 1.609344`) or
+you get an error. A channel with no speed unit is an error too. Wind, road grade and the inertia of wheels and engine are ignored.
 
 **Channel references:**
 - Simple names: `RPM`, `TPS`, `MAP`
