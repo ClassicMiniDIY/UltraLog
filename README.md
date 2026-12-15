@@ -666,6 +666,9 @@ The Analysis Tools panel provides built-in signal processing and statistical ana
 | Open file  | `Ctrl/Cmd + O` |
 | Close tab  | `Ctrl/Cmd + W` |
 | Export     | `Ctrl/Cmd + E` |
+| Find by condition | `Ctrl/Cmd + F` |
+| Next / previous place | `Ctrl/Cmd + G` / `Ctrl/Cmd + Shift + G` |
+| Range statistics | `Shift` + drag on the chart |
 | Play/Pause | `Space`        |
 | Stop       | `Escape`       |
 
