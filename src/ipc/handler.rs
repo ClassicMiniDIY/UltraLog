@@ -36,6 +36,19 @@ impl UltraLogApp {
 
             IpcCommand::ListChannels { file_id } => self.handle_list_channels(&file_id),
 
+            IpcCommand::ListMarkers { file_id } => self.handle_list_markers(&file_id),
+
+            IpcCommand::AddMarker {
+                file_id,
+                time,
+                end_time,
+                text,
+            } => self.handle_add_marker(&file_id, time, end_time, &text),
+
+            IpcCommand::DeleteMarker { file_id, marker_id } => {
+                self.handle_delete_marker(&file_id, marker_id)
+            }
+
             IpcCommand::GetChannelData {
                 file_id,
                 channel_name,
@@ -198,6 +211,86 @@ impl UltraLogApp {
             }
             _ => IpcResponse::error(format!("Invalid file ID: {}", file_id)),
         }
+    }
+
+    fn file_index(&self, file_id: &str) -> Result<usize, String> {
+        file_id
+            .parse::<usize>()
+            .ok()
+            .filter(|idx| *idx < self.files.len())
+            .ok_or_else(|| format!("Invalid file ID: {file_id}"))
+    }
+
+    fn marker_infos(&self, file_index: usize) -> Vec<MarkerInfo> {
+        let times = self.files[file_index].log.get_times_as_f64();
+        self.markers(file_index)
+            .iter()
+            .filter_map(|m| {
+                let (time, end_time) = m.span(times)?;
+                Some(MarkerInfo {
+                    id: m.id.clone(),
+                    time,
+                    end_time,
+                    text: m.text.clone(),
+                })
+            })
+            .collect()
+    }
+
+    fn handle_list_markers(&self, file_id: &str) -> IpcResponse {
+        match self.file_index(file_id) {
+            Ok(idx) => IpcResponse::ok_with_data(ResponseData::Markers(self.marker_infos(idx))),
+            Err(e) => IpcResponse::error(e),
+        }
+    }
+
+    fn handle_add_marker(
+        &mut self,
+        file_id: &str,
+        time: f64,
+        end_time: Option<f64>,
+        text: &str,
+    ) -> IpcResponse {
+        use crate::markers::{MAX_MARKERS, Marker};
+
+        let idx = match self.file_index(file_id) {
+            Ok(idx) => idx,
+            Err(e) => return IpcResponse::error(e),
+        };
+        let file = &self.files[idx];
+        let times = file.log.get_times_as_f64();
+        if end_time.is_some_and(|end| end < time) {
+            return IpcResponse::error("end_time is before time");
+        }
+        let at = |t: f64| crate::state::record_at(times, t);
+        let (Some(first), true) = (at(time), end_time.is_none_or(|end| at(end).is_some())) else {
+            return IpcResponse::error(format!(
+                "The time is outside the log ({} to {} s)",
+                times.first().unwrap_or(&0.0),
+                times.last().unwrap_or(&0.0)
+            ));
+        };
+        let Some(marker) = Marker::new(file, first, end_time.and_then(at), text) else {
+            return IpcResponse::error("The log has no record at that time");
+        };
+        let id = marker.id.clone();
+        if self.add_markers(idx, vec![marker]) == 0 {
+            return IpcResponse::error(format!("A log can have {MAX_MARKERS} markers"));
+        }
+        let mut infos = self.marker_infos(idx);
+        infos.retain(|m| m.id == id);
+        IpcResponse::ok_with_data(ResponseData::Markers(infos))
+    }
+
+    fn handle_delete_marker(&mut self, file_id: &str, marker_id: String) -> IpcResponse {
+        let idx = match self.file_index(file_id) {
+            Ok(idx) => idx,
+            Err(e) => return IpcResponse::error(e),
+        };
+        if self.delete_markers(idx, std::slice::from_ref(&marker_id)) == 0 {
+            return IpcResponse::error(format!("No marker with ID {marker_id}"));
+        }
+        IpcResponse::ok()
     }
 
     fn handle_set_time_unit(&mut self, file_id: &str, unit: &str) -> IpcResponse {
@@ -1338,6 +1431,56 @@ mod tests {
             (app.files[1].log.times[10] - 1.0).abs() < 1e-12,
             "stated file untouched"
         );
+    }
+
+    #[test]
+    fn markers_over_ipc() {
+        let mut app = UltraLogApp::default();
+        app.files.push(timed_file("a.csv", 20));
+        let add = |time, end_time, text: &str| IpcCommand::AddMarker {
+            file_id: "0".into(),
+            time,
+            end_time,
+            text: text.into(),
+        };
+        let list = |app: &mut UltraLogApp| {
+            let cmd = IpcCommand::ListMarkers {
+                file_id: "0".into(),
+            };
+            match app.handle_ipc_command(cmd) {
+                IpcResponse::Ok(Some(ResponseData::Markers(m))) => m,
+                other => panic!("{other:?}"),
+            }
+        };
+        app.handle_ipc_command(add(8.0, Some(12.0), "pull"));
+        app.handle_ipc_command(add(3.0, None, "knock\nhere"));
+        let got = list(&mut app);
+        assert_eq!(got.len(), 2);
+        assert_eq!((got[0].time, got[0].end_time), (3.0, None));
+        assert_eq!(got[0].text, "knock here");
+        assert_eq!((got[1].time, got[1].end_time), (8.0, Some(12.0)));
+
+        for bad in [
+            add(99.0, None, ""),
+            add(5.0, Some(99.0), ""),
+            add(5.0, Some(4.0), ""),
+            add(f64::NAN, None, ""),
+            IpcCommand::DeleteMarker {
+                file_id: "0".into(),
+                marker_id: "nope".into(),
+            },
+            IpcCommand::ListMarkers {
+                file_id: "4".into(),
+            },
+        ] {
+            let response = app.handle_ipc_command(bad);
+            assert!(matches!(response, IpcResponse::Error { .. }));
+        }
+        app.handle_ipc_command(IpcCommand::DeleteMarker {
+            file_id: "0".into(),
+            marker_id: got[0].id.clone(),
+        });
+        assert_eq!(list(&mut app).len(), 1);
     }
 
     #[test]

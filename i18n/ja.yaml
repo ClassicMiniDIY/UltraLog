@@ -447,6 +447,35 @@ find:
   position: "%{count} か所中 %{index}"
   stats_tooltip: "この箇所の統計を表示"
 
+# Markers and notes (src/ui/markers.rs)
+markers:
+  title: "マーカー"
+  add: "マーカーを追加"
+  add_tooltip: "カーソル位置または選択範囲にメモ付きの印を付けます (M)。このログを次に開いたときも残ります。"
+  import: "インポート…"
+  export: "エクスポート…"
+  delete_all: "すべて削除"
+  undo: "削除を元に戻す"
+  other_log: "これらのマーカーは別のログ (%{name}) で作成されました。時刻に合わせて配置されます。"
+  import_anyway: "それでも追加"
+  empty: "このログにマーカーはありません。Mを押すとカーソル位置に追加します。"
+  text_hint: "メモ"
+  jump: "このマーカーへ移動"
+  edit: "メモを編集"
+  delete: "このマーカーを削除"
+  no_cursor: "先にカーソルをログ上に置いてください"
+  limit: "1つのログに追加できるマーカーは%{max}個までです"
+  load_problem: "マーカー: %{details}"
+  save_failed: "マーカーを保存できませんでした: %{details}"
+  exported: "マーカーを%{count}個エクスポートしました"
+  import_failed: "マーカーをインポートできませんでした: %{details}"
+  imported: "マーカーを%{count}個インポートしました"
+  imported_some: "マーカーを%{count}個インポートしました。%{skipped}個はこのログの範囲外です。"
+  marked: "%{total}か所中%{count}か所に印を付けました"
+  mark_all: "すべてに印"
+  mark_all_tooltip: "見つかった各箇所にマーカーを追加します (最大100個)"
+  more: "ほか%{count}個"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "範囲の統計"

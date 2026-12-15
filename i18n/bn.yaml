@@ -447,6 +447,35 @@ find:
   position: "%{count}টির মধ্যে জায়গা %{index}"
   stats_tooltip: "এই জায়গার পরিসংখ্যান দেখান"
 
+# Markers and notes (src/ui/markers.rs)
+markers:
+  title: "মার্কার"
+  add: "মার্কার যোগ করুন"
+  add_tooltip: "কার্সরের অবস্থান বা নির্বাচিত পরিসর নোটসহ চিহ্নিত করুন (M)। এই লগ আবার খুললে মার্কারগুলো ফিরে আসে।"
+  import: "আমদানি…"
+  export: "রপ্তানি…"
+  delete_all: "সব মুছুন"
+  undo: "মোছা ফেরান"
+  other_log: "এই মার্কারগুলো অন্য লগে তৈরি: %{name}। এগুলো সময় অনুযায়ী বসানো হয়।"
+  import_anyway: "তবুও যোগ করুন"
+  empty: "এই লগে কোনো মার্কার নেই। কার্সরে যোগ করতে M চাপুন।"
+  text_hint: "নোট"
+  jump: "এই মার্কারে যান"
+  edit: "নোট সম্পাদনা করুন"
+  delete: "এই মার্কার মুছুন"
+  no_cursor: "আগে কার্সরটি লগের উপর রাখুন"
+  limit: "একটি লগে %{max}টি মার্কার থাকতে পারে"
+  load_problem: "মার্কার: %{details}"
+  save_failed: "মার্কার সংরক্ষিত হয়নি: %{details}"
+  exported: "%{count}টি মার্কার রপ্তানি হয়েছে"
+  import_failed: "মার্কার আমদানি করা যায়নি: %{details}"
+  imported: "%{count}টি মার্কার আমদানি হয়েছে"
+  imported_some: "%{count}টি মার্কার আমদানি হয়েছে। %{skipped}টি এই লগের বাইরে।"
+  marked: "%{total}টির মধ্যে %{count}টি জায়গা চিহ্নিত হয়েছে"
+  mark_all: "সব চিহ্নিত করুন"
+  mark_all_tooltip: "পাওয়া প্রতিটি জায়গায় মার্কার যোগ করুন (সর্বোচ্চ 100)"
+  more: "এবং আরও %{count}টি"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "রেঞ্জ পরিসংখ্যান"

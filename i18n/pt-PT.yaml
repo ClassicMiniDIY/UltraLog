@@ -447,6 +447,35 @@ find:
   position: "Ponto %{index} de %{count}"
   stats_tooltip: "Mostrar as estatísticas deste ponto"
 
+# Markers and notes (src/ui/markers.rs)
+markers:
+  title: "Marcadores"
+  add: "Adicionar marcador"
+  add_tooltip: "Marca a posição do cursor, ou o intervalo selecionado, com uma nota (M). Os marcadores voltam quando abrir este registo outra vez."
+  import: "Importar…"
+  export: "Exportar…"
+  delete_all: "Eliminar todos"
+  undo: "Anular eliminação"
+  other_log: "Estes marcadores foram feitos noutro registo: %{name}. São colocados pelo tempo."
+  import_anyway: "Adicionar mesmo assim"
+  empty: "Sem marcadores neste registo. Prima M para adicionar um no cursor."
+  text_hint: "Nota"
+  jump: "Ir para este marcador"
+  edit: "Editar a nota"
+  delete: "Eliminar este marcador"
+  no_cursor: "Coloque primeiro o cursor sobre o registo"
+  limit: "Um registo pode ter %{max} marcadores"
+  load_problem: "Marcadores: %{details}"
+  save_failed: "Os marcadores não foram guardados: %{details}"
+  exported: "%{count} marcadores exportados"
+  import_failed: "Não foi possível importar os marcadores: %{details}"
+  imported: "%{count} marcadores importados"
+  imported_some: "%{count} marcadores importados. %{skipped} estão fora deste registo."
+  marked: "%{count} de %{total} pontos marcados"
+  mark_all: "Marcar todos"
+  mark_all_tooltip: "Adiciona um marcador em cada ponto encontrado (no máximo 100)"
+  more: "e mais %{count}"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "Estatísticas do intervalo"

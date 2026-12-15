@@ -16,7 +16,7 @@ use crate::ui::theme::tokens::stroke;
 
 /// The tab's cursor as a record of its own log, or `None` when the cursor is outside that log (log
 /// B reaches further). `Tab::cursor_record` alone is clamped to the nearest end there.
-fn cursor_record(tab: &Tab, times: &[f64]) -> Option<usize> {
+pub(super) fn cursor_record(tab: &Tab, times: &[f64]) -> Option<usize> {
     crate::state::record_at(times, tab.cursor_time?)?;
     tab.cursor_record
 }
@@ -110,6 +110,7 @@ impl UltraLogApp {
 
         let at_record = cursor_record(tab, file.log.get_times_as_f64());
         let mut show_stats = None;
+        let mut mark_all = false;
         ui.horizontal_wrapped(|ui| {
             let ready = !tab.find.formula.trim().is_empty();
             ui.add_enabled_ui(ready, |ui| {
@@ -137,6 +138,10 @@ impl UltraLogApp {
             {
                 show_stats = Some((a, b));
             }
+            mark_all = !places.is_empty()
+                && components::button_sm(ui, Kind::Ghost, None, t!("markers.mark_all"))
+                    .on_hover_text(t!("markers.mark_all_tooltip"))
+                    .clicked();
         });
         let (text, color) = match &tab.find.result {
             None => (String::new(), t.ink_subtle),
@@ -155,6 +160,9 @@ impl UltraLogApp {
             ui.label(egui::RichText::new(text).small().color(color));
         }
 
+        if mark_all {
+            self.mark_found_places();
+        }
         if let Some(range) = show_stats {
             self.set_stats_range(Some(range));
         }

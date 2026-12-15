@@ -447,6 +447,35 @@ find:
   position: "Tempat %{index} dari %{count}"
   stats_tooltip: "Tampilkan statistik untuk tempat ini"
 
+# Markers and notes (src/ui/markers.rs)
+markers:
+  title: "Penanda"
+  add: "Tambah penanda"
+  add_tooltip: "Tandai posisi kursor, atau rentang yang dipilih, dengan catatan (M). Penanda muncul lagi saat log ini dibuka kembali."
+  import: "Impor…"
+  export: "Ekspor…"
+  delete_all: "Hapus semua"
+  undo: "Urungkan hapus"
+  other_log: "Penanda ini dibuat pada log lain: %{name}. Penanda ditempatkan menurut waktu."
+  import_anyway: "Tetap tambahkan"
+  empty: "Belum ada penanda di log ini. Tekan M untuk menambahkannya di kursor."
+  text_hint: "Catatan"
+  jump: "Ke penanda ini"
+  edit: "Edit catatan"
+  delete: "Hapus penanda ini"
+  no_cursor: "Letakkan kursor pada log terlebih dahulu"
+  limit: "Satu log dapat memiliki %{max} penanda"
+  load_problem: "Penanda: %{details}"
+  save_failed: "Penanda tidak tersimpan: %{details}"
+  exported: "%{count} penanda diekspor"
+  import_failed: "Penanda tidak dapat diimpor: %{details}"
+  imported: "%{count} penanda diimpor"
+  imported_some: "%{count} penanda diimpor. %{skipped} berada di luar log ini."
+  marked: "%{count} dari %{total} tempat ditandai"
+  mark_all: "Tandai semua"
+  mark_all_tooltip: "Tambahkan penanda di setiap tempat yang ditemukan (paling banyak 100)"
+  more: "dan %{count} lagi"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "Statistik rentang"

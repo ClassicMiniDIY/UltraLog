@@ -49,6 +49,17 @@ pub struct ChartModel {
     pub series: Vec<SeriesModel>,
     pub t0: f64,
     pub t1: f64,
+    /// Markers inside `t0..=t1`, in time order. Numbered on the chart, listed under the legend.
+    pub markers: Vec<MarkerModel>,
+}
+
+/// A marker on an exported chart.
+pub struct MarkerModel {
+    pub start: f64,
+    /// The end of a range marker.
+    pub end: Option<f64>,
+    /// Time and text for the list.
+    pub label: String,
 }
 
 /// How sure a table cell is (count badge fill style).
@@ -314,7 +325,17 @@ fn draw_sheet(c: &mut dyn Canvas, sheet: &Sheet, theme: ExportTheme, page: Rect,
         Body::Grids(_) => Vec::new(),
     };
     let legend_lines = legend.iter().map(|e| e.line + 1).max().unwrap_or(1);
-    let legend_h = 24.0 + LEGEND_LINE * (legend_lines - 1) as f32;
+    let markers = match &sheet.body {
+        Body::Chart(chart) => marker_list(chart),
+        Body::Grids(_) => Vec::new(),
+    };
+    let marker_rows = markers.len().div_ceil(MARKER_COLUMNS);
+    let markers_h = if marker_rows > 0 {
+        4.0 + LEGEND_LINE * marker_rows as f32
+    } else {
+        0.0
+    };
+    let legend_h = 24.0 + LEGEND_LINE * (legend_lines - 1) as f32 + markers_h;
     let body = Rect::from_min_max(
         pos2(content.left(), title_base + 18.0),
         pos2(content.right(), content.bottom() - 18.0 - legend_h),
@@ -323,7 +344,18 @@ fn draw_sheet(c: &mut dyn Canvas, sheet: &Sheet, theme: ExportTheme, page: Rect,
     let legend_y = body.bottom() + 16.0;
     match &sheet.body {
         Body::Chart(chart) => {
-            draw_series_legend(c, chart, &legend, &t, pos2(body.left(), legend_y))
+            draw_series_legend(c, chart, &legend, &t, pos2(body.left(), legend_y));
+            let top = legend_y + LEGEND_LINE * legend_lines as f32 + 4.0;
+            let column = content.width() / MARKER_COLUMNS as f32;
+            for (i, line) in markers.iter().enumerate() {
+                let (col, row) = (i / marker_rows, i % marker_rows);
+                let at = pos2(
+                    content.left() + column * col as f32,
+                    top + LEGEND_LINE * row as f32,
+                );
+                let line = fit_text(line, column - 12.0);
+                c.text(at, &line, Face::Ui, 8.5, t.ink_muted, HAlign::Left);
+            }
         }
         Body::Grids(grids) => {
             // One ColorScale when every grid shares it; otherwise each grid gets its own under
@@ -447,6 +479,14 @@ fn draw_chart(c: &mut dyn Canvas, chart: &ChartModel, t: &Tokens, rect: Rect) {
         );
     }
 
+    for m in &chart.markers {
+        let (a, b) = (m.start.max(chart.t0), m.end.map(|e| e.min(chart.t1)));
+        if let Some(b) = b.filter(|b| *b > a) {
+            let band = Rect::from_x_y_ranges(x_of(a)..=x_of(b), plot.y_range());
+            c.fill_rect(band, flatten(t.ink.gamma_multiply(0.06), t.plot_bg));
+        }
+    }
+
     for s in &chart.series {
         let (color, dash) = series_style(t, s);
         let pts: Vec<Pos2> = s
@@ -456,7 +496,70 @@ fn draw_chart(c: &mut dyn Canvas, chart: &ChartModel, t: &Tokens, rect: Rect) {
             .collect();
         c.polyline(&pts, 1.2, color, dash);
     }
+    // Numbers closer than one label are left out; the lines stay.
+    let mut free = plot.left();
+    for (i, m) in chart.markers.iter().enumerate() {
+        for time in std::iter::once(m.start).chain(m.end) {
+            if (chart.t0..=chart.t1).contains(&time) {
+                let x = x_of(time);
+                let line = [pos2(x, plot.top()), pos2(x, plot.bottom())];
+                c.polyline(&line, 0.6, t.ink_subtle, None);
+            }
+        }
+        let number = (i + 1).to_string();
+        let w = text::width(&number, Face::Mono, 7.0) + 4.0;
+        let x = x_of(m.start.max(chart.t0)).min(plot.right() - w);
+        if x >= free {
+            c.fill_rect(
+                Rect::from_min_size(pos2(x, plot.top()), vec2(w, 9.0)),
+                t.ink,
+            );
+            c.text(
+                pos2(x + w / 2.0, plot.top() + 7.0),
+                &number,
+                Face::Mono,
+                7.0,
+                t.plot_bg,
+                HAlign::Center,
+            );
+            free = x + w + 1.0;
+        }
+    }
     c.stroke_rect(plot, 0.6, flatten(t.plot_grid_major, t.plot_bg));
+}
+
+/// Markers listed under the legend, and the columns they are in.
+const MAX_LISTED_MARKERS: usize = 10;
+const MARKER_COLUMNS: usize = 2;
+
+/// The marker list: `1  0:12.345  knock`, then how many are not listed.
+fn marker_list(chart: &ChartModel) -> Vec<String> {
+    let mut lines: Vec<String> = chart
+        .markers
+        .iter()
+        .take(MAX_LISTED_MARKERS)
+        .enumerate()
+        .map(|(i, m)| format!("{}  {}", i + 1, m.label))
+        .collect();
+    if let Some(more) = chart.markers.len().checked_sub(MAX_LISTED_MARKERS + 1) {
+        lines.push(t!("markers.more", count = more + 1).to_string());
+    }
+    lines
+}
+
+/// `line` cut with an ellipsis to `width` points.
+fn fit_text(line: &str, width: f32) -> String {
+    if text::width(line, Face::Ui, 8.5) <= width {
+        return line.to_string();
+    }
+    let mut cut: Vec<char> = line.chars().collect();
+    loop {
+        cut.pop();
+        let short: String = cut.iter().chain(['\u{2026}'].iter()).collect();
+        if cut.is_empty() || text::width(&short, Face::Ui, 8.5) <= width {
+            return short;
+        }
+    }
 }
 
 /// Decimals that resolve `step` (0.5 → 1, 0.05 → 2, 0.002 → 3).
@@ -847,6 +950,7 @@ mod tests {
                 series,
                 t0: 0.0,
                 t1: 20.0,
+                markers: Vec::new(),
             }),
         }
     }
@@ -1014,6 +1118,33 @@ mod tests {
     }
 
     #[test]
+    fn markers_are_numbered_and_listed() {
+        let mut sheet = chart_sheet();
+        let Body::Chart(chart) = &mut sheet.body else {
+            panic!("a chart")
+        };
+        chart.markers = (0..14)
+            .map(|i| MarkerModel {
+                start: f64::from(i),
+                end: (i % 3 == 0).then_some(f64::from(i) + 30.0),
+                label: format!("0:{i:02}.000  {}", "knock at part load ".repeat(i as usize)),
+            })
+            .collect();
+        let list = marker_list(chart);
+        assert_eq!(list.len(), MAX_LISTED_MARKERS + 1);
+        assert!(list[10].contains('4'), "{}", list[10]);
+        for line in &list {
+            assert!(text::width(&fit_text(line, 200.0), Face::Ui, 8.5) <= 200.0);
+        }
+        assert!(render_pdf(&sheet, ExportTheme::Paper).starts_with(b"%PDF"));
+        let img = render_png(&sheet, ExportTheme::Paper);
+        assert_eq!(img.height(), 1080);
+        if let Ok(dir) = std::env::var("EXPORT_SHEET_DUMP") {
+            img.save(format!("{dir}/markers.png")).unwrap();
+        }
+    }
+
+    #[test]
     fn legend_wraps_inside_the_sheet() {
         let series = (0..12)
             .map(|i| SeriesModel {
@@ -1028,6 +1159,7 @@ mod tests {
             series,
             t0: 0.0,
             t1: 1.0,
+            markers: Vec::new(),
         };
         let width = 900.0;
         let entries = legend_layout(&chart, width);

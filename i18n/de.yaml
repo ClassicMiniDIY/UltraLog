@@ -447,6 +447,35 @@ find:
   position: "Stelle %{index} von %{count}"
   stats_tooltip: "Statistik für diese Stelle anzeigen"
 
+# Markers and notes (src/ui/markers.rs)
+markers:
+  title: "Markierungen"
+  add: "Markierung setzen"
+  add_tooltip: "Markiert die Cursorposition oder den gewählten Bereich mit einer Notiz (M). Die Markierungen sind beim nächsten Öffnen dieses Logs wieder da."
+  import: "Importieren…"
+  export: "Exportieren…"
+  delete_all: "Alle löschen"
+  undo: "Löschen rückgängig"
+  other_log: "Diese Markierungen stammen aus einem anderen Log: %{name}. Sie werden nach der Zeit gesetzt."
+  import_anyway: "Trotzdem hinzufügen"
+  empty: "Keine Markierungen in diesem Log. Mit M setzt du eine am Cursor."
+  text_hint: "Notiz"
+  jump: "Zu dieser Markierung springen"
+  edit: "Notiz bearbeiten"
+  delete: "Diese Markierung löschen"
+  no_cursor: "Setze zuerst den Cursor auf das Log"
+  limit: "Ein Log kann %{max} Markierungen haben"
+  load_problem: "Markierungen: %{details}"
+  save_failed: "Markierungen wurden nicht gespeichert: %{details}"
+  exported: "%{count} Markierungen exportiert"
+  import_failed: "Markierungen konnten nicht importiert werden: %{details}"
+  imported: "%{count} Markierungen importiert"
+  imported_some: "%{count} Markierungen importiert. %{skipped} liegen außerhalb dieses Logs."
+  marked: "%{count} von %{total} Stellen markiert"
+  mark_all: "Alle markieren"
+  mark_all_tooltip: "Setzt an jeder gefundenen Stelle eine Markierung (höchstens 100)"
+  more: "und %{count} weitere"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "Bereichsstatistik"

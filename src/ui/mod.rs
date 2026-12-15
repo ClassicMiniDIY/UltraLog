@@ -54,6 +54,7 @@ pub mod formula_editor;
 pub mod formula_syntax;
 pub mod heatmap;
 pub mod histogram;
+pub mod markers;
 pub mod menu;
 pub mod normalization_editor;
 pub mod plot_style;

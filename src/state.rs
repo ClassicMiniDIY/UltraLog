@@ -119,6 +119,9 @@ pub struct LoadedFile {
     /// user can be told and can switch it (`UltraLogApp::set_assumed_time_unit`).
     /// `None` when the file stated its unit. Changes when the user switches.
     pub assumed_time_unit: Option<TimeUnit>,
+    /// Identifies the log by content (`markers::content_id`), so its saved markers are found
+    /// again after a rename. `None` for a log that was not read from disk.
+    pub content_id: Option<String>,
 }
 
 impl LoadedFile {
@@ -141,6 +144,7 @@ impl LoadedFile {
             assumed_time_unit,
             log,
             channels_with_data,
+            content_id: None,
             load_id: NEXT_LOAD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         }
     }

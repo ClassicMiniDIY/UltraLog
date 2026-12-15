@@ -447,6 +447,35 @@ find:
   position: "%{count} में से जगह %{index}"
   stats_tooltip: "इस जगह के आँकड़े दिखाएँ"
 
+# Markers and notes (src/ui/markers.rs)
+markers:
+  title: "मार्कर"
+  add: "मार्कर जोड़ें"
+  add_tooltip: "कर्सर की जगह या चुनी गई सीमा पर नोट के साथ निशान लगाएँ (M)। यह लॉग दोबारा खोलने पर मार्कर वापस दिखते हैं।"
+  import: "आयात…"
+  export: "निर्यात…"
+  delete_all: "सभी हटाएँ"
+  undo: "हटाना वापस लें"
+  other_log: "ये मार्कर किसी दूसरे लॉग पर बने थे: %{name}। इन्हें समय के अनुसार रखा जाता है।"
+  import_anyway: "फिर भी जोड़ें"
+  empty: "इस लॉग पर कोई मार्कर नहीं है। कर्सर पर जोड़ने के लिए M दबाएँ।"
+  text_hint: "नोट"
+  jump: "इस मार्कर पर जाएँ"
+  edit: "नोट बदलें"
+  delete: "यह मार्कर हटाएँ"
+  no_cursor: "पहले कर्सर को लॉग पर रखें"
+  limit: "एक लॉग में %{max} मार्कर हो सकते हैं"
+  load_problem: "मार्कर: %{details}"
+  save_failed: "मार्कर सहेजे नहीं गए: %{details}"
+  exported: "%{count} मार्कर निर्यात किए गए"
+  import_failed: "मार्कर आयात नहीं हो सके: %{details}"
+  imported: "%{count} मार्कर आयात किए गए"
+  imported_some: "%{count} मार्कर आयात किए गए। %{skipped} इस लॉग से बाहर हैं।"
+  marked: "%{total} में से %{count} जगहों पर निशान लगाया"
+  mark_all: "सभी पर निशान"
+  mark_all_tooltip: "मिली हर जगह पर मार्कर जोड़ें (अधिकतम 100)"
+  more: "और %{count}"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "रेंज आँकड़े"

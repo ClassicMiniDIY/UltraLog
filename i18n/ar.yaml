@@ -447,6 +447,35 @@ find:
   position: "الموضع %{index} من %{count}"
   stats_tooltip: "عرض إحصاءات هذا الموضع"
 
+# Markers and notes (src/ui/markers.rs)
+markers:
+  title: "العلامات"
+  add: "إضافة علامة"
+  add_tooltip: "ضع علامة مع ملاحظة عند موضع المؤشر أو على النطاق المحدد (M). تعود العلامات عند فتح هذا السجل مرة أخرى."
+  import: "استيراد…"
+  export: "تصدير…"
+  delete_all: "حذف الكل"
+  undo: "تراجع عن الحذف"
+  other_log: "أُنشئت هذه العلامات على سجل آخر: %{name}. توضع حسب الوقت."
+  import_anyway: "أضف على أي حال"
+  empty: "لا توجد علامات في هذا السجل. اضغط M لإضافة علامة عند المؤشر."
+  text_hint: "ملاحظة"
+  jump: "الانتقال إلى هذه العلامة"
+  edit: "تعديل الملاحظة"
+  delete: "حذف هذه العلامة"
+  no_cursor: "ضع المؤشر على السجل أولاً"
+  limit: "الحد الأقصى للسجل الواحد %{max} علامة"
+  load_problem: "العلامات: %{details}"
+  save_failed: "لم تُحفظ العلامات: %{details}"
+  exported: "عدد العلامات المصدّرة: %{count}"
+  import_failed: "تعذر استيراد العلامات: %{details}"
+  imported: "عدد العلامات المستوردة: %{count}"
+  imported_some: "عدد العلامات المستوردة: %{count}. خارج هذا السجل: %{skipped}."
+  marked: "وُضعت علامات على %{count} من %{total} موضع"
+  mark_all: "وضع علامة على الكل"
+  mark_all_tooltip: "إضافة علامة عند كل موضع تم العثور عليه (100 كحد أقصى)"
+  more: "و%{count} أخرى"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "إحصاءات النطاق"

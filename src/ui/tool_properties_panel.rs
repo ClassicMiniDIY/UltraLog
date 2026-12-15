@@ -80,6 +80,12 @@ impl UltraLogApp {
             ui.separator();
             ui.add_space(8.0);
 
+            self.render_markers(ui, tab_idx);
+
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(8.0);
+
             self.render_plot_layouts(ui, tab_idx);
 
             ui.add_space(8.0);

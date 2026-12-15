@@ -425,6 +425,35 @@ find:
   position: "第 %{index} 处,共 %{count} 处"
   stats_tooltip: "显示此处的统计"
 
+# Markers and notes (src/ui/markers.rs)
+markers:
+  title: "标记"
+  add: "添加标记"
+  add_tooltip: "在光标位置或所选范围添加带备注的标记 (M)。下次打开此日志时标记仍在。"
+  import: "导入…"
+  export: "导出…"
+  delete_all: "全部删除"
+  undo: "撤销删除"
+  other_log: "这些标记来自另一个日志:%{name}。将按时间放置。"
+  import_anyway: "仍然添加"
+  empty: "此日志没有标记。按 M 在光标处添加。"
+  text_hint: "备注"
+  jump: "转到此标记"
+  edit: "编辑备注"
+  delete: "删除此标记"
+  no_cursor: "请先将光标放在日志上"
+  limit: "一个日志最多可有 %{max} 个标记"
+  load_problem: "标记:%{details}"
+  save_failed: "标记未保存:%{details}"
+  exported: "已导出 %{count} 个标记"
+  import_failed: "无法导入标记:%{details}"
+  imported: "已导入 %{count} 个标记"
+  imported_some: "已导入 %{count} 个标记。%{skipped} 个不在此日志范围内。"
+  marked: "已标记 %{total} 处中的 %{count} 处"
+  mark_all: "全部标记"
+  mark_all_tooltip: "为找到的每一处添加标记(最多 100 个)"
+  more: "还有 %{count} 个"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "范围统计"

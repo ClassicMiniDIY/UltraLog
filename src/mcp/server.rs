@@ -240,6 +240,27 @@ pub struct SetTimeUnitRequest {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct AddMarkerRequest {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(description = "Time of the marker in seconds, in the file's own time")]
+    pub time: f64,
+    #[schemars(description = "End of the range in seconds. Leave out to mark one point")]
+    #[serde(default)]
+    pub end_time: Option<f64>,
+    #[schemars(description = "Short note shown beside the marker (at most 200 characters)")]
+    pub text: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DeleteMarkerRequest {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(description = "ID of the marker (from list_markers or add_marker)")]
+    pub marker_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct FileIdRequest {
     #[schemars(description = "ID of the loaded file (use get_state to see loaded files)")]
     pub file_id: String,
@@ -869,6 +890,68 @@ impl UltraLogMcpServer {
         {
             IpcResponse::Ok(_) => Ok(CallToolResult::success(vec![ContentBlock::text(
                 "Scatter plot displayed",
+            )])),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+        }
+    }
+
+    #[tool(
+        description = "List the markers (named points and ranges) on a log, in time order. The user sees them as flags on the chart."
+    )]
+    async fn list_markers(
+        &self,
+        Parameters(req): Parameters<FileIdRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::ListMarkers {
+                file_id: req.file_id,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Markers(m))) => Self::json_result(&m),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Mark a point or a range on a log with a short note, so the user can find it on the chart. Markers are saved and come back the next time the log is opened. Returns the new marker with its ID."
+    )]
+    async fn add_marker(
+        &self,
+        Parameters(req): Parameters<AddMarkerRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::AddMarker {
+                file_id: req.file_id,
+                time: req.time,
+                end_time: req.end_time,
+                text: req.text,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Markers(m))) => Self::json_result(&m),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Delete one marker from a log by its ID. Only delete a marker the user asked to delete or one you added."
+    )]
+    async fn delete_marker(
+        &self,
+        Parameters(req): Parameters<DeleteMarkerRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::DeleteMarker {
+                file_id: req.file_id,
+                marker_id: req.marker_id,
+            })
+            .await?
+        {
+            IpcResponse::Ok(_) => Ok(CallToolResult::success(vec![ContentBlock::text(
+                "Marker deleted",
             )])),
             IpcResponse::Error { message } => Err(Self::mcp_error(message)),
         }

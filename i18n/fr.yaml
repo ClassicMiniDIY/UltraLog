@@ -447,6 +447,35 @@ find:
   position: "Endroit %{index} sur %{count}"
   stats_tooltip: "Afficher les statistiques de cet endroit"
 
+# Markers and notes (src/ui/markers.rs)
+markers:
+  title: "Repères"
+  add: "Ajouter un repère"
+  add_tooltip: "Marque la position du curseur, ou la plage sélectionnée, avec une note (M). Les repères reviennent à la prochaine ouverture de ce journal."
+  import: "Importer…"
+  export: "Exporter…"
+  delete_all: "Tout supprimer"
+  undo: "Annuler la suppression"
+  other_log: "Ces repères viennent d'un autre journal : %{name}. Ils sont placés selon le temps."
+  import_anyway: "Ajouter quand même"
+  empty: "Aucun repère dans ce journal. Appuyez sur M pour en ajouter un au curseur."
+  text_hint: "Note"
+  jump: "Aller à ce repère"
+  edit: "Modifier la note"
+  delete: "Supprimer ce repère"
+  no_cursor: "Placez d'abord le curseur sur le journal"
+  limit: "Un journal peut avoir %{max} repères"
+  load_problem: "Repères : %{details}"
+  save_failed: "Les repères n'ont pas été enregistrés : %{details}"
+  exported: "%{count} repères exportés"
+  import_failed: "Impossible d'importer les repères : %{details}"
+  imported: "%{count} repères importés"
+  imported_some: "%{count} repères importés. %{skipped} sont hors de ce journal."
+  marked: "%{count} endroits marqués sur %{total}"
+  mark_all: "Tout marquer"
+  mark_all_tooltip: "Ajoute un repère à chaque endroit trouvé (100 au plus)"
+  more: "et %{count} de plus"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "Statistiques de plage"

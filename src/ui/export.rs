@@ -16,7 +16,7 @@ use crate::csv_export::{CellFn, CsvColumn, CsvRange, channel_header, rows_in_ran
 use crate::normalize::normalize_channel_name_with_custom;
 use crate::state::{ActiveTool, HistogramMode, ScatterPlotConfig, ScatterZ, record_at};
 use crate::ui::export_sheet::{
-    self, Body, ChartModel, ExportFormat, GridModel, SeriesModel, Sheet,
+    self, Body, ChartModel, ExportFormat, GridModel, MarkerModel, SeriesModel, Sheet,
 };
 use crate::ui::heatmap::MapKind;
 use crate::ui::scatter_plot::z_scale;
@@ -526,8 +526,54 @@ impl UltraLogApp {
         Ok(Sheet {
             title: file.name.clone(),
             meta,
-            body: Body::Chart(ChartModel { series, t0, t1 }),
+            body: Body::Chart(ChartModel {
+                series,
+                t0,
+                t1,
+                markers: self.marker_models(t0, t1),
+            }),
         })
+    }
+
+    /// The markers of log A and log B inside `t0..=t1` of the active tab.
+    fn marker_models(&self, t0: f64, t1: f64) -> Vec<MarkerModel> {
+        let Some(tab) = self.active_tab.and_then(|i| self.tabs.get(i)) else {
+            return Vec::new();
+        };
+        let log_b = tab.compare.as_ref().map(|c| c.file_index);
+        let mut out = Vec::new();
+        for (file_index, tag) in
+            std::iter::once((tab.file_index, "")).chain(log_b.map(|b| (b, "B \u{00B7} ")))
+        {
+            let Some(file) = self.files.get(file_index) else {
+                continue;
+            };
+            let offset = tab.time_offset(file_index);
+            for m in self.markers(file_index) {
+                let Some((start, end)) = m.span(&file.log.times) else {
+                    continue;
+                };
+                let (start, end) = (start + offset, end.map(|e| e + offset));
+                if start > t1 || end.unwrap_or(start) < t0 {
+                    continue;
+                }
+                let time = match end {
+                    Some(e) => format!(
+                        "{} \u{2013} {}",
+                        Self::format_time(start),
+                        Self::format_time(e)
+                    ),
+                    None => Self::format_time(start),
+                };
+                out.push(MarkerModel {
+                    start,
+                    end,
+                    label: format!("{time}  {tag}{}", m.text),
+                });
+            }
+        }
+        out.sort_by(|a, b| a.start.total_cmp(&b.start));
+        out
     }
 
     /// The histogram as the Histogram tool shows it (custom ranges, sample filters, min hits).

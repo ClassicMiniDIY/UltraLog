@@ -447,6 +447,35 @@ find:
   position: "Punto %{index} di %{count}"
   stats_tooltip: "Mostra le statistiche di questo punto"
 
+# Markers and notes (src/ui/markers.rs)
+markers:
+  title: "Marcatori"
+  add: "Aggiungi marcatore"
+  add_tooltip: "Segna la posizione del cursore, o l'intervallo selezionato, con una nota (M). I marcatori tornano quando riapri questo log."
+  import: "Importa…"
+  export: "Esporta…"
+  delete_all: "Elimina tutti"
+  undo: "Annulla eliminazione"
+  other_log: "Questi marcatori vengono da un altro log: %{name}. Sono posizionati in base al tempo."
+  import_anyway: "Aggiungi comunque"
+  empty: "Nessun marcatore in questo log. Premi M per aggiungerne uno al cursore."
+  text_hint: "Nota"
+  jump: "Vai a questo marcatore"
+  edit: "Modifica la nota"
+  delete: "Elimina questo marcatore"
+  no_cursor: "Porta prima il cursore sul log"
+  limit: "Un log può avere %{max} marcatori"
+  load_problem: "Marcatori: %{details}"
+  save_failed: "Marcatori non salvati: %{details}"
+  exported: "%{count} marcatori esportati"
+  import_failed: "Impossibile importare i marcatori: %{details}"
+  imported: "%{count} marcatori importati"
+  imported_some: "%{count} marcatori importati. %{skipped} sono fuori da questo log."
+  marked: "Segnati %{count} punti su %{total}"
+  mark_all: "Segna tutti"
+  mark_all_tooltip: "Aggiunge un marcatore a ogni punto trovato (al massimo 100)"
+  more: "e altri %{count}"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "Statistiche intervallo"

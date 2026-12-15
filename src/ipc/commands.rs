@@ -135,6 +135,22 @@ pub enum IpcCommand {
     /// Get values at the current cursor position
     GetCursorValues { file_id: String },
 
+    /// List the markers of a file
+    ListMarkers { file_id: String },
+
+    /// Add a marker at a time, or on a range when `end_time` is given
+    AddMarker {
+        file_id: String,
+        /// Seconds in the file's own time
+        time: f64,
+        #[serde(default)]
+        end_time: Option<f64>,
+        text: String,
+    },
+
+    /// Delete one marker
+    DeleteMarker { file_id: String, marker_id: String },
+
     /// Find peaks in a channel
     FindPeaks {
         file_id: String,
@@ -229,6 +245,9 @@ pub enum ResponseData {
 
     /// Values at cursor position
     CursorValues(Vec<CursorValue>),
+
+    /// Markers of a file, in time order
+    Markers(Vec<MarkerInfo>),
 
     /// List of computed channel templates
     ComputedChannels(Vec<ComputedChannelInfo>),
@@ -348,6 +367,17 @@ pub struct CursorValue {
     pub channel_name: String,
     pub value: f64,
     pub unit: String,
+}
+
+/// A marker on a log
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarkerInfo {
+    pub id: String,
+    /// Seconds in the file's own time
+    pub time: f64,
+    /// The end of a range marker
+    pub end_time: Option<f64>,
+    pub text: String,
 }
 
 /// Information about a computed channel template

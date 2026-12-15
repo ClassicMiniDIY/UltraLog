@@ -78,6 +78,14 @@ pub struct UltraLogApp {
         HashMap<crate::ui::range_stats::RangeStatsKey, Option<crate::range_stats::RangeStats>>,
     /// A Shift+drag range selection in progress.
     pub(crate) range_drag: Option<crate::ui::range_stats::RangeDrag>,
+    /// Markers per log, keyed by content (`ui::markers`).
+    pub(crate) markers: HashMap<String, crate::markers::MarkerLibrary>,
+    /// Where markers are saved. `None` (the default, and every test) keeps them in memory.
+    pub(crate) markers_dir: Option<PathBuf>,
+    pub(crate) marker_edit: Option<crate::ui::markers::MarkerEdit>,
+    /// The last markers deleted and the log they were on, for undo.
+    pub(crate) deleted_markers: Option<(String, Vec<crate::markers::Marker>)>,
+    pub(crate) pending_marker_import: Option<crate::ui::markers::PendingImport>,
     /// Request to show exactly this range on every plot at the next frame.
     pub(crate) zoom_to_range: Option<(f64, f64)>,
     /// Cached downsampled chart points per (file_index, channel_index),
@@ -284,6 +292,11 @@ impl Default for UltraLogApp {
             minmax_cache: HashMap::new(),
             chart_last_x_bounds: HashMap::new(),
             range_stats_cache: HashMap::new(),
+            markers: HashMap::new(),
+            markers_dir: None,
+            marker_edit: None,
+            deleted_markers: None,
+            pending_marker_import: None,
             range_drag: None,
             zoom_to_range: None,
             downsample_cache: DownsampleCache::new(),
@@ -403,6 +416,7 @@ impl UltraLogApp {
             tile_privacy_notice_seen: user_settings.tile_privacy_notice_seen,
             hidden_widgets: user_settings.hidden_widgets.clone(),
             plot_layouts: PlotLayoutLibrary::load(),
+            markers_dir: UserSettings::get_config_dir().map(|d| d.join("markers")),
             histogram_templates: crate::histogram_templates::HistogramTemplateLibrary::load(),
             ..Self::default()
         };
@@ -631,7 +645,12 @@ impl UltraLogApp {
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| "Unknown".to_string());
 
-        LoadResult::Success(Box::new(LoadedFile::new(path, name, ecu_type, log)))
+        let content_id = crate::markers::content_id(&path)
+            .inspect_err(|e| tracing::warn!("No content id, markers are not kept: {e}"))
+            .ok();
+        let mut file = LoadedFile::new(path, name, ecu_type, log);
+        file.content_id = content_id;
+        LoadResult::Success(Box::new(file))
     }
 
     /// Load file using memory-mapped I/O for better performance with large files
@@ -1031,6 +1050,7 @@ impl UltraLogApp {
                     // Switch to Channels panel so user can select channels
                     self.active_panel = ActivePanel::ToolProperties;
 
+                    self.load_markers(file_index);
                     self.finish_compare_request(file_index);
                 }
                 LoadResult::Error(e) => {
@@ -2957,6 +2977,14 @@ impl UltraLogApp {
             return;
         }
 
+        // M - Add a marker at the cursor or on the selected range
+        if self.active_tool == ActiveTool::LogViewer
+            && ctx.input(|i| i.key_pressed(egui::Key::M) && i.modifiers.is_none())
+        {
+            self.add_marker_here();
+            return;
+        }
+
         ctx.input(|i| {
             let cmd = i.modifiers.command;
             let shift = i.modifiers.shift;
@@ -3160,6 +3188,7 @@ impl eframe::App for UltraLogApp {
     /// Syncs live preference fields into UserSettings and persists on change,
     /// so toggles made anywhere in the UI survive a restart.
     fn save(&mut self, _storage: &mut dyn eframe::Storage) {
+        self.save_marker_draft();
         let settings = UserSettings {
             version: self.user_settings.version,
             language: self.language,
@@ -3201,6 +3230,7 @@ impl eframe::App for UltraLogApp {
         }
 
         self.cancel_alignment_elsewhere();
+        self.check_marker_edit();
 
         // Rebuild fonts and theme if the language, font scale or a theme setting changed
         self.sync_fonts(ctx);
@@ -3496,6 +3526,144 @@ mod tests {
             times,
         };
         LoadedFile::new(PathBuf::from(name), name.to_string(), EcuType::Generic, log)
+    }
+
+    #[test]
+    fn m_adds_a_marker_and_the_note_starts_empty() {
+        let mut app = UltraLogApp::default();
+        app.files.push(file_with_assumed_seconds(
+            "a.csv",
+            (0..50).map(f64::from).collect(),
+        ));
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        app.active_tab = Some(0);
+        app.update_tab_time_range(0);
+        app.set_cursor_time(Some(7.0));
+        app.set_cursor_record(Some(7));
+
+        let ctx = egui::Context::default();
+        app.sync_theme(&ctx);
+        app.sync_fonts(&ctx);
+        let run = |app: &mut UltraLogApp, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                app.check_marker_edit();
+                app.handle_keyboard_shortcuts(ui.ctx());
+                app.render_tool_properties_panel_content(ui);
+            });
+            out.textures_delta.clear();
+        };
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let text = |s: &str| egui::Event::Text(s.to_string());
+
+        run(&mut app, vec![key(egui::Key::M), text("m")]);
+        assert_eq!(app.markers(0).len(), 1);
+        assert_eq!((app.markers(0)[0].first, app.markers(0)[0].last), (7, None));
+        assert_eq!(app.marker_edit.as_ref().unwrap().text, "");
+        run(&mut app, vec![]);
+        // Letters go to the note now, an M included
+        run(&mut app, vec![key(egui::Key::M), text("m")]);
+        run(&mut app, vec![text("isfire")]);
+        run(&mut app, vec![key(egui::Key::Enter)]);
+        run(&mut app, vec![]);
+        assert_eq!(app.markers(0).len(), 1);
+        assert_eq!(app.markers(0)[0].text, "misfire");
+        assert!(app.marker_edit.is_none());
+
+        // With a range selected it marks the range; leaving the panel saves the note
+        app.set_stats_range(Some((9.5, 20.0)));
+        run(&mut app, vec![key(egui::Key::M), text("m")]);
+        run(&mut app, vec![]);
+        run(&mut app, vec![text("pull")]);
+        app.check_marker_edit();
+        app.check_marker_edit();
+        let m = &app.markers(0)[1];
+        assert_eq!((m.first, m.last, m.text.as_str()), (10, Some(20), "pull"));
+
+        // A time-unit switch moves no marker off its record
+        app.set_assumed_time_unit(0, crate::state::TimeUnit::Milliseconds);
+        app.change_markers(0, |_, _| ());
+        assert_eq!(app.markers(0)[1].first, 10);
+        assert_eq!(app.markers(0)[1].time, 10.0);
+
+        // Delete all, undo
+        let ids: Vec<String> = app.markers(0).iter().map(|m| m.id.clone()).collect();
+        assert_eq!(app.delete_markers(0, &ids), 2);
+        assert!(app.markers(0).is_empty());
+        let (_, removed) = app.deleted_markers.take().unwrap();
+        app.add_markers(0, removed);
+        assert_eq!(app.markers(0).len(), 2);
+    }
+
+    #[test]
+    fn markers_are_saved_by_content_and_a_bad_file_is_kept() {
+        let dir = std::env::temp_dir().join(format!("ultralog-markers-{}", uuid::Uuid::new_v4()));
+        let open = |name: &str| {
+            let mut app = UltraLogApp {
+                markers_dir: Some(dir.clone()),
+                ..Default::default()
+            };
+            let mut file = file_with_times(name, (0..50).map(f64::from).collect());
+            file.content_id = Some("50-abc".to_string());
+            app.files.push(file);
+            app.load_markers(0);
+            app
+        };
+        let mut app = open("a.csv");
+        let marker = crate::markers::Marker::new(&app.files[0], 5, None, "knock").unwrap();
+        app.add_markers(0, vec![marker]);
+
+        let mut renamed = open("renamed.csv");
+        assert_eq!(renamed.markers(0).len(), 1);
+        assert_eq!(renamed.markers(0)[0].text, "knock");
+        // Two running copies: the second save keeps the first one's marker
+        let other = crate::markers::Marker::new(&app.files[0], 9, None, "lean").unwrap();
+        app.add_markers(0, vec![other]);
+        renamed.change_markers(0, |items, _| items[0].text = "ping".into());
+        assert_eq!(open("a.csv").markers(0).len(), 2);
+
+        // An exported file comes back to the same log at once, to another log after a yes
+        let saved = dir.join("50-abc.json");
+        let mut fresh = open("a.csv");
+        fresh.change_markers(0, |items, _| items.clear());
+        app.change_markers(0, |_, _| ());
+        let export = dir.join("export.json");
+        let third = crate::markers::Marker::new(&app.files[0], 3, None, "x").unwrap();
+        app.add_markers(0, vec![third]);
+        std::fs::copy(&saved, &export).unwrap();
+        fresh.change_markers(0, |items, _| items.clear());
+        fresh.import_markers(0, &export);
+        assert_eq!(fresh.markers(0).len(), 1);
+        fresh.import_markers(0, &export);
+        assert_eq!(fresh.markers(0).len(), 1, "a second import doubles nothing");
+        fresh.files[0].content_id = Some("other".to_string());
+        fresh.import_markers(0, &export);
+        assert!(fresh.markers(0).is_empty());
+        assert!(fresh.pending_marker_import.is_some());
+
+        std::fs::write(&saved, "not json").unwrap();
+        let mut bad = open("a.csv");
+        assert!(bad.markers(0).is_empty());
+        bad.change_markers(0, |_, _| ());
+        let backup = std::fs::read_to_string(dir.join("50-abc.json.bak")).unwrap();
+        assert_eq!(backup, "not json");
+
+        let newer = r#"{"version": 9, "markers": [], "future": 1}"#;
+        std::fs::write(&saved, newer).unwrap();
+        let mut newer_app = open("a.csv");
+        let m = crate::markers::Marker::new(&newer_app.files[0], 1, None, "").unwrap();
+        newer_app.add_markers(0, vec![m]);
+        assert_eq!(std::fs::read_to_string(&saved).unwrap(), newer);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

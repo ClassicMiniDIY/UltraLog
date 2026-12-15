@@ -448,6 +448,35 @@ find:
   position: "%{count} میں سے جگہ %{index}"
   stats_tooltip: "اس جگہ کے اعداد و شمار دکھائیں"
 
+# Markers and notes (src/ui/markers.rs)
+markers:
+  title: "نشانات"
+  add: "نشان لگائیں"
+  add_tooltip: "کرسر کی جگہ یا منتخب حد پر نوٹ کے ساتھ نشان لگائیں (M)۔ یہ لاگ دوبارہ کھولنے پر نشانات واپس آ جاتے ہیں۔"
+  import: "درآمد…"
+  export: "برآمد…"
+  delete_all: "سب حذف کریں"
+  undo: "حذف واپس لیں"
+  other_log: "یہ نشانات کسی اور لاگ پر بنے تھے: %{name}۔ انہیں وقت کے مطابق رکھا جاتا ہے۔"
+  import_anyway: "پھر بھی شامل کریں"
+  empty: "اس لاگ پر کوئی نشان نہیں۔ کرسر پر لگانے کے لیے M دبائیں۔"
+  text_hint: "نوٹ"
+  jump: "اس نشان پر جائیں"
+  edit: "نوٹ میں ترمیم کریں"
+  delete: "یہ نشان حذف کریں"
+  no_cursor: "پہلے کرسر کو لاگ پر رکھیں"
+  limit: "ایک لاگ میں %{max} نشانات ہو سکتے ہیں"
+  load_problem: "نشانات: %{details}"
+  save_failed: "نشانات محفوظ نہیں ہوئے: %{details}"
+  exported: "%{count} نشانات برآمد ہوئے"
+  import_failed: "نشانات درآمد نہیں ہو سکے: %{details}"
+  imported: "%{count} نشانات درآمد ہوئے"
+  imported_some: "%{count} نشانات درآمد ہوئے۔ %{skipped} اس لاگ سے باہر ہیں۔"
+  marked: "%{total} میں سے %{count} جگہوں پر نشان لگایا"
+  mark_all: "سب پر نشان"
+  mark_all_tooltip: "ہر ملی ہوئی جگہ پر نشان لگائیں (زیادہ سے زیادہ 100)"
+  more: "اور %{count} مزید"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "رینج کے اعداد و شمار"

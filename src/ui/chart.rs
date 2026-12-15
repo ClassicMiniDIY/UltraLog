@@ -293,6 +293,7 @@ impl UltraLogApp {
         self.chart_last_x_bounds
             .insert(0, (final_bounds.min()[0], final_bounds.max()[0]));
         self.handle_range_select(ui, &response, 0);
+        self.paint_markers(ui, &response.transform, 0);
         self.paint_find_places(ui, &response.transform);
         self.paint_plot_overlays(
             ui,
@@ -649,6 +650,7 @@ impl UltraLogApp {
         self.chart_last_x_bounds
             .insert(plot_area_id, (final_bounds.min()[0], final_bounds.max()[0]));
         self.handle_range_select(ui, &response, plot_area_id);
+        self.paint_markers(ui, &response.transform, plot_area_id);
         self.paint_find_places(ui, &response.transform);
         self.paint_plot_overlays(
             ui,
@@ -1408,6 +1410,66 @@ mod tests {
         frame(&mut app, &ctx, false, vec![]);
         assert!(app.range_drag.is_none());
         assert_eq!(app.stats_range(), None);
+    }
+
+    fn click(pos: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_click_on_a_flag_moves_the_cursor_to_its_marker() {
+        for compare in [false, true] {
+            let mut app = comparing_app();
+            if !compare {
+                app.set_compare_file(0, None);
+            }
+            // Record 10 of log A or of log B, which starts 0.3 s later
+            let file_index = usize::from(compare);
+            if compare {
+                app.set_compare_offset(0, 0.3);
+            }
+            let f = &app.files[file_index];
+            let marker = crate::markers::Marker::new(f, 10, None, "knock").unwrap();
+            let time = f.log.times[10] + app.tabs[0].time_offset(file_index);
+            app.add_markers(file_index, vec![marker]);
+
+            let ctx = egui::Context::default();
+            app.sync_theme(&ctx);
+            app.sync_fonts(&ctx);
+            app.cursor_tracking = false;
+            let rect = frame(&mut app, &ctx, false, vec![]);
+            frame(&mut app, &ctx, false, vec![]);
+            let (t0, t1) = app.chart_last_x_bounds[&0];
+            // The plot's frame is the chart rect less the axis, so search along the flag row
+            let mut hits = 0;
+            for dx in 0..40 {
+                let x = rect.left()
+                    + ((time - t0) / (t1 - t0)) as f32 * rect.width()
+                    + (dx - 20) as f32 * 2.0;
+                let pos = egui::pos2(x, rect.top() + 12.0);
+                app.set_cursor_time(Some(0.0));
+                app.set_cursor_record(Some(0));
+                frame(&mut app, &ctx, false, vec![egui::Event::PointerMoved(pos)]);
+                frame(&mut app, &ctx, false, vec![click(pos, true)]);
+                frame(&mut app, &ctx, false, vec![click(pos, false)]);
+                if app
+                    .get_cursor_time()
+                    .is_some_and(|c| (c - time).abs() < 1e-9)
+                {
+                    hits += 1;
+                }
+            }
+            // A click on the plot beside it gives its own time, not exactly this one
+            assert!(
+                hits >= 3,
+                "compare {compare}: {hits} clicks reached the flag"
+            );
+        }
     }
 
     #[test]

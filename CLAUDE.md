@@ -97,6 +97,7 @@ src/
 ├── normalize.rs       # Field name normalization system
 ├── computed.rs        # Computed channels data types and library
 ├── find.rs            # Find by condition: runs of records where a formula is true, stepping, spans
+├── markers.rs         # Markers: data, content id of a log, placing saved markers on records
 ├── range_stats.rs     # Statistics of one channel over a time range (Shift+drag in the Log Viewer)
 ├── csv_export.rs      # CSV writer for the Log Viewer's channel export (CsvRange, quoting, formula guard)
 ├── colormap.rs        # Colour-map entry point: theme Sequential / Diverging maps (no rainbow LUTs)
@@ -186,6 +187,7 @@ src/
     ├── channels.rs                   # Selected-channel cards
     ├── chart.rs                      # Chart rendering, legends, LTTB algorithm
     ├── find.rs                       # Find box in Tool Properties, marks on the plots, Cmd+F/G
+    ├── markers.rs                    # Markers list, flags on the plots, save / import / export
     ├── range_stats.rs                # Shift+drag range selection, its band, the bar above the cards
     ├── timeline.rs                   # Timeline scrubber and playback controls
     ├── menu.rs                       # Menu bar (Units, Tools, Help menus)
@@ -1110,6 +1112,26 @@ changes** (`set_assumed_time_unit` does). Steps compare record numbers, not time
 logs (Emerald) repeat timestamps. A new search may stay where the cursor is; a step always moves.
 The marks are joined below one pixel (`visible_spans`), so a noisy condition stays cheap to draw.
 
+### Markers Contract (src/markers.rs, src/ui/markers.rs)
+
+Named points and ranges on a log, kept for the next time it opens. Design:
+`docs/plans/2026-12-15-markers-and-notes.md` (M1-M11).
+
+- **Found by content, not path.** `content_id` (size + FNV-1a 128 of both ends and 64 blocks between)
+  names the file `{config_dir}/markers/<id>.json`. **Never change `content_id`**: every saved marker
+  would be lost. A parser change does not touch it.
+- **The record number is the position**, the time is the fallback. Times are stored as the parser read
+  them (`parsed_time_scale` undoes an assumed-time-unit switch). `fit_to_log` uses the times only when
+  the saved record count differs, and runs after every load **and every `refresh()`**.
+- **All changes go through `UltraLogApp::change_markers`** (refresh, fit, change, sort, save). Markers
+  are keyed in memory by content, not file index, so closing a file needs no remap.
+- `JsonLibrary::header` keeps the other top-level fields of a library file and writes them back; a
+  marker file has `log`, `log_id` and `records` there. An export is the same format, so any marker
+  file can be imported. One from another log is placed by time, after the user agrees.
+- The note field takes the focus **after** it is drawn, or the M that added the marker is typed into it.
+- `UltraLogApp::default()` has no `markers_dir`, so tests never touch the user's markers.
+- Log B's markers show at `t + offset_s` with a `B` tag. *Add marker* always writes to log A.
+
 ### Plot Layout Contract (issue #124)
 
 A saved plot layout (`src/layouts.rs`, applied by `UltraLogApp::apply_plot_layout` in
@@ -1583,6 +1605,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Hover Readout** - A hairline and a value box at the mouse pointer with every series' value there (issue #98 follow-up), beside the cursor legend; `plot_style::hover_readout`, rows from `series_rows_at`, so log B and R4 apply. It turns off egui_plot's crosshair (`show_crosshair(!hover_readout)`); Settings → Display → Values at the pointer
 - **Range Statistics** - Shift+drag on the chart shows Min, Mean, Max and Change per channel on the cards (see the Range Statistics Contract)
 - **Find by Condition** - Step through the places where a formula is true, marked on the plots
+- **Markers** - Points and ranges with a note, saved per log, also in PDF/PNG exports and MCP (`list_markers`, `add_marker`, `delete_marker`)
 - **Initial Zoom** - Charts start zoomed to first 60 seconds for better initial view
 - **Multi-File Tabs** - Chrome-style tabs for working with multiple log files simultaneously
 - **Internationalization** - `rust-i18n`-backed language selection (`src/i18n.rs`)
@@ -1597,6 +1620,7 @@ Handled in `UltraLogApp::handle_keyboard_shortcuts` (`src/app.rs`); ignored whil
 
 - **Cmd/Ctrl+O** - Open file
 - **Cmd/Ctrl+W** - Close current tab
+- **M** - Add a marker at the cursor or on the selected range (Log Viewer)
 - **Cmd/Ctrl+F** - Find by condition; **Cmd/Ctrl+G** / **Cmd/Ctrl+Shift+G** - next / previous place
 - **Cmd/Ctrl+,** - Open Settings panel
 - **Cmd/Ctrl+1..6** - Switch tool, in `ActiveTool::ALL` order (Log Viewer / Scatter Plot / Histogram / Lambda Delay / Accel Enrichment / Fuel Correction)

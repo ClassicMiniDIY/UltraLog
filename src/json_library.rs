@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde::ser::SerializeStruct;
+use serde::ser::SerializeMap;
 
 use crate::settings::UserSettings;
 
@@ -37,6 +37,8 @@ pub trait LibraryItem: Clone + Serialize + DeserializeOwned {
 pub struct JsonLibrary<T: LibraryItem> {
     pub version: u32,
     pub items: Vec<T>,
+    /// The other fields of the file, written back as they were read.
+    pub header: serde_json::Map<String, serde_json::Value>,
     /// Where `save` writes. `None` (the default, and every test) keeps the library in memory.
     path: Option<PathBuf>,
     /// Why `save` must not write: the file could not be read and no backup could be made, or a
@@ -51,6 +53,7 @@ impl<T: LibraryItem> Default for JsonLibrary<T> {
         Self {
             version: T::CURRENT_VERSION,
             items: Vec::new(),
+            header: serde_json::Map::new(),
             path: None,
             read_only: None,
             load_warning: None,
@@ -58,12 +61,15 @@ impl<T: LibraryItem> Default for JsonLibrary<T> {
     }
 }
 
-/// `{"version": n, "<LIST_KEY>": [...]}`, in that order.
+/// `{"version": n, <header fields>, "<LIST_KEY>": [...]}`, in that order.
 impl<T: LibraryItem> Serialize for JsonLibrary<T> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut s = serializer.serialize_struct("JsonLibrary", 2)?;
-        s.serialize_field("version", &self.version)?;
-        s.serialize_field(T::LIST_KEY, &self.items)?;
+        let mut s = serializer.serialize_map(Some(2 + self.header.len()))?;
+        s.serialize_entry("version", &self.version)?;
+        for (key, value) in &self.header {
+            s.serialize_entry(key, value)?;
+        }
+        s.serialize_entry(T::LIST_KEY, &self.items)?;
         s.end()
     }
 }
@@ -115,6 +121,7 @@ impl<T: LibraryItem> JsonLibrary<T> {
         Ok(Self {
             version,
             items,
+            header: map,
             ..Self::default()
         })
     }
@@ -206,6 +213,7 @@ impl<T: LibraryItem> JsonLibrary<T> {
             && disk.version <= T::CURRENT_VERSION
         {
             self.items = disk.items;
+            self.header = disk.header;
         }
     }
 
@@ -217,6 +225,11 @@ impl<T: LibraryItem> JsonLibrary<T> {
         if let Some(why) = &self.read_only {
             return Err(why.clone());
         }
+        self.write_to(path)
+    }
+
+    /// Write the library to any path (an export), with the same crash safety as [`Self::save`].
+    pub fn write_to(&self, path: &Path) -> Result<(), String> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("Failed to create config directory: {e}"))?;

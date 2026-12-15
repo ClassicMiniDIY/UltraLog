@@ -451,6 +451,35 @@ find:
   position: "Place %{index} of %{count}"
   stats_tooltip: "Show statistics for this place"
 
+# Markers and notes (src/ui/markers.rs)
+markers:
+  title: "Markers"
+  add: "Add marker"
+  add_tooltip: "Mark the cursor position, or the selected range, with a note (M). Markers come back when you open this log again."
+  import: "Import…"
+  export: "Export…"
+  delete_all: "Delete all"
+  undo: "Undo delete"
+  other_log: "These markers were made on another log: %{name}. They are placed by time."
+  import_anyway: "Add anyway"
+  empty: "No markers on this log. Press M to add one at the cursor."
+  text_hint: "Note"
+  jump: "Go to this marker"
+  edit: "Edit the note"
+  delete: "Delete this marker"
+  no_cursor: "Put the cursor on the log first"
+  limit: "A log can have %{max} markers"
+  load_problem: "Markers: %{details}"
+  save_failed: "Markers were not saved: %{details}"
+  exported: "Exported %{count} markers"
+  import_failed: "Could not import the markers: %{details}"
+  imported: "Imported %{count} markers"
+  imported_some: "Imported %{count} markers. %{skipped} are outside this log."
+  marked: "Marked %{count} of %{total} places"
+  mark_all: "Mark all"
+  mark_all_tooltip: "Add a marker for each place found (at most 100)"
+  more: "and %{count} more"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "Range stats"

@@ -425,6 +425,35 @@ find:
   position: "Lugar %{index} de %{count}"
   stats_tooltip: "Mostrar las estadísticas de este lugar"
 
+# Markers and notes (src/ui/markers.rs)
+markers:
+  title: "Marcadores"
+  add: "Añadir marcador"
+  add_tooltip: "Marca la posición del cursor, o el rango seleccionado, con una nota (M). Los marcadores vuelven al abrir de nuevo este registro."
+  import: "Importar…"
+  export: "Exportar…"
+  delete_all: "Eliminar todos"
+  undo: "Deshacer eliminación"
+  other_log: "Estos marcadores se hicieron en otro registro: %{name}. Se colocan según el tiempo."
+  import_anyway: "Añadir de todos modos"
+  empty: "No hay marcadores en este registro. Pulsa M para añadir uno en el cursor."
+  text_hint: "Nota"
+  jump: "Ir a este marcador"
+  edit: "Editar la nota"
+  delete: "Eliminar este marcador"
+  no_cursor: "Coloca primero el cursor sobre el registro"
+  limit: "Un registro puede tener %{max} marcadores"
+  load_problem: "Marcadores: %{details}"
+  save_failed: "No se guardaron los marcadores: %{details}"
+  exported: "%{count} marcadores exportados"
+  import_failed: "No se pudieron importar los marcadores: %{details}"
+  imported: "%{count} marcadores importados"
+  imported_some: "%{count} marcadores importados. %{skipped} quedan fuera de este registro."
+  marked: "%{count} de %{total} lugares marcados"
+  mark_all: "Marcar todos"
+  mark_all_tooltip: "Añade un marcador en cada lugar encontrado (100 como máximo)"
+  more: "y %{count} más"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "Estadísticas del rango"

@@ -447,6 +447,35 @@ find:
   position: "Место %{index} из %{count}"
   stats_tooltip: "Показать статистику для этого места"
 
+# Markers and notes (src/ui/markers.rs)
+markers:
+  title: "Метки"
+  add: "Добавить метку"
+  add_tooltip: "Отмечает положение курсора или выбранный диапазон с заметкой (M). Метки вернутся, когда вы снова откроете этот лог."
+  import: "Импорт…"
+  export: "Экспорт…"
+  delete_all: "Удалить все"
+  undo: "Отменить удаление"
+  other_log: "Эти метки сделаны в другом логе: %{name}. Они расставляются по времени."
+  import_anyway: "Всё равно добавить"
+  empty: "В этом логе нет меток. Нажмите M, чтобы добавить метку у курсора."
+  text_hint: "Заметка"
+  jump: "Перейти к метке"
+  edit: "Изменить заметку"
+  delete: "Удалить метку"
+  no_cursor: "Сначала поставьте курсор на лог"
+  limit: "Меток в одном логе может быть не больше %{max}"
+  load_problem: "Метки: %{details}"
+  save_failed: "Метки не сохранены: %{details}"
+  exported: "Экспортировано меток: %{count}"
+  import_failed: "Не удалось импортировать метки: %{details}"
+  imported: "Импортировано меток: %{count}"
+  imported_some: "Импортировано меток: %{count}. Вне этого лога: %{skipped}."
+  marked: "Отмечено мест: %{count} из %{total}"
+  mark_all: "Отметить все"
+  mark_all_tooltip: "Добавить метку в каждом найденном месте (не больше 100)"
+  more: "и ещё %{count}"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "Статистика диапазона"

@@ -45,6 +45,7 @@ pub mod ipc;
 pub mod json_library;
 pub mod laps;
 pub mod layouts;
+pub mod markers;
 pub mod mcp;
 pub mod normalize;
 pub mod parsers;
