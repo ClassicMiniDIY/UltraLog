@@ -283,6 +283,7 @@ impl UltraLogApp {
                 ActiveTool::LambdaDelay | ActiveTool::AccelEnrich | ActiveTool::FuelCorrection => {
                     has_table
                 }
+                ActiveTool::Pulls => self.has_pulls_chart(),
             };
 
             ui.add_enabled_ui(can_export_png, |ui| {

@@ -163,6 +163,7 @@ impl UltraLogApp {
             ActiveTool::LogViewer => "chart".into(),
             ActiveTool::ScatterPlot => "scatter_plot".into(),
             ActiveTool::Histogram => "histogram".into(),
+            ActiveTool::Pulls => "pulls".into(),
             _ => self
                 .active_tool
                 .generator_kind()
@@ -176,6 +177,7 @@ impl UltraLogApp {
             ActiveTool::LogViewer => self.chart_sheet(),
             ActiveTool::ScatterPlot => self.scatter_sheet(),
             ActiveTool::Histogram => self.histogram_sheet(),
+            ActiveTool::Pulls => self.pulls_sheet(),
             _ => {
                 let kind = self
                     .active_tool
@@ -211,8 +213,12 @@ impl UltraLogApp {
             ExportFormat::Png => "PNG Image",
         };
         let success = match (self.active_tool, format) {
-            (ActiveTool::LogViewer, ExportFormat::Pdf) => t!("toast.export_pdf_success"),
-            (ActiveTool::LogViewer, ExportFormat::Png) => t!("toast.export_png_success"),
+            (ActiveTool::LogViewer | ActiveTool::Pulls, ExportFormat::Pdf) => {
+                t!("toast.export_pdf_success")
+            }
+            (ActiveTool::LogViewer | ActiveTool::Pulls, ExportFormat::Png) => {
+                t!("toast.export_png_success")
+            }
             (ActiveTool::ScatterPlot, ExportFormat::Pdf) => t!("toast.scatter_exported_pdf"),
             (ActiveTool::ScatterPlot, ExportFormat::Png) => t!("toast.scatter_exported_png"),
             (ActiveTool::Histogram, ExportFormat::Pdf) => t!("toast.histogram_exported_pdf"),
@@ -491,6 +497,7 @@ impl UltraLogApp {
                     .filter(|t| t.compare.is_some())
                     .map(|t| t.log_role(selected)),
                 points,
+                extra: Vec::new(),
             });
         }
         if series.is_empty() {
@@ -531,6 +538,8 @@ impl UltraLogApp {
                 t0,
                 t1,
                 markers: self.marker_models(t0, t1),
+                axes: None,
+                lower: None,
             }),
         })
     }

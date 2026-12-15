@@ -110,8 +110,11 @@ impl UltraLogApp {
 
                 let has_scatter_data =
                     !self.files.is_empty() && self.active_tool == ActiveTool::ScatterPlot;
-                let can_export =
-                    has_chart_data || has_histogram_data || has_scatter_data || has_table_data;
+                let can_export = has_chart_data
+                    || has_histogram_data
+                    || has_scatter_data
+                    || has_table_data
+                    || (self.active_tool == ActiveTool::Pulls && self.has_pulls_chart());
 
                 ui.add_enabled_ui(can_export, |ui| {
                     if ui.button(t!("menu.export_ellipsis")).clicked() {
@@ -155,6 +158,7 @@ impl UltraLogApp {
                         ActiveTool::LambdaDelay => t!("menu.lambda_delay"),
                         ActiveTool::AccelEnrich => t!("menu.accel_enrich"),
                         ActiveTool::FuelCorrection => t!("menu.fuel_correction"),
+                        ActiveTool::Pulls => t!("tools.pulls"),
                     };
                     if ui
                         .radio(self.active_tool == tool, label.as_ref())

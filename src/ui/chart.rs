@@ -1218,7 +1218,7 @@ fn grid_color_with_opacity(base: egui::Color32, alpha: u8) -> egui::Color32 {
 
 /// Run `add` with the plot canvas set to `plot_bg` (egui_plot paints its background with
 /// `extreme_bg_color`, which the theme sets to `bg_field` for text inputs).
-fn with_plot_bg<R>(
+pub(super) fn with_plot_bg<R>(
     ui: &mut egui::Ui,
     plot_bg: egui::Color32,
     add: impl FnOnce(&mut egui::Ui) -> R,

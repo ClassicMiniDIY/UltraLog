@@ -1,6 +1,7 @@
 # Pull finder and virtual dyno
 
-Status: draft 2026-12-15, waiting for Cole's approval. For 4.0.0 (roadmap item 5).
+Status: approved by Cole 2026-12-15 (seventh tool, no default loss, no car preset) and built. For
+4.0.0 (roadmap item 5). The differences from this design are in *As built* at the end.
 
 ## Problem
 
@@ -163,11 +164,11 @@ averaging several pulls into one curve, and automatic dyno detection.
 - A gear change splits a pull; a throttle lift ends it; one missing sample at 3 Hz does not. A 6 s
   pull in a one-hour log is found.
 - Example logs: `rusefi/rusefilog.mlg` gives one pull, about 3250 to 7450 RPM;
-  `2025-03-06_0937pm_Logs658to874.csv` gives two; `Log1118`, `Log1120` and `EM Log K3 idle` none;
+  `2025-03-06_0937pm_Logs658to874.csv` gives none (its two runs are at 73–87 % pedal; a typed 70 % finds them); `Log1118`, `Log1120` and `EM Log K3 idle` none;
   `EM Log MG ZS Turbo boost run` four, with no power until a ratio is typed and a gear is picked.
 - mph, km/h and m/s logs of one run give the same power.
 
-## Decisions for Cole
+## Decisions for Cole (all three as recommended)
 
 1. **Where it lives.** A seventh tool beside Fuel Correction (recommended): it needs its own chart
    over RPM and its own settings. The other choice is a window over the Log Viewer.
@@ -175,3 +176,24 @@ averaging several pulls into one curve, and automatic dyno detection.
    most people expect but no log supports.
 3. **Car presets.** None (recommended), or an example Classic Mini entry the user must edit. The
    ratio calculator (D2) is included in both cases.
+
+## As built
+
+- **Speed delay (P4).** Instead of a line with an intercept, the tool finds one delay for the whole
+  log (0 to 1 s): the one that makes speed ÷ RPM most steady inside the pulls. On the dyno session the
+  ratios of a gear then agree within 1 % (2 % with the line).
+- **Wheelspin ends a pull (P5).** The bad pull of the dyno session was 700 RPM of wheelspin in 50 ms
+  at 5100 RPM, between two speed readings. The ratio test cannot see that. A pull now ends where RPM
+  rises more than 6 times faster than its usual rate. One speed reading over 8 % off also marks a pull.
+- **The 3 % and 5 % limits stay:** none of the dyno session's other pulls reaches them.
+- **Car gears win over measured ones** when they are within 8 %, so a typed ratio corrects a speed
+  sensor that is some % off without picking the gear for each pull.
+- **Crank power is a switch**, *Wheels | Crank*, and not a second curve: with several pulls a second
+  set of lines cannot be read.
+- **A speed channel without a unit is not used** until the user says km/h or mph.
+- **The curve of an export carries no separate peak-at-end note;** that part of the line is dashed.
+- **The legend (O1)** names the pull number, and the log when there are several. Gear and start time
+  are in the list. An export has no list of logs of its own, for the same reason.
+- **Cars and gears have an id.** A log refers to them by id, so a renamed car keeps its logs and a
+  new gear that gets the name of a deleted one does not take over its pulls.
+- **A throttle channel of 0 to 1** counts as a fraction, and a log with coarse, repeated times works.

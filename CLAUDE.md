@@ -97,6 +97,7 @@ src/
 ├── normalize.rs       # Field name normalization system
 ├── computed.rs        # Computed channels data types and library
 ├── find.rs            # Find by condition: runs of records where a formula is true, stepping, spans
+├── vehicles.rs        # Pulls tool: saved cars (vehicles.json) and the choices per log
 ├── markers.rs         # Markers: data, content id of a log, placing saved markers on records
 ├── range_stats.rs     # Statistics of one channel over a time range (Shift+drag in the Log Viewer)
 ├── csv_export.rs      # CSV writer for the Log Viewer's channel export (CsvRange, quoting, formula guard)
@@ -122,6 +123,7 @@ src/
 │   ├── mod.rs         # Analyzer trait + shared analysis framework
 │   ├── afr.rs         # AFR/Lambda analysis (fuel trim drift CUSUM, rich/lean zones)
 │   ├── derived.rs      # Derived metrics (Volumetric Efficiency, injector duty cycle, ...)
+│   ├── pulls.rs        # Pull finder and virtual dyno: detection, gears, power curve (see Pulls Contract)
 │   ├── filters.rs      # Signal-processing filters (moving average, etc.)
 │   ├── scatter.rs      # Scatter Plot binning (bin_scatter): hits + per-cell Z mean/min/max, shared by screen and export
 │   ├── statistics.rs   # Descriptive statistics and correlation analysis
@@ -187,6 +189,7 @@ src/
     ├── channels.rs                   # Selected-channel cards
     ├── chart.rs                      # Chart rendering, legends, LTTB algorithm
     ├── find.rs                       # Find box in Tool Properties, marks on the plots, Cmd+F/G
+    ├── pulls.rs                      # Pulls tool: list, plots over RPM, cars, exports, MCP data
     ├── markers.rs                    # Markers list, flags on the plots, save / import / export
     ├── range_stats.rs                # Shift+drag range selection, its band, the bar above the cards
     ├── timeline.rs                   # Timeline scrubber and playback controls
@@ -207,7 +210,7 @@ src/
     │   ├── mod.rs                    # Night Drive runtime: tokens_at, series/seq/div, egui Visuals, install/current
     │   ├── tokens.rs                 # GENERATED from design/tokens/tokens.json — never edit by hand
     │   └── codegen.rs                # tokens.json -> tokens.rs generator (cargo run --example gen_theme)
-    ├── tool_switcher.rs              # Switch between the six tools (ActiveTool::ALL)
+    ├── tool_switcher.rs              # Switch between the seven tools (ActiveTool::ALL)
     ├── scatter_plot.rs               # XY scatter plot: hits or a Z channel (mean/min/max) per cell, ZScale
     ├── histogram.rs                  # 2D histogram/heatmap view for channel distributions
     ├── export.rs                     # Builds the ExportSheet per tool; file export and Copy image
@@ -491,7 +494,7 @@ low cells are never interpolated and export blank.
 - **Tools, not a window** - `ActiveTool::LambdaDelay` / `ActiveTool::AccelEnrich` render like
   Histogram: setup in the Tool Properties panel (`render_table_tool_properties`), results in the
   central panel (`render_table_tool_view`). `ActiveTool::generator_kind()` is the one helper the
-  match sites use, and `ActiveTool::ALL` fixes the switcher / View-menu / Cmd+1..6 order, so a new
+  match sites use, and `ActiveTool::ALL` fixes the switcher / View-menu / Cmd+1..7 order, so a new
   tool is appended there; the `KEYS` array in `handle_keyboard_shortcuts` (`src/app.rs`) zips
   with it and must grow by one key too, or the new tool has no shortcut. Tool switches go through `UltraLogApp::set_active_tool`
   (analytics + table selection reset), not direct assignment.
@@ -583,7 +586,7 @@ UI rendering is split into focused modules that implement methods on `UltraLogAp
 - **`menu.rs`** - Top menu bar (File, Edit, View, Help; Units submenu with 8 unit categories)
 - **`toast.rs`** - Toast notification overlay for user feedback
 - **`tab_bar.rs`** - Chrome-style tabs for multi-file support
-- **`tool_switcher.rs`** - Switch between the six tools in `ActiveTool::ALL` (Log Viewer, Scatter Plot, Histogram, Lambda Delay, Accel Enrichment, Fuel Correction)
+- **`tool_switcher.rs`** - Switch between the seven tools in `ActiveTool::ALL` (Log Viewer, Scatter Plot, Histogram, Lambda Delay, Accel Enrichment, Fuel Correction, Pulls)
 - **`scatter_plot.rs`** - XY scatter plot for channel correlation analysis. Cells are coloured by hit count or, per plot, by the mean / min / max of a Z channel (issue #114), with an auto or fixed colour range; the X/Y/Z pickers list computed channels too
 - **`histogram.rs`** - 2D histogram/heatmap view of channel distributions, with configurable cell coloring (average Z-value or hit count)
 - **`export.rs`** / **`export_dialog.rs`** / **`export_sheet/`** - the ExportDialog and the one ExportSheet layout every PNG/PDF export uses (see the Export Contract)
@@ -939,7 +942,7 @@ from.
 
 ### Settings Persistence Contract
 
-`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format, plus the CSV flag and range).
+`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format, plus the CSV flag and range), `power_unit` (Pulls tool).
 
 - **Load** - `UltraLogApp::new` calls `UserSettings::load()` and copies each field into the corresponding live `UltraLogApp` field (e.g. `app.color_blind_mode = user_settings.color_blind_mode`).
 - **Save** - `UltraLogApp` implements `eframe::App::save`, which eframe calls on its auto-save interval (~30s) and again at shutdown. `save()` rebuilds a `UserSettings` from the current live fields, and only writes to disk if it differs from the last-loaded/saved value.
@@ -1136,6 +1139,36 @@ Named points and ranges on a log, kept for the next time it opens. Design:
 - The note field takes the focus **after** it is drawn, or the M that added the marker is typed into it.
 - `UltraLogApp::default()` has no `markers_dir`, so tests never touch the user's markers.
 - Log B's markers show at `t + offset_s` with a `B` tag. *Add marker* always writes to log A.
+
+### Pulls Contract (src/analysis/pulls.rs, src/vehicles.rs, src/ui/pulls.rs)
+
+The seventh tool (`ActiveTool::Pulls`, Cmd+7): full-throttle pulls over RPM with estimated wheel
+power. Design and differences: `docs/plans/2026-12-15-pull-finder-virtual-dyno.md`.
+
+- **Power comes from RPM and one ratio per gear, never from the speed channel.** Real logs update
+  speed far less often than RPM (2 Hz against 20 Hz in a Haltech dyno session). The ratio is the
+  median of all steady pulls in that gear, or the car's own gear when within 8 %. Never fit a ratio
+  per pull: power goes with its square, and two equal runs would differ.
+- **Speed is late in many logs**, which reads as a ratio that is too low in low gears. `find_gears`
+  finds one delay per log. Wheelspin can fit between two speed readings, so `before_jump` looks at
+  RPM alone.
+- **No guesses.** No car preset, no default drivetrain loss, a speed without a unit is not used, and
+  a pull that slips or is shorter than two fitting windows gives no power. A wrong figure looks like
+  a right one. The word *estimated* stays on the screen, in the exports and in MCP.
+- **The fit is quadratic over a fixed RPM span**, the same for every pull. A straight line cuts the
+  top off the curve. `edge` points (window cut by the end of the pull) are dashed.
+- **State:** `PullsState::logs` is keyed by `load_id`; `forget` drops a log on close and on a
+  time-unit switch. `pull_views` caches by the values of every input (cars, setups, ticks, smoothing),
+  so a new input must join its key. Channels are mapped when a log is scanned, not on every frame.
+  A pick refers to a car or gear by `id`, never by name, and to a pull by record, not by number.
+- **Saving:** go through `change_pull_setup` / `change_vehicles`. While a mouse button is down they
+  change memory only, and `settle_pull_changes` (once per frame) writes when it is up, so a dragged
+  number is not saved on every frame.
+- **Files:** cars in `vehicles.json`; the choices for a log in `pulls/<content id>.json`, found like
+  markers but a separate file, because marker files are shared. `UltraLogApp::default()` has no
+  `dir`, so tests never touch the user's files.
+- **The export chart** uses `ChartModel::axes` (labelled value axis, X is not time) and `lower`. With
+  both `None` the Log Viewer's sheet is drawn as before.
 
 ### Plot Layout Contract (issue #124)
 
@@ -1610,6 +1643,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Hover Readout** - A hairline and a value box at the mouse pointer with every series' value there (issue #98 follow-up), beside the cursor legend; `plot_style::hover_readout`, rows from `series_rows_at`, so log B and R4 apply. It turns off egui_plot's crosshair (`show_crosshair(!hover_readout)`); Settings → Display → Values at the pointer
 - **Range Statistics** - Shift+drag on the chart shows Min, Mean, Max and Change per channel on the cards (see the Range Statistics Contract)
 - **Find by Condition** - Step through the places where a formula is true, marked on the plots
+- **Pulls (virtual dyno)** - Full-throttle pulls of every open log over RPM, estimated wheel power and torque, saved cars, also in MCP (`find_pulls`, `get_pull_curve`; see the Pulls Contract)
 - **Markers** - Points and ranges with a note, saved per log, also in PDF/PNG exports and MCP (`list_markers`, `add_marker`, `delete_marker`)
 - **Initial Zoom** - Charts start zoomed to first 60 seconds for better initial view
 - **Multi-File Tabs** - Chrome-style tabs for working with multiple log files simultaneously
@@ -1628,7 +1662,7 @@ Handled in `UltraLogApp::handle_keyboard_shortcuts` (`src/app.rs`); ignored whil
 - **M** - Add a marker at the cursor or on the selected range (Log Viewer)
 - **Cmd/Ctrl+F** - Find by condition; **Cmd/Ctrl+G** / **Cmd/Ctrl+Shift+G** - next / previous place
 - **Cmd/Ctrl+,** - Open Settings panel
-- **Cmd/Ctrl+1..6** - Switch tool, in `ActiveTool::ALL` order (Log Viewer / Scatter Plot / Histogram / Lambda Delay / Accel Enrichment / Fuel Correction)
+- **Cmd/Ctrl+1..7** - Switch tool, in `ActiveTool::ALL` order (Log Viewer / Scatter Plot / Histogram / Lambda Delay / Accel Enrichment / Fuel Correction / Pulls)
 - **Cmd/Ctrl+Shift+F/C/T** - Switch side panel (Files / Tool Properties / Tools)
 - **Arrow Left/Right** - Step cursor one record (Shift = 10 records)
 - **Home/End** - Jump cursor to start/end of log

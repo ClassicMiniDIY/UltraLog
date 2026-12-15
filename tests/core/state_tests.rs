@@ -185,18 +185,20 @@ fn test_active_tool_names() {
     assert_eq!(ActiveTool::LambdaDelay.name(), "Lambda Delay");
     assert_eq!(ActiveTool::AccelEnrich.name(), "Accel Enrichment");
     assert_eq!(ActiveTool::FuelCorrection.name(), "Fuel Correction");
+    assert_eq!(ActiveTool::Pulls.name(), "Pulls");
 }
 
 #[test]
 fn test_active_tool_all_is_shortcut_order() {
-    // Cmd+1..6 index into this array; the existing tools must not move.
-    assert_eq!(ActiveTool::ALL.len(), 6);
+    // Cmd+1..7 index into this array; the existing tools must not move.
+    assert_eq!(ActiveTool::ALL.len(), 7);
     assert!(ActiveTool::ALL[0] == ActiveTool::LogViewer);
     assert!(ActiveTool::ALL[1] == ActiveTool::ScatterPlot);
     assert!(ActiveTool::ALL[2] == ActiveTool::Histogram);
     assert!(ActiveTool::ALL[3] == ActiveTool::LambdaDelay);
     assert!(ActiveTool::ALL[4] == ActiveTool::AccelEnrich);
     assert!(ActiveTool::ALL[5] == ActiveTool::FuelCorrection);
+    assert!(ActiveTool::ALL[6] == ActiveTool::Pulls);
 }
 
 #[test]
@@ -207,7 +209,10 @@ fn test_active_tool_generator_kind_round_trips() {
             Some(kind) => assert!(ActiveTool::for_generator(kind) == tool),
             None => assert!(matches!(
                 tool,
-                ActiveTool::LogViewer | ActiveTool::ScatterPlot | ActiveTool::Histogram
+                ActiveTool::LogViewer
+                    | ActiveTool::ScatterPlot
+                    | ActiveTool::Histogram
+                    | ActiveTool::Pulls
             )),
         }
     }

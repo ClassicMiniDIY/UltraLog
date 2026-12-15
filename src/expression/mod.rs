@@ -16,7 +16,7 @@
 
 mod engine;
 pub mod filter;
-mod window;
+pub(crate) mod window;
 
 use crate::computed::{ChannelReference, TimeShift};
 use crate::parsers::types::{ColumnStore, Log};
@@ -232,7 +232,7 @@ fn parse_time_shift(index_shift: Option<&str>, time_shift_str: Option<&str>) -> 
 }
 
 /// Metres per second in one `unit` of speed, or `None` when `unit` is not a speed.
-fn speed_unit_to_mps(unit: &str) -> Option<f64> {
+pub(crate) fn speed_unit_to_mps(unit: &str) -> Option<f64> {
     Some(match unit.trim().to_lowercase().as_str() {
         "km/h" | "kmh" | "kph" | "kmph" | "km/hr" => engine::KMH,
         "mph" | "mi/h" | "mi/hr" => 0.44704,

@@ -253,6 +253,14 @@ pub struct AddMarkerRequest {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct PullCurveRequest {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(description = "Number of the pull, from find_pulls (the first is 1)")]
+    pub pull: usize,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct DeleteMarkerRequest {
     #[schemars(description = "ID of the loaded file")]
     pub file_id: String,
@@ -954,6 +962,45 @@ impl UltraLogMcpServer {
                 "Marker deleted",
             )])),
             IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+        }
+    }
+
+    #[tool(
+        description = "Find the full-throttle pulls in a log: time, RPM range, gear and, when the user has chosen a car for the log in the Pulls tool, the estimated peak power and torque at the wheels. Power is worked out from the car's weight and acceleration, so it is an estimate, and it is not valid for a log from a dyno."
+    )]
+    async fn find_pulls(
+        &self,
+        Parameters(req): Parameters<FileIdRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::FindPulls {
+                file_id: req.file_id,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Pulls(p))) => Self::json_result(&p),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Get the estimated wheel power and torque curve of one pull, in 50 RPM steps. Needs a car with a weight, chosen by the user in the Pulls tool. Pass on the notes with the figures."
+    )]
+    async fn get_pull_curve(
+        &self,
+        Parameters(req): Parameters<PullCurveRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::GetPullCurve {
+                file_id: req.file_id,
+                pull: req.pull,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::PullCurve(c))) => Self::json_result(&c),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
         }
     }
 

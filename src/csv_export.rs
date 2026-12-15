@@ -87,6 +87,11 @@ fn push_value(buf: &mut String, value: f64) {
     }
 }
 
+/// A header cell, quoted and safe to open in a spreadsheet.
+pub fn header_field(name: &str) -> String {
+    escape_field(&sanitize_header(name)).to_string()
+}
+
 /// Write the CSV to `out`: a UTF-8 BOM (Excel otherwise reads `°C` and `λ` as ANSI), the
 /// header row, then one row per index in `rows`, with `times[row]` in the first column.
 pub fn write_csv<W: Write>(
@@ -125,6 +130,23 @@ pub fn rows_in_range(times: &[f64], t0: f64, t1: f64) -> Range<usize> {
     let start = times.partition_point(|&t| t < t0);
     let end = times.partition_point(|&t| t <= t1).max(start);
     start..end
+}
+
+/// Write a whole file through a temp file beside it, so that a failed write does not damage a
+/// file the user chose to replace.
+pub fn write_file(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    let result = std::fs::File::create(&tmp)
+        .and_then(|mut file| {
+            std::io::Write::write_all(&mut file, text.as_bytes())?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }
 
 #[cfg(test)]

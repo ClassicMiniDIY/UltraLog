@@ -26,6 +26,7 @@ impl UltraLogApp {
             ActiveTool::LambdaDelay | ActiveTool::AccelEnrich | ActiveTool::FuelCorrection => {
                 self.render_table_tool_properties(ui)
             }
+            ActiveTool::Pulls => self.render_pulls_properties(ui),
         }
     }
 

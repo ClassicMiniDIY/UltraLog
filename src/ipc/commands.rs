@@ -151,6 +151,12 @@ pub enum IpcCommand {
     /// Delete one marker
     DeleteMarker { file_id: String, marker_id: String },
 
+    /// Full-throttle pulls of a file
+    FindPulls { file_id: String },
+
+    /// The power curve of one pull, numbered from 1
+    GetPullCurve { file_id: String, pull: usize },
+
     /// Find peaks in a channel
     FindPeaks {
         file_id: String,
@@ -248,6 +254,12 @@ pub enum ResponseData {
 
     /// Markers of a file, in time order
     Markers(Vec<MarkerInfo>),
+
+    /// Full-throttle pulls of a file, in time order
+    Pulls(PullsInfo),
+
+    /// The power curve of one pull
+    PullCurve(PullCurveInfo),
 
     /// List of computed channel templates
     ComputedChannels(Vec<ComputedChannelInfo>),
@@ -378,6 +390,60 @@ pub struct MarkerInfo {
     /// The end of a range marker
     pub end_time: Option<f64>,
     pub text: String,
+}
+
+/// The full-throttle pulls of a log
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PullsInfo {
+    pub pulls: Vec<PullInfo>,
+    /// What counted as full throttle. None when the log has no throttle channel: pulls are then
+    /// found by RPM alone
+    pub full_throttle: Option<f64>,
+    /// The highest throttle held, when the log has no full-throttle running
+    pub highest_throttle: Option<f64>,
+    /// The saved car chosen for this log. Without one there is no power
+    pub car: Option<String>,
+}
+
+/// One full-throttle pull. Times are in the file's own time
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PullInfo {
+    /// From 1, for get_pull_curve
+    pub number: usize,
+    pub start_time: f64,
+    pub end_time: f64,
+    pub rpm_from: f64,
+    pub rpm_to: f64,
+    /// A measured gear (A, B, ...) or a gear of the car
+    pub gear: Option<String>,
+    pub kmh_per_1000_rpm: Option<f64>,
+    /// Why the pull has no power
+    pub no_power: Option<String>,
+    pub peak_power: Option<PullPeak>,
+    pub peak_torque: Option<PullPeak>,
+}
+
+/// A peak at the wheels, estimated
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PullPeak {
+    pub value: f64,
+    pub unit: String,
+    pub rpm: f64,
+    /// The peak is at the end of the pull, so the engine's own peak can be higher
+    pub at_end_of_pull: bool,
+}
+
+/// Estimated power and torque at the wheels, in 50 RPM steps
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PullCurveInfo {
+    pub number: usize,
+    pub rpm: Vec<f64>,
+    pub wheel_power: Vec<f64>,
+    pub power_unit: String,
+    pub torque: Vec<f64>,
+    pub torque_unit: String,
+    /// What the figures depend on
+    pub notes: Vec<String>,
 }
 
 /// Information about a computed channel template

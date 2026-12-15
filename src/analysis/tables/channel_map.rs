@@ -68,6 +68,14 @@ pub enum ChannelRole {
     FuelPressure,
     /// The ECU's expected fuel pressure, compared with [`Self::FuelPressure`].
     FuelPressureExpected,
+    /// Accelerator pedal, before the throttle plate when a log has both (pull finder)
+    AcceleratorPedal,
+    /// Road speed, best from a driven wheel (pull finder)
+    VehicleSpeed,
+    /// Gear number (pull finder)
+    Gear,
+    /// Outside air pressure (pull finder)
+    Barometer,
 }
 
 impl ChannelRole {
@@ -90,6 +98,10 @@ impl ChannelRole {
             Self::InjectorDuty => "Injector duty",
             Self::FuelPressure => "Fuel pressure",
             Self::FuelPressureExpected => "Expected fuel pressure",
+            Self::AcceleratorPedal => "Accelerator pedal",
+            Self::VehicleSpeed => "Vehicle speed",
+            Self::Gear => "Gear",
+            Self::Barometer => "Air pressure",
         }
     }
 
@@ -136,6 +148,12 @@ impl ChannelRole {
             Self::FuelPressureExpected => {
                 "The ECU's expected fuel pressure. Optional: compared with the measured fuel pressure."
             }
+            Self::AcceleratorPedal => {
+                "Accelerator pedal position. Used before the throttle plate, which the ECU can close while the pedal is down."
+            }
+            Self::VehicleSpeed => "Road speed. A driven wheel is best: it turns with the engine.",
+            Self::Gear => "The log's own gear channel. Shown only.",
+            Self::Barometer => "Outside air pressure.",
         }
     }
 
@@ -166,7 +184,11 @@ impl ChannelRole {
             | Self::CutActive
             | Self::InjectorDuty
             | Self::FuelPressure
-            | Self::FuelPressureExpected => &[],
+            | Self::FuelPressureExpected
+            | Self::Gear => &[],
+            Self::AcceleratorPedal => &["Accelerator Pedal"],
+            Self::VehicleSpeed => &["Vehicle Speed"],
+            Self::Barometer => &["Barometric Pressure"],
         }
     }
 
@@ -190,6 +212,8 @@ impl ChannelRole {
             Self::CutActive => &["cut percentage"],
             Self::InjectorDuty => &["highest duty cycle", "injector duty"],
             Self::FuelPressureExpected => &["fuel pressure expected", "expected fuel pressure"],
+            Self::VehicleSpeed => &["driven wheel", "vehicle speed", "vss"],
+            Self::AcceleratorPedal => &["accelerator pedal position"],
             _ => &[],
         }
     }
@@ -255,6 +279,10 @@ impl ChannelRole {
             Self::InjectorDuty => &["duty cycle", "injector duty", "inj duty", "idc"],
             Self::FuelPressure => &["fuel pressure", "fuel press"],
             Self::FuelPressureExpected => &["fuel pressure expected", "expected fuel pressure"],
+            Self::AcceleratorPedal => &["pedal", "accel ped", "accel. ped", "accelerator pos"],
+            Self::VehicleSpeed => &["speed", "vss", "gps_speed"],
+            Self::Gear => &["gear"],
+            Self::Barometer => &["baro", "atmospheric", "ambient pressure"],
         }
     }
 
@@ -376,6 +404,59 @@ impl ChannelRole {
             Self::InjectorDuty => &["boost", "idle", "solenoid", "pump", "fan", "stage 2", "vvt"],
             Self::FuelPressure => &["expected", "target", "error", "differential", "raw"],
             Self::FuelPressureExpected => &["error", "raw"],
+            Self::AcceleratorPedal => &[
+                "brake",
+                "clutch",
+                "raw",
+                "volt",
+                "error",
+                "rate",
+                "derivative",
+                "status",
+                "sensor",
+                "cal",
+                "split",
+                "accumulator",
+                "adc",
+            ],
+            Self::VehicleSpeed => &[
+                "engine",
+                "idle",
+                "fan",
+                "speedometer",
+                "undriven",
+                "non-driven",
+                "cruise",
+                "limit",
+                "target",
+                "launch",
+                "turbo",
+                "shaft",
+                "pump",
+                "error",
+                "diff",
+                "slip",
+                "raw",
+                "derivative",
+                "rate",
+                "cam",
+                "max",
+                "min",
+                "wind",
+                "site",
+                "ratio",
+                "status",
+                "accuracy",
+                "cal",
+                "corr",
+                "density",
+                "alternator",
+            ],
+            Self::Gear => &[
+                "ratio", "shift", "cut", "target", "time", "oil", "temp", "max", "min", "volt",
+                "raw", "status", "error", "detect", "corr", "retard", "torque", "boost", "box",
+            ],
+            Self::Barometer => &["mult", "corr", "raw", "volt", "error", "comp", "status"],
         }
     }
 
@@ -393,12 +474,17 @@ impl ChannelRole {
             Self::CoolantTemp => &[ChannelCategory::Temperature],
             Self::ClosedLoopState => &[ChannelCategory::Correction],
             Self::LongTermTrim => &[ChannelCategory::Correction],
-            Self::FuelPressure | Self::FuelPressureExpected => &[ChannelCategory::Pressure],
+            Self::FuelPressure | Self::FuelPressureExpected | Self::Barometer => {
+                &[ChannelCategory::Pressure]
+            }
+            Self::VehicleSpeed => &[ChannelCategory::Speed],
+            Self::AcceleratorPedal => &[ChannelCategory::DriverInput],
             Self::FuelCut
             | Self::Clutch
             | Self::AeActive
             | Self::CutActive
-            | Self::InjectorDuty => &[],
+            | Self::InjectorDuty
+            | Self::Gear => &[],
         }
     }
 
@@ -634,6 +720,31 @@ pub fn suggest_mapping(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pulls_roles_take_the_cars_speed_and_the_pedal() {
+        let score = |role, name| name_score(role, name, None);
+        use ChannelRole::{AcceleratorPedal, Barometer, Gear, VehicleSpeed};
+        for name in ["Vehicle Speed", "Driven Wheel Speed", "GPS Speed", "VSS"] {
+            assert!(score(VehicleSpeed, name) >= 40, "{name}");
+        }
+        for name in ["Engine Speed", "Turbo Speed", "Fan Speed", "Speed Limit"] {
+            assert_eq!(score(VehicleSpeed, name), 0, "{name}");
+        }
+        for name in [
+            "Accelerator Pedal Position",
+            "Throttle pedal position",
+            "Accel. Pedal",
+        ] {
+            assert!(score(AcceleratorPedal, name) >= 40, "{name}");
+        }
+        for name in ["Accelerator Pump", "Accel Enrichment", "Throttle Position"] {
+            assert_eq!(score(AcceleratorPedal, name), 0, "{name}");
+        }
+        assert!(score(Gear, "Gear") >= 40);
+        assert!(score(Barometer, "Barometric Pressure") >= 40);
+        assert_eq!(score(Barometer, "Fuel: Barometric pressure mult"), 0);
+    }
 
     #[test]
     fn name_scores_prefer_canonical_and_penalise_averages() {

@@ -38,6 +38,21 @@ impl UltraLogApp {
 
             IpcCommand::ListMarkers { file_id } => self.handle_list_markers(&file_id),
 
+            IpcCommand::FindPulls { file_id } => match self.file_index(&file_id) {
+                Ok(idx) => IpcResponse::ok_with_data(ResponseData::Pulls(self.pulls_info(idx))),
+                Err(e) => IpcResponse::error(e),
+            },
+
+            IpcCommand::GetPullCurve { file_id, pull } => {
+                let curve = self
+                    .file_index(&file_id)
+                    .and_then(|idx| self.pull_curve_info(idx, pull));
+                match curve {
+                    Ok(curve) => IpcResponse::ok_with_data(ResponseData::PullCurve(curve)),
+                    Err(e) => IpcResponse::error(e),
+                }
+            }
+
             IpcCommand::AddMarker {
                 file_id,
                 time,
@@ -177,6 +192,7 @@ impl UltraLogApp {
                 ActiveTool::LambdaDelay => "lambda_delay".to_string(),
                 ActiveTool::AccelEnrich => "accel_enrich".to_string(),
                 ActiveTool::FuelCorrection => "fuel_correction".to_string(),
+                ActiveTool::Pulls => "pulls".to_string(),
             },
         };
 

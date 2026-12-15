@@ -435,17 +435,20 @@ pub enum ActiveTool {
     AccelEnrich,
     /// Fuel correction table on the tune's own breakpoints (RPM x load)
     FuelCorrection,
+    /// Full-throttle pulls on one RPM axis, with estimated wheel power
+    Pulls,
 }
 
 impl ActiveTool {
-    /// Every tool, in tool-switcher / menu / shortcut order (Cmd+1..5).
-    pub const ALL: [ActiveTool; 6] = [
+    /// Every tool, in tool-switcher / menu / shortcut order (Cmd+1..7).
+    pub const ALL: [ActiveTool; 7] = [
         ActiveTool::LogViewer,
         ActiveTool::ScatterPlot,
         ActiveTool::Histogram,
         ActiveTool::LambdaDelay,
         ActiveTool::AccelEnrich,
         ActiveTool::FuelCorrection,
+        ActiveTool::Pulls,
     ];
 
     /// Get the display name for this tool
@@ -457,6 +460,7 @@ impl ActiveTool {
             ActiveTool::LambdaDelay => "Lambda Delay",
             ActiveTool::AccelEnrich => "Accel Enrichment",
             ActiveTool::FuelCorrection => "Fuel Correction",
+            ActiveTool::Pulls => "Pulls",
         }
     }
 

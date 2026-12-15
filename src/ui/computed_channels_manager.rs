@@ -510,6 +510,7 @@ impl UltraLogApp {
                         for note in [
                             t!("computed.help_power_units"),
                             t!("computed.help_power_limits"),
+                            t!("pulls.formula_note"),
                         ] {
                             ui.label(
                                 egui::RichText::new(note)

@@ -43,6 +43,22 @@ pub struct SeriesModel {
     pub log: Option<LogRole>,
     /// `(time, value 0..=1)` within the sheet's time range.
     pub points: Vec<[f64; 2]>,
+    /// More lines in the same colour, not in the legend (torque, the dashed ends of a pull).
+    pub extra: Vec<ExtraLine>,
+}
+
+pub struct ExtraLine {
+    pub points: Vec<[f64; 2]>,
+    pub width: f32,
+    pub dashed: bool,
+}
+
+/// Labelled axes for a chart that is not over time, with one value scale for every series.
+pub struct ChartAxes {
+    /// Above the plot: what is on the value axis.
+    pub title: String,
+    /// Position 0..=1 from the bottom, and its label.
+    pub y_ticks: Vec<(f64, String)>,
 }
 
 pub struct ChartModel {
@@ -51,6 +67,10 @@ pub struct ChartModel {
     pub t1: f64,
     /// Markers inside `t0..=t1`, in time order. Numbered on the chart, listed under the legend.
     pub markers: Vec<MarkerModel>,
+    /// `None` is the Log Viewer's chart: time along the bottom, every series on its own scale.
+    pub axes: Option<ChartAxes>,
+    /// A second chart under this one, with the same X axis and legend.
+    pub lower: Option<Box<ChartModel>>,
 }
 
 /// A marker on an exported chart.
@@ -402,7 +422,17 @@ fn grid_columns(rect: Rect, n: usize) -> Vec<Rect> {
 
 fn draw_body(c: &mut dyn Canvas, body: &Body, t: &Tokens, rect: Rect) {
     match body {
-        Body::Chart(chart) => draw_chart(c, chart, t, rect),
+        Body::Chart(chart) => {
+            let Some(lower) = &chart.lower else {
+                return draw_chart(c, chart, t, rect);
+            };
+            let split = rect.top() + rect.height() * 0.62;
+            let (mut upper, mut under) = (rect, rect);
+            upper.max.y = split - 6.0;
+            under.min.y = split + 6.0;
+            draw_chart(c, chart, t, upper);
+            draw_chart(c, lower, t, under);
+        }
         Body::Grids(grids) => {
             for (g, r) in grids.iter().zip(grid_columns(rect, grids.len())) {
                 draw_grid(c, g, t, r);
@@ -425,7 +455,7 @@ fn series_style(t: &Tokens, s: &SeriesModel) -> (Color32, Option<[f32; 2]>) {
 }
 
 /// "Nice" tick spacing for `span` seconds aiming at about `count` ticks.
-fn nice_step(span: f64, count: f64) -> f64 {
+pub(crate) fn nice_step(span: f64, count: f64) -> f64 {
     let raw = (span / count).max(1e-9);
     let mag = 10f64.powf(raw.log10().floor());
     let norm = raw / mag;
@@ -442,7 +472,18 @@ fn nice_step(span: f64, count: f64) -> f64 {
 }
 
 fn draw_chart(c: &mut dyn Canvas, chart: &ChartModel, t: &Tokens, rect: Rect) {
-    let plot = Rect::from_min_max(rect.left_top(), pos2(rect.right(), rect.bottom() - 14.0));
+    let mut plot = Rect::from_min_max(rect.left_top(), pos2(rect.right(), rect.bottom() - 14.0));
+    if let Some(axes) = &chart.axes {
+        c.text(
+            pos2(plot.left(), plot.top() + 7.0),
+            &axes.title,
+            Face::Ui,
+            8.5,
+            t.ink_muted,
+            HAlign::Left,
+        );
+        plot.min += vec2(34.0, 12.0);
+    }
     c.fill_rect(plot, t.plot_bg);
     let span = (chart.t1 - chart.t0).max(1e-9);
     let x_of = |time: f64| plot.left() + ((time - chart.t0) / span) as f32 * plot.width();
@@ -464,14 +505,25 @@ fn draw_chart(c: &mut dyn Canvas, chart: &ChartModel, t: &Tokens, rect: Rect) {
         );
         c.text(
             pos2(x, rect.bottom()),
-            &format_tick(tick, step),
+            &match chart.axes {
+                Some(_) => format!("{tick:.0}"),
+                None => format_tick(tick, step),
+            },
             Face::Mono,
             7.0,
             t.plot_axis,
             HAlign::Center,
         );
     }
-    for i in 1..4 {
+    for (at, label) in chart.axes.iter().flat_map(|a| &a.y_ticks) {
+        let y = plot.bottom() - *at as f32 * plot.height();
+        let line = [pos2(plot.left(), y), pos2(plot.right(), y)];
+        c.polyline(&line, 0.4, grid, None);
+        let place = pos2(plot.left() - 4.0, y + 2.5);
+        c.text(place, label, Face::Mono, 7.0, t.plot_axis, HAlign::Right);
+    }
+    let quarters = if chart.axes.is_some() { 0 } else { 4 };
+    for i in 1..quarters {
         let y = plot.top() + plot.height() * i as f32 / 4.0;
         c.polyline(
             &[pos2(plot.left(), y), pos2(plot.right(), y)],
@@ -491,12 +543,17 @@ fn draw_chart(c: &mut dyn Canvas, chart: &ChartModel, t: &Tokens, rect: Rect) {
 
     for s in &chart.series {
         let (color, dash) = series_style(t, s);
-        let pts: Vec<Pos2> = s
-            .points
-            .iter()
-            .map(|p| pos2(x_of(p[0]), plot.bottom() - p[1] as f32 * plot.height()))
-            .collect();
-        c.polyline(&pts, 1.2, color, dash);
+        let place = |points: &[[f64; 2]]| -> Vec<Pos2> {
+            points
+                .iter()
+                .map(|p| pos2(x_of(p[0]), plot.bottom() - p[1] as f32 * plot.height()))
+                .collect()
+        };
+        c.polyline(&place(&s.points), 1.2, color, dash);
+        for line in &s.extra {
+            let dash = line.dashed.then_some([4.0, 2.5]);
+            c.polyline(&place(&line.points), line.width, color, dash);
+        }
     }
     // Numbers closer than one label are left out; the lines stay.
     let mut free = plot.left();
@@ -940,6 +997,7 @@ mod tests {
                         [x, 0.5 + 0.4 * ((x + i as f64).sin())]
                     })
                     .collect(),
+                extra: Vec::new(),
             })
             .collect();
         Sheet {
@@ -953,6 +1011,8 @@ mod tests {
                 t0: 0.0,
                 t1: 20.0,
                 markers: Vec::new(),
+                axes: None,
+                lower: None,
             }),
         }
     }
@@ -1013,6 +1073,7 @@ mod tests {
                             [x, 0.5 + 0.4 * (x * 0.3 + i as f64).sin()]
                         })
                         .collect(),
+                    extra: Vec::new(),
                 })
                 .collect();
         }
@@ -1041,6 +1102,7 @@ mod tests {
                                 [x, 0.45 + 0.35 * ((x - shift) * 0.6 + slot as f64).sin()]
                             })
                             .collect(),
+                        extra: Vec::new(),
                     }
                 })
                 .collect();
@@ -1155,6 +1217,7 @@ mod tests {
                 color_index: i,
                 log: None,
                 points: Vec::new(),
+                extra: Vec::new(),
             })
             .collect();
         let chart = ChartModel {
@@ -1162,6 +1225,8 @@ mod tests {
             t0: 0.0,
             t1: 1.0,
             markers: Vec::new(),
+            axes: None,
+            lower: None,
         };
         let width = 900.0;
         let entries = legend_layout(&chart, width);

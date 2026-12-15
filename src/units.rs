@@ -108,6 +108,45 @@ impl SpeedUnit {
     }
 }
 
+/// Power and torque, for the Pulls tool. They change together: hp with lb·ft, kW with N·m.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PowerUnit {
+    #[default]
+    Hp,
+    Kw,
+}
+
+impl PowerUnit {
+    pub fn power_symbol(self) -> &'static str {
+        match self {
+            PowerUnit::Hp => "hp",
+            PowerUnit::Kw => "kW",
+        }
+    }
+
+    pub fn torque_symbol(self) -> &'static str {
+        match self {
+            PowerUnit::Hp => "lb\u{00B7}ft",
+            PowerUnit::Kw => "N\u{00B7}m",
+        }
+    }
+
+    pub fn from_watts(self, watts: f64) -> f64 {
+        match self {
+            PowerUnit::Hp => watts / 745.699_872,
+            PowerUnit::Kw => watts / 1000.0,
+        }
+    }
+
+    pub fn from_newton_metres(self, nm: f64) -> f64 {
+        match self {
+            PowerUnit::Hp => nm * 0.737_562_149,
+            PowerUnit::Kw => nm,
+        }
+    }
+}
+
 /// Distance unit preference
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum DistanceUnit {

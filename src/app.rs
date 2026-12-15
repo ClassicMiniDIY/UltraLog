@@ -239,6 +239,10 @@ pub struct UltraLogApp {
     /// Saved histogram templates (issue #154). In memory under `default()`, like
     /// `plot_layouts`; only `new` loads the file.
     pub(crate) histogram_templates: crate::histogram_templates::HistogramTemplateLibrary,
+    /// The Pulls tool: saved cars, pulls per log, what is ticked
+    pub(crate) pulls: crate::ui::pulls::PullsState,
+    /// Power and torque units of the Pulls tool
+    pub(crate) power_unit: crate::units::PowerUnit,
     /// The template picked in the Histogram's Templates section.
     pub(crate) selected_histogram_template: Option<String>,
     /// Text of the Histogram's template name field.
@@ -362,6 +366,8 @@ impl Default for UltraLogApp {
             plot_layout_name: String::new(),
             confirm_delete_layout: None,
             histogram_templates: Default::default(),
+            pulls: Default::default(),
+            power_unit: Default::default(),
             selected_histogram_template: None,
             histogram_template_name: String::new(),
             confirm_delete_histogram_template: None,
@@ -418,6 +424,8 @@ impl UltraLogApp {
             plot_layouts: PlotLayoutLibrary::load(),
             markers_dir: UserSettings::get_config_dir().map(|d| d.join("markers")),
             histogram_templates: crate::histogram_templates::HistogramTemplateLibrary::load(),
+            pulls: crate::ui::pulls::PullsState::load(),
+            power_unit: user_settings.power_unit,
             ..Self::default()
         };
 
@@ -460,6 +468,9 @@ impl UltraLogApp {
         }
         if let Some(warning) = app.histogram_templates.take_load_warning() {
             app.show_toast_warning(&t!("histogram_templates.load_problem", details = warning));
+        }
+        if let Some(warning) = app.pulls.vehicles.take_load_warning() {
+            app.show_toast_warning(&t!("pulls.load_problem", details = warning));
         }
 
         app.sync_fonts(&cc.egui_ctx);
@@ -1224,6 +1235,7 @@ impl UltraLogApp {
         for acc in self.table_generator.accumulators.values_mut() {
             acc.remove_log(load_id);
         }
+        self.pulls.forget(load_id);
         // The run report counts events that were just dropped
         self.table_generator.last_report.clear();
 
@@ -1617,7 +1629,8 @@ impl UltraLogApp {
                 tab.remap_after_file_removed(index);
             }
 
-            self.files.remove(index);
+            let removed = self.files.remove(index);
+            self.pulls.forget(removed.load_id);
             for tab_idx in 0..self.tabs.len() {
                 self.update_tab_time_range(tab_idx);
             }
@@ -3016,15 +3029,16 @@ impl UltraLogApp {
                 return;
             }
 
-            // ⌘1..5 - Switch tool modes (same order as ActiveTool::ALL)
+            // ⌘1..7 - Switch tool modes (same order as ActiveTool::ALL)
             if cmd && !shift {
-                const KEYS: [egui::Key; 6] = [
+                const KEYS: [egui::Key; 7] = [
                     egui::Key::Num1,
                     egui::Key::Num2,
                     egui::Key::Num3,
                     egui::Key::Num4,
                     egui::Key::Num5,
                     egui::Key::Num6,
+                    egui::Key::Num7,
                 ];
                 for (key, tool) in KEYS.into_iter().zip(ActiveTool::ALL) {
                     if i.key_pressed(key) {
@@ -3204,6 +3218,7 @@ impl eframe::App for UltraLogApp {
             ultra_intensity: self.ultra_intensity,
             high_contrast: self.high_contrast,
             export: self.export_choice,
+            power_unit: self.power_unit,
             field_normalization: self.field_normalization,
             cursor_tracking: self.cursor_tracking,
             auto_check_updates: self.auto_check_updates,
@@ -3237,6 +3252,7 @@ impl eframe::App for UltraLogApp {
         // Rebuild fonts and theme if the language, font scale or a theme setting changed
         self.sync_fonts(ctx);
         self.sync_theme(ctx);
+        self.settle_pull_changes(ctx.input(|i| i.pointer.any_down()));
 
         // Check for updates on startup (runs once)
         self.check_startup_update();
@@ -3456,6 +3472,7 @@ impl UltraLogApp {
                         ui.add_space(10.0);
                         self.render_table_tool_view(ui);
                     }
+                    ActiveTool::Pulls => self.render_pulls_view(ui),
                 }
             });
 

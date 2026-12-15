@@ -108,6 +108,7 @@ Configurable units for 8 measurement categories:
   - **Lambda Delay Table** - time from injector pulse-width steps to the wideband response, binned by RPM × load, for closed-loop O2 delay tables (ms, engine cycles or ignition events)
   - **Acceleration Enrichment Table** - tip-in lean/rich excursion depth, duration and a suggested starting correction, binned by RPM × throttle rate, with lambda-delay compensation from a table generated in the same session
   - **Fuel Correction Table** - the fuel change per cell that would have put measured lambda on target, from steady-state samples only, with the ECU's own fuel trims folded in. Paste your fuel table to bin on its own breakpoints and copy back a corrected table in the same layout; cells with a lean-out risk (large corrections, high injector duty, low fuel pressure) keep their value
+- **Pulls (virtual dyno)** - Finds the full-throttle pulls in every open log and draws up to 8 of them over RPM, with any channel (boost, AFR, timing) below. Enter the car's weight for estimated wheel power and torque. Gears are measured from the log, or typed or worked out from the gearbox when the log has no speed. Cars are saved. Exports to PDF, PNG and CSV
   - Auto-suggested channel roles, per-cell sample counts and confidence, multi-log accumulation, event inspector with jump-to-time, CSV export and tab-separated clipboard copy
 - **Analysis Tools** - Built-in signal processing and statistics:
   - **Filters** - Moving average, Kalman filter, and other signal processing tools
@@ -671,6 +672,7 @@ The Analysis Tools panel provides built-in signal processing and statistical ana
 | Next / previous place | `Ctrl/Cmd + G` / `Ctrl/Cmd + Shift + G` |
 | Range statistics | `Shift` + drag on the chart |
 | Add a marker | `M` |
+| Switch tool | `Ctrl/Cmd + 1` to `Ctrl/Cmd + 7` |
 | Play/Pause | `Space`        |
 | Stop       | `Escape`       |
 
