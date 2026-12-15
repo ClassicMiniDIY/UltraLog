@@ -6,7 +6,7 @@ A high-performance, cross-platform ECU log viewer written in Rust.
 
 ![CI](https://github.com/ClassicMiniDIY/UltraLog/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)
-![Version](https://img.shields.io/badge/version-3.7.2-green.svg)
+![Version](https://img.shields.io/badge/version-4.0.0-green.svg)
 
 ---
 
@@ -46,6 +46,7 @@ UltraLog is an **independent, open-source** desktop application designed for aut
 - **Multi-channel overlay** - Plot up to 10 data channels simultaneously on a single chart
 - **Normalized display** - All channels scaled 0-1 for easy comparison regardless of original units
 - **Min/Max legend** - Peak values displayed for each channel at a glance
+- **Range statistics** - `Shift`+drag on the chart (or **Range stats** beside the record counter) and the channel cards show Min, Mean, Max and Change for that range; zoom to it or copy the numbers as a table, `Shift`+click to clear
 - **Real-time cursor values** - Legend shows live values at cursor position with proper units
 - **Values at the pointer** - Move the mouse over the chart for a line and a box with every channel's value at that point, without clicking (turn it off in Settings → Display)
 - **High-performance rendering** - LTTB (Largest Triangle Three Buckets) algorithm reduces millions of points to 2,000 while preserving visual fidelity
@@ -500,6 +501,15 @@ written as 0. `if` is reserved: quote a channel named `If` (`"If"`).
 
 **Math functions:** `sin`, `cos`, `tan`, `sqrt`, `abs`, `max`, `min`, `exp`, `ln`, `log10`, `floor`, `ceil`, `round`
 
+**Time windows:** `smooth(x, 0.5)` is the mean of `x` over a centred window of 0.5 seconds;
+`rate(x, 0.5)` is its change per second over the same window. The window is a number, in seconds.
+
+**Wheel power (hp, estimated):** `accel_hp(speed, kg, seconds)` accelerates the car,
+`aero_hp(speed, cd, m2)` works against air drag and `roll_hp(speed, kg, crr)` against rolling
+resistance; `lb(x)` converts pounds to kg. A speed channel is read in the log's own unit (km/h, mph,
+m/s, knots, ft/s); any other speed expression is read as km/h, and a channel with no speed unit is
+an error. Wind, road grade and the inertia of wheels and engine are ignored.
+
 **Channel references:**
 - Simple names: `RPM`, `TPS`, `MAP`
 - Names with spaces (use quotes): `"Manifold Pressure"`, `"Coolant Temp"`
@@ -529,8 +539,11 @@ AFR at high rpm and wide throttle, 0 elsewhere
 sqrt(TPS * MAP / 100)
 Complex calculation
 
-(Boost@-0.5s - Boost) / 0.5
+rate(Boost, 0.5)
 Boost rate of change (kPa/second)
+
+accel_hp(Speed, 720, 0.5) + aero_hp(Speed, 0.48, 1.4) + roll_hp(Speed, 720, 0.015)
+Estimated wheel power; put in your own mass, drag and rolling resistance
 ```
 
 **Using Computed Channels:**

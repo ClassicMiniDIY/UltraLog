@@ -96,6 +96,7 @@ src/
 ├── units.rs           # Unit preference types and conversions
 ├── normalize.rs       # Field name normalization system
 ├── computed.rs        # Computed channels data types and library
+├── range_stats.rs     # Statistics of one channel over a time range (Shift+drag in the Log Viewer)
 ├── csv_export.rs      # CSV writer for the Log Viewer's channel export (CsvRange, quoting, formula guard)
 ├── colormap.rs        # Colour-map entry point: theme Sequential / Diverging maps (no rainbow LUTs)
 ├── laps.rs            # GPS coordinate-format normalization, track sanitization, lap detection
@@ -106,6 +107,7 @@ src/
 ├── expression/
 │   ├── mod.rs         # Formula parsing, channel refs, time shifts, evaluation
 │   ├── engine.rs      # Built-in expression compiler/evaluator (replaced meval)
+│   ├── window.rs      # smooth / rate: sliding windows in seconds over a whole column
 │   └── filter.rs      # Expression filters: evaluate_filter, presets (see Expression Filter Contract)
 ├── updater.rs          # Auto-update functionality
 ├── analytics.rs        # Privacy-respecting analytics (PostHog; see Failed-Load Analytics Contract)
@@ -182,6 +184,7 @@ src/
     │   └── track_map.rs              # GPS Track Map widget (polyline, laps, tile backgrounds)
     ├── channels.rs                   # Selected-channel cards
     ├── chart.rs                      # Chart rendering, legends, LTTB algorithm
+    ├── range_stats.rs                # Shift+drag range selection, its band, the bar above the cards
     ├── timeline.rs                   # Timeline scrubber and playback controls
     ├── menu.rs                       # Menu bar (Units, Tools, Help menus)
     ├── toast.rs                      # Toast notification system
@@ -259,6 +262,18 @@ src/
   - Extracts channel references with time-shift syntax (regex preprocessing). Words inside a quoted reference are skipped by the regex match's own span; until 3.6.0 it used `formula.find`, which saw only the first copy, so a quoted name used twice was split into channel words
   - **A NaN or infinite result is written as 0.0** by `evaluate_all_records*`; a filter built on a formula relies on that to drop records whose condition is NaN
   - Validates formulas against available channels
+  - **Window and power functions (4.0.0):** `smooth(x, s)`, `rate(x, s)`, `accel_hp`, `aero_hp`,
+    `roll_hp`, `lb`. `smooth`/`rate` need neighbouring records, so the compiler lifts each call out
+    (`SeriesCall`): its argument is evaluated over the whole log into a column, the window runs over
+    it, and the call becomes a slot. Inside a window NaN and infinity are left out, never turned
+    into 0. These names are **not** in `RESERVED_NAMES`: they are functions only where a `(`
+    follows, so an unquoted channel called `rate` keeps working
+  - **Speed units:** a plain speed channel (or `smooth()` of one) in a power function is read in the
+    log's own unit (`speed_unit_to_mps`); any other speed expression is km/h; a plain channel with
+    no speed unit is an error, never a guess. Only `validate_for_log` / `evaluate_for_log` know the
+    units, so **app code must use those**, not `validate_formula` / `evaluate_all_records*`
+  - A formula with a window function depends on the time axis like an `@` shift does:
+    `formula_depends_on_time` decides what the assumed-time-unit switch re-evaluates
   - Statistical variables (`_mean_X`, `_stdev_X`, ...) resolve to constants at compile time — callers must pass statistics via `evaluate_all_records_with_stats` when `formula_uses_statistics()` is true (a formula using them without statistics is now an error instead of silent zeros)
 
 - **`updater.rs`** - Auto-update system:
@@ -979,13 +994,14 @@ Several `UltraLogApp` fields cache expensive per-file, per-channel computations 
 
 - **`downsample_cache`** (`(file_index, channel_index) -> (DownsampleViewKey, Vec<[f64; 2]>)`) - LTTB-downsampled chart points, tagged with the view key (zoom/bucket state) they were computed for. Read/written in `src/ui/chart.rs`.
 - **`minmax_cache`** (`CacheKey -> Option<ChannelExtrema>`) - Per-channel min and max of the *finite* values with the record of each (first minimum, last maximum). It feeds the chart's y scale, the selected-channel cards and the histogram's Auto-range defaults, so none of them scans a whole column per frame. `None` is cached for a non-empty channel with no finite value; an empty slice (an unevaluated computed channel) is never cached. Read it through `get_channel_extrema` / `get_channel_min_max`.
+- **`range_stats_cache`** (`RangeStatsKey -> Option<RangeStats>`) - range statistics per file, channel, range (bits, in the file's own time) and display unit; see the Range Statistics Contract. **Cleared wherever `downsample_cache` is.**
 - **`histogram_grid_cache`** (`HistogramCacheKey -> Arc<HistogramBins>`) - binned histogram grids (`ui::histogram::bin_histogram`). The key holds every input besides the data: file, X, Y, Z (none in Hit Count mode), grid size, custom ranges, enabled sample filters (floats by bits) and the active expression filter's formula. Cleared at `HISTOGRAM_CACHE_MAX_ENTRIES` and **wherever `scatter_histogram_cache` is cleared**.
 - **`scatter_histogram_cache`** (keyed by `ScatterCacheKey { file, x, y, z }`) - binned `ScatterGrid`s (or the `ScatterError` that refused one) for the scatter view (`src/ui/scatter_plot.rs`). The Z statistic and colour range are applied at draw time, so they are not in the key. Cleared when it reaches `SCATTER_CACHE_MAX_ENTRIES` (a 512² grid with Z planes is ~5 MiB).
 
 None of these caches holds a copy of a whole raw column: raw channels are borrowed from
 `log.columns` (Column Store Contract), so loading or reading a channel invalidates nothing.
 
-**Load-bearing invariant:** these caches are keyed by index (file index / channel index), not by identity. Any code path that mutates or reindexes channel data — removing a file, or removing/editing a computed channel (which shifts later computed channels' indices down) — **must clear the relevant caches**, or stale entries will silently render the wrong data against a different channel's index. See `remove_computed_channel` and the file-removal path in `src/app.rs`, and `handle_delete_computed_channel` in `src/ipc/handler.rs`, for the current call sites (`self.downsample_cache.clear()`, `self.minmax_cache.clear()`, `self.scatter_histogram_cache.clear()`, `self.histogram_grid_cache.clear()`). The assumed-time-unit switch clears them too, because it re-evaluates time-shifted computed channels in place. Both computed-channel removals also call `remap_selections_after_computed_removed`, because scatter and histogram selections are channel indices too: a selection of the removed channel is cleared and later indices shift down. For a scatter plot that is X, Y and Z (Z falls back to Hits; `ScatterPlotConfig::remap_after_channel_removed`). For the histogram of every tab whose own file lost the channel it is X, Y, Z and each sample filter's channel (a filter on the removed channel is dropped, and the selected cell is cleared; `HistogramConfig::remap_after_channel_removed`). Until 2026-12 the histogram was not remapped and silently binned whatever channel took the old index. A new view that stores channel indices must join this function.
+**Load-bearing invariant:** these caches are keyed by index (file index / channel index), not by identity. Any code path that mutates or reindexes channel data — removing a file, or removing/editing a computed channel (which shifts later computed channels' indices down) — **must clear the relevant caches**, or stale entries will silently render the wrong data against a different channel's index. See `remove_computed_channel` and the file-removal path in `src/app.rs`, and `handle_delete_computed_channel` in `src/ipc/handler.rs`, for the current call sites (`self.downsample_cache.clear()`, `self.range_stats_cache.clear()`, `self.minmax_cache.clear()`, `self.scatter_histogram_cache.clear()`, `self.histogram_grid_cache.clear()`). The assumed-time-unit switch clears them too, because it re-evaluates time-shifted computed channels in place. Both computed-channel removals also call `remap_selections_after_computed_removed`, because scatter and histogram selections are channel indices too: a selection of the removed channel is cleared and later indices shift down. For a scatter plot that is X, Y and Z (Z falls back to Hits; `ScatterPlotConfig::remap_after_channel_removed`). For the histogram of every tab whose own file lost the channel it is X, Y, Z and each sample filter's channel (a filter on the removed channel is dropped, and the selected cell is cleared; `HistogramConfig::remap_after_channel_removed`). Until 2026-12 the histogram was not remapped and silently binned whatever channel took the old index. A new view that stores channel indices must join this function.
 
 A cache that holds derived **colours** has a second key: `UltraLogApp::theme_generation`, which
 increments on every theme install. The Track Map's coloured-polyline cache stores it
@@ -1005,7 +1021,7 @@ meta flag and add an arm there, or the user is never told.
   an `s | ms` segmented control.
 - **The switch rescales in place, no reload.** It divides or multiplies `log.times` by 1000
   (a round trip is exact to within 1 ulp), then: re-evaluates computed channels whose formula
-  has a time shift (`@-0.5s`); drops the file's `analysis_results`, its events from every
+  has a time shift (`@-0.5s`) or a window function (`rate`); drops the file's `analysis_results`, its events from every
   table-generator accumulator (by `load_id`) and the run reports; clears the downsample, min/max
   and scatter caches and `chart_last_x_bounds`; and, in every tab where the file is log A or B,
   resets the compare offset to 0 (an alignment does not survive a rescale) and cancels a pending
@@ -1062,6 +1078,25 @@ in `UserSettings`.
   record and any other file (log B included) through `record_at`, so log B gets its own record and
   no values outside its span. `deselect_all_channels` keeps log B. `set_time_range` writes the
   tab's range directly, so the next compare or offset change replaces it with the data range.
+
+### Range Statistics Contract (src/range_stats.rs, src/ui/range_stats.rs)
+
+Shift+drag on a plot (or *Range stats* beside the record counter) sets `Tab::stats_range`, and the
+channel cards show Min / Mean / Max / Change for it. Design:
+`docs/plans/2026-12-15-range-stats-and-formula-functions.md` (A1-A10).
+
+- **Tab time, session-only.** Log B's samples are read at `t - offset_s`. Set it through
+  `set_stats_range`, which orders and clamps the ends. `update_tab_time_range` clamps it again,
+  and the assumed-time-unit switch drops it *before* that, because its ends are in the old unit.
+- **The selection must not move the view.** `selecting_range` turns `allow_drag` off, and both
+  places that set `chart_interacted` on a drag skip while `range_drag` is set (single mode and
+  `render_single_plot`). A third plot mode needs the same two checks. With Shift held a click
+  clears the range and does not move the cursor. Escape does not clear it.
+- **Full column, never the plotted points.** A column that is not one value per record, or has no
+  finite sample in the range, shows an en dash, not 0.
+- **Min and max are taken over converted samples, the mean over raw ones.** L/100km to mpg is a
+  reciprocal: it swaps min and max, and a mean of mpg values is not the economy. The whole-log
+  cards use the same code for that unit.
 
 ### Plot Layout Contract (issue #124)
 
@@ -1534,6 +1569,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Cursor Tracking** - Lock view to follow cursor during playback/scrubbing
 - **Min/Max Legend** - Shows peak values for each channel
 - **Hover Readout** - A hairline and a value box at the mouse pointer with every series' value there (issue #98 follow-up), beside the cursor legend; `plot_style::hover_readout`, rows from `series_rows_at`, so log B and R4 apply. It turns off egui_plot's crosshair (`show_crosshair(!hover_readout)`); Settings → Display → Values at the pointer
+- **Range Statistics** - Shift+drag on the chart shows Min, Mean, Max and Change per channel on the cards (see the Range Statistics Contract)
 - **Initial Zoom** - Charts start zoomed to first 60 seconds for better initial view
 - **Multi-File Tabs** - Chrome-style tabs for working with multiple log files simultaneously
 - **Internationalization** - `rust-i18n`-backed language selection (`src/i18n.rs`)
@@ -1541,6 +1577,8 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Auto-Update** - Automatic update checking and installation
 
 ### Keyboard Shortcuts
+
+Mouse on the chart: **Shift+drag** selects a range for the statistics, **Shift+click** clears it.
 
 Handled in `UltraLogApp::handle_keyboard_shortcuts` (`src/app.rs`); ignored while a text field has focus.
 

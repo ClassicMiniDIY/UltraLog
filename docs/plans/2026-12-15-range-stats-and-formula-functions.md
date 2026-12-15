@@ -1,6 +1,7 @@
 # Range statistics, and smoothing and power functions in formulas
 
-Status: draft 2026-12-15, waiting for Cole's approval.
+Status: approved by Cole 2026-12-15 with one change (the power functions read the log's own speed
+unit, B2). Built on `release/4.0.0`, with no separate PRs; see `2026-12-15-roadmap-4.0.0.md`.
 
 ## Problem
 
@@ -13,7 +14,7 @@ Two gaps against MegaLogViewer HD:
    `aerodynamicDragHp` and `rollingDragHp`. UltraLog's filters live in the Analysis window, so a
    formula cannot smooth a value before it uses it, and cannot get a clean rate of change.
 
-They ship as two PRs. Neither needs the other.
+"PR A" and "PR B" below are the two parts. Neither needs the other.
 
 ## PR A: Range statistics
 
@@ -70,9 +71,10 @@ option, standard deviation, and a new MCP command.
 |---|---|
 | `smooth(x, seconds)` | Mean of `x` over a centred time window |
 | `rate(x, seconds)` | Slope of `x` per second, least squares over a centred time window |
-| `accel_hp(speed_kmh, mass_kg, seconds)` | Wheel power that accelerates the car, hp |
-| `aero_hp(speed_kmh, cd, area_m2)` | Power against air drag, hp |
-| `roll_hp(speed_kmh, mass_kg, crr)` | Power against rolling resistance, hp |
+| `accel_hp(speed, mass_kg, seconds)` | Wheel power that accelerates the car, hp |
+| `aero_hp(speed, cd, area_m2)` | Power against air drag, hp |
+| `roll_hp(speed, mass_kg, crr)` | Power against rolling resistance, hp |
+| `lb(x)` | Pounds to kg |
 
 Example:
 
@@ -86,11 +88,14 @@ The car values are placeholders that show the syntax, not Mini specifications.
 - **B1. Windows are in seconds, not records.** `smoothBasic` counts records, so its result
   changes with the log rate. A window of `s` covers `t - s/2` to `t + s/2`. It is centred, so it
   adds no lag. At the log edges it uses the samples that exist.
-- **B2. One unit set, stated in the argument name.** MLV HD mixes mph, m/s, lb and psi across its
-  three power functions. Ours all take km/h, kg and m². **Formulas read the log's raw unit, not
-  the display unit**, so an mph log needs `speed * 1.609344` and an m/s log `speed * 3.6`. The
-  help text says this, and the editor shows each inserted channel's raw unit. 1 hp = 745.7 W.
-- **B3. Physics.** With `v = speed_kmh / 3.6`:
+- **B2. Speed in the log's own unit** (changed at approval). Formulas read raw log values, so the
+  functions must know the unit. When the speed argument is a plain channel (a time shift is
+  allowed), or `smooth()` of one, its unit comes from the log: km/h, mph, m/s, knots or ft/s.
+  Any other expression is read as km/h, so a hand conversion such as `Speed * 1.609344` is not
+  converted twice. A plain channel with no unit, or with one that is not a speed, is an error
+  that says what to write: a guess would give a wrong power with no sign of it. Mass is kg, area
+  is m², and `lb()` converts pounds. 1 hp = 745.7 W.
+- **B3. Physics.** With `v` in m/s:
   - `accel_hp = mass * smooth(v, s) * rate(v, s) / 745.7`
   - `aero_hp = 0.5 * 1.225 * cd * area * v^3 / 745.7`
   - `roll_hp = crr * mass * 9.80665 * v / 745.7`
@@ -98,7 +103,7 @@ The car values are placeholders that show the syntax, not Mini specifications.
   Negative acceleration gives negative power and is not clamped. The result is an estimate at the
   wheels. It ignores wind, road grade, wheel and engine inertia and weather correction. The help
   text says so. The virtual dyno, a later feature, handles pulls, gearing and correction.
-- **B4. No existing formula changes meaning.** The five names are *not* added to
+- **B4. No existing formula changes meaning.** The names are *not* added to
   `RESERVED_NAMES`. They are functions only when a `(` follows, so a formula that uses a channel
   called `rate` without quotes still works. No formula with `rate(` was valid before, because the
   parser rejected the unknown function. `extract_channel_references` takes every word that is not
@@ -108,8 +113,8 @@ The car values are placeholders that show the syntax, not Mini specifications.
 - **B5. Evaluation.** These functions need neighbouring records, while the engine evaluates one
   record at a time. The compiler lifts each `smooth`, `rate` and `accel_hp` call out of the RPN
   as a *series call*: its first argument becomes a sub-expression, evaluated over the whole log
-  into a column, and the call becomes a variable slot read from the result. Calls can nest, up to
-  8 levels. `aero_hp` and `roll_hp` need one record, so they are ordinary functions. A formula
+  into a column, and the call becomes a variable slot read from the result. Calls can nest; a formula
+  can have 32 of them. `aero_hp` and `roll_hp` need one record, so they are ordinary functions. A formula
   with no series call runs through today's loop unchanged.
 - **B6. Arguments.** The window must be a positive constant: a number or an expression of numbers.
   A channel there is an error. `smooth(RPM, 0.5)[-1]` is an error; shift inside the call:
@@ -129,9 +134,9 @@ The car values are placeholders that show the syntax, not Mini specifications.
   again only formulas with an `@` shift. A formula with a series call depends on time too. The
   test becomes `formula_depends_on_time(formula)`, true for either. Without this, switching
   ms to s leaves `rate` wrong by 1000 with no error.
-- **B11. Where it works.** All callers use `validate_formula` and `evaluate_all_records*`, so
-  computed channels, the Histogram and Fuel Correction filters and the MCP tools get the functions
-  from one change. Times and columns of different lengths are an error for a series call.
+- **B11. Where it works.** Every caller in the app goes through `validate_for_log` and
+  `evaluate_for_log`, which know the units: computed channels, the Histogram and Fuel Correction
+  filters and the MCP tools. Times and columns of different lengths are an error for a series call.
 - **B12. User interface.** Insert buttons in the formula editor, rows in the formula help, and the
   MCP tool descriptions. `formula_syntax` already colours any name before `(` as a function.
 
@@ -148,16 +153,3 @@ Not in PR B: a median function, trailing windows, and air density or grade argum
   window; every B6 error; a channel named `rate` with and without quotes; the time-unit switch.
 - **Power:** constant acceleration from a synthetic speed trace gives `m * a * v` within 0.1 %.
 - **Speed:** run `large_log_bench` before and after. Formulas without series calls must not slow.
-
-## Order
-
-1. PR A: state and statistics, then gesture and drawing, then cards, then 15 locales.
-2. PR B: engine, then power functions, then editor, help and MCP text, then locales.
-
-Each PR updates `CLAUDE.md` (cache contract, expression engine) and the wiki user guide.
-
-## Decisions for Cole
-
-1. **Shift+drag** to select (A1). The alternative is a drag on the time axis, as in MLV HD. It
-   needs no modifier but is a thin target and hard to discover.
-2. **km/h and kg** for the power functions (B2). The alternative is mph and lb.
