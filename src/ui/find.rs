@@ -7,11 +7,19 @@ use rust_i18n::t;
 use crate::app::UltraLogApp;
 use crate::expression::filter::evaluate_filter;
 use crate::find::{self, place_at};
+use crate::state::Tab;
 use crate::ui::components::{self, Kind, icon};
 use crate::ui::expression_filter;
 use crate::ui::fonts::{self, style};
 use crate::ui::formula_syntax;
 use crate::ui::theme::tokens::stroke;
+
+/// The tab's cursor as a record of its own log, or `None` when the cursor is outside that log (log
+/// B reaches further). `Tab::cursor_record` alone is clamped to the nearest end there.
+fn cursor_record(tab: &Tab, times: &[f64]) -> Option<usize> {
+    crate::state::record_at(times, tab.cursor_time?)?;
+    tab.cursor_record
+}
 
 impl UltraLogApp {
     fn find_field_id(tab_id: u64) -> egui::Id {
@@ -41,7 +49,7 @@ impl UltraLogApp {
         if tab.find.formula.trim().is_empty() {
             return;
         }
-        let record = tab.cursor_record.unwrap_or(0);
+        let record = cursor_record(tab, &file.log.times);
         let new_search = tab.find.result.is_none();
         if new_search {
             tab.find.result =
@@ -49,14 +57,12 @@ impl UltraLogApp {
         }
         let places = tab.find.places();
         // A new search may stay where the cursor is; a step must move.
-        let here = place_at(places, record).filter(|_| new_search);
-        let Some(place) = here
-            .or_else(|| find::step(places, record, forward))
-            .and_then(|i| places.get(i))
+        let here = record.filter(|&r| new_search && place_at(places, r).is_some());
+        let Some(record) =
+            here.or_else(|| find::step(places, record, forward).map(|i| places[i].first))
         else {
             return;
         };
-        let record = if here.is_some() { record } else { place.first };
         let Some(&time) = file.log.times.get(record) else {
             return;
         };
@@ -102,6 +108,7 @@ impl UltraLogApp {
             field.request_focus();
         }
 
+        let at_record = cursor_record(tab, file.log.get_times_as_f64());
         let mut show_stats = None;
         ui.horizontal_wrapped(|ui| {
             let ready = !tab.find.formula.trim().is_empty();
@@ -120,7 +127,7 @@ impl UltraLogApp {
             }
             let times = file.log.get_times_as_f64();
             let places = tab.find.places();
-            if let Some(i) = tab.cursor_record.and_then(|r| place_at(places, r))
+            if let Some(i) = at_record.and_then(|r| place_at(places, r))
                 && let (Some(&a), Some(&b)) =
                     (times.get(places[i].first), times.get(places[i].last))
                 && b > a
@@ -136,7 +143,7 @@ impl UltraLogApp {
             Some(Err(e)) => (e.clone(), t.danger),
             Some(Ok(p)) if p.is_empty() => (t!("find.none").to_string(), t.ink_muted),
             Some(Ok(p)) => {
-                let at = tab.cursor_record.and_then(|r| place_at(p, r));
+                let at = at_record.and_then(|r| place_at(p, r));
                 let text = match at {
                     Some(i) => t!("find.position", index = i + 1, count = p.len()),
                     None => t!("find.count", count = p.len()),

@@ -2932,13 +2932,9 @@ impl UltraLogApp {
 
     /// Handle keyboard shortcuts
     fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
-        // Don't handle shortcuts when a text field or other widget has keyboard focus
-        if ctx.memory(|m| m.focused().is_some()) {
-            return;
-        }
-
         // ⌘F - Find by condition; ⌘G / ⇧⌘G - next / previous place. Outside the `input` closure,
-        // because focusing the field locks the context.
+        // because focusing the field locks the context. Before the focus check: the find box keeps
+        // the focus after Enter, and a text field uses neither key.
         let (find, step) = ctx.input(|i| {
             let cmd = i.modifiers.command;
             let shift = i.modifiers.shift;
@@ -2953,6 +2949,11 @@ impl UltraLogApp {
         }
         if let Some(forward) = step {
             self.find_step(forward);
+            return;
+        }
+
+        // Don't handle shortcuts when a text field or other widget has keyboard focus
+        if ctx.memory(|m| m.focused().is_some()) {
             return;
         }
 
@@ -3495,6 +3496,49 @@ mod tests {
             times,
         };
         LoadedFile::new(PathBuf::from(name), name.to_string(), EcuType::Generic, log)
+    }
+
+    #[test]
+    fn find_shortcuts_work_while_a_text_field_has_the_focus() {
+        let mut app = UltraLogApp::default();
+        app.files.push(file_with_assumed_seconds(
+            "a.csv",
+            (0..5).map(f64::from).collect(),
+        ));
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        app.active_tab = Some(0);
+        app.set_cursor_time(Some(0.0));
+        app.set_cursor_record(Some(0));
+        app.tabs[0].find.result = Some(Ok(vec![crate::find::Place { first: 3, last: 4 }]));
+        app.tabs[0].find.formula = "x".to_string();
+        app.active_tool = ActiveTool::Histogram;
+
+        let ctx = egui::Context::default();
+        let mut text = String::new();
+        let mut press = |app: &mut UltraLogApp, key| {
+            let input = egui::RawInput {
+                events: vec![
+                    egui::Event::ModifiersChanged(egui::Modifiers::COMMAND),
+                    egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: egui::Modifiers::COMMAND,
+                    },
+                ],
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                ui.text_edit_singleline(&mut text).request_focus();
+                app.handle_keyboard_shortcuts(ui.ctx());
+            });
+            out.textures_delta.clear();
+        };
+        press(&mut app, egui::Key::G);
+        assert_eq!(app.get_cursor_record(), Some(3));
+        press(&mut app, egui::Key::F);
+        assert!(app.active_tool == ActiveTool::LogViewer);
     }
 
     #[test]

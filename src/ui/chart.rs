@@ -1438,6 +1438,7 @@ mod tests {
             frame(&mut app, &ctx, false, vec![]);
         }
         // A new search stays on a place the cursor is already in; nothing found does not move it
+        app.set_cursor_time(Some(6.5));
         app.set_cursor_record(Some(65));
         app.tabs[0].find.result = None;
         app.find_step(true);

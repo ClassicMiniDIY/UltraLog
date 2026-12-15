@@ -49,9 +49,13 @@ pub fn place_at(places: &[Place], record: usize) -> Option<usize> {
 }
 
 /// The place to go to from `record`: the next one that starts after it, or the last one that
-/// starts before it. Past the end it starts again from the other end.
-pub fn step(places: &[Place], record: usize, forward: bool) -> Option<usize> {
+/// starts before it. Past the end it starts again from the other end. `None` (a cursor outside the
+/// log) steps to the first or the last place.
+pub fn step(places: &[Place], record: Option<usize>, forward: bool) -> Option<usize> {
     let last = places.len().checked_sub(1)?;
+    let Some(record) = record else {
+        return Some(if forward { 0 } else { last });
+    };
     Some(if forward {
         let i = places.partition_point(|p| p.first <= record);
         if i > last { 0 } else { i }
@@ -74,15 +78,17 @@ pub fn visible_spans(
     let time = |i: usize| times.get(i).copied().unwrap_or(f64::INFINITY);
     let from = places.partition_point(|p| time(p.last) < t0);
     let mut out: Vec<RangeInclusive<f64>> = Vec::new();
-    for p in &places[from..] {
+    let mut i = from;
+    while let Some(p) = places.get(i).filter(|p| time(p.first) <= t1) {
         let (a, b) = (time(p.first), time(p.last));
-        if a > t1 {
-            break;
-        }
         match out.last_mut() {
             Some(span) if a - *span.end() < gap => *span = *span.start()..=b,
             _ => out.push(a..=b),
         }
+        // Skip the places that start and end within the next gap: one more on the way is joined
+        // anyway, so the work is per pixel and not per place.
+        let skip = places[i + 1..].partition_point(|p| time(p.last) < b + gap);
+        i += skip.max(1);
     }
     out
 }
@@ -106,14 +112,17 @@ mod tests {
     #[test]
     fn stepping_wraps_and_never_stays() {
         let all = [p(2, 4), p(8, 9)];
-        assert_eq!(step(&all, 0, true), Some(0));
-        assert_eq!(step(&all, 2, true), Some(1));
-        assert_eq!(step(&all, 8, true), Some(0));
-        assert_eq!(step(&all, 8, false), Some(0));
-        assert_eq!(step(&all, 2, false), Some(1));
+        assert_eq!(step(&all, Some(0), true), Some(0));
+        assert_eq!(step(&all, Some(2), true), Some(1));
+        assert_eq!(step(&all, Some(8), true), Some(0));
+        assert_eq!(step(&all, Some(8), false), Some(0));
+        assert_eq!(step(&all, Some(2), false), Some(1));
         // From inside a place, back goes to its start
-        assert_eq!(step(&all, 9, false), Some(1));
-        assert_eq!(step(&[], 5, true), None);
+        assert_eq!(step(&all, Some(9), false), Some(1));
+        assert_eq!(step(&[], Some(5), true), None);
+        // Outside the log no place is skipped
+        assert_eq!(step(&all, None, true), Some(0));
+        assert_eq!(step(&all, None, false), Some(1));
         assert_eq!(place_at(&all, 3), Some(0));
         assert_eq!(place_at(&all, 5), None);
         assert_eq!(place_at(&all, 10), None);
