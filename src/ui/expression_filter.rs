@@ -7,7 +7,7 @@ use rust_i18n::t;
 use std::sync::Arc;
 
 use crate::expression::filter::{ExpressionFilter, FilterPreset, presets};
-use crate::expression::validate_formula;
+use crate::expression::validate_for_log;
 use crate::parsers::types::Log;
 use crate::state::LoadedFile;
 use crate::ui::fonts::{self, style};
@@ -93,6 +93,5 @@ fn cached_presets(ctx: &egui::Context, id_salt: &str, file: &LoadedFile) -> Arc<
 
 /// The compile-time check the editor shows.
 pub fn check(formula: &str, log: &Log) -> Result<(), String> {
-    let names: Vec<String> = log.channels.iter().map(|c| c.name()).collect();
-    validate_formula(formula, &names)
+    validate_for_log(formula, log)
 }

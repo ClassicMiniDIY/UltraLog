@@ -8,8 +8,8 @@
 //! last sample (`TPS@-0.2s` is the first sample for the first 0.2 s), which is harmless here.
 
 use super::{
-    build_channel_bindings, compute_all_channel_statistics, evaluate_all_records_with_stats,
-    extract_channel_references, formula_uses_statistics, validate_formula,
+    build_channel_bindings, channel_names, evaluate_for_log, extract_channel_references,
+    validate_for_log,
 };
 use crate::analysis::tables::channel_map::{ChannelRole, RoleSpec, suggest_mapping};
 use crate::parsers::types::Log;
@@ -40,19 +40,10 @@ impl ExpressionFilter {
 /// An error names the problem (unknown channel, parse error). The callers decide what an error
 /// means: the histogram filters nothing and shows it, the Fuel Correction run refuses to start.
 pub fn evaluate_filter(formula: &str, log: &Log) -> Result<Vec<bool>, String> {
-    let names: Vec<String> = log.channels.iter().map(|c| c.name()).collect();
-    validate_formula(formula, &names)?;
+    validate_for_log(formula, log)?;
     let refs = extract_channel_references(formula);
-    let bindings = build_channel_bindings(&refs, &names)?;
-    let statistics = formula_uses_statistics(formula)
-        .then(|| compute_all_channel_statistics(&names, &log.columns));
-    let values = evaluate_all_records_with_stats(
-        formula,
-        &bindings,
-        &log.columns,
-        &log.times,
-        statistics.as_ref(),
-    )?;
+    let bindings = build_channel_bindings(&refs, &channel_names(log))?;
+    let values = evaluate_for_log(formula, &bindings, log)?;
     if values.len() != log.times.len() {
         return Err(format!(
             "the filter gives {} values for {} records",

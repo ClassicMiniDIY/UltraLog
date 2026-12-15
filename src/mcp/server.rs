@@ -595,7 +595,7 @@ impl UltraLogMcpServer {
     }
 
     #[tool(
-        description = "Create a new computed channel from a mathematical formula. Supports: +, -, *, /, ^, sin, cos, tan, sqrt, abs, ln, log10, min, max; comparisons < <= > >= == != (1 true, 0 false), && || ! and if(cond, a, b). Time-shifting: RPM[-1] (previous sample), RPM@-0.1s (100ms ago)."
+        description = "Create a new computed channel from a mathematical formula. Supports: +, -, *, /, ^, sin, cos, tan, sqrt, abs, ln, log10, min, max; comparisons < <= > >= == != (1 true, 0 false), && || ! and if(cond, a, b). Centred time windows in seconds: smooth(x, 0.5) is the mean, rate(x, 0.5) the slope per second. Estimated wheel power in hp: accel_hp(speed, mass_kg, seconds), aero_hp(speed, cd, area_m2), roll_hp(speed, mass_kg, crr); a speed channel is read in the log's own unit, any other speed expression is km/h; lb(x) converts pounds to kg. Time-shifting: RPM[-1] (previous sample), RPM@-0.1s (100ms ago)."
     )]
     async fn create_computed_channel(
         &self,

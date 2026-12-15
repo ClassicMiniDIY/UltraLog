@@ -29,6 +29,16 @@
 //!   unary `- + !`, `^`. No formula that parsed before this change parses
 //!   differently, because none of the new tokens parsed before.
 //!
+//! - Window and power functions (4.0.0): `smooth(x, s)`, `rate(x, s)`,
+//!   `accel_hp(speed, mass_kg, s)`, `aero_hp(speed, cd, area_m2)`,
+//!   `roll_hp(speed, mass_kg, crr)` and `lb(x)` (pounds to kg). The first three
+//!   need neighbouring records, so `parse_with` lifts each call out of the RPN
+//!   as a [`SeriesCall`]: the caller evaluates its argument over the whole log,
+//!   runs the window over that column, and feeds the result back per record.
+//!   The power functions read a speed that is a plain channel (or `smooth` of
+//!   one) in that channel's own unit, through the `speed_unit` callback; any
+//!   other expression is km/h.
+//!
 //! Formulas are compiled once to an RPN instruction list with variables
 //! resolved to slots, then evaluated per record against a value slice with a
 //! reusable stack — no per-record parsing, hashing or allocation.
@@ -137,7 +147,38 @@ enum Instr {
     MinN(usize),
     /// Fold the top `n` stack values with `f64::max`.
     MaxN(usize),
+    /// Push this record's result of series call `n`.
+    Series(usize),
 }
+
+/// What a series call computes from its argument's column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeriesFunc {
+    Smooth,
+    Rate,
+}
+
+/// A function that needs neighbouring records, lifted out of the per-record instructions. Its
+/// argument may use the results of calls with a lower index (a nested call), never a higher one.
+#[derive(Debug, Clone)]
+pub struct SeriesCall {
+    pub func: SeriesFunc,
+    /// Window length in seconds, positive and finite.
+    pub seconds: f64,
+    arg: Vec<Instr>,
+}
+
+/// Most series calls in one formula; each holds one column while the formula runs.
+const MAX_SERIES_CALLS: usize = 32;
+
+/// Watts in one mechanical horsepower.
+const WATTS_PER_HP: f64 = 745.7;
+/// Air density in kg/m³ at 15 °C, sea level.
+const AIR_DENSITY: f64 = 1.225;
+const GRAVITY: f64 = 9.80665;
+const KG_PER_LB: f64 = 0.453_592_37;
+/// m/s in one km/h.
+pub const KMH: f64 = 1.0 / 3.6;
 
 /// A formula compiled to RPN with variables resolved to slot indices.
 #[derive(Debug, Clone)]
@@ -145,6 +186,7 @@ pub struct CompiledExpr {
     instrs: Vec<Instr>,
     var_names: Vec<String>,
     max_stack: usize,
+    series: Vec<SeriesCall>,
 }
 
 fn is_ident_start(c: char) -> bool {
@@ -441,6 +483,16 @@ fn func2(name: &str) -> Option<fn(f64, f64) -> f64> {
     })
 }
 
+/// Function names added after formulas were already in use. They are functions only where a `(`
+/// follows, so a channel called `rate` still works without quotes in a saved formula.
+const CALL_ONLY: &[&str] = &["smooth", "rate", "accel_hp", "aero_hp", "roll_hp", "lb"];
+
+/// Whether `name` followed by `(` is a window or power function (case-insensitive, so `Rate(`
+/// is reported as an unknown function and not as an unknown channel).
+pub fn is_call_only(name: &str) -> bool {
+    CALL_ONLY.iter().any(|f| f.eq_ignore_ascii_case(name))
+}
+
 fn constant(name: &str) -> Option<f64> {
     Some(match name {
         "pi" => std::f64::consts::PI,
@@ -451,12 +503,217 @@ fn constant(name: &str) -> Option<f64> {
     })
 }
 
+/// Run compiled instructions for one record. `series` holds this record's results of the series
+/// calls evaluated so far.
+fn run(instrs: &[Instr], vars: &[f64], series: &[f64], stack: &mut Vec<f64>) -> f64 {
+    stack.clear();
+    for instr in instrs {
+        match instr {
+            Instr::Const(value) => stack.push(*value),
+            Instr::Var(slot) => stack.push(vars.get(*slot).copied().unwrap_or(0.0)),
+            Instr::Series(call) => stack.push(series.get(*call).copied().unwrap_or(f64::NAN)),
+            Instr::Neg => {
+                let top = stack.last_mut().expect("validated at compile time");
+                *top = -*top;
+            }
+            Instr::Not => {
+                let top = stack.last_mut().expect("validated at compile time");
+                // NaN is "no reading": neither it nor its negation is true, so a
+                // filter written either way drops the record.
+                *top = bool_value(!top.is_nan() && *top == 0.0);
+            }
+            Instr::If => {
+                let b = stack.pop().expect("validated at compile time");
+                let a = stack.pop().expect("validated at compile time");
+                let c = stack.last_mut().expect("validated at compile time");
+                *c = if truth(*c) { a } else { b };
+            }
+            Instr::Bin(op) => {
+                let b = stack.pop().expect("validated at compile time");
+                let a = stack.last_mut().expect("validated at compile time");
+                *a = op.apply(*a, b);
+            }
+            Instr::Func1(f) => {
+                let top = stack.last_mut().expect("validated at compile time");
+                *top = f(*top);
+            }
+            Instr::Func2(f) => {
+                let b = stack.pop().expect("validated at compile time");
+                let a = stack.last_mut().expect("validated at compile time");
+                *a = f(*a, b);
+            }
+            Instr::MinN(n) => {
+                let base = stack.len() - n;
+                let folded = stack[base..].iter().copied().fold(f64::INFINITY, f64::min);
+                stack.truncate(base);
+                stack.push(folded);
+            }
+            Instr::MaxN(n) => {
+                let base = stack.len() - n;
+                let folded = stack[base..]
+                    .iter()
+                    .copied()
+                    .fold(f64::NEG_INFINITY, f64::max);
+                stack.truncate(base);
+                stack.push(folded);
+            }
+        }
+    }
+    stack.pop().expect("validated at compile time")
+}
+
+/// The constant value of a window argument: an expression of numbers only.
+fn constant_seconds(name: &str, instrs: &[Instr]) -> Result<f64, String> {
+    let constant = !instrs
+        .iter()
+        .any(|i| matches!(i, Instr::Var(_) | Instr::Series(_)));
+    let seconds = if constant {
+        run(instrs, &[], &[], &mut Vec::new())
+    } else {
+        f64::NAN
+    };
+    if seconds.is_finite() && seconds > 0.0 {
+        Ok(seconds)
+    } else {
+        Err(format!(
+            "the last argument of '{name}' is a window in seconds and must be a number above 0"
+        ))
+    }
+}
+
+/// Speed argument to m/s. A plain channel, or `smooth` of one, is in the channel's own unit;
+/// anything else is km/h.
+fn speed_to_mps(
+    arg: &[Instr],
+    series: &[SeriesCall],
+    var_names: &[String],
+    speed_unit: &dyn Fn(&str) -> Result<f64, String>,
+) -> Result<f64, String> {
+    match arg {
+        [Instr::Var(slot)] => speed_unit(&var_names[*slot]),
+        [Instr::Series(call)] if series[*call].func == SeriesFunc::Smooth => {
+            speed_to_mps(&series[*call].arg, series, var_names, speed_unit)
+        }
+        _ => Ok(KMH),
+    }
+}
+
+fn add_series(
+    series: &mut Vec<SeriesCall>,
+    func: SeriesFunc,
+    arg: Vec<Instr>,
+    seconds: f64,
+) -> Result<Instr, String> {
+    if series.len() >= MAX_SERIES_CALLS {
+        return Err(format!(
+            "a formula can use at most {MAX_SERIES_CALLS} window functions"
+        ));
+    }
+    series.push(SeriesCall { func, seconds, arg });
+    Ok(Instr::Series(series.len() - 1))
+}
+
+/// Instructions for a window or power function from its arguments' instructions, or `None` when
+/// `name` is not one.
+fn expand_call(
+    name: &str,
+    args: &mut Vec<Vec<Instr>>,
+    series: &mut Vec<SeriesCall>,
+    var_names: &[String],
+    speed_unit: &dyn Fn(&str) -> Result<f64, String>,
+) -> Result<Option<Vec<Instr>>, String> {
+    let (arity, usage) = match name {
+        "smooth" => (2, "value, seconds"),
+        "rate" => (2, "value, seconds"),
+        "accel_hp" => (3, "speed, mass in kg, seconds"),
+        "aero_hp" => (3, "speed, drag coefficient, frontal area in m²"),
+        "roll_hp" => (3, "speed, mass in kg, rolling coefficient"),
+        "lb" => (1, "pounds"),
+        _ => return Ok(None),
+    };
+    if args.len() != arity {
+        return Err(format!(
+            "function '{name}' expects {arity} argument{} ({usage}), got {}",
+            if arity == 1 { "" } else { "s" },
+            args.len()
+        ));
+    }
+    let mul = || Instr::Bin(BinOp::Mul);
+    let first = std::mem::take(&mut args[0]);
+    let mut out = Vec::new();
+    match name {
+        "smooth" | "rate" => {
+            let seconds = constant_seconds(name, &args[1])?;
+            let func = if name == "smooth" {
+                SeriesFunc::Smooth
+            } else {
+                SeriesFunc::Rate
+            };
+            out.push(add_series(series, func, first, seconds)?);
+        }
+        "accel_hp" => {
+            // P = m · v · dv/dt, with v and dv/dt over the same window
+            let seconds = constant_seconds(name, &args[2])?;
+            let mps = speed_to_mps(&first, series, var_names, speed_unit)?;
+            let v = add_series(series, SeriesFunc::Smooth, first.clone(), seconds)?;
+            let dv = add_series(series, SeriesFunc::Rate, first, seconds)?;
+            out.append(&mut args[1]);
+            out.extend([v, mul(), dv, mul()]);
+            out.extend([Instr::Const(mps * mps / WATTS_PER_HP), mul()]);
+        }
+        "aero_hp" => {
+            // P = ½ · ρ · cd · A · v³
+            let mps = speed_to_mps(&first, series, var_names, speed_unit)?;
+            out.extend(first);
+            out.extend([Instr::Const(mps), mul()]);
+            out.extend([Instr::Const(3.0), Instr::Bin(BinOp::Pow)]);
+            for arg in &mut args[1..] {
+                out.append(arg);
+                out.push(mul());
+            }
+            out.extend([Instr::Const(0.5 * AIR_DENSITY / WATTS_PER_HP), mul()]);
+        }
+        "roll_hp" => {
+            // P = crr · m · g · v
+            let mps = speed_to_mps(&first, series, var_names, speed_unit)?;
+            out.extend(first);
+            for arg in &mut args[1..] {
+                out.append(arg);
+                out.push(mul());
+            }
+            out.extend([Instr::Const(mps * GRAVITY / WATTS_PER_HP), mul()]);
+        }
+        _ => {
+            out.extend(first);
+            out.extend([Instr::Const(KG_PER_LB), mul()]);
+        }
+    }
+    Ok(Some(out))
+}
+
+impl SeriesCall {
+    /// The call's argument for one record, given that record's results of the earlier calls.
+    pub fn eval_arg(&self, vars: &[f64], series: &[f64], stack: &mut Vec<f64>) -> f64 {
+        run(&self.arg, vars, series, stack)
+    }
+}
+
 impl CompiledExpr {
     /// Parse and compile a formula. Every identifier that is not a function
     /// or constant becomes a variable slot in `var_names` (first-appearance
     /// order).
-    pub fn parse(input: &str) -> Result<Self, String> {
+    ///
+    /// `speed_unit` gives the m/s in one unit of a variable that a power function reads as a
+    /// speed, or an error when the variable is not a speed.
+    pub fn parse_with(
+        input: &str,
+        speed_unit: &dyn Fn(&str) -> Result<f64, String>,
+    ) -> Result<Self, String> {
         let rpn = to_rpn(tokenize(input)?)?;
+        let mut series: Vec<SeriesCall> = Vec::new();
+        // Where each operand on the (compile-time) stack starts in `instrs`, so a call can take
+        // its arguments' instructions back out.
+        let mut starts: Vec<usize> = Vec::new();
 
         let mut instrs = Vec::with_capacity(rpn.len());
         let mut var_names: Vec<String> = Vec::new();
@@ -464,6 +721,35 @@ impl CompiledExpr {
             std::collections::HashMap::new();
 
         for token in rpn {
+            let operands = match &token {
+                Token::Number(_) | Token::Var(_) => 0,
+                Token::Func(_, nargs) => *nargs,
+                Token::Binary(_) => 2,
+                _ => 1,
+            };
+            if starts.len() < operands {
+                return Err("missing operand".to_string());
+            }
+            let arg_starts = starts.split_off(starts.len() - operands);
+            starts.push(arg_starts.first().copied().unwrap_or(instrs.len()));
+
+            if let Token::Func(name, _) = &token
+                && is_call_only(name)
+            {
+                let mut args: Vec<Vec<Instr>> = arg_starts
+                    .iter()
+                    .rev()
+                    .map(|&start| instrs.split_off(start))
+                    .collect();
+                args.reverse();
+                if let Some(out) =
+                    expand_call(name, &mut args, &mut series, &var_names, speed_unit)?
+                {
+                    instrs.extend(out);
+                    continue;
+                }
+            }
+
             let instr = match token {
                 Token::Number(value) => Instr::Const(value),
                 Token::Var(name) => {
@@ -543,7 +829,7 @@ impl CompiledExpr {
         let mut max_stack: isize = 0;
         for instr in &instrs {
             let delta = match instr {
-                Instr::Const(_) | Instr::Var(_) => 1,
+                Instr::Const(_) | Instr::Var(_) | Instr::Series(_) => 1,
                 Instr::Neg | Instr::Not | Instr::Func1(_) => 0,
                 Instr::If => -2,
                 Instr::Bin(_) | Instr::Func2(_) => -1,
@@ -563,7 +849,19 @@ impl CompiledExpr {
             instrs,
             var_names,
             max_stack: max_stack as usize,
+            series,
         })
+    }
+
+    /// [`parse_with`](Self::parse_with) for formulas whose speeds are all km/h.
+    #[cfg(test)]
+    pub fn parse(input: &str) -> Result<Self, String> {
+        Self::parse_with(input, &|_| Ok(KMH))
+    }
+
+    /// The calls to evaluate over the whole log, in this order, before the formula itself.
+    pub fn series(&self) -> &[SeriesCall] {
+        &self.series
     }
 
     /// Variable slot names in slot order; `eval` expects values in this order.
@@ -571,71 +869,20 @@ impl CompiledExpr {
         &self.var_names
     }
 
-    /// Evaluate against variable slot values, reusing `stack` as scratch
-    /// space so repeated evaluation does not allocate.
-    pub fn eval_with_stack(&self, vars: &[f64], stack: &mut Vec<f64>) -> f64 {
+    /// Evaluate against variable slot values and this record's series-call results, reusing
+    /// `stack` as scratch space so repeated evaluation does not allocate.
+    pub fn eval_with_stack(&self, vars: &[f64], series: &[f64], stack: &mut Vec<f64>) -> f64 {
         debug_assert_eq!(vars.len(), self.var_names.len());
-        stack.clear();
+        debug_assert_eq!(series.len(), self.series.len());
         stack.reserve(self.max_stack);
-        for instr in &self.instrs {
-            match instr {
-                Instr::Const(value) => stack.push(*value),
-                Instr::Var(slot) => stack.push(vars.get(*slot).copied().unwrap_or(0.0)),
-                Instr::Neg => {
-                    let top = stack.last_mut().expect("validated at compile time");
-                    *top = -*top;
-                }
-                Instr::Not => {
-                    let top = stack.last_mut().expect("validated at compile time");
-                    // NaN is "no reading": neither it nor its negation is true, so a
-                    // filter written either way drops the record.
-                    *top = bool_value(!top.is_nan() && *top == 0.0);
-                }
-                Instr::If => {
-                    let b = stack.pop().expect("validated at compile time");
-                    let a = stack.pop().expect("validated at compile time");
-                    let c = stack.last_mut().expect("validated at compile time");
-                    *c = if truth(*c) { a } else { b };
-                }
-                Instr::Bin(op) => {
-                    let b = stack.pop().expect("validated at compile time");
-                    let a = stack.last_mut().expect("validated at compile time");
-                    *a = op.apply(*a, b);
-                }
-                Instr::Func1(f) => {
-                    let top = stack.last_mut().expect("validated at compile time");
-                    *top = f(*top);
-                }
-                Instr::Func2(f) => {
-                    let b = stack.pop().expect("validated at compile time");
-                    let a = stack.last_mut().expect("validated at compile time");
-                    *a = f(*a, b);
-                }
-                Instr::MinN(n) => {
-                    let base = stack.len() - n;
-                    let folded = stack[base..].iter().copied().fold(f64::INFINITY, f64::min);
-                    stack.truncate(base);
-                    stack.push(folded);
-                }
-                Instr::MaxN(n) => {
-                    let base = stack.len() - n;
-                    let folded = stack[base..]
-                        .iter()
-                        .copied()
-                        .fold(f64::NEG_INFINITY, f64::max);
-                    stack.truncate(base);
-                    stack.push(folded);
-                }
-            }
-        }
-        stack.pop().expect("validated at compile time")
+        run(&self.instrs, vars, series, stack)
     }
 
     /// Convenience single-shot evaluation (allocates a fresh stack).
     #[cfg(test)]
     pub fn eval(&self, vars: &[f64]) -> f64 {
         let mut stack = Vec::with_capacity(self.max_stack);
-        self.eval_with_stack(vars, &mut stack)
+        self.eval_with_stack(vars, &[], &mut stack)
     }
 }
 

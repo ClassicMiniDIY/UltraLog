@@ -524,7 +524,15 @@ impl UltraLogApp {
     ) -> IpcResponse {
         // Validate the formula
         let available_channels = self.get_available_channel_names();
-        if let Err(e) = expression::validate_formula(&formula, &available_channels) {
+        let active_log = self
+            .active_tab
+            .and_then(|idx| self.files.get(self.tabs[idx].file_index))
+            .map(|file| &file.log);
+        let valid = match active_log {
+            Some(log) => expression::validate_for_log(&formula, log),
+            None => expression::validate_formula(&formula, &available_channels),
+        };
+        if let Err(e) = valid {
             return IpcResponse::error(format!("Invalid formula: {}", e));
         }
 
@@ -555,21 +563,7 @@ impl UltraLogApp {
                     Ok(bindings) => {
                         computed.channel_bindings = bindings.clone();
 
-                        // Evaluate, computing channel statistics first if the
-                        // formula uses statistical variables (z-scores etc.)
-                        let statistics = expression::formula_uses_statistics(&formula).then(|| {
-                            expression::compute_all_channel_statistics(
-                                &available_channels,
-                                &file.log.columns,
-                            )
-                        });
-                        match expression::evaluate_all_records_with_stats(
-                            &formula,
-                            &bindings,
-                            &file.log.columns,
-                            file.log.get_times_as_f64(),
-                            statistics.as_ref(),
-                        ) {
+                        match expression::evaluate_for_log(&formula, &bindings, &file.log) {
                             Ok(values) => {
                                 computed.cached_data = Some(values);
                             }
@@ -657,7 +651,7 @@ impl UltraLogApp {
         let available_channels: Vec<String> = file.log.channels.iter().map(|c| c.name()).collect();
 
         // Validate formula
-        if let Err(e) = expression::validate_formula(formula, &available_channels) {
+        if let Err(e) = expression::validate_for_log(formula, &file.log) {
             return IpcResponse::error(format!("Invalid formula: {}", e));
         }
 
@@ -668,18 +662,7 @@ impl UltraLogApp {
             Err(e) => return IpcResponse::error(e),
         };
 
-        // Compute channel statistics first if the formula uses statistical
-        // variables (z-scores etc.)
-        let statistics = expression::formula_uses_statistics(formula).then(|| {
-            expression::compute_all_channel_statistics(&available_channels, &file.log.columns)
-        });
-        let all_values = match expression::evaluate_all_records_with_stats(
-            formula,
-            &bindings,
-            &file.log.columns,
-            file.log.get_times_as_f64(),
-            statistics.as_ref(),
-        ) {
+        let all_values = match expression::evaluate_for_log(formula, &bindings, &file.log) {
             Ok(v) => v,
             Err(e) => return IpcResponse::error(e),
         };

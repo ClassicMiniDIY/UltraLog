@@ -8,13 +8,19 @@
 //! the unmaintained `meval` crate while preserving its grammar exactly) and then
 //! evaluated per record against a slice of variable values, so evaluating a
 //! formula across a large log does no per-record parsing or allocation.
+//!
+//! `smooth`, `rate` and `accel_hp` need neighbouring records: their arguments are evaluated over
+//! the whole log first (`window`), in time windows measured in seconds. The power functions read
+//! a speed channel in the log's own unit, so production code goes through the `_for_log`
+//! functions, which know the units.
 
 mod engine;
 pub mod filter;
+mod window;
 
 use crate::computed::{ChannelReference, TimeShift};
-use crate::parsers::types::ColumnStore;
-use engine::CompiledExpr;
+use crate::parsers::types::{ColumnStore, Log};
+use engine::{CompiledExpr, SeriesFunc};
 use regex::Regex;
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -151,6 +157,16 @@ pub fn extract_channel_references(formula: &str) -> Vec<ChannelReference> {
             continue;
         }
 
+        // Window and power functions are functions only where a '(' follows (the tokenizer's
+        // rule), so a channel with the same name still works without quotes.
+        if engine::is_call_only(&full_match)
+            && formula[caps.get(0).unwrap().end()..]
+                .trim_start()
+                .starts_with('(')
+        {
+            continue;
+        }
+
         // Skip statistical variable references (e.g., _mean_RPM, _stdev_AFR)
         if STATS_PREFIXES.iter().any(|p| full_match.starts_with(p)) {
             continue;
@@ -215,7 +231,43 @@ fn parse_time_shift(index_shift: Option<&str>, time_shift_str: Option<&str>) -> 
     }
 }
 
-/// Validate a formula for syntax errors and channel availability
+/// Metres per second in one `unit` of speed, or `None` when `unit` is not a speed.
+fn speed_unit_to_mps(unit: &str) -> Option<f64> {
+    Some(match unit.trim().to_lowercase().as_str() {
+        "km/h" | "kmh" | "kph" | "kmph" | "km/hr" => engine::KMH,
+        "mph" | "mi/h" | "mi/hr" => 0.44704,
+        "m/s" | "mps" => 1.0,
+        "ft/s" | "fps" => 0.3048,
+        "kn" | "kt" | "kts" | "knot" | "knots" => 1852.0 / 3600.0,
+        _ => return None,
+    })
+}
+
+/// The channel names of a log, in channel order.
+pub fn channel_names(log: &Log) -> Vec<String> {
+    log.channels.iter().map(|c| c.name()).collect()
+}
+
+/// [`validate_formula`] against a log: also checks that a channel given to a power function is
+/// a speed.
+pub fn validate_for_log(formula: &str, log: &Log) -> Result<(), String> {
+    let names = channel_names(log);
+    validate_formula(formula, &names)?;
+    let refs = extract_channel_references(formula);
+    let bindings = build_channel_bindings(&refs, &names)?;
+    compile_for_units(formula, &refs, &bindings, Some(log)).map(|_| ())
+}
+
+/// Whether the result depends on the log's time axis: an `@` time shift or a window function.
+pub fn formula_depends_on_time(formula: &str) -> bool {
+    let refs = extract_channel_references(formula);
+    refs.iter()
+        .any(|r| matches!(r.time_shift, TimeShift::TimeOffset(_)))
+        || compile_formula(formula, &refs).is_ok_and(|c| !c.series().is_empty())
+}
+
+/// Validate a formula for syntax errors and channel availability. It knows no units; use
+/// [`validate_for_log`] where there is a log.
 pub fn validate_formula(formula: &str, available_channels: &[String]) -> Result<(), String> {
     if formula.trim().is_empty() {
         return Err("Formula cannot be empty".to_string());
@@ -268,10 +320,47 @@ pub fn validate_formula(formula: &str, available_channels: &[String]) -> Result<
 }
 
 /// Compile a formula: replace channel references with sanitized variable
-/// names, then parse with the expression engine.
+/// names, then parse with the expression engine. For checks only: it takes every speed as km/h.
 fn compile_formula(formula: &str, refs: &[ChannelReference]) -> Result<CompiledExpr, String> {
     let prepared = prepare_formula(formula, refs);
-    CompiledExpr::parse(&prepared).map_err(|e| format!("Parse error: {e}"))
+    CompiledExpr::parse_with(&prepared, &|_| Ok(engine::KMH))
+        .map_err(|e| format!("Parse error: {e}"))
+}
+
+/// Compile for evaluation. A power function reads a plain speed channel in the log's own unit;
+/// a channel with no speed unit is an error, because a guess would give a wrong power with no
+/// sign of it.
+fn compile_for_units(
+    formula: &str,
+    refs: &[ChannelReference],
+    bindings: &HashMap<String, usize>,
+    log: Option<&Log>,
+) -> Result<CompiledExpr, String> {
+    let speed_unit = |var: &str| -> Result<f64, String> {
+        let Some(r) = refs
+            .iter()
+            .find(|r| sanitize_var_name(&r.full_match) == var)
+        else {
+            return Ok(engine::KMH);
+        };
+        let unit = log
+            .zip(bindings.get(&r.name))
+            .and_then(|(log, &i)| log.channels.get(i))
+            .map_or("", |c| c.unit());
+        speed_unit_to_mps(unit).ok_or_else(|| {
+            let name = &r.name;
+            if unit.trim().is_empty() {
+                format!(
+                    "the log gives no unit for '{name}'. Write the speed in km/h: \"{name}\" * 1 \
+                     if it is km/h, \"{name}\" * 1.609344 if it is mph"
+                )
+            } else {
+                format!("'{name}' is in {unit}, which is not a speed")
+            }
+        })
+    };
+    let prepared = prepare_formula(formula, refs);
+    CompiledExpr::parse_with(&prepared, &speed_unit).map_err(|e| format!("Parse error: {e}"))
 }
 
 /// Prepare a formula for the engine by replacing channel references with
@@ -422,12 +511,45 @@ pub fn evaluate_all_records(
 ///
 /// If `statistics` is provided, injects statistical variables for each channel:
 /// - `_mean_ChannelName`, `_stdev_ChannelName`, `_min_ChannelName`, `_max_ChannelName`, `_range_ChannelName`
+///
+/// It knows no units, so a power function on a plain channel is an error here; use
+/// [`evaluate_for_log`] where there is a log.
 pub fn evaluate_all_records_with_stats(
     formula: &str,
     bindings: &HashMap<String, usize>,
     columns: &ColumnStore,
     times: &[f64],
     statistics: Option<&HashMap<String, ChannelStatistics>>,
+) -> Result<Vec<f64>, String> {
+    evaluate(formula, bindings, columns, times, statistics, None)
+}
+
+/// Evaluate a formula for every record of `log`, with the channel statistics it needs. The one
+/// entry point for the app: it knows the channels' units.
+pub fn evaluate_for_log(
+    formula: &str,
+    bindings: &HashMap<String, usize>,
+    log: &Log,
+) -> Result<Vec<f64>, String> {
+    let statistics = formula_uses_statistics(formula)
+        .then(|| compute_all_channel_statistics(&channel_names(log), &log.columns));
+    evaluate(
+        formula,
+        bindings,
+        &log.columns,
+        &log.times,
+        statistics.as_ref(),
+        Some(log),
+    )
+}
+
+fn evaluate(
+    formula: &str,
+    bindings: &HashMap<String, usize>,
+    columns: &ColumnStore,
+    times: &[f64],
+    statistics: Option<&HashMap<String, ChannelStatistics>>,
+    log: Option<&Log>,
 ) -> Result<Vec<f64>, String> {
     if columns.is_empty() {
         return Ok(Vec::new());
@@ -436,7 +558,7 @@ pub fn evaluate_all_records_with_stats(
     let refs = extract_channel_references(formula);
 
     // Compile once; per-record evaluation only fills the variable slots.
-    let compiled = compile_formula(formula, &refs)?;
+    let compiled = compile_for_units(formula, &refs, bindings, log)?;
     let stat_values = statistics.map(build_stat_values).unwrap_or_default();
     let slots = resolve_slots(&compiled, &refs, bindings, &stat_values)?;
 
@@ -452,7 +574,7 @@ pub fn evaluate_all_records_with_stats(
     let mut results = Vec::with_capacity(num_records);
     let mut stack = Vec::new();
 
-    for record_idx in 0..num_records {
+    let fill = |record_idx: usize, values: &mut [f64]| {
         for (slot, value) in slots.iter().zip(values.iter_mut()) {
             if let SlotSource::Channel {
                 channel_index,
@@ -462,8 +584,35 @@ pub fn evaluate_all_records_with_stats(
                 *value = get_shifted_value(record_idx, time_shift, *channel_index, columns, times);
             }
         }
+    };
 
-        let result = compiled.eval_with_stack(&values, &mut stack);
+    // Window functions first: each call's argument over the whole log, then the window over that
+    // column. NaN stays NaN here, so a missing sample is left out of the window, not read as 0.
+    let mut series: Vec<Vec<f64>> = Vec::with_capacity(compiled.series().len());
+    let mut series_now: Vec<f64> = Vec::with_capacity(compiled.series().len());
+    if !compiled.series().is_empty() {
+        window::check_times(times, num_records)?;
+    }
+    for call in compiled.series() {
+        let mut arg = Vec::with_capacity(num_records);
+        for record_idx in 0..num_records {
+            fill(record_idx, &mut values);
+            series_now.clear();
+            series_now.extend(series.iter().map(|c| c[record_idx]));
+            arg.push(call.eval_arg(&values, &series_now, &mut stack));
+        }
+        series.push(match call.func {
+            SeriesFunc::Smooth => window::smooth(times, &arg, call.seconds),
+            SeriesFunc::Rate => window::rate(times, &arg, call.seconds),
+        });
+    }
+
+    for record_idx in 0..num_records {
+        fill(record_idx, &mut values);
+        series_now.clear();
+        series_now.extend(series.iter().map(|c| c[record_idx]));
+
+        let result = compiled.eval_with_stack(&values, &series_now, &mut stack);
         // Handle NaN and infinity
         if result.is_finite() {
             results.push(result);
@@ -533,6 +682,18 @@ fn find_record_at_time(times: &[f64], target_time: f64) -> usize {
             }
         }
     }
+}
+
+/// The first `count` values of a formula over `log`, for the formula editor.
+pub fn preview_for_log(
+    formula: &str,
+    bindings: &HashMap<String, usize>,
+    log: &Log,
+    count: usize,
+) -> Result<Vec<f64>, String> {
+    let mut values = evaluate_for_log(formula, bindings, log)?;
+    values.truncate(count);
+    Ok(values)
 }
 
 /// Generate preview values for a formula (first N values)
@@ -817,5 +978,143 @@ mod tests {
         assert_eq!(find_record_at_time(&times, 0.16), 2); // Closer to 0.2
         assert_eq!(find_record_at_time(&times, -1.0), 0); // Clamped
         assert_eq!(find_record_at_time(&times, 10.0), 4); // Clamped
+    }
+}
+
+#[cfg(test)]
+mod window_function_tests {
+    use super::*;
+    use crate::parsers::generic::Generic;
+    use crate::parsers::types::Parseable;
+
+    /// A 20 Hz log: `speed` rises by 2 m/s every second from 10 m/s, written in `unit`.
+    fn accelerating(unit: &str, per_mps: f64) -> Log {
+        let header = if unit.is_empty() {
+            "Speed".to_string()
+        } else {
+            format!("Speed ({unit})")
+        };
+        let mut csv = format!("Time (s),{header},rate,RPM\n");
+        for i in 0..200 {
+            let t = i as f64 / 20.0;
+            let mps = 10.0 + 2.0 * t;
+            csv.push_str(&format!("{t:.3},{:.9},{i},3000\n", mps * per_mps));
+        }
+        Generic.parse(&csv).unwrap()
+    }
+
+    fn eval(formula: &str, log: &Log) -> Result<Vec<f64>, String> {
+        validate_for_log(formula, log)?;
+        let refs = extract_channel_references(formula);
+        let bindings = build_channel_bindings(&refs, &channel_names(log))?;
+        evaluate_for_log(formula, &bindings, log)
+    }
+
+    #[test]
+    fn power_is_the_same_whatever_unit_the_log_uses() {
+        for (unit, per_mps) in [
+            ("km/h", 3.6),
+            ("mph", 1.0 / 0.44704),
+            ("m/s", 1.0),
+            ("kph", 3.6),
+        ] {
+            let log = accelerating(unit, per_mps);
+            for speed in ["Speed", "smooth(Speed, 0.2)"] {
+                let accel = eval(&format!("accel_hp({speed}, 700, 0.5)"), &log).unwrap();
+                let aero = eval(&format!("aero_hp({speed}, 0.5, 1.4)"), &log).unwrap();
+                let roll = eval(&format!("roll_hp({speed}, 700, 0.015)"), &log).unwrap();
+                // Record 100: t = 5 s, v = 20 m/s, a = 2 m/s².
+                let near = |got: f64, watts: f64| {
+                    let want = watts / 745.7;
+                    assert!((got - want).abs() < want * 1e-3, "{unit}: {got} vs {want}");
+                };
+                near(accel[100], 700.0 * 2.0 * 20.0);
+                near(aero[100], 0.5 * 1.225 * 0.5 * 1.4 * 8000.0);
+                near(roll[100], 0.015 * 700.0 * 9.80665 * 20.0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_speed_with_no_unit_is_refused_and_an_expression_is_kmh() {
+        let log = accelerating("", 3.6);
+        assert!(
+            eval("accel_hp(Speed, 700, 0.5)", &log)
+                .unwrap_err()
+                .contains("no unit")
+        );
+        let hp = eval("accel_hp(Speed * 1, 700, 0.5)", &log).unwrap();
+        assert!((hp[100] - 28_000.0 / 745.7).abs() < 0.05);
+        let log = accelerating("rpm", 1.0);
+        assert!(
+            eval("roll_hp(Speed, 700, 0.015)", &log)
+                .unwrap_err()
+                .contains("not a speed")
+        );
+        // rate and smooth take any unit.
+        assert!((eval("rate(Speed, 0.5)", &log).unwrap()[100] - 2.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn pounds_convert_to_kilograms() {
+        let log = accelerating("km/h", 3.6);
+        let kg = eval("accel_hp(Speed, 453.59237, 0.5)", &log).unwrap();
+        let lb = eval("accel_hp(Speed, lb(1000), 0.5)", &log).unwrap();
+        assert!((kg[50] - lb[50]).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_channel_named_like_a_function_still_works() {
+        let log = accelerating("km/h", 3.6);
+        assert_eq!(eval("rate + 1", &log).unwrap()[10], 11.0);
+        assert_eq!(eval("\"rate\" + 1", &log).unwrap()[10], 11.0);
+        assert_eq!(eval("rate[-1]", &log).unwrap()[10], 9.0);
+        // The channel inside the function of the same name: 20 counts a second.
+        assert!((eval("rate (rate, 0.5)", &log).unwrap()[100] - 20.0).abs() < 1e-6);
+        assert!(
+            eval("Rate(RPM, 1)", &log)
+                .unwrap_err()
+                .contains("unknown function 'Rate'")
+        );
+    }
+
+    #[test]
+    fn calls_nest_and_mix_with_the_rest_of_a_formula() {
+        let log = accelerating("m/s", 1.0);
+        let v = eval(
+            "if(rate(smooth(Speed * 2, 0.3), 0.5) > 3, 1, 0) + max(smooth(RPM, 1), 5) / 3000",
+            &log,
+        )
+        .unwrap();
+        assert!((v[100] - 2.0).abs() < 1e-9);
+        // A window over a value that is 1/0 at one record leaves that record out.
+        let v = eval("smooth(1 / (rate - 100), 0.2)", &log).unwrap();
+        assert!(v[100].abs() < 1e-9, "{}", v[100]);
+    }
+
+    #[test]
+    fn bad_windows_are_errors() {
+        let log = accelerating("m/s", 1.0);
+        for f in [
+            "smooth(RPM, Speed)",
+            "smooth(RPM, 0)",
+            "smooth(RPM, -1)",
+            "smooth(RPM)",
+            "rate(RPM, 1, 2)",
+            "smooth(RPM, 0.5)[-1]",
+            "smooth(RPM, smooth(1, 1))",
+        ] {
+            assert!(eval(f, &log).is_err(), "{f}");
+        }
+        assert!(eval("smooth(RPM, 1 / 4)", &log).is_ok());
+    }
+
+    #[test]
+    fn window_functions_depend_on_time() {
+        assert!(formula_depends_on_time("rate(RPM, 0.5)"));
+        assert!(formula_depends_on_time("accel_hp(Speed, 700, 0.5)"));
+        assert!(formula_depends_on_time("RPM@-0.1s"));
+        assert!(!formula_depends_on_time("roll_hp(Speed, 700, 0.015)"));
+        assert!(!formula_depends_on_time("rate + RPM[-1]"));
     }
 }

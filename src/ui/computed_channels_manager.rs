@@ -8,10 +8,7 @@ use rust_i18n::t;
 
 use crate::app::UltraLogApp;
 use crate::computed::{ComputedChannel, ComputedChannelTemplate};
-use crate::expression::{
-    build_channel_bindings, compute_all_channel_statistics, evaluate_all_records,
-    evaluate_all_records_with_stats, extract_channel_references, formula_uses_statistics,
-};
+use crate::expression::{build_channel_bindings, evaluate_for_log, extract_channel_references};
 use crate::parsers::Channel;
 use crate::parsers::types::ComputedChannelInfo;
 use crate::state::SelectedChannel;
@@ -496,6 +493,30 @@ impl UltraLogApp {
                         Self::help_row(ui, "ln, log, exp", &t!("computed.help_log"));
                         Self::help_row(ui, "min, max", &t!("computed.help_minmax"));
                         Self::help_row(ui, "floor, ceil", &t!("computed.help_rounding"));
+                        Self::help_row(ui, "smooth(x, 0.5)", &t!("computed.help_smooth"));
+                        Self::help_row(ui, "rate(x, 0.5)", &t!("computed.help_rate"));
+
+                        ui.add_space(12.0);
+                        ui.label(egui::RichText::new(t!("computed.help_power_title")).strong());
+                        ui.add_space(4.0);
+                        Self::help_row(
+                            ui,
+                            "accel_hp(speed, kg, 0.5)",
+                            &t!("computed.help_accel_hp"),
+                        );
+                        Self::help_row(ui, "aero_hp(speed, cd, m2)", &t!("computed.help_aero_hp"));
+                        Self::help_row(ui, "roll_hp(speed, kg, crr)", &t!("computed.help_roll_hp"));
+                        Self::help_row(ui, "lb(1500)", &t!("computed.help_lb"));
+                        for note in [
+                            t!("computed.help_power_units"),
+                            t!("computed.help_power_limits"),
+                        ] {
+                            ui.label(
+                                egui::RichText::new(note)
+                                    .small()
+                                    .color(theme::current(ui.ctx()).ink_subtle),
+                            );
+                        }
 
                         ui.add_space(12.0);
                         ui.label(egui::RichText::new(t!("computed.help_statistics")).strong());
@@ -588,39 +609,11 @@ impl UltraLogApp {
             }
         };
 
-        // Check if formula uses statistical variables (for z-score anomaly detection)
-        let needs_statistics = formula_uses_statistics(&template.formula);
-
-        // Evaluate the formula (with or without statistics)
-        let cached_data = if needs_statistics {
-            // Compute statistics for all channels
-            let statistics = compute_all_channel_statistics(&available_channels, &file.log.columns);
-
-            match evaluate_all_records_with_stats(
-                &template.formula,
-                &bindings,
-                &file.log.columns,
-                &file.log.times,
-                Some(&statistics),
-            ) {
-                Ok(data) => Some(data),
-                Err(e) => {
-                    self.show_toast_error(&t!("toast.evaluation_failed", error = e));
-                    return;
-                }
-            }
-        } else {
-            match evaluate_all_records(
-                &template.formula,
-                &bindings,
-                &file.log.columns,
-                &file.log.times,
-            ) {
-                Ok(data) => Some(data),
-                Err(e) => {
-                    self.show_toast_error(&t!("toast.evaluation_failed", error = e));
-                    return;
-                }
+        let cached_data = match evaluate_for_log(&template.formula, &bindings, &file.log) {
+            Ok(data) => Some(data),
+            Err(e) => {
+                self.show_toast_error(&t!("toast.evaluation_failed", error = e));
+                return;
             }
         };
 

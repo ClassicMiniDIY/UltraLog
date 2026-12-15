@@ -1149,7 +1149,7 @@ impl UltraLogApp {
     ///
     /// Rescales `log.times` by 1000 in place, no reload, and then refreshes
     /// everything that depends on the time axis:
-    /// - computed channels whose formula has a time shift (`RPM@-0.1s`) are
+    /// - computed channels whose formula has a time shift (`RPM@-0.1s`) or a window function are
     ///   evaluated again; index shifts and plain formulas do not depend on time;
     /// - the file's analysis results and its events in the table generators
     ///   are dropped, since their delays and windows were measured in the old unit;
@@ -1185,7 +1185,7 @@ impl UltraLogApp {
         file.assumed_time_unit = Some(unit);
         let load_id = file.load_id;
 
-        self.refresh_time_shifted_computed_channels(file_index);
+        self.refresh_time_dependent_computed_channels(file_index);
         self.analysis_results.remove(&file_index);
         for acc in self.table_generator.accumulators.values_mut() {
             acc.remove_log(load_id);
@@ -1233,14 +1233,10 @@ impl UltraLogApp {
     }
 
     /// Evaluate again every computed channel of `file_index` whose formula
-    /// uses a time shift (`@-0.1s`), after the file's time axis changed. A
+    /// uses a time shift (`@-0.1s`) or a window function (`rate`), after the file's time axis changed. A
     /// formula that now fails keeps no data and records the error.
-    fn refresh_time_shifted_computed_channels(&mut self, file_index: usize) {
-        use crate::computed::TimeShift;
-        use crate::expression::{
-            compute_all_channel_statistics, evaluate_all_records_with_stats,
-            extract_channel_references, formula_uses_statistics,
-        };
+    fn refresh_time_dependent_computed_channels(&mut self, file_index: usize) {
+        use crate::expression::{evaluate_for_log, formula_depends_on_time};
 
         let Some(file) = self.files.get(file_index) else {
             return;
@@ -1248,24 +1244,12 @@ impl UltraLogApp {
         let Some(channels) = self.file_computed_channels.get_mut(&file_index) else {
             return;
         };
-        let names: Vec<String> = file.log.channels.iter().map(|c| c.name()).collect();
         for computed in channels.iter_mut() {
             let formula = &computed.template.formula;
-            let time_shifted = extract_channel_references(formula)
-                .iter()
-                .any(|r| matches!(r.time_shift, TimeShift::TimeOffset(_)));
-            if !time_shifted {
+            if !formula_depends_on_time(formula) {
                 continue;
             }
-            let stats = formula_uses_statistics(formula)
-                .then(|| compute_all_channel_statistics(&names, &file.log.columns));
-            match evaluate_all_records_with_stats(
-                formula,
-                &computed.channel_bindings,
-                &file.log.columns,
-                &file.log.times,
-                stats.as_ref(),
-            ) {
+            match evaluate_for_log(formula, &computed.channel_bindings, &file.log) {
                 Ok(values) => {
                     computed.cached_data = Some(values);
                     computed.error = None;
