@@ -341,6 +341,15 @@ computed:
   help_log: "Logarithmen, Exponential"
   help_minmax: "Minimum, Maximum"
   help_rounding: "Rundung"
+  help_smooth: "Mittelwert über ein zentriertes Fenster in Sekunden"
+  help_rate: "Änderung pro Sekunde, über ein Fenster in Sekunden"
+  help_power_title: "Radleistung (hp, geschätzt)"
+  help_accel_hp: "Leistung zum Beschleunigen (Fenster in Sekunden)"
+  help_aero_hp: "Leistung gegen den Luftwiderstand"
+  help_roll_hp: "Leistung gegen den Rollwiderstand"
+  help_lb: "Pfund in kg"
+  help_power_units: "Ein Geschwindigkeitskanal wird in der Einheit des Logs gelesen. Jeder andere Geschwindigkeitsausdruck ist km/h."
+  help_power_limits: "Wind, Steigung und die Trägheit von Rädern und Motor werden nicht berücksichtigt."
   help_statistics: "Statistik (für Anomalieerkennung)"
   help_mean: "Mittelwert des gesamten RPM-Kanals"
   help_stdev: "Standardabweichung"
@@ -426,6 +435,18 @@ histogram:
   scale_average: "Durchschnittswert"
 
 # Chart (src/ui/chart.rs)
+# Range statistics (src/ui/range_stats.rs)
+range:
+  button: "Bereichsstatistik"
+  button_tooltip: "Zeigt die Statistik des sichtbaren Bereichs. Umschalt+Ziehen im Diagramm wählt einen anderen Bereich, Umschalt+Klick löscht ihn."
+  title: "Bereich"
+  mean: "Mittelwert"
+  change: "Änderung"
+  zoom: "Auf Bereich zoomen"
+  copy: "Kopieren"
+  clear: "Löschen"
+  copied: "Bereichsstatistik kopiert"
+
 chart:
   select_channels: "Kanäle auswählen, um Diagramm anzuzeigen"
   cursor: "Cursor"

@@ -47,6 +47,7 @@ pub mod layouts;
 pub mod mcp;
 pub mod normalize;
 pub mod parsers;
+pub mod range_stats;
 pub mod settings;
 pub mod state;
 pub mod tiles;

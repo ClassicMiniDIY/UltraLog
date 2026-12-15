@@ -319,6 +319,15 @@ computed:
   help_log: "Logaritmos, exponencial"
   help_minmax: "Mínimo, máximo"
   help_rounding: "Arredondamento"
+  help_smooth: "Média em uma janela centrada, em segundos"
+  help_rate: "Variação por segundo, em uma janela em segundos"
+  help_power_title: "Potência na roda (hp, estimada)"
+  help_accel_hp: "Potência para acelerar (janela em segundos)"
+  help_aero_hp: "Potência contra o arrasto do ar"
+  help_roll_hp: "Potência contra a resistência ao rolamento"
+  help_lb: "Libras para kg"
+  help_power_units: "Um canal de velocidade é lido na unidade do próprio log. Qualquer outra expressão de velocidade é km/h."
+  help_power_limits: "Ignora vento, inclinação da pista e a inércia das rodas e do motor."
   help_statistics: "Estatísticas (para detecção de anomalias)"
   help_mean: "Média de todo o canal RPM"
   help_stdev: "Desvio padrão"
@@ -404,6 +413,18 @@ histogram:
   scale_average: "Valor médio"
 
 # Gráfico (src/ui/chart.rs)
+# Range statistics (src/ui/range_stats.rs)
+range:
+  button: "Estatísticas do intervalo"
+  button_tooltip: "Mostra as estatísticas do intervalo visível. Shift+arrastar no gráfico seleciona outro intervalo; Shift+clique limpa."
+  title: "Intervalo"
+  mean: "Média"
+  change: "Variação"
+  zoom: "Zoom no intervalo"
+  copy: "Copiar"
+  clear: "Limpar"
+  copied: "Estatísticas do intervalo copiadas"
+
 chart:
   select_channels: "Selecione canais para exibir o gráfico"
   cursor: "Cursor"

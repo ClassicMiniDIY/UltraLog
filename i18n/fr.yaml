@@ -341,6 +341,15 @@ computed:
   help_log: "Logarithmes, exponentielle"
   help_minmax: "Minimum, maximum"
   help_rounding: "Arrondi"
+  help_smooth: "Moyenne sur une fenêtre centrée, en secondes"
+  help_rate: "Variation par seconde, sur une fenêtre en secondes"
+  help_power_title: "Puissance aux roues (hp, estimée)"
+  help_accel_hp: "Puissance d'accélération (fenêtre en secondes)"
+  help_aero_hp: "Puissance contre la traînée de l'air"
+  help_roll_hp: "Puissance contre la résistance au roulement"
+  help_lb: "Livres en kg"
+  help_power_units: "Un canal de vitesse est lu dans l'unité du journal. Toute autre expression de vitesse est en km/h."
+  help_power_limits: "Ignore le vent, la pente et l'inertie des roues et du moteur."
   help_statistics: "Statistiques (pour la detection d'anomalies)"
   help_mean: "Moyenne de l'ensemble du canal RPM"
   help_stdev: "Ecart-type"
@@ -426,6 +435,18 @@ histogram:
   scale_average: "Valeur moyenne"
 
 # Chart (src/ui/chart.rs)
+# Range statistics (src/ui/range_stats.rs)
+range:
+  button: "Statistiques de plage"
+  button_tooltip: "Affiche les statistiques de la plage visible. Maj+glisser sur le graphique sélectionne une autre plage, Maj+clic l'efface."
+  title: "Plage"
+  mean: "Moyenne"
+  change: "Variation"
+  zoom: "Zoomer sur la plage"
+  copy: "Copier"
+  clear: "Effacer"
+  copied: "Statistiques de plage copiées"
+
 chart:
   select_channels: "Selectionnez des canaux pour afficher le graphique"
   cursor: "Curseur"

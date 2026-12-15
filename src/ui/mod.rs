@@ -56,6 +56,7 @@ pub mod histogram;
 pub mod menu;
 pub mod normalization_editor;
 pub mod plot_style;
+pub mod range_stats;
 pub mod scatter_plot;
 pub mod tab_bar;
 pub mod table_export;

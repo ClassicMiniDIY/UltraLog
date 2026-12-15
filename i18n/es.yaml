@@ -319,6 +319,15 @@ computed:
   help_log: "Logaritmos, exponencial"
   help_minmax: "Minimo, maximo"
   help_rounding: "Redondeo"
+  help_smooth: "Media en una ventana centrada, en segundos"
+  help_rate: "Cambio por segundo, en una ventana en segundos"
+  help_power_title: "Potencia en rueda (hp, estimada)"
+  help_accel_hp: "Potencia para acelerar (ventana en segundos)"
+  help_aero_hp: "Potencia contra la resistencia del aire"
+  help_roll_hp: "Potencia contra la resistencia a la rodadura"
+  help_lb: "Libras a kg"
+  help_power_units: "Un canal de velocidad se lee en la unidad propia del registro. Cualquier otra expresión de velocidad es km/h."
+  help_power_limits: "No tiene en cuenta el viento, la pendiente ni la inercia de las ruedas y el motor."
   help_statistics: "Estadisticas (para deteccion de anomalias)"
   help_mean: "Media del canal RPM completo"
   help_stdev: "Desviacion estandar"
@@ -404,6 +413,18 @@ histogram:
   scale_average: "Valor promedio"
 
 # Grafico (src/ui/chart.rs)
+# Range statistics (src/ui/range_stats.rs)
+range:
+  button: "Estadísticas del rango"
+  button_tooltip: "Muestra las estadísticas del rango visible. Mayús+arrastrar en el gráfico selecciona otro rango; Mayús+clic lo borra."
+  title: "Rango"
+  mean: "Media"
+  change: "Cambio"
+  zoom: "Zoom al rango"
+  copy: "Copiar"
+  clear: "Borrar"
+  copied: "Estadísticas del rango copiadas"
+
 chart:
   select_channels: "Seleccione canales para mostrar grafico"
   cursor: "Cursor"

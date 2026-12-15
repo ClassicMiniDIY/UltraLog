@@ -341,6 +341,15 @@ computed:
   help_log: "Logaritma, eksponensial"
   help_minmax: "Minimum, maksimum"
   help_rounding: "Pembulatan"
+  help_smooth: "Rata-rata pada jendela terpusat, dalam detik"
+  help_rate: "Perubahan per detik, pada jendela dalam detik"
+  help_power_title: "Daya roda (hp, perkiraan)"
+  help_accel_hp: "Daya untuk akselerasi (jendela dalam detik)"
+  help_aero_hp: "Daya melawan hambatan udara"
+  help_roll_hp: "Daya melawan hambatan gelinding"
+  help_lb: "Pon ke kg"
+  help_power_units: "Kanal kecepatan dibaca dalam satuan log itu sendiri. Ekspresi kecepatan lainnya dalam km/h."
+  help_power_limits: "Mengabaikan angin, kemiringan jalan, serta inersia roda dan mesin."
   help_statistics: "Statistik (untuk deteksi anomali)"
   help_mean: "Rata-rata seluruh kanal RPM"
   help_stdev: "Standar deviasi"
@@ -426,6 +435,18 @@ histogram:
   scale_average: "Nilai rata-rata"
 
 # Chart (src/ui/chart.rs)
+# Range statistics (src/ui/range_stats.rs)
+range:
+  button: "Statistik rentang"
+  button_tooltip: "Tampilkan statistik rentang yang terlihat. Shift+seret pada grafik untuk memilih rentang lain, Shift+klik untuk menghapusnya."
+  title: "Rentang"
+  mean: "Rata-rata"
+  change: "Perubahan"
+  zoom: "Zoom ke rentang"
+  copy: "Salin"
+  clear: "Hapus"
+  copied: "Statistik rentang disalin"
+
 chart:
   select_channels: "Pilih kanal untuk menampilkan grafik"
   cursor: "Kursor"

@@ -1176,6 +1176,8 @@ pub struct Tab {
     pub data_panel_state: DataPanelState,
     /// Request to jump the view to a specific time (used for min/max jump buttons)
     pub jump_to_time: Option<f64>,
+    /// The range the channel cards show statistics for (Shift+drag), in tab time. Session-only.
+    pub stats_range: Option<(f64, f64)>,
     /// Plot areas for stacked mode (ordered top to bottom)
     pub plot_areas: Vec<PlotArea>,
     /// The second log this tab compares against (issue #98), if any.
@@ -1211,6 +1213,7 @@ impl Tab {
             histogram_state: HistogramState::default(),
             data_panel_state: DataPanelState::default(),
             jump_to_time: None,
+            stats_range: None,
             plot_areas: vec![default_plot],
             compare: None,
             stacked_mode: false,
@@ -1397,6 +1400,13 @@ pub fn record_at(times: &[f64], t: f64) -> Option<usize> {
         return None;
     }
     nearest_record(times, t)
+}
+
+/// `range` cut to `bounds`; `None` when nothing is left or there is no data.
+pub fn clamp_range(range: (f64, f64), bounds: Option<(f64, f64)>) -> Option<(f64, f64)> {
+    let (t0, t1) = bounds?;
+    let (a, b) = (range.0.max(t0), range.1.min(t1));
+    (b > a).then_some((a, b))
 }
 
 /// The log-A record an arrow key moves the cursor to, `step` records from `current`. Outside log

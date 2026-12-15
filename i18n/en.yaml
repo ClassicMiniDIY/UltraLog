@@ -345,6 +345,15 @@ computed:
   help_log: "Logarithms, exponential"
   help_minmax: "Minimum, maximum"
   help_rounding: "Rounding"
+  help_smooth: "Mean over a centred window in seconds"
+  help_rate: "Change per second, over a window in seconds"
+  help_power_title: "Wheel power (hp, estimated)"
+  help_accel_hp: "Power to accelerate (window in seconds)"
+  help_aero_hp: "Power against air drag"
+  help_roll_hp: "Power against rolling resistance"
+  help_lb: "Pounds to kg"
+  help_power_units: "A speed channel is read in the log's own unit. Any other speed expression is km/h."
+  help_power_limits: "Ignores wind, road grade and the inertia of wheels and engine."
   help_statistics: "Statistics (for anomaly detection)"
   help_mean: "Mean of entire RPM channel"
   help_stdev: "Standard deviation"
@@ -430,6 +439,18 @@ histogram:
   scale_average: "Average value"
 
 # Chart (src/ui/chart.rs)
+# Range statistics (src/ui/range_stats.rs)
+range:
+  button: "Range stats"
+  button_tooltip: "Show statistics for the visible range. Shift+drag on the chart to select another range, Shift+click to clear it."
+  title: "Range"
+  mean: "Mean"
+  change: "Change"
+  zoom: "Zoom to range"
+  copy: "Copy"
+  clear: "Clear"
+  copied: "Range statistics copied"
+
 chart:
   select_channels: "Select channels to display chart"
   cursor: "Cursor"

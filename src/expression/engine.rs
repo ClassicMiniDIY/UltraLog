@@ -617,7 +617,7 @@ fn add_series(
 /// `name` is not one.
 fn expand_call(
     name: &str,
-    args: &mut Vec<Vec<Instr>>,
+    args: &mut [Vec<Instr>],
     series: &mut Vec<SeriesCall>,
     var_names: &[String],
     speed_unit: &dyn Fn(&str) -> Result<f64, String>,

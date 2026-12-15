@@ -234,6 +234,11 @@ impl UltraLogApp {
                     );
                 }
             }
+
+            if self.active_tool == crate::state::ActiveTool::LogViewer {
+                ui.separator();
+                self.range_stats_button(ui);
+            }
         });
     }
 

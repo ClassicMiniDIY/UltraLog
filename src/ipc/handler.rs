@@ -609,6 +609,7 @@ impl UltraLogApp {
                 // Later computed channels shift down one index, so cached
                 // downsampled points, min/max and scatter grids no longer line up.
                 self.downsample_cache.clear();
+                self.range_stats_cache.clear();
                 self.minmax_cache.clear();
                 self.scatter_histogram_cache.clear();
                 self.histogram_grid_cache.clear();

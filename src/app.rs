@@ -72,6 +72,14 @@ pub struct UltraLogApp {
     /// with zoom level instead of being fixed at MAX_CHART_POINTS over the
     /// full log range. Keyed by plot_area_id (0 in single-plot mode).
     pub(crate) chart_last_x_bounds: HashMap<usize, (f64, f64)>,
+    /// Range statistics per channel and range. Keyed by index: clear it wherever
+    /// `downsample_cache` is cleared.
+    pub(crate) range_stats_cache:
+        HashMap<crate::ui::range_stats::RangeStatsKey, Option<crate::range_stats::RangeStats>>,
+    /// A Shift+drag range selection in progress.
+    pub(crate) range_drag: Option<crate::ui::range_stats::RangeDrag>,
+    /// Request to show exactly this range on every plot at the next frame.
+    pub(crate) zoom_to_range: Option<(f64, f64)>,
     /// Cached downsampled chart points per (file_index, channel_index),
     /// tagged with the viewport key they were computed for. Avoids re-running
     /// the O(samples) downsample every frame; recomputed only when the
@@ -275,6 +283,9 @@ impl Default for UltraLogApp {
             loading_state: LoadingState::Idle,
             minmax_cache: HashMap::new(),
             chart_last_x_bounds: HashMap::new(),
+            range_stats_cache: HashMap::new(),
+            range_drag: None,
+            zoom_to_range: None,
             downsample_cache: DownsampleCache::new(),
             scatter_histogram_cache: ScatterHistogramCache::new(),
             histogram_grid_cache: crate::state::HistogramGridCache::new(),
@@ -1133,6 +1144,9 @@ impl UltraLogApp {
 
         let tab = &mut self.tabs[tab_idx];
         tab.time_range = range;
+        tab.stats_range = tab
+            .stats_range
+            .and_then(|r| crate::state::clamp_range(r, range));
         if let (Some((t0, t1)), Some(cursor)) = (range, tab.cursor_time) {
             let clamped = cursor.clamp(t0, t1);
             if clamped != cursor {
@@ -1194,6 +1208,7 @@ impl UltraLogApp {
         self.table_generator.last_report.clear();
 
         self.downsample_cache.clear();
+        self.range_stats_cache.clear();
         self.minmax_cache.clear();
         // Re-evaluated computed channels can be scatter axes
         self.scatter_histogram_cache.clear();
@@ -1209,6 +1224,8 @@ impl UltraLogApp {
             let tab = &mut self.tabs[tab_idx];
             tab.chart_interacted = false;
             tab.jump_to_time = None;
+            // Its ends are times in the old unit
+            tab.stats_range = None;
             // The offset aligns two events, one in each log; no scale factor
             // keeps that alignment, so it starts again at 0.
             if let Some(compare) = tab.compare.as_mut() {
@@ -1542,6 +1559,7 @@ impl UltraLogApp {
             // File indices shift, so cached downsampled points and scatter
             // histograms are stale.
             self.downsample_cache.clear();
+            self.range_stats_cache.clear();
             self.scatter_histogram_cache.clear();
             self.histogram_grid_cache.clear();
 
@@ -2723,6 +2741,7 @@ impl UltraLogApp {
                 // Later computed channels shift down one index, so cached
                 // downsampled points, min/max and scatter grids no longer line up.
                 self.downsample_cache.clear();
+                self.range_stats_cache.clear();
                 self.minmax_cache.clear();
                 self.scatter_histogram_cache.clear();
                 self.histogram_grid_cache.clear();
@@ -3488,6 +3507,16 @@ mod tests {
         shifted.channel_bindings.insert("RPM".into(), 0);
         shifted.cached_data = Some(vec![0.0; 5]);
         app.add_computed_channel(shifted);
+        let mut slope = ComputedChannel::from_template(ComputedChannelTemplate::new(
+            "slope".into(),
+            "rate(RPM, 1)".into(),
+            String::new(),
+            String::new(),
+        ));
+        slope.channel_bindings.insert("RPM".into(), 0);
+        slope.cached_data = Some(vec![0.0; 5]);
+        app.add_computed_channel(slope);
+        app.tabs[0].stats_range = Some((500.0, 1000.0));
         app.chart_last_x_bounds.insert(0, (0.0, 60.0));
 
         assert!(app.set_assumed_time_unit(0, TimeUnit::Milliseconds));
@@ -3508,6 +3537,10 @@ mod tests {
             lag.cached_data.as_deref(),
             Some(&[0.0, 0.0, 1.0, 2.0, 3.0][..])
         );
+        // A window function depends on time as well: 1 rpm per 0.5 s is 2 rpm/s, not 0.002
+        let slope = app.file_computed_channels[&0][1].cached_data.as_deref();
+        assert!(slope.unwrap().iter().all(|v| (v - 2.0).abs() < 1e-9));
+        assert_eq!(app.stats_range(), None, "its ends were in the old unit");
 
         // Same unit again: nothing to do. Switching back restores the times exactly.
         assert!(!app.set_assumed_time_unit(0, TimeUnit::Milliseconds));
@@ -4360,8 +4393,14 @@ mod tests {
         app.add_computed_channel(computed("second", vec![-8.0, 0.0, 0.0, 9.0]));
         assert_eq!(app.get_channel_min_max(0, 1), Some((1.0, 4.0)));
         assert_eq!(app.get_channel_min_max(0, 2), Some((-8.0, 9.0)));
+        app.add_channel(0, 0);
+        let mut first = app.tabs[0].selected_channels[0].clone();
+        first.channel_index = 1;
+        app.channel_range_stats(&first, (0.0, 3.0));
+        assert!(!app.range_stats_cache.is_empty());
 
         app.remove_computed_channel(0);
+        assert!(app.range_stats_cache.is_empty());
 
         // "second" is channel 1 now; a stale entry would still say 1..4.
         assert_eq!(app.get_channel_min_max(0, 1), Some((-8.0, 9.0)));

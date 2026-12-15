@@ -50,7 +50,7 @@ fn escape_field(field: &str) -> Cow<'_, str> {
 /// Headers come from log files and custom names, and a spreadsheet runs a cell that starts
 /// with `=`, `+`, `-`, `@`, a tab or a carriage return as a formula. An apostrophe makes it
 /// text. Values are numbers we format ourselves, so only headers need this.
-fn sanitize_header(header: &str) -> Cow<'_, str> {
+pub(crate) fn sanitize_header(header: &str) -> Cow<'_, str> {
     if header.starts_with(['=', '+', '-', '@', '\t', '\r']) {
         Cow::Owned(format!("'{header}"))
     } else {

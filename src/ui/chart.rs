@@ -30,6 +30,13 @@ impl UltraLogApp {
             self.cancel_alignment(tab_idx);
         }
 
+        // A selection whose plot went away mid-drag would keep every plot from panning.
+        if self.range_drag.is_some()
+            && ui.input(|i| !i.pointer.primary_down() && !i.pointer.primary_released())
+        {
+            self.range_drag = None;
+        }
+
         // Check if stacked mode is enabled
         let stacked_mode = self
             .active_tab
@@ -40,6 +47,12 @@ impl UltraLogApp {
             self.render_chart_stacked_mode(ui);
         } else {
             self.render_chart_single_mode(ui);
+        }
+
+        // Every plot has shown the requested range. Keep it: the initial zoom must not return.
+        if self.zoom_to_range.take().is_some() {
+            self.set_chart_interacted(true);
+            ui.ctx().request_repaint();
         }
     }
 
@@ -122,6 +135,9 @@ impl UltraLogApp {
         let chart_interacted = self.get_chart_interacted();
         let initial_view_seconds = self.initial_view_seconds;
         let jump_to_time = self.get_jump_to_time();
+        let zoom_to_range = self.zoom_to_range;
+        // Shift+drag selects a range for the statistics, so it must not pan
+        let selecting = self.selecting_range(ui);
         let scroll_to_zoom = self.scroll_to_zoom;
         let show_grid = self.show_grid;
         let grid_color = grid_color_with_opacity(self.tokens.plot_grid_major, self.grid_opacity);
@@ -159,7 +175,7 @@ impl UltraLogApp {
             .show_grid([show_grid, show_grid])
             .grid_color(grid_color)
             .allow_zoom([true, false]) // Only allow X-axis zoom
-            .allow_drag([!cursor_tracking, false]) // Only allow X-axis drag, never Y
+            .allow_drag([!cursor_tracking && !selecting, false]) // Only allow X-axis drag, never Y
             .allow_scroll([!cursor_tracking && !scroll_to_zoom, false]); // Disable scroll-pan when scroll-to-zoom enabled
 
         let response = with_plot_bg(ui, tokens.plot_bg, |ui| {
@@ -170,7 +186,9 @@ impl UltraLogApp {
                 let mut x_max = current_bounds.max()[0];
 
                 // Handle jump-to-time request (from min/max jump buttons)
-                if let (Some(jump_time), Some((min_t, max_t))) = (jump_to_time, time_range) {
+                if let Some((start, end)) = zoom_to_range {
+                    (x_min, x_max) = (start, end);
+                } else if let (Some(jump_time), Some((min_t, max_t))) = (jump_to_time, time_range) {
                     // Center the view on the jump target time
                     let current_width = (x_max - x_min).max(view_window);
                     let half_width = current_width / 2.0;
@@ -272,6 +290,7 @@ impl UltraLogApp {
         let final_bounds = response.transform.bounds();
         self.chart_last_x_bounds
             .insert(0, (final_bounds.min()[0], final_bounds.max()[0]));
+        self.handle_range_select(ui, &response, 0);
         self.paint_plot_overlays(
             ui,
             &response,
@@ -285,8 +304,9 @@ impl UltraLogApp {
 
         // Detect user interaction with chart (drag, zoom, scroll)
         // This marks the chart as "interacted" so we stop using the initial zoomed view
-        if response.response.dragged()
-            || response.response.drag_started()
+        // A range selection is a drag too, but it leaves the view alone.
+        if (self.range_drag.is_none()
+            && (response.response.dragged() || response.response.drag_started()))
             || ui.input(|i| i.zoom_delta() != 1.0)
             || ui.input(|i| i.smooth_scroll_delta.x != 0.0)
             || (scroll_to_zoom && scroll_delta_y.abs() > 0.1)
@@ -317,6 +337,11 @@ impl UltraLogApp {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }
         if !response.clicked() {
+            return;
+        }
+        // Shift+click clears the statistics range and leaves the cursor and playback alone
+        if !picking && ui.input(|i| i.modifiers.shift) {
+            self.set_stats_range(None);
             return;
         }
         let Some(pos) = pointer else {
@@ -516,6 +541,9 @@ impl UltraLogApp {
         let chart_interacted = self.get_chart_interacted();
         let initial_view_seconds = self.initial_view_seconds;
         let jump_to_time = self.get_jump_to_time();
+        let zoom_to_range = self.zoom_to_range;
+        // Shift+drag selects a range for the statistics, so it must not pan
+        let selecting = self.selecting_range(ui);
 
         // Fixed Y bounds
         const Y_MIN: f64 = -0.05;
@@ -546,7 +574,7 @@ impl UltraLogApp {
             .show_grid([show_grid, show_grid])
             .grid_color(grid_color)
             .allow_zoom([true, false])
-            .allow_drag([!cursor_tracking, false])
+            .allow_drag([!cursor_tracking && !selecting, false])
             .allow_scroll([!cursor_tracking, false]);
 
         let response = with_plot_bg(ui, tokens.plot_bg, |ui| {
@@ -557,7 +585,9 @@ impl UltraLogApp {
                 let mut x_max = current_bounds.max()[0];
 
                 // Handle jump-to-time request
-                if let (Some(jump_time), Some((min_t, max_t))) = (jump_to_time, time_range) {
+                if let Some((start, end)) = zoom_to_range {
+                    (x_min, x_max) = (start, end);
+                } else if let (Some(jump_time), Some((min_t, max_t))) = (jump_to_time, time_range) {
                     let current_width = (x_max - x_min).max(view_window);
                     let half_width = current_width / 2.0;
                     x_min = (jump_time - half_width).max(min_t);
@@ -615,6 +645,7 @@ impl UltraLogApp {
         let final_bounds = response.transform.bounds();
         self.chart_last_x_bounds
             .insert(plot_area_id, (final_bounds.min()[0], final_bounds.max()[0]));
+        self.handle_range_select(ui, &response, plot_area_id);
         self.paint_plot_overlays(
             ui,
             &response,
@@ -627,8 +658,9 @@ impl UltraLogApp {
         );
 
         // Detect interaction
-        if response.response.dragged()
-            || response.response.drag_started()
+        // A range selection is a drag too, but it leaves the view alone.
+        if (self.range_drag.is_none()
+            && (response.response.dragged() || response.response.drag_started()))
             || ui.input(|i| i.zoom_delta() != 1.0)
             || ui.input(|i| i.smooth_scroll_delta.x != 0.0)
         {
@@ -1196,6 +1228,8 @@ fn with_plot_bg<R>(
 mod tests {
     use std::path::PathBuf;
 
+    use eframe::egui;
+
     use crate::app::UltraLogApp;
     use crate::parsers::aim::AimChannel;
     use crate::parsers::types::Meta;
@@ -1236,6 +1270,159 @@ mod tests {
         let b = &mut app.tabs[0].selected_channels[1];
         b.color_index = 0; // pair it with A (step 3 does this when pairing)
         app
+    }
+
+    /// Run one frame of the chart with pointer `events`, Shift held when `shift`.
+    fn frame(
+        app: &mut UltraLogApp,
+        ctx: &egui::Context,
+        shift: bool,
+        events: Vec<egui::Event>,
+    ) -> egui::Rect {
+        let modifiers = egui::Modifiers {
+            shift,
+            ..Default::default()
+        };
+        let mut all = vec![egui::Event::ModifiersChanged(modifiers)];
+        all.extend(events);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1000.0, 600.0),
+            )),
+            events: all,
+            ..Default::default()
+        };
+        let mut rect = egui::Rect::NOTHING;
+        let mut out = ctx.run_ui(input, |ui| {
+            rect = ui.available_rect_before_wrap();
+            app.render_chart(ui);
+        });
+        out.textures_delta.clear();
+        rect
+    }
+
+    fn press(x: f32, y: f32, pressed: bool, shift: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos: egui::pos2(x, y),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers {
+                shift,
+                ..Default::default()
+            },
+        }
+    }
+
+    fn drag(app: &mut UltraLogApp, ctx: &egui::Context, shift: bool, from: f32, to: f32) {
+        let y = 200.0;
+        let moved = |x: f32| egui::Event::PointerMoved(egui::pos2(x, y));
+        frame(app, ctx, shift, vec![moved(from)]);
+        frame(app, ctx, shift, vec![press(from, y, true, shift)]);
+        for k in 1..=4 {
+            let x = from + (to - from) * k as f32 / 4.0;
+            frame(app, ctx, shift, vec![moved(x)]);
+        }
+        frame(app, ctx, shift, vec![press(to, y, false, shift)]);
+        frame(app, ctx, shift, vec![]);
+    }
+
+    #[test]
+    fn shift_drag_selects_a_range_and_leaves_the_view_alone() {
+        for (stacked, tracking) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut app = comparing_app();
+            app.tabs[0].stacked_mode = stacked;
+            app.cursor_tracking = tracking;
+            app.set_cursor_time(Some(3.0));
+            let ctx = egui::Context::default();
+            app.sync_theme(&ctx);
+            app.sync_fonts(&ctx);
+            for _ in 0..3 {
+                frame(&mut app, &ctx, false, vec![]);
+            }
+            // The first hover clamps the tracking window to the log length
+            let hover = egui::Event::PointerMoved(egui::pos2(500.0, 200.0));
+            frame(&mut app, &ctx, false, vec![hover]);
+            frame(&mut app, &ctx, false, vec![]);
+            let before = app.chart_last_x_bounds[&0];
+
+            // Right to left works too: the ends are put in order.
+            drag(&mut app, &ctx, true, 700.0, 300.0);
+            let (a, b) = app.stats_range().expect("a range is selected");
+            assert!(a < b && a > before.0 && b < before.1, "{a} {b} {before:?}");
+            let width = (b - a) / (before.1 - before.0);
+            assert!(
+                (0.35..0.45).contains(&width),
+                "stacked {stacked}, tracking {tracking}: {width}"
+            );
+            assert!(app.range_drag.is_none());
+            assert_eq!(app.chart_last_x_bounds[&0], before, "the view moved");
+            assert!(!app.get_chart_interacted());
+            assert_eq!(app.get_cursor_time(), Some(3.0));
+
+            // Plain click: the cursor moves, the range stays. Shift+click: the reverse.
+            frame(
+                &mut app,
+                &ctx,
+                false,
+                vec![press(500.0, 200.0, true, false)],
+            );
+            frame(
+                &mut app,
+                &ctx,
+                false,
+                vec![press(500.0, 200.0, false, false)],
+            );
+            let cursor = app.get_cursor_time();
+            assert_ne!(cursor, Some(3.0));
+            assert_eq!(app.stats_range(), Some((a, b)));
+            frame(&mut app, &ctx, true, vec![]);
+            frame(&mut app, &ctx, true, vec![press(600.0, 200.0, true, true)]);
+            frame(&mut app, &ctx, true, vec![press(600.0, 200.0, false, true)]);
+            assert_eq!(app.stats_range(), None);
+            assert_eq!(app.get_cursor_time(), cursor);
+        }
+    }
+
+    #[test]
+    fn zoom_to_range_shows_the_range_and_stays() {
+        let mut app = comparing_app();
+        let ctx = egui::Context::default();
+        app.sync_theme(&ctx);
+        app.sync_fonts(&ctx);
+        frame(&mut app, &ctx, false, vec![]);
+        app.cursor_tracking = false;
+        app.zoom_to_range = Some((4.0, 6.0));
+        for _ in 0..4 {
+            frame(&mut app, &ctx, false, vec![]);
+        }
+        let (a, b) = app.chart_last_x_bounds[&0];
+        assert!((a - 4.0).abs() < 1e-6 && (b - 6.0).abs() < 1e-6, "{a} {b}");
+    }
+
+    #[test]
+    fn range_statistics_follow_each_logs_own_time() {
+        let mut app = comparing_app();
+        app.set_stats_range(Some((4.0, 2.0)));
+        assert_eq!(app.stats_range(), Some((2.0, 4.0)));
+        let [a, b] = [0, 1].map(|i| app.tabs[0].selected_channels[i].clone());
+        let mean = |app: &mut UltraLogApp, s, r| app.channel_range_stats(s, r).0.map(|s| s.mean);
+        assert!((mean(&mut app, &a, (2.0, 4.0)).unwrap() - 1.5 * 3.0 / 20.0).abs() < 1e-9);
+        // Log B moved 1 s later: tab time 2..4 is its own 1..3.
+        app.set_compare_offset(0, 1.0);
+        assert!((mean(&mut app, &b, (2.0, 4.0)).unwrap() - 1.8 * 2.0 / 20.0).abs() < 1e-9);
+        // Before log B starts there is nothing to show, and no 0.
+        app.set_compare_offset(0, 10.0);
+        assert_eq!(mean(&mut app, &b, (2.0, 4.0)), None);
+        assert!(app.channel_range_stats(&a, (2.0, 4.0)).0.is_some());
+
+        // The range is cut to the data when log B leaves, and dropped when nothing is left.
+        app.set_stats_range(Some((15.0, 28.0)));
+        app.set_compare_file(0, None);
+        assert_eq!(app.stats_range(), Some((15.0, 20.0)));
+        app.tabs[0].stats_range = Some((25.0, 28.0));
+        app.update_tab_time_range(0);
+        assert_eq!(app.stats_range(), None);
     }
 
     #[test]

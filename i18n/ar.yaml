@@ -341,6 +341,15 @@ computed:
   help_log: "اللوغاريتمات، الأسية"
   help_minmax: "الحد الأدنى، الحد الأقصى"
   help_rounding: "التقريب"
+  help_smooth: "المتوسط ضمن نافذة متمركزة بالثواني"
+  help_rate: "التغير في الثانية ضمن نافذة بالثواني"
+  help_power_title: "القدرة عند العجلات (hp، تقديرية)"
+  help_accel_hp: "قدرة التسارع (النافذة بالثواني)"
+  help_aero_hp: "القدرة ضد مقاومة الهواء"
+  help_roll_hp: "القدرة ضد مقاومة التدحرج"
+  help_lb: "من رطل إلى kg"
+  help_power_units: "تُقرأ قناة السرعة بوحدة السجل نفسه. أي تعبير آخر للسرعة يكون بوحدة km/h."
+  help_power_limits: "لا تشمل الرياح وميل الطريق وعطالة العجلات والمحرك."
   help_statistics: "الإحصائيات (لكشف الشذوذ)"
   help_mean: "متوسط قناة RPM بالكامل"
   help_stdev: "الانحراف المعياري"
@@ -426,6 +435,18 @@ histogram:
   scale_average: "متوسط القيمة"
 
 # Chart (src/ui/chart.rs)
+# Range statistics (src/ui/range_stats.rs)
+range:
+  button: "إحصاءات النطاق"
+  button_tooltip: "عرض إحصاءات النطاق المرئي. اسحب مع Shift على الرسم لتحديد نطاق آخر، وانقر مع Shift لمسحه."
+  title: "النطاق"
+  mean: "المتوسط"
+  change: "التغير"
+  zoom: "تكبير إلى النطاق"
+  copy: "نسخ"
+  clear: "مسح"
+  copied: "تم نسخ إحصاءات النطاق"
+
 chart:
   select_channels: "حدد القنوات لعرض الرسم البياني"
   cursor: "المؤشر"

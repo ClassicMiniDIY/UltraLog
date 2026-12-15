@@ -341,6 +341,15 @@ computed:
   help_log: "対数、指数"
   help_minmax: "最小値、最大値"
   help_rounding: "丸め"
+  help_smooth: "中央揃えの時間窓(秒)の平均"
+  help_rate: "1秒あたりの変化、時間窓(秒)"
+  help_power_title: "ホイール出力 (hp、推定)"
+  help_accel_hp: "加速に使う出力(時間窓は秒)"
+  help_aero_hp: "空気抵抗に対する出力"
+  help_roll_hp: "転がり抵抗に対する出力"
+  help_lb: "ポンドからkgへ"
+  help_power_units: "速度チャンネルはログ自体の単位で読み取ります。それ以外の速度の式はkm/hです。"
+  help_power_limits: "風、路面の勾配、ホイールとエンジンの慣性は考慮しません。"
   help_statistics: "統計（異常検出用）"
   help_mean: "RPMチャンネル全体の平均"
   help_stdev: "標準偏差"
@@ -426,6 +435,18 @@ histogram:
   scale_average: "平均値"
 
 # Chart (src/ui/chart.rs)
+# Range statistics (src/ui/range_stats.rs)
+range:
+  button: "範囲の統計"
+  button_tooltip: "表示範囲の統計を表示します。グラフ上でShift+ドラッグすると別の範囲を選択、Shift+クリックで解除します。"
+  title: "範囲"
+  mean: "平均"
+  change: "変化"
+  zoom: "範囲を拡大"
+  copy: "コピー"
+  clear: "解除"
+  copied: "範囲の統計をコピーしました"
+
 chart:
   select_channels: "チャートを表示するにはチャンネルを選択してください"
   cursor: "カーソル"

@@ -341,6 +341,15 @@ computed:
   help_log: "लघुगणक, घातांकी"
   help_minmax: "न्यूनतम, अधिकतम"
   help_rounding: "राउंडिंग"
+  help_smooth: "सेकंड में केंद्रित विंडो का औसत"
+  help_rate: "प्रति सेकंड बदलाव, सेकंड की विंडो में"
+  help_power_title: "व्हील पावर (hp, अनुमानित)"
+  help_accel_hp: "त्वरण के लिए पावर (विंडो सेकंड में)"
+  help_aero_hp: "हवा के प्रतिरोध के विरुद्ध पावर"
+  help_roll_hp: "रोलिंग प्रतिरोध के विरुद्ध पावर"
+  help_lb: "पाउंड से kg"
+  help_power_units: "स्पीड चैनल लॉग की अपनी इकाई में पढ़ा जाता है। स्पीड का कोई भी अन्य सूत्र km/h में है।"
+  help_power_limits: "हवा, सड़क की ढलान और पहियों व इंजन की जड़ता शामिल नहीं है।"
   help_statistics: "सांख्यिकी (विसंगति पहचान के लिए)"
   help_mean: "पूरे RPM चैनल का माध्य"
   help_stdev: "मानक विचलन"
@@ -426,6 +435,18 @@ histogram:
   scale_average: "औसत मान"
 
 # Chart (src/ui/chart.rs)
+# Range statistics (src/ui/range_stats.rs)
+range:
+  button: "रेंज आँकड़े"
+  button_tooltip: "दिख रही रेंज के आँकड़े दिखाएँ। दूसरी रेंज चुनने के लिए चार्ट पर Shift+ड्रैग करें, हटाने के लिए Shift+क्लिक करें।"
+  title: "रेंज"
+  mean: "औसत"
+  change: "बदलाव"
+  zoom: "रेंज पर ज़ूम करें"
+  copy: "कॉपी करें"
+  clear: "हटाएँ"
+  copied: "रेंज आँकड़े कॉपी किए गए"
+
 chart:
   select_channels: "चार्ट प्रदर्शित करने के लिए चैनल चुनें"
   cursor: "कर्सर"

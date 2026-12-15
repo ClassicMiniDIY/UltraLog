@@ -341,6 +341,15 @@ computed:
   help_log: "লগারিদম, এক্সপোনেনশিয়াল"
   help_minmax: "সর্বনিম্ন, সর্বোচ্চ"
   help_rounding: "রাউন্ডিং"
+  help_smooth: "সেকেন্ডে কেন্দ্রীভূত উইন্ডোর গড়"
+  help_rate: "প্রতি সেকেন্ডে পরিবর্তন, সেকেন্ডের উইন্ডোতে"
+  help_power_title: "চাকার শক্তি (hp, আনুমানিক)"
+  help_accel_hp: "ত্বরণের শক্তি (উইন্ডো সেকেন্ডে)"
+  help_aero_hp: "বাতাসের বাধার বিরুদ্ধে শক্তি"
+  help_roll_hp: "ঘূর্ণন বাধার বিরুদ্ধে শক্তি"
+  help_lb: "পাউন্ড থেকে kg"
+  help_power_units: "গতির চ্যানেল লগের নিজস্ব এককে পড়া হয়। গতির অন্য যেকোনো সূত্র km/h-এ।"
+  help_power_limits: "বাতাস, রাস্তার ঢাল এবং চাকা ও ইঞ্জিনের জড়তা ধরা হয় না।"
   help_statistics: "পরিসংখ্যান (অসঙ্গতি সনাক্তকরণের জন্য)"
   help_mean: "সম্পূর্ণ RPM চ্যানেলের গড়"
   help_stdev: "আদর্শ বিচ্যুতি"
@@ -426,6 +435,18 @@ histogram:
   scale_average: "গড় মান"
 
 # Chart (src/ui/chart.rs)
+# Range statistics (src/ui/range_stats.rs)
+range:
+  button: "রেঞ্জ পরিসংখ্যান"
+  button_tooltip: "দৃশ্যমান রেঞ্জের পরিসংখ্যান দেখান। অন্য রেঞ্জ বেছে নিতে চার্টে Shift+ড্র্যাগ করুন, মুছতে Shift+ক্লিক করুন।"
+  title: "রেঞ্জ"
+  mean: "গড়"
+  change: "পরিবর্তন"
+  zoom: "রেঞ্জে জুম করুন"
+  copy: "কপি করুন"
+  clear: "মুছুন"
+  copied: "রেঞ্জ পরিসংখ্যান কপি করা হয়েছে"
+
 chart:
   select_channels: "চার্ট প্রদর্শন করতে চ্যানেল নির্বাচন করুন"
   cursor: "কার্সর"

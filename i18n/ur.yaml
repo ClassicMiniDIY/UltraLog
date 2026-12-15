@@ -342,6 +342,15 @@ computed:
   help_log: "لوگارتھم، ایکسپونینشل"
   help_minmax: "کم از کم، زیادہ سے زیادہ"
   help_rounding: "راؤنڈنگ"
+  help_smooth: "سیکنڈ میں مرکزی ونڈو کی اوسط"
+  help_rate: "فی سیکنڈ تبدیلی، سیکنڈ کی ونڈو میں"
+  help_power_title: "پہیوں کی طاقت (hp، تخمینہ)"
+  help_accel_hp: "رفتار بڑھانے کی طاقت (ونڈو سیکنڈ میں)"
+  help_aero_hp: "ہوا کی مزاحمت کے خلاف طاقت"
+  help_roll_hp: "رولنگ مزاحمت کے خلاف طاقت"
+  help_lb: "پاؤنڈ سے kg"
+  help_power_units: "رفتار کا چینل لاگ کی اپنی اکائی میں پڑھا جاتا ہے۔ رفتار کا کوئی بھی دوسرا فارمولا km/h میں ہے۔"
+  help_power_limits: "ہوا، سڑک کی ڈھلوان اور پہیوں اور انجن کا جمود شامل نہیں۔"
   help_statistics: "شماریات (غیر معمولی پن کی نشاندہی کے لیے)"
   help_mean: "پورے RPM چینل کا اوسط"
   help_stdev: "معیاری انحراف"
@@ -427,6 +436,18 @@ histogram:
   scale_average: "اوسط قدر"
 
 # Chart (src/ui/chart.rs)
+# Range statistics (src/ui/range_stats.rs)
+range:
+  button: "رینج کے اعداد و شمار"
+  button_tooltip: "نظر آنے والی رینج کے اعداد و شمار دکھائیں۔ دوسری رینج چننے کے لیے چارٹ پر Shift+ڈریگ کریں، ہٹانے کے لیے Shift+کلک کریں۔"
+  title: "رینج"
+  mean: "اوسط"
+  change: "تبدیلی"
+  zoom: "رینج پر زوم کریں"
+  copy: "کاپی کریں"
+  clear: "ہٹائیں"
+  copied: "رینج کے اعداد و شمار کاپی ہو گئے"
+
 chart:
   select_channels: "چارٹ دکھانے کے لیے چینلز منتخب کریں"
   cursor: "کرسر"

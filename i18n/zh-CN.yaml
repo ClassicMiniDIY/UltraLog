@@ -319,6 +319,15 @@ computed:
   help_log: "对数, 指数"
   help_minmax: "最小值, 最大值"
   help_rounding: "取整"
+  help_smooth: "居中时间窗口(秒)内的平均值"
+  help_rate: "每秒变化量,时间窗口以秒为单位"
+  help_power_title: "轮上功率(hp,估算)"
+  help_accel_hp: "加速所需功率(窗口以秒为单位)"
+  help_aero_hp: "克服空气阻力的功率"
+  help_roll_hp: "克服滚动阻力的功率"
+  help_lb: "磅转换为 kg"
+  help_power_units: "速度通道按日志自身的单位读取。其他速度表达式均为 km/h。"
+  help_power_limits: "不考虑风、道路坡度以及车轮和发动机的惯性。"
   help_statistics: "统计 (用于异常检测)"
   help_mean: "整个 RPM 通道的平均值"
   help_stdev: "标准差"
@@ -404,6 +413,18 @@ histogram:
   scale_average: "平均值"
 
 # 图表 (src/ui/chart.rs)
+# Range statistics (src/ui/range_stats.rs)
+range:
+  button: "范围统计"
+  button_tooltip: "显示可见范围的统计。在图表上按住 Shift 拖动可选择其他范围,Shift+单击可清除。"
+  title: "范围"
+  mean: "平均值"
+  change: "变化"
+  zoom: "缩放到范围"
+  copy: "复制"
+  clear: "清除"
+  copied: "范围统计已复制"
+
 chart:
   select_channels: "选择通道以显示图表"
   cursor: "光标"
