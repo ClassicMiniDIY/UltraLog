@@ -46,6 +46,7 @@ UltraLog is an **independent, open-source** desktop application designed for aut
 - **Multi-channel overlay** - Plot up to 10 data channels simultaneously on a single chart
 - **Normalized display** - All channels scaled 0-1 for easy comparison regardless of original units
 - **Min/Max legend** - Peak values displayed for each channel at a glance
+- **Find by condition** - Type a formula such as `RPM > 4000 && TPS > 80` (`Ctrl/Cmd + F`) and step through the places where it is true with Enter or `Ctrl/Cmd + G`; they are marked on the chart
 - **Range statistics** - `Shift`+drag on the chart (or **Range stats** beside the record counter) and the channel cards show Min, Mean, Max and Change for that range; zoom to it or copy the numbers as a table, `Shift`+click to clear
 - **Real-time cursor values** - Legend shows live values at cursor position with proper units
 - **Values at the pointer** - Move the mouse over the chart for a line and a box with every channel's value at that point, without clicking (turn it off in Settings → Display)

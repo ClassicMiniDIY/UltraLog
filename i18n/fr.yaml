@@ -435,6 +435,18 @@ histogram:
   scale_average: "Valeur moyenne"
 
 # Chart (src/ui/chart.rs)
+# Find by condition (src/ui/find.rs)
+find:
+  title: "Rechercher"
+  hint: "ex. RPM > 4000 && TPS > 80"
+  tooltip: "Saisissez une formule et appuyez sur Entrée. Entrée à nouveau va à l'endroit suivant, Maj+Entrée au précédent. Seul le journal de l'onglet est parcouru."
+  previous: "Endroit précédent"
+  next: "Endroit suivant"
+  none: "La formule n'est jamais vraie dans ce journal"
+  count: "%{count} endroits"
+  position: "Endroit %{index} sur %{count}"
+  stats_tooltip: "Afficher les statistiques de cet endroit"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "Statistiques de plage"

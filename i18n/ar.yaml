@@ -435,6 +435,18 @@ histogram:
   scale_average: "متوسط القيمة"
 
 # Chart (src/ui/chart.rs)
+# Find by condition (src/ui/find.rs)
+find:
+  title: "بحث"
+  hint: "مثل RPM > 4000 && TPS > 80"
+  tooltip: "اكتب صيغة واضغط Enter. اضغط Enter مرة أخرى للموضع التالي، وShift+Enter للسابق. يجري البحث في سجل علامة التبويب نفسها فقط."
+  previous: "الموضع السابق"
+  next: "الموضع التالي"
+  none: "الصيغة غير صحيحة في أي موضع من هذا السجل"
+  count: "عدد المواضع: %{count}"
+  position: "الموضع %{index} من %{count}"
+  stats_tooltip: "عرض إحصاءات هذا الموضع"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "إحصاءات النطاق"

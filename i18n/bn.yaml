@@ -435,6 +435,18 @@ histogram:
   scale_average: "গড় মান"
 
 # Chart (src/ui/chart.rs)
+# Find by condition (src/ui/find.rs)
+find:
+  title: "খুঁজুন"
+  hint: "যেমন RPM > 4000 && TPS > 80"
+  tooltip: "সূত্র লিখে Enter চাপুন। আবার Enter পরের জায়গায়, Shift+Enter আগের জায়গায় যায়। শুধু এই ট্যাবের নিজস্ব লগ খোঁজা হয়।"
+  previous: "আগের জায়গা"
+  next: "পরের জায়গা"
+  none: "এই লগে সূত্রটি কখনও সত্য নয়"
+  count: "%{count}টি জায়গা"
+  position: "%{count}টির মধ্যে জায়গা %{index}"
+  stats_tooltip: "এই জায়গার পরিসংখ্যান দেখান"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "রেঞ্জ পরিসংখ্যান"

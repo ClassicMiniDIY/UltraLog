@@ -435,6 +435,18 @@ histogram:
   scale_average: "Nilai rata-rata"
 
 # Chart (src/ui/chart.rs)
+# Find by condition (src/ui/find.rs)
+find:
+  title: "Cari"
+  hint: "mis. RPM > 4000 && TPS > 80"
+  tooltip: "Ketik rumus lalu tekan Enter. Enter lagi ke tempat berikutnya, Shift+Enter ke tempat sebelumnya. Hanya log milik tab ini yang dicari."
+  previous: "Tempat sebelumnya"
+  next: "Tempat berikutnya"
+  none: "Rumus tidak pernah benar di log ini"
+  count: "%{count} tempat"
+  position: "Tempat %{index} dari %{count}"
+  stats_tooltip: "Tampilkan statistik untuk tempat ini"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "Statistik rentang"

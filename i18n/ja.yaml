@@ -435,6 +435,18 @@ histogram:
   scale_average: "平均値"
 
 # Chart (src/ui/chart.rs)
+# Find by condition (src/ui/find.rs)
+find:
+  title: "検索"
+  hint: "例: RPM > 4000 && TPS > 80"
+  tooltip: "数式を入力してEnterを押します。もう一度Enterで次の箇所、Shift+Enterで前の箇所へ移動します。検索対象はこのタブ自身のログだけです。"
+  previous: "前の箇所"
+  next: "次の箇所"
+  none: "このログで数式が真になる箇所はありません"
+  count: "%{count} か所"
+  position: "%{count} か所中 %{index}"
+  stats_tooltip: "この箇所の統計を表示"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "範囲の統計"

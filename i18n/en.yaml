@@ -439,6 +439,18 @@ histogram:
   scale_average: "Average value"
 
 # Chart (src/ui/chart.rs)
+# Find by condition (src/ui/find.rs)
+find:
+  title: "Find"
+  hint: "e.g. RPM > 4000 && TPS > 80"
+  tooltip: "Type a formula and press Enter. Enter again goes to the next place, Shift+Enter to the previous one. Only the tab's own log is searched."
+  previous: "Previous place"
+  next: "Next place"
+  none: "The formula is never true in this log"
+  count: "%{count} places"
+  position: "Place %{index} of %{count}"
+  stats_tooltip: "Show statistics for this place"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "Range stats"

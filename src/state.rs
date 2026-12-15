@@ -1178,6 +1178,8 @@ pub struct Tab {
     pub jump_to_time: Option<f64>,
     /// The range the channel cards show statistics for (Shift+drag), in tab time. Session-only.
     pub stats_range: Option<(f64, f64)>,
+    /// Find by condition.
+    pub find: crate::find::FindState,
     /// Plot areas for stacked mode (ordered top to bottom)
     pub plot_areas: Vec<PlotArea>,
     /// The second log this tab compares against (issue #98), if any.
@@ -1214,6 +1216,7 @@ impl Tab {
             data_panel_state: DataPanelState::default(),
             jump_to_time: None,
             stats_range: None,
+            find: crate::find::FindState::default(),
             plot_areas: vec![default_plot],
             compare: None,
             stacked_mode: false,

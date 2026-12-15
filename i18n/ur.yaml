@@ -436,6 +436,18 @@ histogram:
   scale_average: "اوسط قدر"
 
 # Chart (src/ui/chart.rs)
+# Find by condition (src/ui/find.rs)
+find:
+  title: "تلاش"
+  hint: "مثلاً RPM > 4000 && TPS > 80"
+  tooltip: "فارمولا لکھیں اور Enter دبائیں۔ دوبارہ Enter اگلی جگہ، Shift+Enter پچھلی جگہ پر جاتا ہے۔ صرف اس ٹیب کا اپنا لاگ تلاش ہوتا ہے۔"
+  previous: "پچھلی جگہ"
+  next: "اگلی جگہ"
+  none: "اس لاگ میں فارمولا کہیں درست نہیں"
+  count: "%{count} جگہیں"
+  position: "%{count} میں سے جگہ %{index}"
+  stats_tooltip: "اس جگہ کے اعداد و شمار دکھائیں"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "رینج کے اعداد و شمار"

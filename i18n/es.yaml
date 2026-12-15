@@ -413,6 +413,18 @@ histogram:
   scale_average: "Valor promedio"
 
 # Grafico (src/ui/chart.rs)
+# Find by condition (src/ui/find.rs)
+find:
+  title: "Buscar"
+  hint: "p. ej. RPM > 4000 && TPS > 80"
+  tooltip: "Escribe una fórmula y pulsa Intro. Intro otra vez va al siguiente lugar, Mayús+Intro al anterior. Solo se busca en el registro propio de la pestaña."
+  previous: "Lugar anterior"
+  next: "Lugar siguiente"
+  none: "La fórmula nunca se cumple en este registro"
+  count: "%{count} lugares"
+  position: "Lugar %{index} de %{count}"
+  stats_tooltip: "Mostrar las estadísticas de este lugar"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "Estadísticas del rango"

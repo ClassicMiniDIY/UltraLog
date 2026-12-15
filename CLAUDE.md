@@ -96,6 +96,7 @@ src/
 ├── units.rs           # Unit preference types and conversions
 ├── normalize.rs       # Field name normalization system
 ├── computed.rs        # Computed channels data types and library
+├── find.rs            # Find by condition: runs of records where a formula is true, stepping, spans
 ├── range_stats.rs     # Statistics of one channel over a time range (Shift+drag in the Log Viewer)
 ├── csv_export.rs      # CSV writer for the Log Viewer's channel export (CsvRange, quoting, formula guard)
 ├── colormap.rs        # Colour-map entry point: theme Sequential / Diverging maps (no rainbow LUTs)
@@ -184,6 +185,7 @@ src/
     │   └── track_map.rs              # GPS Track Map widget (polyline, laps, tile backgrounds)
     ├── channels.rs                   # Selected-channel cards
     ├── chart.rs                      # Chart rendering, legends, LTTB algorithm
+    ├── find.rs                       # Find box in Tool Properties, marks on the plots, Cmd+F/G
     ├── range_stats.rs                # Shift+drag range selection, its band, the bar above the cards
     ├── timeline.rs                   # Timeline scrubber and playback controls
     ├── menu.rs                       # Menu bar (Units, Tools, Help menus)
@@ -1099,6 +1101,15 @@ channel cards show Min / Mean / Max / Change for it. Design:
   reciprocal: it swaps min and max, and a mean of mpg values is not the economy. The whole-log
   cards use the same code for that unit.
 
+### Find by Condition (src/find.rs, src/ui/find.rs)
+
+`Tab::find` holds a formula and the places (runs of records) where it is true. It uses
+`evaluate_filter`, so the NaN rules of the Expression Filter Contract apply, and it searches log A
+only. The result is stored as record numbers and **must be dropped when the formula or the time axis
+changes** (`set_assumed_time_unit` does). Steps compare record numbers, not times, because some
+logs (Emerald) repeat timestamps. A new search may stay where the cursor is; a step always moves.
+The marks are joined below one pixel (`visible_spans`), so a noisy condition stays cheap to draw.
+
 ### Plot Layout Contract (issue #124)
 
 A saved plot layout (`src/layouts.rs`, applied by `UltraLogApp::apply_plot_layout` in
@@ -1571,6 +1582,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Min/Max Legend** - Shows peak values for each channel
 - **Hover Readout** - A hairline and a value box at the mouse pointer with every series' value there (issue #98 follow-up), beside the cursor legend; `plot_style::hover_readout`, rows from `series_rows_at`, so log B and R4 apply. It turns off egui_plot's crosshair (`show_crosshair(!hover_readout)`); Settings → Display → Values at the pointer
 - **Range Statistics** - Shift+drag on the chart shows Min, Mean, Max and Change per channel on the cards (see the Range Statistics Contract)
+- **Find by Condition** - Step through the places where a formula is true, marked on the plots
 - **Initial Zoom** - Charts start zoomed to first 60 seconds for better initial view
 - **Multi-File Tabs** - Chrome-style tabs for working with multiple log files simultaneously
 - **Internationalization** - `rust-i18n`-backed language selection (`src/i18n.rs`)
@@ -1585,6 +1597,7 @@ Handled in `UltraLogApp::handle_keyboard_shortcuts` (`src/app.rs`); ignored whil
 
 - **Cmd/Ctrl+O** - Open file
 - **Cmd/Ctrl+W** - Close current tab
+- **Cmd/Ctrl+F** - Find by condition; **Cmd/Ctrl+G** / **Cmd/Ctrl+Shift+G** - next / previous place
 - **Cmd/Ctrl+,** - Open Settings panel
 - **Cmd/Ctrl+1..6** - Switch tool, in `ActiveTool::ALL` order (Log Viewer / Scatter Plot / Histogram / Lambda Delay / Accel Enrichment / Fuel Correction)
 - **Cmd/Ctrl+Shift+F/C/T** - Switch side panel (Files / Tool Properties / Tools)

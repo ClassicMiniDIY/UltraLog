@@ -49,6 +49,7 @@ pub mod export;
 pub mod export_dialog;
 pub mod export_sheet;
 pub mod expression_filter;
+pub mod find;
 pub mod formula_editor;
 pub mod formula_syntax;
 pub mod heatmap;

@@ -435,6 +435,18 @@ histogram:
   scale_average: "औसत मान"
 
 # Chart (src/ui/chart.rs)
+# Find by condition (src/ui/find.rs)
+find:
+  title: "खोजें"
+  hint: "जैसे RPM > 4000 && TPS > 80"
+  tooltip: "सूत्र लिखें और Enter दबाएँ। फिर Enter अगली जगह पर, Shift+Enter पिछली जगह पर जाता है। केवल इस टैब का अपना लॉग खोजा जाता है।"
+  previous: "पिछली जगह"
+  next: "अगली जगह"
+  none: "इस लॉग में सूत्र कभी सत्य नहीं है"
+  count: "%{count} जगहें"
+  position: "%{count} में से जगह %{index}"
+  stats_tooltip: "इस जगह के आँकड़े दिखाएँ"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "रेंज आँकड़े"

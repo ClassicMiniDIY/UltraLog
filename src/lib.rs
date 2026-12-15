@@ -38,6 +38,7 @@ pub mod colormap;
 pub mod computed;
 pub mod csv_export;
 pub mod expression;
+pub mod find;
 pub mod histogram_templates;
 pub mod i18n;
 pub mod ipc;

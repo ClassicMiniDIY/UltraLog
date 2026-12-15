@@ -435,6 +435,18 @@ histogram:
   scale_average: "Valor médio"
 
 # Chart (src/ui/chart.rs)
+# Find by condition (src/ui/find.rs)
+find:
+  title: "Localizar"
+  hint: "ex.: RPM > 4000 && TPS > 80"
+  tooltip: "Escreva uma fórmula e prima Enter. Enter novamente vai para o ponto seguinte, Shift+Enter para o anterior. Só é pesquisado o registo do próprio separador."
+  previous: "Ponto anterior"
+  next: "Ponto seguinte"
+  none: "A fórmula nunca é verdadeira neste registo"
+  count: "%{count} pontos"
+  position: "Ponto %{index} de %{count}"
+  stats_tooltip: "Mostrar as estatísticas deste ponto"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "Estatísticas do intervalo"

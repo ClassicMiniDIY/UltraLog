@@ -435,6 +435,18 @@ histogram:
   scale_average: "Среднее значение"
 
 # Chart (src/ui/chart.rs)
+# Find by condition (src/ui/find.rs)
+find:
+  title: "Найти"
+  hint: "напр. RPM > 4000 && TPS > 80"
+  tooltip: "Введите формулу и нажмите Enter. Повторный Enter — следующее место, Shift+Enter — предыдущее. Поиск идёт только по собственному логу вкладки."
+  previous: "Предыдущее место"
+  next: "Следующее место"
+  none: "В этом логе формула нигде не верна"
+  count: "Мест: %{count}"
+  position: "Место %{index} из %{count}"
+  stats_tooltip: "Показать статистику для этого места"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "Статистика диапазона"

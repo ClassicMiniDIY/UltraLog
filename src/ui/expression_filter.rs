@@ -33,25 +33,11 @@ pub fn editor(
             .checkbox(&mut filter.enabled, t!("filter.expression"))
             .on_hover_text(t!("filter.expression_hint"))
             .changed();
-        egui::ComboBox::from_id_salt((id_salt, "filter_presets"))
-            .selected_text(t!("filter.presets"))
-            .show_ui(ui, |ui| {
-                let list = cached_presets(ui.ctx(), id_salt, file);
-                if list.is_empty() {
-                    ui.label(t!("filter.no_presets"));
-                }
-                for p in list.iter() {
-                    if ui
-                        .selectable_label(false, t!(format!("filter.{}", p.key)))
-                        .on_hover_text(&p.formula)
-                        .clicked()
-                    {
-                        filter.formula = p.formula.clone();
-                        filter.enabled = true;
-                        changed = true;
-                    }
-                }
-            });
+        if let Some(formula) = presets_menu(ui, id_salt, file) {
+            filter.formula = formula;
+            filter.enabled = true;
+            changed = true;
+        }
     });
     let data_font = fonts::text_style(style::DATA).resolve(ui.style());
     let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
@@ -75,6 +61,29 @@ pub fn editor(
         ui.label(egui::RichText::new(e).color(t.danger).small());
     }
     changed
+}
+
+/// The presets menu for `file`'s log. Returns the formula of the preset picked.
+pub fn presets_menu(ui: &mut egui::Ui, id_salt: &str, file: &LoadedFile) -> Option<String> {
+    let mut picked = None;
+    egui::ComboBox::from_id_salt((id_salt, "filter_presets"))
+        .selected_text(t!("filter.presets"))
+        .show_ui(ui, |ui| {
+            let list = cached_presets(ui.ctx(), id_salt, file);
+            if list.is_empty() {
+                ui.label(t!("filter.no_presets"));
+            }
+            for p in list.iter() {
+                if ui
+                    .selectable_label(false, t!(format!("filter.{}", p.key)))
+                    .on_hover_text(&p.formula)
+                    .clicked()
+                {
+                    picked = Some(p.formula.clone());
+                }
+            }
+        });
+    picked
 }
 
 /// The presets for `file`, computed once per load (keyed on `load_id`, the per-load nonce) and

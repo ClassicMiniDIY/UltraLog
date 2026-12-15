@@ -413,6 +413,18 @@ histogram:
   scale_average: "平均值"
 
 # 图表 (src/ui/chart.rs)
+# Find by condition (src/ui/find.rs)
+find:
+  title: "查找"
+  hint: "例如 RPM > 4000 && TPS > 80"
+  tooltip: "输入公式并按 Enter。再次按 Enter 转到下一处,Shift+Enter 转到上一处。仅搜索此标签页自己的日志。"
+  previous: "上一处"
+  next: "下一处"
+  none: "公式在此日志中从不成立"
+  count: "%{count} 处"
+  position: "第 %{index} 处,共 %{count} 处"
+  stats_tooltip: "显示此处的统计"
+
 # Range statistics (src/ui/range_stats.rs)
 range:
   button: "范围统计"

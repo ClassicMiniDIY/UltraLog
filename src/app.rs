@@ -1226,6 +1226,8 @@ impl UltraLogApp {
             tab.jump_to_time = None;
             // Its ends are times in the old unit
             tab.stats_range = None;
+            // The formula may depend on time (`@-0.2s`, `rate`): search again
+            tab.find.result = None;
             // The offset aligns two events, one in each log; no scale factor
             // keeps that alignment, so it starts again at 0.
             if let Some(compare) = tab.compare.as_mut() {
@@ -2932,6 +2934,25 @@ impl UltraLogApp {
     fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
         // Don't handle shortcuts when a text field or other widget has keyboard focus
         if ctx.memory(|m| m.focused().is_some()) {
+            return;
+        }
+
+        // ⌘F - Find by condition; ⌘G / ⇧⌘G - next / previous place. Outside the `input` closure,
+        // because focusing the field locks the context.
+        let (find, step) = ctx.input(|i| {
+            let cmd = i.modifiers.command;
+            let shift = i.modifiers.shift;
+            (
+                cmd && !shift && i.key_pressed(egui::Key::F),
+                (cmd && i.key_pressed(egui::Key::G)).then_some(!shift),
+            )
+        });
+        if find {
+            self.focus_find(ctx);
+            return;
+        }
+        if let Some(forward) = step {
+            self.find_step(forward);
             return;
         }
 

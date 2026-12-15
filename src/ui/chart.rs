@@ -293,6 +293,7 @@ impl UltraLogApp {
         self.chart_last_x_bounds
             .insert(0, (final_bounds.min()[0], final_bounds.max()[0]));
         self.handle_range_select(ui, &response, 0);
+        self.paint_find_places(ui, &response.transform);
         self.paint_plot_overlays(
             ui,
             &response,
@@ -648,6 +649,7 @@ impl UltraLogApp {
         self.chart_last_x_bounds
             .insert(plot_area_id, (final_bounds.min()[0], final_bounds.max()[0]));
         self.handle_range_select(ui, &response, plot_area_id);
+        self.paint_find_places(ui, &response.transform);
         self.paint_plot_overlays(
             ui,
             &response,
@@ -1406,6 +1408,49 @@ mod tests {
         frame(&mut app, &ctx, false, vec![]);
         assert!(app.range_drag.is_none());
         assert_eq!(app.stats_range(), None);
+    }
+
+    #[test]
+    fn find_steps_through_the_places_and_wraps() {
+        let mut app = UltraLogApp::default();
+        // Over 1 from 2.0 to 3.0 s and from 6.0 to 7.0 s
+        let pulse = |t: f64| f64::from((1.95..3.05).contains(&t) || (5.95..7.05).contains(&t));
+        app.files.push(file("a.csv", 10, pulse));
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        app.active_tab = Some(0);
+        app.update_tab_time_range(0);
+        app.add_channel(0, 0);
+        app.set_cursor_time(Some(0.0));
+        app.set_cursor_record(Some(0));
+        app.tabs[0].find.formula = "Boost > 0.5".to_string();
+        let record = |app: &UltraLogApp| app.get_cursor_record().unwrap();
+        for (forward, want) in [(true, 20), (true, 60), (true, 20), (false, 60), (false, 20)] {
+            app.find_step(forward);
+            assert_eq!(record(&app), want);
+            assert_eq!(app.get_jump_to_time(), Some(want as f64 * 0.1));
+        }
+        // It draws in both modes
+        let ctx = egui::Context::default();
+        app.sync_theme(&ctx);
+        app.sync_fonts(&ctx);
+        for stacked in [false, true] {
+            app.tabs[0].stacked_mode = stacked;
+            frame(&mut app, &ctx, false, vec![]);
+        }
+        // A new search stays on a place the cursor is already in; nothing found does not move it
+        app.set_cursor_record(Some(65));
+        app.tabs[0].find.result = None;
+        app.find_step(true);
+        assert_eq!(record(&app), 65);
+        app.tabs[0].find.formula = "Boost > 5".to_string();
+        app.tabs[0].find.result = None;
+        app.find_step(true);
+        assert_eq!(record(&app), 65);
+        assert_eq!(app.tabs[0].find.places(), []);
+        app.tabs[0].find.formula = "Nope > 5".to_string();
+        app.tabs[0].find.result = None;
+        app.find_step(true);
+        assert!(matches!(app.tabs[0].find.result, Some(Err(_))));
     }
 
     #[test]
