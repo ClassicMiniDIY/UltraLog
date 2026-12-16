@@ -682,6 +682,7 @@ table_gen:
   remove_log: "Remover registro…"
   reset: "Redefinir"
   coverage: "%{events} eventos aceitos de %{logs} registro(s) · %{filled}/%{total} células preenchidas, %{high} confiança alta"
+  coverage_events: "%{events} eventos aceitos de %{logs} registro(s) · %{filled}/%{total} células preenchidas"
   notes: "Notas (%{n})"
   no_events: "Nenhum evento aceito ainda. Verifique o detalhamento de rejeição acima e ajuste os parâmetros ou registre mais desse intervalo de operação."
   cell_title: "%{x} × %{y}: %{n} eventos, mediana %{median}, MAD %{mad}, %{confidence} confiança"

@@ -525,7 +525,10 @@ fn running_time(times: &[f64], rpm: &[f64], segments: &[Range<usize>]) -> Vec<f6
 }
 
 /// Cut the recordings at gaps: longer than a second and than five usual intervals.
-fn cut_at_gaps(times: &[f64], recordings: &[Range<usize>]) -> (Vec<Range<usize>>, Vec<Place>) {
+pub(crate) fn cut_at_gaps(
+    times: &[f64],
+    recordings: &[Range<usize>],
+) -> (Vec<Range<usize>>, Vec<Place>) {
     // Some loggers write several records with the same time
     let steps: Vec<f64> = times
         .windows(2)

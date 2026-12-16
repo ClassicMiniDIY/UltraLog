@@ -1090,17 +1090,28 @@ impl UltraLogApp {
 
         // --- Coverage / report -------------------------------------------
         let (filled, high) = grid.coverage();
-        ui.label(
-            egui::RichText::new(t!(
+        let coverage = if measures[measure_idx].aggregate() != Aggregate::Median {
+            t!(
+                "table_gen.coverage_events",
+                events = accepted,
+                logs = logs.len(),
+                filled = filled,
+                total = grid.rows() * grid.cols()
+            )
+        } else {
+            t!(
                 "table_gen.coverage",
                 events = accepted,
                 logs = logs.len(),
                 filled = filled,
                 total = grid.rows() * grid.cols(),
                 high = high
-            ))
-            .small()
-            .color(self.tokens.ink_subtle),
+            )
+        };
+        ui.label(
+            egui::RichText::new(coverage)
+                .small()
+                .color(self.tokens.ink_subtle),
         );
         for r in &reports {
             ui.label(egui::RichText::new(format!("{}: {}", r.log_name, r.summary())).small());

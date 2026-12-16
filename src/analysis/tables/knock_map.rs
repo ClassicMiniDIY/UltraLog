@@ -15,6 +15,7 @@
 //!   2 s before a stop is rejected: one ECU counts 2,500 while it stalls.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use super::channel_map::{ChannelMapping, ChannelRole, LoadKind, RoleSpec};
 use super::events::mask_invalid;
@@ -104,7 +105,8 @@ fn family(log: &Log, name: &str) -> Vec<(String, Vec<f64>)> {
         })
         .filter_map(|(i, c)| {
             let values = log.channel(i)?;
-            (values.len() == n).then(|| (c.name(), values.to_vec()))
+            // ECU "no reading" sentinels become NaN before any math
+            (values.len() == n).then(|| (c.name(), mask_invalid(values, None)))
         })
         .collect()
 }
@@ -132,22 +134,26 @@ fn retard_series(family: &[(String, Vec<f64>)], n: usize) -> Option<Vec<f64>> {
         for (o, &v) in out.iter_mut().zip(values) {
             let taken = if amount { v.abs() } else { -v };
             if taken.is_finite() {
-                // `f64::max` ignores the NaN the series starts with
-                *o = o.max(taken);
+                // Timing added is not knock; `f64::max` ignores the NaN the series starts with
+                *o = o.max(taken.max(0.0));
             }
         }
     }
     any.then_some(out)
 }
 
-/// The counter rise per record, summed over the family. A fall is a reset, not an event.
-fn rises(family: &[(String, Vec<f64>)], n: usize) -> Vec<f64> {
+/// The counter rise per record, summed over the family. A fall is a reset, not an event, and
+/// nothing is compared across the join of two recordings: the knocks counted while logging was
+/// stopped are not in any cell. Segments are recordings cut at gaps in time.
+fn rises(family: &[(String, Vec<f64>)], segments: &[Range<usize>], n: usize) -> Vec<f64> {
     let mut out = vec![0.0; n];
     for (_, values) in family {
-        for i in 1..n {
-            let d = values[i] - values[i - 1];
-            if d.is_finite() && d > 0.0 {
-                out[i] += d;
+        for seg in segments {
+            for i in seg.start + 1..seg.end {
+                let d = values[i] - values[i - 1];
+                if d.is_finite() && d > 0.0 {
+                    out[i] += d;
+                }
             }
         }
     }
@@ -155,28 +161,41 @@ fn rises(family: &[(String, Vec<f64>)], n: usize) -> Vec<f64> {
 }
 
 /// Whether the engine has run for at least [`AFTER_START_S`] and will not stop within
-/// [`BEFORE_STOP_S`] (K4). The end of the log is not a stop.
-fn running(times: &[f64], rpm: &[f64]) -> Vec<bool> {
-    let n = times.len();
-    let on: Vec<bool> = rpm.iter().map(|&r| r > RUNNING_RPM).collect();
-    let mut ok = vec![false; n];
-    let mut started = f64::NAN;
-    for i in 0..n {
-        if on[i] {
-            if started.is_nan() {
-                started = times[i];
+/// [`BEFORE_STOP_S`] (K4), per recording. A recording that begins or ends with the engine
+/// running has no start or stop there. A masked RPM sample keeps the state before it.
+fn running(times: &[f64], rpm: &[f64], segments: &[Range<usize>]) -> Vec<bool> {
+    let mut ok = vec![false; times.len()];
+    for seg in segments {
+        let mut on = Vec::with_capacity(seg.len());
+        let mut last = false;
+        for &r in &rpm[seg.clone()] {
+            if !r.is_nan() {
+                last = r > RUNNING_RPM;
             }
-            ok[i] = times[i] - started >= AFTER_START_S;
+            on.push(last);
+        }
+        let mut started = if on.first() == Some(&true) {
+            f64::NEG_INFINITY
         } else {
-            started = f64::NAN;
+            f64::NAN
+        };
+        for (k, i) in seg.clone().enumerate() {
+            if on[k] {
+                if started.is_nan() {
+                    started = times[i];
+                }
+                ok[i] = times[i] - started >= AFTER_START_S;
+            } else {
+                started = f64::NAN;
+            }
         }
-    }
-    let mut stop = f64::INFINITY;
-    for i in (0..n).rev() {
-        if !on[i] {
-            stop = times[i];
+        let mut stop = f64::INFINITY;
+        for (k, i) in seg.clone().enumerate().rev() {
+            if !on[k] {
+                stop = times[i];
+            }
+            ok[i] = ok[i] && stop - times[i] > BEFORE_STOP_S;
         }
-        ok[i] = ok[i] && stop - times[i] > BEFORE_STOP_S;
     }
     ok
 }
@@ -289,7 +308,14 @@ impl TableAnalyzer for KnockMapGenerator {
             }
         }
         let retard = retard_family.as_ref().and_then(|f| retard_series(f, n));
-        let ok = running(times, &rpm);
+        // The recordings, cut at gaps in time as the Health report cuts them
+        let segments = crate::analysis::health::cut_at_gaps(times, &log.columns.recordings()).0;
+        let ok = running(times, &rpm, &segments);
+        // The end (exclusive) of the recording each record is in
+        let mut segment_end = vec![n; n];
+        for seg in &segments {
+            segment_end[seg.clone()].fill(seg.end);
+        }
 
         let (events, elapsed) = timed_analyze(|| {
             let mut events = Vec::new();
@@ -318,14 +344,14 @@ impl TableAnalyzer for KnockMapGenerator {
             };
             match &counter {
                 Some(fam) => {
-                    let rise = rises(fam, n);
+                    let rise = rises(fam, &segments, n);
                     for i in 1..n {
                         if rise[i] <= 0.0 {
                             continue;
                         }
                         let worst = retard.as_ref().map_or(f64::NAN, |ret| {
                             let end = times[i] + self.retard_window_s;
-                            (i..n)
+                            (i..segment_end[i])
                                 .take_while(|&j| times[j] <= end)
                                 .map(|j| ret[j])
                                 .filter(|v| v.is_finite())
@@ -336,27 +362,31 @@ impl TableAnalyzer for KnockMapGenerator {
                 }
                 None => {
                     let ret = retard.as_deref().unwrap_or(&[]);
-                    let mut i = 0;
-                    while i < ret.len() {
-                        if ret[i].is_nan() || ret[i] <= self.threshold_deg {
-                            i += 1;
-                            continue;
-                        }
-                        let start = i;
-                        let mut peak = i;
-                        while i < ret.len() && ret[i] > self.threshold_deg {
-                            if ret[i] > ret[peak] {
-                                peak = i;
+                    let above = |i: usize| ret[i] > self.threshold_deg;
+                    // A run never goes past the end of its recording
+                    for seg in segments.iter().filter(|_| !ret.is_empty()) {
+                        let mut i = seg.start;
+                        while i < seg.end {
+                            if !above(i) {
+                                i += 1;
+                                continue;
                             }
-                            i += 1;
+                            let start = i;
+                            let mut peak = i;
+                            while i < seg.end && above(i) {
+                                if ret[i] > ret[peak] {
+                                    peak = i;
+                                }
+                                i += 1;
+                            }
+                            let span = times[i - 1] - times[start];
+                            push(
+                                peak,
+                                1.0,
+                                ret[peak],
+                                format!("retard {:.1}° for {span:.2} s", ret[peak]),
+                            );
                         }
-                        let span = times[i - 1] - times[start];
-                        push(
-                            peak,
-                            1.0,
-                            ret[peak],
-                            format!("retard {:.1}° for {span:.2} s", ret[peak]),
-                        );
                     }
                 }
             }
@@ -578,6 +608,55 @@ mod tests {
             "1 events found · 1 rejected: 1 engine not running"
         );
         assert!(acc.grid(0).cell(1, 1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_log_that_starts_mid_pull_keeps_its_first_second() {
+        let mut s = log();
+        let retard: Vec<f64> = s
+            .times
+            .iter()
+            .map(|&t| if (0.3..0.6).contains(&t) { 3.0 } else { 0.0 })
+            .collect();
+        s.add("Knock Retard", retard);
+        let (events, _, _) = run(&s, &[(ChannelRole::KnockRetard, "Knock Retard")]);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].reject, None);
+    }
+
+    #[test]
+    fn a_sentinel_is_not_knock() {
+        let mut s = log();
+        let n = s.times.len();
+        let mut cor = vec![0.0; n];
+        cor[300] = -2147483617.0;
+        cor[400] = -2.0;
+        s.add("Knock Correction", cor);
+        let (events, _, _) = run(&s, &[(ChannelRole::KnockRetard, "Knock Correction")]);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].values, vec![1.0, 2.0]);
+    }
+
+    #[test]
+    fn nothing_is_counted_across_a_recording_join() {
+        let mut s = log();
+        let count: Vec<f64> = s
+            .times
+            .iter()
+            .map(|&t| match t {
+                t if t < 15.0 => 0.0,
+                t if t < 30.0 => 1.0,
+                _ => 40.0,
+            })
+            .collect();
+        s.add("Knock Count", count);
+        // Logging stops for 100 s at 30 s (record 300)
+        for t in &mut s.log.times[300..] {
+            *t += 100.0;
+        }
+        let (events, _, acc) = run(&s, &[(ChannelRole::KnockCount, "Knock Count")]);
+        assert_eq!(events.len(), 1, "{events:?}");
+        assert_eq!(acc.grid(0).cell(1, 1).unwrap().median, 1.0);
     }
 
     #[test]

@@ -736,6 +736,7 @@ table_gen:
   remove_log: "Remove log…"
   reset: "Reset"
   coverage: "%{events} accepted events from %{logs} log(s) · %{filled}/%{total} cells filled, %{high} high confidence"
+  coverage_events: "%{events} accepted events from %{logs} log(s) · %{filled}/%{total} cells filled"
   notes: "Notes (%{n})"
   no_events: "No accepted events yet. Check the rejection breakdown above and adjust the parameters or log more of that operating range."
   cell_title: "%{x} × %{y}: %{n} events, median %{median}, MAD %{mad}, %{confidence} confidence"

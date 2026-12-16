@@ -703,6 +703,7 @@ table_gen:
   remove_log: "Rimuovi registro…"
   reset: "Ripristina"
   coverage: "%{events} eventi accettati da %{logs} registro(i) · %{filled}/%{total} celle riempite, %{high} alta confidenza"
+  coverage_events: "%{events} eventi accettati da %{logs} registro(i) · %{filled}/%{total} celle riempite"
   notes: "Note (%{n})"
   no_events: "Nessun evento accettato ancora. Controlla la ripartizione dei rifiuti sopra e regola i parametri o registra più da questo intervallo operativo."
   cell_title: "%{x} × %{y}: %{n} eventi, mediana %{median}, MAD %{mad}, %{confidence} confidenza"

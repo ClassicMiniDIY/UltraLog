@@ -703,6 +703,7 @@ table_gen:
   remove_log: "Supprimer le journal…"
   reset: "Réinitialiser"
   coverage: "%{events} événements acceptés de %{logs} journal(s) · %{filled}/%{total} cellules remplies, %{high} haute confiance"
+  coverage_events: "%{events} événements acceptés de %{logs} journal(s) · %{filled}/%{total} cellules remplies"
   notes: "Notes (%{n})"
   no_events: "Aucun événement accepté pour le moment. Consultez la ventilation des rejets ci-dessus et ajustez les paramètres ou enregistrez plus de cette plage opérationnelle."
   cell_title: "%{x} × %{y}: %{n} événements, médiane %{median}, MAD %{mad}, %{confidence} confiance"

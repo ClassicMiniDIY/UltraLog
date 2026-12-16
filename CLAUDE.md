@@ -1367,6 +1367,11 @@ The ninth tool (`ActiveTool::KnockMap`, Cmd+9) and the fourth table generator
   for every aggregate. A new measure with another key is a median, as before.
 - **Not while starting or stopping** (`RejectReason::NotRunning`): the DynamicEFI example counts
   2,502 while it stalls, and all of it is rejected.
+- **Per recording, masked.** The knock channels go through `mask_invalid` like RPM and load (a
+  sentinel once read as 2,147,483,617° of retard). Rises, retard runs, the retard window and the
+  start / stop test never cross a recording join or a time gap (`health::cut_at_gaps`, as the
+  Health report cuts). A recording that begins with the engine running has no start in it, so a
+  log that begins mid-pull keeps its first second. A retard adding timing counts as 0.
 - `KnockRetard` vetoes `long term`: Haltech's `Knock Control Bank 1 Long Term Trim` is the learned
   trim, not the knock the ECU reacts to now.
 

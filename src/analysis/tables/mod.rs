@@ -117,9 +117,6 @@ pub struct MeasureSpec {
 }
 
 impl MeasureSpec {
-    /// Whether the measure is a lambda deviation where positive means leaner than target, so a
-    /// diverging scale may be labelled rich · target · lean. Other signed measures (Lambda Delay's
-    /// PW step, where positive means more fuel) get the plain ± scale.
     /// How a cell aggregates this measure. The tuning tables take the median; the Knock Map
     /// sums its knocks and takes the worst retard.
     pub fn aggregate(&self) -> binning::Aggregate {
@@ -130,6 +127,9 @@ impl MeasureSpec {
         }
     }
 
+    /// Whether the measure is a lambda deviation where positive means leaner than target, so a
+    /// diverging scale may be labelled rich · target · lean. Other signed measures (Lambda Delay's
+    /// PW step, where positive means more fuel) get the plain ± scale.
     pub fn lean_is_positive(&self) -> bool {
         matches!(
             self.key,

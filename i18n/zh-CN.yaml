@@ -682,6 +682,7 @@ table_gen:
   remove_log: "删除日志…"
   reset: "重置"
   coverage: "%{logs}个日志中%{events}个接受的事件·%{filled}/%{total}个单元格已填充，%{high}高置信度"
+  coverage_events: "%{logs}个日志中%{events}个接受的事件·%{filled}/%{total}个单元格已填充"
   notes: "注释(%{n})"
   no_events: "尚无接受的事件。检查上面的拒绝明细，调整参数或记录更多该操作范围。"
   cell_title: "%{x}×%{y}:%{n}个事件，中位数%{median}，MAD %{mad}，%{confidence}置信度"

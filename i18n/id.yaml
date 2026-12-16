@@ -703,6 +703,7 @@ table_gen:
   remove_log: "Hapus log…"
   reset: "Atur Ulang"
   coverage: "%{events} peristiwa yang diterima dari %{logs} log · %{filled}/%{total} sel terisi, %{high} kepercayaan tinggi"
+  coverage_events: "%{events} peristiwa yang diterima dari %{logs} log · %{filled}/%{total} sel terisi"
   notes: "Catatan (%{n})"
   no_events: "Belum ada peristiwa yang diterima. Periksa rincian penolakan di atas dan sesuaikan parameter atau catat lebih banyak dari rentang operasi tersebut."
   cell_title: "%{x} × %{y}: %{n} peristiwa, median %{median}, MAD %{mad}, %{confidence} kepercayaan"
