@@ -707,6 +707,8 @@ table_gen:
   no_events: "এখনও কোনও গৃহীত ইভেন্ট নেই। উপরে প্রত্যাখ্যানের বিভাজন পরীক্ষা করুন এবং পরামিতিগুলি সামঞ্জস্য করুন বা সেই অপারেটিং রেঞ্জ থেকে আরও লগ করুন।"
   cell_title: "%{x} × %{y}: %{n} ইভেন্ট, মধ্যক %{median}, MAD %{mad}, %{confidence} আত্মবিশ্বাস"
   cell_tooltip: "মধ্যক %{median}, MAD %{mad}, n = %{n}, %{confidence} আত্মবিশ্বাস"
+  cell_tooltip_events: "%{measure} %{value}, %{n} ইভেন্ট"
+  cell_title_events: "%{x} × %{y}: %{n} ইভেন্ট, %{measure} %{value}"
   empty_cell: "এই কক্ষে কোনও ইভেন্ট নেই"
   col_time: "সময়"
   col_log: "লগ"
@@ -829,6 +831,7 @@ tools:
   accel_enrich: "ত্বরণ সমৃদ্ধকরণ"
   pulls: "পুল"
   health: "স্বাস্থ্য"
+  knock_map: "নক ম্যাপ"
 
 # Activity bar (src/ui/activity_bar.rs)
 activity:

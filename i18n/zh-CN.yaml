@@ -686,6 +686,8 @@ table_gen:
   no_events: "尚无接受的事件。检查上面的拒绝明细，调整参数或记录更多该操作范围。"
   cell_title: "%{x}×%{y}:%{n}个事件，中位数%{median}，MAD %{mad}，%{confidence}置信度"
   cell_tooltip: "中位数%{median}，MAD %{mad}，n = %{n}，%{confidence}置信度"
+  cell_tooltip_events: "%{measure} %{value}，%{n}个事件"
+  cell_title_events: "%{x}×%{y}:%{n}个事件，%{measure} %{value}"
   empty_cell: "此单元格中没有事件"
   col_time: "时间"
   col_log: "日志"
@@ -808,6 +810,7 @@ tools:
   accel_enrich: "加速加浓"
   pulls: "加速段"
   health: "健康"
+  knock_map: "爆震图"
 
 # 活动栏 (src/ui/activity_bar.rs)
 activity:

@@ -707,6 +707,8 @@ table_gen:
   no_events: "Noch keine akzeptierten Ereignisse. Überprüfen Sie die Ablehnungsanalyse oben und passen Sie die Parameter an oder protokollieren Sie mehr aus diesem Betriebsbereich."
   cell_title: "%{x} × %{y}: %{n} Ereignisse, Median %{median}, MAD %{mad}, %{confidence} Konfidenz"
   cell_tooltip: "Median %{median}, MAD %{mad}, n = %{n}, %{confidence} Konfidenz"
+  cell_tooltip_events: "%{measure} %{value}, %{n} Ereignisse"
+  cell_title_events: "%{x} × %{y}: %{n} Ereignisse, %{measure} %{value}"
   empty_cell: "Keine Ereignisse in dieser Zelle"
   col_time: "Zeit"
   col_log: "Log"
@@ -829,6 +831,7 @@ tools:
   accel_enrich: "Beschleunigungsanreicherung"
   pulls: "Pulls"
   health: "Zustand"
+  knock_map: "Klopfkennfeld"
 
 # Activity bar (src/ui/activity_bar.rs)
 activity:

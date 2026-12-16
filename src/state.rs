@@ -442,11 +442,13 @@ pub enum ActiveTool {
     Pulls,
     /// What the checks found in the log
     Health,
+    /// Knock events over RPM x load (a table generator)
+    KnockMap,
 }
 
 impl ActiveTool {
-    /// Every tool, in tool-switcher / menu / shortcut order (Cmd+1..8).
-    pub const ALL: [ActiveTool; 8] = [
+    /// Every tool, in tool-switcher / menu / shortcut order (Cmd+1..9).
+    pub const ALL: [ActiveTool; 9] = [
         ActiveTool::LogViewer,
         ActiveTool::ScatterPlot,
         ActiveTool::Histogram,
@@ -455,6 +457,7 @@ impl ActiveTool {
         ActiveTool::FuelCorrection,
         ActiveTool::Pulls,
         ActiveTool::Health,
+        ActiveTool::KnockMap,
     ];
 
     /// Get the display name for this tool
@@ -468,6 +471,7 @@ impl ActiveTool {
             ActiveTool::FuelCorrection => "Fuel Correction",
             ActiveTool::Pulls => "Pulls",
             ActiveTool::Health => "Health",
+            ActiveTool::KnockMap => "Knock Map",
         }
     }
 
@@ -481,6 +485,7 @@ impl ActiveTool {
             ActiveTool::LambdaDelay => Some(GeneratorKind::LambdaDelay),
             ActiveTool::AccelEnrich => Some(GeneratorKind::AccelEnrich),
             ActiveTool::FuelCorrection => Some(GeneratorKind::FuelCorrection),
+            ActiveTool::KnockMap => Some(GeneratorKind::KnockMap),
             _ => None,
         }
     }
@@ -491,6 +496,7 @@ impl ActiveTool {
             GeneratorKind::LambdaDelay => ActiveTool::LambdaDelay,
             GeneratorKind::AccelEnrich => ActiveTool::AccelEnrich,
             GeneratorKind::FuelCorrection => ActiveTool::FuelCorrection,
+            GeneratorKind::KnockMap => ActiveTool::KnockMap,
         }
     }
 }

@@ -707,6 +707,8 @@ table_gen:
   no_events: "Nessun evento accettato ancora. Controlla la ripartizione dei rifiuti sopra e regola i parametri o registra più da questo intervallo operativo."
   cell_title: "%{x} × %{y}: %{n} eventi, mediana %{median}, MAD %{mad}, %{confidence} confidenza"
   cell_tooltip: "mediana %{median}, MAD %{mad}, n = %{n}, %{confidence} confidenza"
+  cell_tooltip_events: "%{measure} %{value}, %{n} eventi"
+  cell_title_events: "%{x} × %{y}: %{n} eventi, %{measure} %{value}"
   empty_cell: "Nessun evento in questa cella"
   col_time: "Ora"
   col_log: "Registro"
@@ -829,6 +831,7 @@ tools:
   accel_enrich: "Arricchimento Accelerazione"
   pulls: "Tiri"
   health: "Salute"
+  knock_map: "Mappa detonazione"
 
 # Activity bar (src/ui/activity_bar.rs)
 activity:

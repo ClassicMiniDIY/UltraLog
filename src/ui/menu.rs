@@ -160,6 +160,7 @@ impl UltraLogApp {
                         ActiveTool::FuelCorrection => t!("menu.fuel_correction"),
                         ActiveTool::Pulls => t!("tools.pulls"),
                         ActiveTool::Health => t!("tools.health"),
+                        ActiveTool::KnockMap => t!("tools.knock_map"),
                     };
                     if ui
                         .radio(self.active_tool == tool, label.as_ref())

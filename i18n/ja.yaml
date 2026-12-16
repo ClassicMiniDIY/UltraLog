@@ -707,6 +707,8 @@ table_gen:
   no_events: "まだ受け入れられたイベントはありません。上記の却下分類を確認し、パラメータを調整するか、その動作範囲からさらにログを記録してください。"
   cell_title: "%{x} × %{y}: %{n}イベント、中央値%{median}、MAD %{mad}、%{confidence}信頼度"
   cell_tooltip: "中央値%{median}、MAD %{mad}、n = %{n}、%{confidence}信頼度"
+  cell_tooltip_events: "%{measure} %{value}、%{n}イベント"
+  cell_title_events: "%{x} × %{y}: %{n}イベント、%{measure} %{value}"
   empty_cell: "このセルにはイベントがありません"
   col_time: "時刻"
   col_log: "ログ"
@@ -829,6 +831,7 @@ tools:
   accel_enrich: "加速増量"
   pulls: "プル"
   health: "ヘルス"
+  knock_map: "ノックマップ"
 
 # Activity bar (src/ui/activity_bar.rs)
 activity:

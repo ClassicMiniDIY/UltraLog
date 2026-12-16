@@ -187,12 +187,13 @@ fn test_active_tool_names() {
     assert_eq!(ActiveTool::FuelCorrection.name(), "Fuel Correction");
     assert_eq!(ActiveTool::Pulls.name(), "Pulls");
     assert_eq!(ActiveTool::Health.name(), "Health");
+    assert_eq!(ActiveTool::KnockMap.name(), "Knock Map");
 }
 
 #[test]
 fn test_active_tool_all_is_shortcut_order() {
-    // Cmd+1..7 index into this array; the existing tools must not move.
-    assert_eq!(ActiveTool::ALL.len(), 8);
+    // Cmd+1..9 index into this array; the existing tools must not move.
+    assert_eq!(ActiveTool::ALL.len(), 9);
     assert!(ActiveTool::ALL[0] == ActiveTool::LogViewer);
     assert!(ActiveTool::ALL[1] == ActiveTool::ScatterPlot);
     assert!(ActiveTool::ALL[2] == ActiveTool::Histogram);
@@ -201,6 +202,7 @@ fn test_active_tool_all_is_shortcut_order() {
     assert!(ActiveTool::ALL[5] == ActiveTool::FuelCorrection);
     assert!(ActiveTool::ALL[6] == ActiveTool::Pulls);
     assert!(ActiveTool::ALL[7] == ActiveTool::Health);
+    assert!(ActiveTool::ALL[8] == ActiveTool::KnockMap);
 }
 
 #[test]

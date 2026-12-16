@@ -654,7 +654,10 @@ impl ChannelRole {
                 "hybrid",
             ],
             Self::KnockCount => &["threshold", "window", "reset"],
+            // Haltech `Knock Control Bank 1 Long Term Trim` is the learned trim, not the knock
+            // the ECU reacts to now
             Self::KnockRetard => &[
+                "long term",
                 "max",
                 "limit",
                 "threshold",

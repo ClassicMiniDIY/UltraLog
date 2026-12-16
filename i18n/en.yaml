@@ -740,6 +740,8 @@ table_gen:
   no_events: "No accepted events yet. Check the rejection breakdown above and adjust the parameters or log more of that operating range."
   cell_title: "%{x} × %{y}: %{n} events, median %{median}, MAD %{mad}, %{confidence} confidence"
   cell_tooltip: "median %{median}, MAD %{mad}, n = %{n}, %{confidence} confidence"
+  cell_tooltip_events: "%{measure} %{value}, %{n} events"
+  cell_title_events: "%{x} × %{y}: %{n} events, %{measure} %{value}"
   empty_cell: "No events in this cell"
   col_time: "Time"
   col_log: "Log"
@@ -863,6 +865,7 @@ tools:
   fuel_correction: "Fuel Correction"
   pulls: "Pulls"
   health: "Health"
+  knock_map: "Knock Map"
 
 # Activity bar (src/ui/activity_bar.rs)
 activity:

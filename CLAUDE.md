@@ -139,6 +139,7 @@ src/
 │       ├── lambda_delay.rs # Lambda delay table generator (#4)
 │       ├── accel_enrich.rs # Acceleration enrichment table generator (#3)
 │       ├── fuel_correction.rs # Fuel Correction table (3.6.0): steady-state gates, visits, trim folding, lean-out flags
+│       ├── knock_map.rs    # Knock Map (4.0.0): knock events over RPM × load, knocks summed, worst retard
 │       ├── export.rs       # CSV / clipboard TSV rendering, delay unit conversion
 │       ├── paste.rs        # Strict parser/writer for tables pasted from ECU software (keeps the pasted layout)
 │       └── synthetic.rs    # Synthetic-log builder + xorshift RNG for ground-truth tests
@@ -215,7 +216,7 @@ src/
     │   ├── mod.rs                    # Night Drive runtime: tokens_at, series/seq/div, egui Visuals, install/current
     │   ├── tokens.rs                 # GENERATED from design/tokens/tokens.json — never edit by hand
     │   └── codegen.rs                # tokens.json -> tokens.rs generator (cargo run --example gen_theme)
-    ├── tool_switcher.rs              # Switch between the eight tools (ActiveTool::ALL)
+    ├── tool_switcher.rs              # Switch between the nine tools (ActiveTool::ALL)
     ├── scatter_plot.rs               # XY scatter plot: hits or a Z channel (mean/min/max) per cell, ZScale
     ├── histogram.rs                  # 2D histogram/heatmap view for channel distributions
     ├── export.rs                     # Builds the ExportSheet per tool; file export and Copy image
@@ -450,7 +451,8 @@ The `analysis_panel.rs` UI module (see below) hosts these analyzers, with catego
 
 ### Table Generators (src/analysis/tables/)
 
-Three generators mine events out of loaded logs into 2-D tuning tables (design doc:
+Three generators mine events out of loaded logs into 2-D tuning tables, and a fourth (Knock Map,
+see its contract) maps knock events the same way (design doc:
 `docs/plans/2026-07-16-tuning-table-generators.md`, revised per the 2026-09-17 review on issues #3/#4):
 
 - **`lambda_delay.rs`** (issue #4) - injector pulse-width steps → first wideband crossing of
@@ -499,7 +501,7 @@ low cells are never interpolated and export blank.
 - **Tools, not a window** - `ActiveTool::LambdaDelay` / `ActiveTool::AccelEnrich` render like
   Histogram: setup in the Tool Properties panel (`render_table_tool_properties`), results in the
   central panel (`render_table_tool_view`). `ActiveTool::generator_kind()` is the one helper the
-  match sites use, and `ActiveTool::ALL` fixes the switcher / View-menu / Cmd+1..8 order, so a new
+  match sites use, and `ActiveTool::ALL` fixes the switcher / View-menu / Cmd+1..9 order, so a new
   tool is appended there; the `KEYS` array in `handle_keyboard_shortcuts` (`src/app.rs`) zips
   with it and must grow by one key too, or the new tool has no shortcut. Tool switches go through `UltraLogApp::set_active_tool`
   (analytics + table selection reset), not direct assignment.
@@ -591,7 +593,7 @@ UI rendering is split into focused modules that implement methods on `UltraLogAp
 - **`menu.rs`** - Top menu bar (File, Edit, View, Help; Units submenu with 8 unit categories)
 - **`toast.rs`** - Toast notification overlay for user feedback
 - **`tab_bar.rs`** - Chrome-style tabs for multi-file support
-- **`tool_switcher.rs`** - Switch between the eight tools in `ActiveTool::ALL` (Log Viewer, Scatter Plot, Histogram, Lambda Delay, Accel Enrichment, Fuel Correction, Pulls, Health)
+- **`tool_switcher.rs`** - Switch between the nine tools in `ActiveTool::ALL` (Log Viewer, Scatter Plot, Histogram, Lambda Delay, Accel Enrichment, Fuel Correction, Pulls, Health, Knock Map)
 - **`scatter_plot.rs`** - XY scatter plot for channel correlation analysis. Cells are coloured by hit count or, per plot, by the mean / min / max of a Z channel (issue #114), with an auto or fixed colour range; the X/Y/Z pickers list computed channels too
 - **`histogram.rs`** - 2D histogram/heatmap view of channel distributions, with configurable cell coloring (average Z-value or hit count)
 - **`export.rs`** / **`export_dialog.rs`** / **`export_sheet/`** - the ExportDialog and the one ExportSheet layout every PNG/PDF export uses (see the Export Contract)
@@ -1346,6 +1348,28 @@ into ECU software, so it is parsed strictly. Design: `docs/plans/2026-12-12-fuel
   a division by a zero cell, never has a result: it used to count as 0, so × and ÷ wrote 0 into
   the copied table.
 
+### Knock Map Contract (src/analysis/tables/knock_map.rs)
+
+The ninth tool (`ActiveTool::KnockMap`, Cmd+9) and the fourth table generator
+(`GeneratorKind::KnockMap`). Design: `docs/plans/2026-12-16-knock-map.md` (K1-K6).
+
+- **Events, not samples.** A counter rise is one event (its value is the rise; a fall is a reset).
+  Without a counter, a run of retard above the threshold is one event at its peak. With both, the
+  counter decides and the retard gives the worst value in the window after the event.
+- **A family of channels is one channel.** The mapped name and every channel with the same name
+  apart from its digits and the same unit (`Cyl1..6 Timing Cor`) are read together: rises summed,
+  worst cylinder. The suggestion for MHD is `Cyl1 Timing Cor`, which never moves; the family is
+  what finds the knock on cylinders 2-6.
+- **Cells aggregate by `MeasureSpec::aggregate`**: `knocks` sums, `worst_retard` takes the maximum
+  (`binning::Aggregate`, `TableGrid::build_with`). A sum or maximum has no spread: any non-empty
+  cell is High, the confidence legend and *exclude low* are hidden, and the inspector, tooltip and
+  export meta say events, not median / MAD / confidence. `CellStats::median` holds the cell value
+  for every aggregate. A new measure with another key is a median, as before.
+- **Not while starting or stopping** (`RejectReason::NotRunning`): the DynamicEFI example counts
+  2,502 while it stalls, and all of it is rejected.
+- `KnockRetard` vetoes `long term`: Haltech's `Knock Control Bank 1 Long Term Trim` is the learned
+  trim, not the knock the ECU reacts to now.
+
 ### Fuel Correction Contract (src/analysis/tables/fuel_correction.rs)
 
 The third table generator (`ActiveTool::FuelCorrection`, Cmd+6) suggests the fuel change per
@@ -1731,7 +1755,7 @@ Handled in `UltraLogApp::handle_keyboard_shortcuts` (`src/app.rs`); ignored whil
 - **M** - Add a marker at the cursor or on the selected range (Log Viewer)
 - **Cmd/Ctrl+F** - Find by condition; **Cmd/Ctrl+G** / **Cmd/Ctrl+Shift+G** - next / previous place
 - **Cmd/Ctrl+,** - Open Settings panel
-- **Cmd/Ctrl+1..8** - Switch tool, in `ActiveTool::ALL` order (Log Viewer / Scatter Plot / Histogram / Lambda Delay / Accel Enrichment / Fuel Correction / Pulls / Health)
+- **Cmd/Ctrl+1..9** - Switch tool, in `ActiveTool::ALL` order (Log Viewer / Scatter Plot / Histogram / Lambda Delay / Accel Enrichment / Fuel Correction / Pulls / Health / Knock Map)
 - **Cmd/Ctrl+Shift+F/C/T** - Switch side panel (Files / Tool Properties / Tools)
 - **Arrow Left/Right** - Step cursor one record (Shift = 10 records)
 - **Home/End** - Jump cursor to start/end of log

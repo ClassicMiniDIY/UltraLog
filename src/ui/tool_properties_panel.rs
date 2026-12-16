@@ -23,9 +23,10 @@ impl UltraLogApp {
             ActiveTool::LogViewer => self.render_log_viewer_properties(ui),
             ActiveTool::Histogram => self.render_histogram_properties(ui),
             ActiveTool::ScatterPlot => self.render_scatter_plot_properties(ui),
-            ActiveTool::LambdaDelay | ActiveTool::AccelEnrich | ActiveTool::FuelCorrection => {
-                self.render_table_tool_properties(ui)
-            }
+            ActiveTool::LambdaDelay
+            | ActiveTool::AccelEnrich
+            | ActiveTool::FuelCorrection
+            | ActiveTool::KnockMap => self.render_table_tool_properties(ui),
             ActiveTool::Pulls => self.render_pulls_properties(ui),
             ActiveTool::Health => self.render_health_properties(ui),
         }

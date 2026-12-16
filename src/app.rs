@@ -3122,7 +3122,7 @@ impl UltraLogApp {
 
             // ⌘1..7 - Switch tool modes (same order as ActiveTool::ALL)
             if cmd && !shift {
-                const KEYS: [egui::Key; 8] = [
+                const KEYS: [egui::Key; 9] = [
                     egui::Key::Num1,
                     egui::Key::Num2,
                     egui::Key::Num3,
@@ -3131,6 +3131,7 @@ impl UltraLogApp {
                     egui::Key::Num6,
                     egui::Key::Num7,
                     egui::Key::Num8,
+                    egui::Key::Num9,
                 ];
                 for (key, tool) in KEYS.into_iter().zip(ActiveTool::ALL) {
                     if i.key_pressed(key) {
@@ -3564,7 +3565,8 @@ impl UltraLogApp {
                     }
                     ActiveTool::LambdaDelay
                     | ActiveTool::AccelEnrich
-                    | ActiveTool::FuelCorrection => {
+                    | ActiveTool::FuelCorrection
+                    | ActiveTool::KnockMap => {
                         ui.add_space(10.0);
                         self.render_table_tool_view(ui);
                     }

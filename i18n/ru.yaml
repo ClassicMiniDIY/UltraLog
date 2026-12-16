@@ -707,6 +707,8 @@ table_gen:
   no_events: "Пока нет принятых событий. Проверьте подробную информацию об отклонениях выше и отрегулируйте параметры или произведите логирование большего количества этого диапазона работы."
   cell_title: "%{x} × %{y}: %{n} события, медиана %{median}, MAD %{mad}, %{confidence} уверенность"
   cell_tooltip: "медиана %{median}, MAD %{mad}, n = %{n}, %{confidence} уверенность"
+  cell_tooltip_events: "%{measure} %{value}, %{n} событий"
+  cell_title_events: "%{x} × %{y}: %{n} событий, %{measure} %{value}"
   empty_cell: "Нет событий в этой ячейке"
   col_time: "Время"
   col_log: "Журнал"
@@ -829,6 +831,7 @@ tools:
   accel_enrich: "Обогащение при ускорении"
   pulls: "Заезды"
   health: "Состояние"
+  knock_map: "Карта детонации"
 
 # Activity bar (src/ui/activity_bar.rs)
 activity:

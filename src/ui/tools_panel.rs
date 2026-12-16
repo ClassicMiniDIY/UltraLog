@@ -280,9 +280,10 @@ impl UltraLogApp {
                 ActiveTool::LogViewer => has_file && has_channels,
                 ActiveTool::ScatterPlot => has_file,
                 ActiveTool::Histogram => has_file,
-                ActiveTool::LambdaDelay | ActiveTool::AccelEnrich | ActiveTool::FuelCorrection => {
-                    has_table
-                }
+                ActiveTool::LambdaDelay
+                | ActiveTool::AccelEnrich
+                | ActiveTool::FuelCorrection
+                | ActiveTool::KnockMap => has_table,
                 ActiveTool::Pulls => self.has_pulls_chart(),
                 // Copied as text from the tool itself
                 ActiveTool::Health => false,

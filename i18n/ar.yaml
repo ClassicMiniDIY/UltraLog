@@ -707,6 +707,8 @@ table_gen:
   no_events: "لا توجد أحداث مقبولة حتى الآن. تحقق من تفصيل الرفض أعلاه واضبط المعاملات أو سجل المزيد من نطاق التشغيل هذا."
   cell_title: "%{x} × %{y}: %{n} أحداث، الوسيط %{median}، MAD %{mad}، %{confidence} ثقة"
   cell_tooltip: "الوسيط %{median}، MAD %{mad}، n = %{n}، %{confidence} ثقة"
+  cell_tooltip_events: "%{measure} %{value}، %{n} أحداث"
+  cell_title_events: "%{x} × %{y}: %{n} أحداث، %{measure} %{value}"
   empty_cell: "لا توجد أحداث في هذه الخلية"
   col_time: "الوقت"
   col_log: "السجل"
@@ -829,6 +831,7 @@ tools:
   accel_enrich: "إثراء التسارع"
   pulls: "السحبات"
   health: "الصحة"
+  knock_map: "خريطة الاتفجار"
 
 # Activity bar (src/ui/activity_bar.rs)
 activity:

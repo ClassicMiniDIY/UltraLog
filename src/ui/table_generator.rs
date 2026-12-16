@@ -21,14 +21,14 @@ use std::collections::HashMap;
 use eframe::egui;
 use rust_i18n::t;
 
-use crate::analysis::tables::binning::Confidence;
+use crate::analysis::tables::binning::{Aggregate, Confidence};
 use crate::analysis::tables::channel_map::Candidate;
 use crate::analysis::tables::export::{DelayUnit, ExportOptions, to_clipboard_tsv, to_csv};
 use crate::analysis::tables::fuel_correction::{self as fc, ApplyOptions, CellFlags, PastedLayout};
 use crate::analysis::tables::paste::{AxisUnitMap, PastedGrid, parse_table};
 use crate::analysis::tables::{
-    AxisSpec, ChannelMapping, ChannelRole, GeneratorContext, GeneratorKind, LoadKind, RunReport,
-    TableAccumulator, TableAnalyzer, TableParamKind, mapped_column, suggest_mapping,
+    AxisSpec, ChannelMapping, ChannelRole, GeneratorContext, GeneratorKind, LoadKind, MeasureSpec,
+    RunReport, TableAccumulator, TableAnalyzer, TableParamKind, mapped_column, suggest_mapping,
 };
 use crate::analytics;
 use crate::app::UltraLogApp;
@@ -530,7 +530,7 @@ impl UltraLogApp {
 
         if matches!(
             kind,
-            GeneratorKind::LambdaDelay | GeneratorKind::FuelCorrection
+            GeneratorKind::LambdaDelay | GeneratorKind::FuelCorrection | GeneratorKind::KnockMap
         ) {
             ui.horizontal(|ui| {
                 ui.label(t!("table_gen.load_axis"));
@@ -1006,11 +1006,13 @@ impl UltraLogApp {
             {
                 copy = true;
             }
-            ui.checkbox(
-                &mut self.table_generator.export.exclude_low,
-                t!("table_gen.exclude_low"),
-            )
-            .on_hover_text(t!("table_gen.exclude_low_hint"));
+            if kind != GeneratorKind::KnockMap {
+                ui.checkbox(
+                    &mut self.table_generator.export.exclude_low,
+                    t!("table_gen.exclude_low"),
+                )
+                .on_hover_text(t!("table_gen.exclude_low_hint"));
+            }
             if kind == GeneratorKind::LambdaDelay {
                 egui::ComboBox::from_id_salt("table_gen_delay_unit")
                     .selected_text(self.table_generator.export.delay_unit.label())
@@ -1146,6 +1148,8 @@ impl UltraLogApp {
         // --- Heatmap --------------------------------------------------------
         ui.add_space(4.0);
         let decimals = measures[measure_idx].decimals;
+        // A sum or maximum per cell (Knock Map): no median, spread or confidence tiers
+        let by_events = measures[measure_idx].aggregate() != Aggregate::Median;
         if accepted == 0 {
             ui.label(
                 egui::RichText::new(format!(
@@ -1156,9 +1160,8 @@ impl UltraLogApp {
                 .color(self.tokens.warning),
             );
         } else {
-            let title = measures[measure_idx].label.to_string();
-            let rich_lean = measures[measure_idx].lean_is_positive();
-            self.render_table_heatmap(ui, &grid, decimals, &title, rich_lean, flags.as_deref());
+            let measure = measures[measure_idx];
+            self.render_table_heatmap(ui, &grid, &measure, flags.as_deref());
         }
 
         // --- Inspector ------------------------------------------------------
@@ -1168,26 +1171,37 @@ impl UltraLogApp {
             ui.add_space(6.0);
             let acc = &self.table_generator.accumulators[&kind];
             let events: Vec<_> = acc.events_in_cell(row, col).into_iter().cloned().collect();
-            ui.label(
-                egui::RichText::new(t!(
+            let x = format!(
+                "{} {}",
+                grid.x_axis.label,
+                fmt_value(grid.x_axis.label_value(col), 0)
+            );
+            let y = format!(
+                "{} {}",
+                grid.y_axis.label,
+                fmt_value(grid.y_axis.label_value(row), 0)
+            );
+            let title = if by_events {
+                t!(
+                    "table_gen.cell_title_events",
+                    x = x,
+                    y = y,
+                    n = cell.count,
+                    measure = measures[measure_idx].label,
+                    value = fmt_value(cell.median, decimals)
+                )
+            } else {
+                t!(
                     "table_gen.cell_title",
-                    x = format!(
-                        "{} {}",
-                        grid.x_axis.label,
-                        fmt_value(grid.x_axis.label_value(col), 0)
-                    ),
-                    y = format!(
-                        "{} {}",
-                        grid.y_axis.label,
-                        fmt_value(grid.y_axis.label_value(row), 0)
-                    ),
+                    x = x,
+                    y = y,
                     n = cell.count,
                     median = fmt_value(cell.median, decimals),
                     mad = fmt_value(cell.mad, decimals.max(1)),
                     confidence = cell.confidence.label()
-                ))
-                .strong(),
-            );
+                )
+            };
+            ui.label(egui::RichText::new(title).strong());
             if let Some(f) = flags.as_ref().and_then(|f| f.get(row)?.get(col))
                 && f.any()
             {
@@ -1343,11 +1357,14 @@ impl UltraLogApp {
         &mut self,
         ui: &mut egui::Ui,
         grid: &crate::analysis::tables::TableGrid,
-        decimals: usize,
-        title: &str,
-        rich_lean: bool,
+        measure: &MeasureSpec,
         flags: Option<&[Vec<CellFlags>]>,
     ) {
+        let decimals = measure.decimals;
+        let title = measure.label;
+        let rich_lean = measure.lean_is_positive();
+        // A sum or maximum per cell (Knock Map): no median, spread or confidence tiers
+        let by_events = measure.aggregate() != Aggregate::Median;
         let rows = grid.rows();
         let cols = grid.cols();
         if rows == 0 || cols == 0 {
@@ -1497,6 +1514,9 @@ impl UltraLogApp {
             ui.vertical(|ui| {
                 heatmap::color_scale(ui, kind, title, &min_label, &max_label, rich_lean);
             });
+            if by_events {
+                return;
+            }
             ui.add_space(space::SPACE_6);
             let (legend, _) = ui.allocate_exact_size(egui::vec2(330.0, 18.0), egui::Sense::hover());
             let p = ui.painter();
@@ -1541,6 +1561,14 @@ impl UltraLogApp {
             if let Some(cell) = grid.cell(r, c) {
                 let text = if cell.is_empty() {
                     t!("table_gen.empty_cell").to_string()
+                } else if by_events {
+                    t!(
+                        "table_gen.cell_tooltip_events",
+                        measure = title,
+                        value = fmt_value(cell.median, decimals),
+                        n = cell.count
+                    )
+                    .to_string()
                 } else {
                     t!(
                         "table_gen.cell_tooltip",
@@ -1620,7 +1648,7 @@ fn acc_load_kind(state: &TableGeneratorState, kind: GeneratorKind) -> LoadKind {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analysis::tables::{AxisSpec, MeasureSpec};
+    use crate::analysis::tables::AxisSpec;
 
     #[test]
     fn measure_index_clamps_to_the_accumulator() {

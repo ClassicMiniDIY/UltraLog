@@ -707,6 +707,8 @@ table_gen:
   no_events: "Nenhum evento aceite ainda. Verifique a desagregação da rejeição acima e ajuste os parâmetros ou registe mais desse intervalo operacional."
   cell_title: "%{x} × %{y}: %{n} eventos, mediana %{median}, MAD %{mad}, %{confidence} confiança"
   cell_tooltip: "mediana %{median}, MAD %{mad}, n = %{n}, %{confidence} confiança"
+  cell_tooltip_events: "%{measure} %{value}, %{n} eventos"
+  cell_title_events: "%{x} × %{y}: %{n} eventos, %{measure} %{value}"
   empty_cell: "Nenhum evento nesta célula"
   col_time: "Hora"
   col_log: "Registo"
@@ -829,6 +831,7 @@ tools:
   accel_enrich: "Enriquecimento de Aceleração"
   pulls: "Pulls"
   health: "Saúde"
+  knock_map: "Mapa de detonação"
 
 # Activity bar (src/ui/activity_bar.rs)
 activity:

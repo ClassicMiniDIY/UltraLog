@@ -708,6 +708,8 @@ table_gen:
   no_events: "ابھی کوئی قبول شدہ واقعات نہیں۔ اوپر انکار کی تفصیل چیک کریں اور پیرامیٹرز میں ترمیم کریں یا اس آپریٹنگ رینج سے مزید لاگ کریں۔"
   cell_title: "%{x} × %{y}: %{n} واقعات، میڈین %{median}، MAD %{mad}، %{confidence} اعتماد"
   cell_tooltip: "میڈین %{median}، MAD %{mad}، n = %{n}، %{confidence} اعتماد"
+  cell_tooltip_events: "%{measure} %{value}، %{n} واقعات"
+  cell_title_events: "%{x} × %{y}: %{n} واقعات، %{measure} %{value}"
   empty_cell: "اس خانے میں کوئی واقعات نہیں"
   col_time: "وقت"
   col_log: "لاگ"
@@ -830,6 +832,7 @@ tools:
   accel_enrich: "ایکسلریشن افزودگی"
   pulls: "پل"
   health: "صحت"
+  knock_map: "ناک میپ"
 
 # Activity bar (src/ui/activity_bar.rs)
 activity:

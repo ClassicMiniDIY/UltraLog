@@ -707,6 +707,8 @@ table_gen:
   no_events: "अभी तक कोई स्वीकृत घटना नहीं। ऊपर अस्वीकार का विभाजन देखें और मापदंडों को समायोजित करें या उस ऑपरेटिंग रेंज से अधिक लॉग करें।"
   cell_title: "%{x} × %{y}: %{n} घटनाएँ, माध्यिका %{median}, MAD %{mad}, %{confidence} आत्मविश्वास"
   cell_tooltip: "माध्यिका %{median}, MAD %{mad}, n = %{n}, %{confidence} आत्मविश्वास"
+  cell_tooltip_events: "%{measure} %{value}, %{n} घटनाएँ"
+  cell_title_events: "%{x} × %{y}: %{n} घटनाएँ, %{measure} %{value}"
   empty_cell: "इस सेल में कोई घटना नहीं"
   col_time: "समय"
   col_log: "लॉग"
@@ -829,6 +831,7 @@ tools:
   accel_enrich: "त्वरण संवर्धन"
   pulls: "पुल"
   health: "स्वास्थ्य"
+  knock_map: "नॉक मैप"
 
 # Activity bar (src/ui/activity_bar.rs)
 activity:

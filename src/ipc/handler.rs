@@ -199,6 +199,7 @@ impl UltraLogApp {
                 ActiveTool::FuelCorrection => "fuel_correction".to_string(),
                 ActiveTool::Pulls => "pulls".to_string(),
                 ActiveTool::Health => "health".to_string(),
+                ActiveTool::KnockMap => "knock_map".to_string(),
             },
         };
 

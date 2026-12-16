@@ -33,6 +33,7 @@ impl ActiveTool {
             ActiveTool::FuelCorrection => icon::GAS_PUMP,
             ActiveTool::Pulls => icon::GAUGE,
             ActiveTool::Health => icon::HEARTBEAT,
+            ActiveTool::KnockMap => icon::WAVE_SAWTOOTH,
         }
     }
 }
@@ -57,6 +58,7 @@ impl UltraLogApp {
                     ActiveTool::FuelCorrection => t!("tools.fuel_correction"),
                     ActiveTool::Pulls => t!("tools.pulls"),
                     ActiveTool::Health => t!("tools.health"),
+                    ActiveTool::KnockMap => t!("tools.knock_map"),
                 }
                 .to_uppercase();
 

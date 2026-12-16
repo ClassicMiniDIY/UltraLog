@@ -707,6 +707,8 @@ table_gen:
   no_events: "Aucun événement accepté pour le moment. Consultez la ventilation des rejets ci-dessus et ajustez les paramètres ou enregistrez plus de cette plage opérationnelle."
   cell_title: "%{x} × %{y}: %{n} événements, médiane %{median}, MAD %{mad}, %{confidence} confiance"
   cell_tooltip: "médiane %{median}, MAD %{mad}, n = %{n}, %{confidence} confiance"
+  cell_tooltip_events: "%{measure} %{value}, %{n} événements"
+  cell_title_events: "%{x} × %{y}: %{n} événements, %{measure} %{value}"
   empty_cell: "Aucun événement dans cette cellule"
   col_time: "Heure"
   col_log: "Journal"
@@ -829,6 +831,7 @@ tools:
   accel_enrich: "Enrichissement d'Accélération"
   pulls: "Passages"
   health: "Santé"
+  knock_map: "Carte de cliquetis"
 
 # Activity bar (src/ui/activity_bar.rs)
 activity:
