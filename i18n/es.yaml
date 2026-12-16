@@ -55,6 +55,36 @@ channels:
   empty: "Vacios (%{count})"
 
 # Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+views:
+  title: "Vistas iniciales"
+  hint: "Gráficos creados con los canales de este registro. Una vista reemplaza los gráficos de esta pestaña."
+  none: "Este registro no tiene canales para una vista inicial."
+  or_start_with: "O empieza con una vista:"
+  applied: "%{name}: se añadieron %{count} canales."
+  overview: "Resumen"
+  fuel: "Combustible"
+  boost: "Sobrealimentación"
+  ignition: "Encendido y picado"
+  temperatures: "Temperaturas y presiones"
+  track: "Circuito"
+  plot:
+    engine: "Motor"
+    throttle: "Mariposa"
+    load: "Carga"
+    mixture: "Lambda"
+    trims: "Correcciones de combustible"
+    injectors: "Inyectores"
+    boost: "Presión de sobrealimentación"
+    boost_output: "Control de sobrealimentación"
+    timing: "Avance de encendido"
+    knock: "Picado"
+    temperatures: "Temperaturas"
+    pressures: "Presiones"
+    battery: "Batería"
+    speed: "Velocidad"
+    driver: "Acelerador y freno"
+    g: "Aceleración"
+
 layouts:
   title: "Diseños de gráficos"
   none_saved: "Aún no hay diseños guardados. Configure sus gráficos y guárdelos aquí."
@@ -556,6 +586,8 @@ range:
 
 chart:
   select_channels: "Seleccione canales para mostrar grafico"
+  same_scale: "Misma escala"
+  same_scale_tooltip: "Los canales con la misma unidad comparten un rango, para que un valor y su objetivo se dibujen en el orden correcto. Lambda y AFR cuentan como una sola unidad."
   cursor: "Cursor"
   rich: "rica"
   target: "objetivo"

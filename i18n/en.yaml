@@ -78,6 +78,36 @@ compare:
   align_cancel: "Cancel"
 
 # Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+views:
+  title: "Starter views"
+  hint: "Plots made from the channels this log has. A view replaces the plots in this tab."
+  none: "This log has no channels for a starter view."
+  or_start_with: "Or start with a view:"
+  applied: "%{name}: %{count} channels added."
+  overview: "Overview"
+  fuel: "Fuel"
+  boost: "Boost"
+  ignition: "Ignition and knock"
+  temperatures: "Temperatures and pressures"
+  track: "Track"
+  plot:
+    engine: "Engine"
+    throttle: "Throttle"
+    load: "Load"
+    mixture: "Lambda"
+    trims: "Fuel trims"
+    injectors: "Injectors"
+    boost: "Boost"
+    boost_output: "Boost control"
+    timing: "Ignition timing"
+    knock: "Knock"
+    temperatures: "Temperatures"
+    pressures: "Pressures"
+    battery: "Battery"
+    speed: "Speed"
+    driver: "Throttle and brake"
+    g: "Acceleration"
+
 layouts:
   title: "Plot layouts"
   none_saved: "No saved layouts yet. Set up your plots, then save them here."
@@ -582,6 +612,8 @@ range:
 
 chart:
   select_channels: "Select channels to display chart"
+  same_scale: "Same scale"
+  same_scale_tooltip: "Channels with the same unit share one range, so a value and its target are drawn in the right order. Lambda and AFR count as one unit."
   cursor: "Cursor"
   rich: "rich"
   target: "target"

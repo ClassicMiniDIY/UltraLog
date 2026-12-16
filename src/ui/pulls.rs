@@ -1089,11 +1089,14 @@ impl UltraLogApp {
         } else {
             Vec::new()
         };
-        self.show_range_in_log(file_index, range, first, &shown, 0.0);
+        self.show_range_in_log(file_index, range, first, &shown, 0.0, false);
     }
 
     /// Open a log in the Log Viewer at a range that starts at record `first`, with the given
-    /// channels on the chart and at least `min_margin` seconds on both sides.
+    /// channels on the chart and at least `min_margin` seconds on both sides. With
+    /// `same_scale` (a value and its target, S4) the channels not shown yet go into a new plot
+    /// of their own with *Same scale* on in stacked mode; in single-plot mode the switch is
+    /// turned on only when the chart was empty.
     pub(crate) fn show_range_in_log(
         &mut self,
         file_index: usize,
@@ -1101,15 +1104,36 @@ impl UltraLogApp {
         first: usize,
         channels: &[usize],
         min_margin: f64,
+        same_scale: bool,
     ) {
         self.switch_to_file_tab(file_index);
         self.set_active_tool(ActiveTool::LogViewer);
-        for &channel in channels {
-            let shown = self
-                .get_selected_channels()
-                .iter()
-                .any(|c| (c.file_index, c.channel_index) == (file_index, channel));
-            if !shown {
+        let missing: Vec<usize> = channels
+            .iter()
+            .copied()
+            .filter(|&channel| {
+                !self
+                    .get_selected_channels()
+                    .iter()
+                    .any(|c| (c.file_index, c.channel_index) == (file_index, channel))
+            })
+            .collect();
+        let placed = match self.active_tab {
+            Some(tab_idx) if same_scale && !missing.is_empty() => {
+                if self.tabs[tab_idx].stacked_mode {
+                    let name = self.files[file_index].log.channels[missing[0]].name();
+                    self.add_channels_in_new_plot(tab_idx, file_index, &missing, name)
+                } else {
+                    if self.tabs[tab_idx].selected_channels.is_empty() {
+                        self.tabs[tab_idx].single_same_scale = true;
+                    }
+                    false
+                }
+            }
+            _ => false,
+        };
+        if !placed {
+            for &channel in &missing {
                 self.add_channel(file_index, channel);
             }
         }

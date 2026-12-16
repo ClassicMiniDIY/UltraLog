@@ -77,6 +77,36 @@ compare:
   align_cancel: "Batal"
 
 # Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+views:
+  title: "Tampilan awal"
+  hint: "Plot dari kanal yang ada di log ini. Sebuah tampilan menggantikan plot di tab ini."
+  none: "Log ini tidak punya kanal untuk tampilan awal."
+  or_start_with: "Atau mulai dengan tampilan:"
+  applied: "%{name}: %{count} kanal ditambahkan."
+  overview: "Ikhtisar"
+  fuel: "Bahan bakar"
+  boost: "Boost"
+  ignition: "Pengapian dan knocking"
+  temperatures: "Suhu dan tekanan"
+  track: "Lintasan"
+  plot:
+    engine: "Mesin"
+    throttle: "Throttle"
+    load: "Beban"
+    mixture: "Lambda"
+    trims: "Trim bahan bakar"
+    injectors: "Injektor"
+    boost: "Boost"
+    boost_output: "Kontrol boost"
+    timing: "Waktu pengapian"
+    knock: "Knocking"
+    temperatures: "Suhu"
+    pressures: "Tekanan"
+    battery: "Baterai"
+    speed: "Kecepatan"
+    driver: "Throttle dan rem"
+    g: "Akselerasi"
+
 layouts:
   title: "Tata letak plot"
   none_saved: "Belum ada tata letak tersimpan. Atur plot Anda, lalu simpan di sini."
@@ -578,6 +608,8 @@ range:
 
 chart:
   select_channels: "Pilih kanal untuk menampilkan grafik"
+  same_scale: "Skala sama"
+  same_scale_tooltip: "Kanal dengan satuan yang sama berbagi satu rentang, sehingga nilai dan targetnya digambar dengan urutan yang benar. Lambda dan AFR dihitung sebagai satu satuan."
   cursor: "Kursor"
   rich: "kaya"
   target: "target"

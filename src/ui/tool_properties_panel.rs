@@ -70,7 +70,24 @@ impl UltraLogApp {
                 ) {
                     self.toggle_stacked_mode();
                 }
+                // Stacked plots have the switch in each plot's header
+                if !stacked_mode {
+                    ui.add_space(4.0);
+                    let mut same = self.tabs[tab_idx].single_same_scale;
+                    if components::checkbox(ui, &mut same, t!("chart.same_scale"))
+                        .on_hover_text(t!("chart.same_scale_tooltip"))
+                        .changed()
+                    {
+                        self.tabs[tab_idx].single_same_scale = same;
+                    }
+                }
             });
+
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(8.0);
+
+            self.render_starter_views_section(ui);
 
             ui.add_space(8.0);
             ui.separator();

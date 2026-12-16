@@ -950,6 +950,8 @@ pub struct PlotArea {
     pub height_pixels: f32,
     /// Whether this plot area is collapsed (minimized)
     pub collapsed: bool,
+    /// *Same scale*: channels with the same display unit share one range (starter views, S1)
+    pub same_scale: bool,
 }
 
 impl PlotArea {
@@ -961,6 +963,7 @@ impl PlotArea {
             channel_indices: Vec::new(),
             height_pixels: 300.0, // Default to 300px height
             collapsed: false,
+            same_scale: false,
         }
     }
 }
@@ -1203,6 +1206,9 @@ pub struct Tab {
     pub stacked_mode: bool,
     /// Next available plot area ID (for unique identification)
     pub next_plot_area_id: usize,
+    /// *Same scale* in single-plot mode. Its own switch, which a change of plot mode does not
+    /// touch (S1).
+    pub single_same_scale: bool,
 }
 
 impl Tab {
@@ -1236,6 +1242,7 @@ impl Tab {
             compare: None,
             stacked_mode: false,
             next_plot_area_id: 1,
+            single_same_scale: false,
         }
     }
 

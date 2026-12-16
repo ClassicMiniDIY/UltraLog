@@ -77,6 +77,36 @@ compare:
   align_cancel: "Annulla"
 
 # Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+views:
+  title: "Viste iniziali"
+  hint: "Grafici creati dai canali di questo log. Una vista sostituisce i grafici di questa scheda."
+  none: "Questo log non ha canali per una vista iniziale."
+  or_start_with: "Oppure inizia con una vista:"
+  applied: "%{name}: aggiunti %{count} canali."
+  overview: "Panoramica"
+  fuel: "Carburante"
+  boost: "Boost"
+  ignition: "Anticipo e detonazione"
+  temperatures: "Temperature e pressioni"
+  track: "Pista"
+  plot:
+    engine: "Motore"
+    throttle: "Farfalla"
+    load: "Carico"
+    mixture: "Lambda"
+    trims: "Correzioni carburante"
+    injectors: "Iniettori"
+    boost: "Boost"
+    boost_output: "Controllo boost"
+    timing: "Anticipo di accensione"
+    knock: "Detonazione"
+    temperatures: "Temperature"
+    pressures: "Pressioni"
+    battery: "Batteria"
+    speed: "Velocità"
+    driver: "Gas e freno"
+    g: "Accelerazione"
+
 layouts:
   title: "Layout dei grafici"
   none_saved: "Nessun layout salvato. Imposta i grafici, poi salvali qui."
@@ -578,6 +608,8 @@ range:
 
 chart:
   select_channels: "Seleziona i canali per visualizzare il grafico"
+  same_scale: "Stessa scala"
+  same_scale_tooltip: "I canali con la stessa unità condividono un intervallo, così un valore e il suo obiettivo vengono disegnati nell'ordine giusto. Lambda e AFR contano come un'unica unità."
   cursor: "Cursore"
   rich: "ricca"
   target: "target"

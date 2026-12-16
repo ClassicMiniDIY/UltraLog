@@ -55,6 +55,36 @@ channels:
   empty: "无数据 (%{count})"
 
 # Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+views:
+  title: "起始视图"
+  hint: "由本日志通道生成的图表。选择视图会替换本标签页中的图表。"
+  none: "本日志没有可用于起始视图的通道。"
+  or_start_with: "或从视图开始："
+  applied: "%{name}：已添加 %{count} 个通道。"
+  overview: "总览"
+  fuel: "燃油"
+  boost: "增压"
+  ignition: "点火与爆震"
+  temperatures: "温度与压力"
+  track: "赛道"
+  plot:
+    engine: "发动机"
+    throttle: "节气门"
+    load: "负荷"
+    mixture: "Lambda"
+    trims: "燃油修正"
+    injectors: "喷油嘴"
+    boost: "增压"
+    boost_output: "增压控制"
+    timing: "点火提前角"
+    knock: "爆震"
+    temperatures: "温度"
+    pressures: "压力"
+    battery: "电池"
+    speed: "车速"
+    driver: "油门与刹车"
+    g: "加速度"
+
 layouts:
   title: "绘图布局"
   none_saved: "尚无已保存的布局。设置好绘图后在此保存。"
@@ -556,6 +586,8 @@ range:
 
 chart:
   select_channels: "选择通道以显示图表"
+  same_scale: "同一刻度"
+  same_scale_tooltip: "单位相同的通道共用一个范围，使数值和目标值按正确顺序绘制。Lambda 和 AFR 视为同一单位。"
   cursor: "光标"
   rich: "浓"
   target: "目标"

@@ -208,7 +208,7 @@ impl UltraLogApp {
 
     // ---- The reports ---------------------------------------------------------------------------
 
-    fn health_setup(&mut self, file_index: usize) -> HealthSetup {
+    pub(crate) fn health_setup(&mut self, file_index: usize) -> HealthSetup {
         let file = &self.files[file_index];
         let load_id = file.load_id;
         if !self.health.setups.contains_key(&load_id) {
@@ -231,6 +231,8 @@ impl UltraLogApp {
         let report = health::run(file, &setup, limits, custom);
         let load_id = file.load_id;
         self.health.place.retain(|(id, _), _| *id != load_id);
+        // Picks and field names choose the starter views too (V6)
+        self.starter.forget(load_id);
         self.files[file_index].health = Some(report);
     }
 
@@ -303,7 +305,26 @@ impl UltraLogApp {
             .filter_map(|n| channels.iter().position(|c| c.name() == *n))
             .collect();
         let range = (file.log.times[p.first], file.log.times[p.last]);
-        self.show_range_in_log(file_index, range, p.first, &shown, 2.0);
+        // A value and its target (lean: lambda and its target; fuel pressure and the expected
+        // one) are shown on one scale (S4).
+        let names: Vec<String> = shown.iter().map(|&i| channels[i].name()).collect();
+        let members: Vec<crate::same_scale::Member> = shown
+            .iter()
+            .zip(&names)
+            .map(|(&i, name)| {
+                let values = file.log.channel(i).unwrap_or(&[]);
+                crate::same_scale::Member {
+                    name,
+                    unit: channels[i].unit(),
+                    range: crate::analysis::tables::binning::finite_bounds(values),
+                    values,
+                }
+            })
+            .collect();
+        let together = crate::same_scale::scales(&members, true, &self.unit_preferences)
+            .iter()
+            .any(|s| s.clamp);
+        self.show_range_in_log(file_index, range, p.first, &shown, 2.0, together);
     }
 
     /// Put a range marker on the places of a finding.

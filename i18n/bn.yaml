@@ -77,6 +77,36 @@ compare:
   align_cancel: "বাতিল"
 
 # Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+views:
+  title: "শুরুর ভিউ"
+  hint: "এই লগের চ্যানেল দিয়ে তৈরি প্লট। একটি ভিউ এই ট্যাবের প্লটগুলো প্রতিস্থাপন করে।"
+  none: "এই লগে শুরুর ভিউয়ের জন্য কোনো চ্যানেল নেই।"
+  or_start_with: "অথবা একটি ভিউ দিয়ে শুরু করুন:"
+  applied: "%{name}: %{count}টি চ্যানেল যোগ হয়েছে।"
+  overview: "সারসংক্ষেপ"
+  fuel: "জ্বালানি"
+  boost: "বুস্ট"
+  ignition: "ইগনিশন ও নক"
+  temperatures: "তাপমাত্রা ও চাপ"
+  track: "ট্র্যাক"
+  plot:
+    engine: "ইঞ্জিন"
+    throttle: "থ্রটল"
+    load: "লোড"
+    mixture: "ল্যাম্বডা"
+    trims: "ফুয়েল ট্রিম"
+    injectors: "ইনজেক্টর"
+    boost: "বুস্ট"
+    boost_output: "বুস্ট কন্ট্রোল"
+    timing: "ইগনিশন টাইমিং"
+    knock: "নক"
+    temperatures: "তাপমাত্রা"
+    pressures: "চাপ"
+    battery: "ব্যাটারি"
+    speed: "গতি"
+    driver: "থ্রটল ও ব্রেক"
+    g: "ত্বরণ"
+
 layouts:
   title: "প্লট লেআউট"
   none_saved: "এখনও কোনো সংরক্ষিত লেআউট নেই। আপনার প্লট সাজিয়ে এখানে সংরক্ষণ করুন।"
@@ -578,6 +608,8 @@ range:
 
 chart:
   select_channels: "চার্ট প্রদর্শন করতে চ্যানেল নির্বাচন করুন"
+  same_scale: "একই স্কেল"
+  same_scale_tooltip: "একই এককের চ্যানেল একটি পরিসর ভাগ করে, যাতে মান ও তার লক্ষ্যমাত্রা সঠিক ক্রমে আঁকা হয়। ল্যাম্বডা ও AFR একটি এককরূপে গণ্য।"
   cursor: "কার্সর"
   rich: "রিচ"
   target: "টার্গেট"

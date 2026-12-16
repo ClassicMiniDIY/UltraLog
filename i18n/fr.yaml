@@ -77,6 +77,36 @@ compare:
   align_cancel: "Annuler"
 
 # Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+views:
+  title: "Vues de démarrage"
+  hint: "Graphiques créés à partir des canaux de ce journal. Une vue remplace les graphiques de cet onglet."
+  none: "Ce journal n'a pas de canaux pour une vue de démarrage."
+  or_start_with: "Ou commencer avec une vue :"
+  applied: "%{name} : %{count} canaux ajoutés."
+  overview: "Vue d'ensemble"
+  fuel: "Carburant"
+  boost: "Suralimentation"
+  ignition: "Allumage et cliquetis"
+  temperatures: "Températures et pressions"
+  track: "Circuit"
+  plot:
+    engine: "Moteur"
+    throttle: "Papillon"
+    load: "Charge"
+    mixture: "Lambda"
+    trims: "Corrections carburant"
+    injectors: "Injecteurs"
+    boost: "Pression de suralimentation"
+    boost_output: "Régulation de suralimentation"
+    timing: "Avance à l'allumage"
+    knock: "Cliquetis"
+    temperatures: "Températures"
+    pressures: "Pressions"
+    battery: "Batterie"
+    speed: "Vitesse"
+    driver: "Accélérateur et frein"
+    g: "Accélération"
+
 layouts:
   title: "Dispositions de graphiques"
   none_saved: "Aucune disposition enregistrée. Configurez vos graphiques, puis enregistrez-les ici."
@@ -578,6 +608,8 @@ range:
 
 chart:
   select_channels: "Selectionnez des canaux pour afficher le graphique"
+  same_scale: "Même échelle"
+  same_scale_tooltip: "Les canaux de même unité partagent une plage, pour qu'une valeur et sa cible soient tracées dans le bon ordre. Lambda et AFR comptent comme une seule unité."
   cursor: "Curseur"
   rich: "riche"
   target: "cible"

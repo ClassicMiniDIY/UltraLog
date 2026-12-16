@@ -77,6 +77,36 @@ compare:
   align_cancel: "キャンセル"
 
 # Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+views:
+  title: "スタートビュー"
+  hint: "このログのチャンネルから作成したプロット。ビューを選ぶと、このタブのプロットが置き換わります。"
+  none: "このログにはスタートビュー用のチャンネルがありません。"
+  or_start_with: "またはビューから始める:"
+  applied: "%{name}: %{count} 個のチャンネルを追加しました。"
+  overview: "概要"
+  fuel: "燃料"
+  boost: "ブースト"
+  ignition: "点火とノッキング"
+  temperatures: "温度と圧力"
+  track: "トラック"
+  plot:
+    engine: "エンジン"
+    throttle: "スロットル"
+    load: "負荷"
+    mixture: "ラムダ"
+    trims: "燃料補正"
+    injectors: "インジェクター"
+    boost: "ブースト"
+    boost_output: "ブースト制御"
+    timing: "点火時期"
+    knock: "ノッキング"
+    temperatures: "温度"
+    pressures: "圧力"
+    battery: "バッテリー"
+    speed: "速度"
+    driver: "スロットルとブレーキ"
+    g: "加速度"
+
 layouts:
   title: "プロットレイアウト"
   none_saved: "保存されたレイアウトはまだありません。プロットを設定してここで保存してください。"
@@ -578,6 +608,8 @@ range:
 
 chart:
   select_channels: "チャートを表示するにはチャンネルを選択してください"
+  same_scale: "同じスケール"
+  same_scale_tooltip: "同じ単位のチャンネルは一つの範囲を共有するため、値と目標値が正しい順序で描画されます。ラムダと AFR は一つの単位として扱います。"
   cursor: "カーソル"
   rich: "リッチ"
   target: "ターゲット"

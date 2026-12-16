@@ -77,6 +77,36 @@ compare:
   align_cancel: "रद्द करें"
 
 # Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+views:
+  title: "शुरुआती व्यू"
+  hint: "इस लॉग के चैनलों से बने प्लॉट। कोई व्यू इस टैब के प्लॉट बदल देता है।"
+  none: "इस लॉग में शुरुआती व्यू के लिए कोई चैनल नहीं है।"
+  or_start_with: "या किसी व्यू से शुरू करें:"
+  applied: "%{name}: %{count} चैनल जोड़े गए।"
+  overview: "सारांश"
+  fuel: "ईंधन"
+  boost: "बूस्ट"
+  ignition: "इग्निशन और नॉक"
+  temperatures: "तापमान और दबाव"
+  track: "ट्रैक"
+  plot:
+    engine: "इंजन"
+    throttle: "थ्रॉटल"
+    load: "लोड"
+    mixture: "लैम्ब्डा"
+    trims: "फ्यूल ट्रिम"
+    injectors: "इंजेक्टर"
+    boost: "बूस्ट"
+    boost_output: "बूस्ट कंट्रोल"
+    timing: "इग्निशन टाइमिंग"
+    knock: "नॉक"
+    temperatures: "तापमान"
+    pressures: "दबाव"
+    battery: "बैटरी"
+    speed: "गति"
+    driver: "थ्रॉटल और ब्रेक"
+    g: "त्वरण"
+
 layouts:
   title: "प्लॉट लेआउट"
   none_saved: "अभी तक कोई सहेजा गया लेआउट नहीं। अपने प्लॉट सेट करें, फिर उन्हें यहाँ सहेजें।"
@@ -578,6 +608,8 @@ range:
 
 chart:
   select_channels: "चार्ट प्रदर्शित करने के लिए चैनल चुनें"
+  same_scale: "एक समान स्केल"
+  same_scale_tooltip: "एक ही इकाई वाले चैनल एक रेंज साझा करते हैं, ताकि मान और उसका लक्ष्य सही क्रम में बनें। लैम्ब्डा और AFR को एक इकाई गिना जाता है।"
   cursor: "कर्सर"
   rich: "रिच"
   target: "टारगेट"

@@ -694,17 +694,39 @@ type Used = BTreeMap<ChannelRole, String>;
 /// A lambda sensor that moves, in lambda.
 fn working_lambda<'a>(ctx: &Ctx<'a>) -> Result<(Column<'a>, Vec<f64>), Reason> {
     let c = ctx.best(ChannelRole::Lambda, |c| {
-        let l = lambda(c.values);
-        let mid = median(&l).filter(|_| !matches!(c.unit.as_str(), "V" | "v" | "mV"));
-        fits(c, mid.is_some_and(|m| (0.4..=6.0).contains(&m)))?;
-        let span = percentile(&l, 98.0).zip(percentile(&l, 2.0));
-        if span.is_some_and(|(a, b)| a - b < LAMBDA_STILL) {
-            return Err(Reason::LambdaStill(c.name.clone()));
+        match lambda_test(c.values, &c.unit) {
+            LambdaTest::Works => Ok(()),
+            LambdaTest::Implausible => Err(Reason::Implausible(c.name.clone())),
+            LambdaTest::Still => Err(Reason::LambdaStill(c.name.clone())),
         }
-        Ok(())
     })?;
     let l = lambda(c.values);
     Ok((c, l))
+}
+
+/// What the values of a lambda channel say about the sensor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LambdaTest {
+    /// A lambda or AFR reading that moves.
+    Works,
+    /// Not lambda or AFR: a voltage, or a median outside 0.4 to 6 lambda.
+    Implausible,
+    /// Lambda that hardly moves: a sensor that is not ready or not connected.
+    Still,
+}
+
+/// The test of a working lambda sensor, shared by the health report and the starter views.
+pub fn lambda_test(values: &[f64], unit: &str) -> LambdaTest {
+    let l = lambda(values);
+    let mid = median(&l).filter(|_| !matches!(unit.trim(), "V" | "v" | "mV"));
+    if !mid.is_some_and(|m| (0.4..=6.0).contains(&m)) {
+        return LambdaTest::Implausible;
+    }
+    let span = percentile(&l, 98.0).zip(percentile(&l, 2.0));
+    if span.is_some_and(|(a, b)| a - b < LAMBDA_STILL) {
+        return LambdaTest::Still;
+    }
+    LambdaTest::Works
 }
 
 /// Records where the file had no reading for a channel.

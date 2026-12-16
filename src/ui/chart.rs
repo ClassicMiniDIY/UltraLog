@@ -6,6 +6,7 @@ use rust_i18n::t;
 
 use crate::app::UltraLogApp;
 use crate::normalize::normalize_channel_name_with_custom;
+use crate::same_scale::{self, Member, Scale};
 use crate::state::{
     DownsampleViewKey, MAX_CHART_POINTS, MIN_PLOT_HEIGHT, PLOT_RESIZE_HANDLE_HEIGHT, PlotArea,
     SelectedChannel,
@@ -105,15 +106,10 @@ impl UltraLogApp {
 
         // Get selected channels from active tab
         let selected_channels = self.get_selected_channels().to_vec();
+        self.starter.chart_height = ui.available_height();
 
         if selected_channels.is_empty() {
-            ui.centered_and_justified(|ui| {
-                ui.label(
-                    egui::RichText::new(t!("chart.select_channels"))
-                        .heading()
-                        .color(self.tokens.ink_subtle),
-                );
-            });
+            self.render_empty_chart(ui);
             return;
         }
 
@@ -121,10 +117,10 @@ impl UltraLogApp {
         // Detail scales with zoom level: a 1% viewport gets MAX_CHART_POINTS
         // over that 1%, not over the whole log.
         let viewport = self.chart_last_x_bounds.get(&0).copied();
-        let chart_points: Vec<Option<Vec<[f64; 2]>>> = selected_channels
-            .iter()
-            .map(|selected| self.channel_plot_points(selected, 0, viewport))
-            .collect();
+        let same = self
+            .active_tab
+            .is_some_and(|i| self.tabs[i].single_same_scale);
+        let chart_points = self.plot_points(&selected_channels, 0, viewport, same);
 
         let rows = self.series_rows(&selected_channels);
 
@@ -392,22 +388,17 @@ impl UltraLogApp {
         let plot_areas = self.tabs[tab_idx].plot_areas.clone();
         let num_selected = self.tabs[tab_idx].selected_channels.len();
 
+        // Get available height to constrain scroll area
+        let max_scroll_height = ui.available_height();
+        self.starter.chart_height = max_scroll_height;
+
         if num_selected == 0 {
-            ui.centered_and_justified(|ui| {
-                ui.label(
-                    egui::RichText::new(t!("chart.select_channels"))
-                        .heading()
-                        .color(self.tokens.ink_subtle),
-                );
-            });
+            self.render_empty_chart(ui);
             return;
         }
 
         // Track resize drag
         let mut resize_drag: Option<(usize, f32)> = None;
-
-        // Get available height to constrain scroll area
-        let max_scroll_height = ui.available_height();
 
         // Wrap in scroll area to allow vertical scrolling when plots don't fit
         egui::ScrollArea::vertical()
@@ -529,10 +520,13 @@ impl UltraLogApp {
     ) {
         // Compute viewport-aware downsampled + normalized points for this plot area.
         let viewport = self.chart_last_x_bounds.get(&plot_area_id).copied();
-        let chart_points: Vec<Option<Vec<[f64; 2]>>> = channels
-            .iter()
-            .map(|selected| self.channel_plot_points(selected, plot_area_id, viewport))
-            .collect();
+        let same = self.active_tab.is_some_and(|i| {
+            self.tabs[i]
+                .plot_areas
+                .iter()
+                .any(|p| p.id == plot_area_id && p.same_scale)
+        });
+        let chart_points = self.plot_points(channels, plot_area_id, viewport, same);
 
         let rows = self.series_rows(channels);
 
@@ -769,6 +763,15 @@ impl UltraLogApp {
             if components::icon_button(ui, icon::TRASH, "Delete plot area").clicked() {
                 self.delete_plot_area(plot_area.id);
             }
+            let mut same = plot_area.same_scale;
+            if components::checkbox(ui, &mut same, t!("chart.same_scale"))
+                .on_hover_text(t!("chart.same_scale_tooltip"))
+                .changed()
+                && let Some(tab_idx) = self.active_tab
+                && let Some(area) = self.tabs[tab_idx].plot_areas.get_mut(plot_idx)
+            {
+                area.same_scale = same;
+            }
         });
     }
 
@@ -975,19 +978,57 @@ impl UltraLogApp {
         selected: &SelectedChannel,
         plot_area_id: usize,
         viewport: Option<(f64, f64)>,
+        scale: &Scale,
     ) -> Option<Vec<[f64; 2]>> {
         let offset = self
             .active_tab
             .map_or(0.0, |idx| self.tabs[idx].time_offset(selected.file_index));
-        let y_range = self.pair_y_range(selected).unwrap_or((0.0, 1.0));
         self.compute_viewport_points(
             selected.file_index,
             selected.channel_index,
             plot_area_id,
             viewport.map(|(lo, hi)| (lo - offset, hi - offset)),
             offset,
-            y_range,
+            scale,
         )
+    }
+
+    /// The chart points of every channel of one plot, each on its scale (`plot_scales`).
+    fn plot_points(
+        &mut self,
+        channels: &[SelectedChannel],
+        plot_area_id: usize,
+        viewport: Option<(f64, f64)>,
+        same: bool,
+    ) -> Vec<Option<Vec<[f64; 2]>>> {
+        let scales = self.plot_scales(channels, same);
+        channels
+            .iter()
+            .zip(&scales)
+            .map(|(selected, scale)| {
+                self.channel_plot_points(selected, plot_area_id, viewport, scale)
+            })
+            .collect()
+    }
+
+    /// How each channel of one plot is drawn: its own range (a compare pair's union, R1), or
+    /// with *Same scale* on, one range per display unit (`crate::same_scale`).
+    pub(crate) fn plot_scales(&mut self, channels: &[SelectedChannel], same: bool) -> Vec<Scale> {
+        let ranges: Vec<Option<(f64, f64)>> =
+            channels.iter().map(|c| self.pair_y_range(c)).collect();
+        let names: Vec<String> = channels.iter().map(|c| c.channel.name()).collect();
+        let members: Vec<Member> = channels
+            .iter()
+            .zip(&ranges)
+            .zip(&names)
+            .map(|((c, range), name)| Member {
+                name,
+                unit: c.channel.unit(),
+                range: *range,
+                values: self.get_channel_data_ref(c.file_index, c.channel_index),
+            })
+            .collect();
+        same_scale::scales(&members, same, &self.unit_preferences)
     }
 
     /// Downsampled points of one channel over `viewport` (in the file's own time), scaled to
@@ -1001,8 +1042,9 @@ impl UltraLogApp {
         plot_area_id: usize,
         viewport: Option<(f64, f64)>,
         offset: f64,
-        (min_y, max_y): (f64, f64),
+        scale: &Scale,
     ) -> Option<Vec<[f64; 2]>> {
+        let prefs = self.unit_preferences.clone();
         let file = self.files.get(file_index)?;
         let times = file.log.get_times_as_f64();
         let data = self.get_channel_data_ref(file_index, channel_index);
@@ -1034,21 +1076,11 @@ impl UltraLogApp {
         };
 
         let cache_key = (file_index, channel_index, plot_area_id);
+        // A constant channel sits at mid-height (`Scale::place`).
         let place = |points: &[[f64; 2]]| -> Vec<[f64; 2]> {
-            let range = (max_y - min_y).abs();
-            // Constant channels (range ≈ 0) get parked at the middle of the
-            // overlay strip so they remain visible instead of pinning to the
-            // bottom edge — matches the prior `normalize_points` behavior.
             points
                 .iter()
-                .map(|p| {
-                    let y = if range < f64::EPSILON {
-                        0.5
-                    } else {
-                        (p[1] - min_y) / range
-                    };
-                    [p[0] + offset, y]
-                })
+                .map(|p| [p[0] + offset, scale.place(&prefs, p[1])])
                 .collect()
         };
         if let Some((cached_key, points)) = self.downsample_cache.get(&cache_key)
@@ -1565,8 +1597,12 @@ mod tests {
         assert_eq!(app.pair_y_range(&b), Some((0.0, 1.8)));
 
         // A's peak sits below B's on the shared scale.
-        let pa = app.channel_plot_points(&a, 0, None).unwrap();
-        let pb = app.channel_plot_points(&b, 0, None).unwrap();
+        let pa = app.plot_points(std::slice::from_ref(&a), 0, None, false)[0]
+            .clone()
+            .unwrap();
+        let pb = app.plot_points(std::slice::from_ref(&b), 0, None, false)[0]
+            .clone()
+            .unwrap();
         let top = |p: &[[f64; 2]]| p.iter().map(|q| q[1]).fold(f64::MIN, f64::max);
         assert!((top(&pa) - 1.5 / 1.8).abs() < 1e-9);
         assert!((top(&pb) - 1.0).abs() < 1e-9);
@@ -1577,12 +1613,17 @@ mod tests {
         let mut app = comparing_app();
         let b = app.tabs[0].selected_channels[1].clone();
         let viewport = Some((0.0, 20.0));
-        let before = app.channel_plot_points(&b, 0, viewport).unwrap();
+        let points = |app: &mut UltraLogApp| {
+            app.plot_points(std::slice::from_ref(&b), 0, viewport, false)[0]
+                .clone()
+                .unwrap()
+        };
+        let before = points(&mut app);
 
         // 0.01 s is far below the bucket width over a 20 s view, so the cache key may not
         // change; the points must move anyway.
         app.set_compare_offset(0, 0.01);
-        let after = app.channel_plot_points(&b, 0, viewport).unwrap();
+        let after = points(&mut app);
         assert_eq!(before.len(), after.len());
         for (p, q) in before.iter().zip(&after) {
             assert!((q[0] - p[0] - 0.01).abs() < 1e-9);

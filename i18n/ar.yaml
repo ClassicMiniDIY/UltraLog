@@ -77,6 +77,36 @@ compare:
   align_cancel: "إلغاء"
 
 # Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+views:
+  title: "العروض الجاهزة"
+  hint: "مخططات مبنية على قنوات هذا السجل. يستبدل العرض المخططات في هذا التبويب."
+  none: "لا توجد قنوات في هذا السجل لعرض جاهز."
+  or_start_with: "أو ابدأ بعرض:"
+  applied: "%{name}: أُضيفت %{count} قنوات."
+  overview: "نظرة عامة"
+  fuel: "الوقود"
+  boost: "الضغط الزائد"
+  ignition: "الإشعال والطرق"
+  temperatures: "درجات الحرارة والضغوط"
+  track: "المسار"
+  plot:
+    engine: "المحرك"
+    throttle: "الخانق"
+    load: "الحمل"
+    mixture: "لامدا"
+    trims: "تصحيحات الوقود"
+    injectors: "المحاقن"
+    boost: "الضغط الزائد"
+    boost_output: "التحكم في الضغط الزائد"
+    timing: "توقيت الإشعال"
+    knock: "الطرق"
+    temperatures: "درجات الحرارة"
+    pressures: "الضغوط"
+    battery: "البطارية"
+    speed: "السرعة"
+    driver: "الخانق والفرامل"
+    g: "التسارع"
+
 layouts:
   title: "تخطيطات الرسوم"
   none_saved: "لا توجد تخطيطات محفوظة بعد. اضبط الرسوم ثم احفظها هنا."
@@ -578,6 +608,8 @@ range:
 
 chart:
   select_channels: "حدد القنوات لعرض الرسم البياني"
+  same_scale: "مقياس موحد"
+  same_scale_tooltip: "القنوات ذات الوحدة نفسها تشترك في نطاق واحد، فيُرسم القياس والهدف بالترتيب الصحيح. تُعدّ لامدا و AFR وحدة واحدة."
   cursor: "المؤشر"
   rich: "غني"
   target: "الهدف"

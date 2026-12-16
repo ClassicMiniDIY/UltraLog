@@ -78,6 +78,36 @@ compare:
   align_cancel: "منسوخ کریں"
 
 # Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+views:
+  title: "ابتدائی ویوز"
+  hint: "اس لاگ کے چینلز سے بنائے گئے پلاٹ۔ ایک ویو اس ٹیب کے پلاٹس کی جگہ لے لیتا ہے۔"
+  none: "اس لاگ میں ابتدائی ویو کے لیے کوئی چینل نہیں ہے۔"
+  or_start_with: "یا کسی ویو سے شروع کریں:"
+  applied: "%{name}: %{count} چینلز شامل کیے گئے۔"
+  overview: "جائزہ"
+  fuel: "ایندھن"
+  boost: "بوسٹ"
+  ignition: "اگنیشن اور ناک"
+  temperatures: "درجہ حرارت اور دباؤ"
+  track: "ٹریک"
+  plot:
+    engine: "انجن"
+    throttle: "تھروٹل"
+    load: "لوڈ"
+    mixture: "لیمبڈا"
+    trims: "فیول ٹرمز"
+    injectors: "انجیکٹرز"
+    boost: "بوسٹ"
+    boost_output: "بوسٹ کنٹرول"
+    timing: "اگنیشن ٹائمنگ"
+    knock: "ناک"
+    temperatures: "درجہ حرارت"
+    pressures: "دباؤ"
+    battery: "بیٹری"
+    speed: "رفتار"
+    driver: "تھروٹل اور بریک"
+    g: "ایکسلریشن"
+
 layouts:
   title: "پلاٹ لے آؤٹس"
   none_saved: "ابھی کوئی محفوظ لے آؤٹ نہیں۔ اپنے پلاٹس ترتیب دیں، پھر یہاں محفوظ کریں۔"
@@ -579,6 +609,8 @@ range:
 
 chart:
   select_channels: "چارٹ دکھانے کے لیے چینلز منتخب کریں"
+  same_scale: "ایک جیسا پیمانہ"
+  same_scale_tooltip: "ایک ہی یونٹ والے چینلز ایک رینج شیئر کرتے ہیں، تاکہ قدر اور اس کا ہدف درست ترتیب میں دکھائے جائیں۔ لیمبڈا اور AFR ایک یونٹ شمار ہوتے ہیں۔"
   cursor: "کرسر"
   rich: "رچ"
   target: "ہدف"

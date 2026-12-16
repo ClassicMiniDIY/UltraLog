@@ -55,6 +55,36 @@ channels:
   empty: "Vazios (%{count})"
 
 # Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+views:
+  title: "Visões iniciais"
+  hint: "Gráficos feitos a partir dos canais deste log. Uma visão substitui os gráficos desta aba."
+  none: "Este log não tem canais para uma visão inicial."
+  or_start_with: "Ou comece com uma visão:"
+  applied: "%{name}: %{count} canais adicionados."
+  overview: "Visão geral"
+  fuel: "Combustível"
+  boost: "Boost"
+  ignition: "Ignição e detonação"
+  temperatures: "Temperaturas e pressões"
+  track: "Pista"
+  plot:
+    engine: "Motor"
+    throttle: "Borboleta"
+    load: "Carga"
+    mixture: "Lambda"
+    trims: "Correções de combustível"
+    injectors: "Injetores"
+    boost: "Boost"
+    boost_output: "Controle de boost"
+    timing: "Avanço de ignição"
+    knock: "Detonação"
+    temperatures: "Temperaturas"
+    pressures: "Pressões"
+    battery: "Bateria"
+    speed: "Velocidade"
+    driver: "Acelerador e freio"
+    g: "Aceleração"
+
 layouts:
   title: "Layouts de gráficos"
   none_saved: "Nenhum layout salvo ainda. Configure seus gráficos e salve-os aqui."
@@ -556,6 +586,8 @@ range:
 
 chart:
   select_channels: "Selecione canais para exibir o gráfico"
+  same_scale: "Mesma escala"
+  same_scale_tooltip: "Canais com a mesma unidade compartilham uma faixa, para que um valor e seu alvo sejam desenhados na ordem certa. Lambda e AFR contam como uma só unidade."
   cursor: "Cursor"
   rich: "rica"
   target: "alvo"

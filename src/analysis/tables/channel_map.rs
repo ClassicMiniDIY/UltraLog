@@ -86,6 +86,28 @@ pub enum ChannelRole {
     TriggerErrors,
     /// Check-engine lamp or engine-protection severity (health report)
     WarningLamp,
+    /// Ignition advance (starter views). New roles go at the end: the derived `Ord` orders the
+    /// keys of saved health picks.
+    IgnitionTiming,
+    /// Intake or manifold air temperature (starter views)
+    IntakeAirTemp,
+    /// Boost control target pressure (starter views)
+    BoostTarget,
+    /// Boost control (wastegate) output (starter views)
+    BoostOutput,
+    /// Oil pressure (starter views)
+    OilPressure,
+    /// Oil temperature (starter views)
+    OilTemp,
+    /// Lateral acceleration (starter views)
+    LateralG,
+    /// Longitudinal acceleration (starter views)
+    LongitudinalG,
+    /// Brake pressure or pedal switch (starter views)
+    Brake,
+    /// Short-term fuel trim, by a name that says so (starter views). `ClosedLoopState` also takes
+    /// O2 control states, which are flags.
+    ShortTermTrim,
 }
 
 impl ChannelRole {
@@ -117,6 +139,16 @@ impl ChannelRole {
             Self::KnockRetard => "Knock retard",
             Self::TriggerErrors => "Trigger errors",
             Self::WarningLamp => "Warning lamp",
+            Self::IgnitionTiming => "Ignition timing",
+            Self::IntakeAirTemp => "Intake air temperature",
+            Self::BoostTarget => "Boost target",
+            Self::BoostOutput => "Boost control output",
+            Self::OilPressure => "Oil pressure",
+            Self::OilTemp => "Oil temperature",
+            Self::LateralG => "Lateral acceleration",
+            Self::LongitudinalG => "Longitudinal acceleration",
+            Self::Brake => "Brake",
+            Self::ShortTermTrim => "Short-term fuel trim",
         }
     }
 
@@ -174,6 +206,16 @@ impl ChannelRole {
             Self::KnockRetard => "Timing the ECU takes out because of knock, in degrees.",
             Self::TriggerErrors => "Counter of trigger or sync errors.",
             Self::WarningLamp => "Check-engine lamp or engine-protection severity.",
+            Self::IgnitionTiming => "Ignition advance in degrees.",
+            Self::IntakeAirTemp => "Air temperature in the intake or manifold.",
+            Self::BoostTarget => "The boost pressure the ECU aims for.",
+            Self::BoostOutput => "Boost control solenoid or wastegate output.",
+            Self::OilPressure => "Engine oil pressure.",
+            Self::OilTemp => "Engine oil temperature.",
+            Self::LateralG => "Sideways acceleration.",
+            Self::LongitudinalG => "Acceleration and braking along the car.",
+            Self::Brake => "Brake pressure or brake pedal switch.",
+            Self::ShortTermTrim => "Short-term fuel trim.",
         }
     }
 
@@ -210,6 +252,16 @@ impl ChannelRole {
             | Self::KnockRetard
             | Self::TriggerErrors
             | Self::WarningLamp
+            | Self::IgnitionTiming
+            | Self::IntakeAirTemp
+            | Self::BoostTarget
+            | Self::BoostOutput
+            | Self::OilPressure
+            | Self::OilTemp
+            | Self::LateralG
+            | Self::LongitudinalG
+            | Self::Brake
+            | Self::ShortTermTrim
             | Self::Gear => &[],
             Self::AcceleratorPedal => &["Accelerator Pedal"],
             Self::VehicleSpeed => &["Vehicle Speed"],
@@ -240,6 +292,38 @@ impl ChannelRole {
             Self::VehicleSpeed => &["driven wheel", "vehicle speed", "vss"],
             Self::AcceleratorPedal => &["accelerator pedal position"],
             Self::Battery => &["battery v", "vbatt", "bat volt", "batt volt"],
+            Self::IgnitionTiming => &[
+                "ignition angle",
+                "ignition advance",
+                "spark advance",
+                "timing advance",
+                "timing: ignition",
+                "ignition timing",
+                "advance _current",
+            ],
+            Self::IntakeAirTemp => &[
+                "intake air temp",
+                "inlet air temp",
+                "manifold air temp",
+                "air temp",
+            ],
+            Self::BoostTarget => &[
+                "boost control target pressure (corrected)",
+                "boost target",
+                "target boost",
+            ],
+            Self::BoostOutput => &[
+                "boost control output",
+                "wgdc after pid",
+                "boost: output",
+                "wastegate duty",
+            ],
+            Self::OilPressure => &["oil pressure", "oil press"],
+            Self::OilTemp => &["oil temp"],
+            Self::LateralG => &["lateral", "lat acc", "latacc"],
+            Self::LongitudinalG => &["longitudinal", "inlineacc", "inline acc"],
+            Self::Brake => &["brake pressure", "brake pedal", "brakepedal", "brake press"],
+            Self::ShortTermTrim => &["short term fuel trim", "stft", "short term trim"],
             _ => &[],
         }
     }
@@ -339,6 +423,16 @@ impl ChannelRole {
                 "syncloss",
                 "sync error count",
             ],
+            Self::IgnitionTiming => &["ignition angle", "ignition advance", "spark advance"],
+            Self::IntakeAirTemp => &["intake air", "air temp"],
+            Self::BoostTarget => &["boost control target"],
+            Self::BoostOutput => &["wgdc", "boost control duty"],
+            Self::OilPressure => &["oil pressure", "oil press"],
+            Self::OilTemp => &["oil temp"],
+            Self::LateralG => &["lateral"],
+            Self::LongitudinalG => &["longitudinal"],
+            Self::Brake => &["brake"],
+            Self::ShortTermTrim => &["short term fuel trim", "stft"],
             Self::WarningLamp => &[
                 "check engine",
                 "engine protection severity",
@@ -357,6 +451,10 @@ impl ChannelRole {
             Self::KnockCount => &["knkct"],
             Self::KnockRetard => &["knockr"],
             Self::WarningLamp => &["mil"],
+            Self::IgnitionTiming => &["advance", "ign adv"],
+            Self::IntakeAirTemp => &["iat", "mat", "intake air temp."],
+            Self::LateralG => &["g(x)"],
+            Self::LongitudinalG => &["g(y)"],
             _ => &[],
         }
     }
@@ -577,6 +675,50 @@ impl ChannelRole {
             ],
             Self::TriggerErrors => &["can ", "reset", "limit", "threshold"],
             Self::WarningLamp => &["limiting", "reset", "enable", "threshold"],
+            Self::IgnitionTiming => &[
+                "base", "cranking", "retard", "knock", "mod", "table", "error", "corr", "trim",
+                "target", "dwell", "limit", "launch", "cut",
+            ],
+            Self::IntakeAirTemp => &[
+                "estimat",
+                "radiator",
+                "corr",
+                "trim",
+                "bias",
+                "error",
+                "raw",
+                "mod",
+                "add",
+                "sensor",
+                "calculated",
+                "target",
+                "coolant",
+                "volt",
+            ],
+            Self::BoostTarget => &["error", "clamp", "gear", "duty", "(id ", "offset", "table"],
+            Self::BoostOutput => &["error", "target", "base", "table", "max", "min"],
+            Self::OilPressure => &[
+                "gauge", "minimum", "light", "warning", "target", "error", "raw", "volt", "switch",
+            ],
+            Self::OilTemp => &[
+                "gauge", "raw", "volt", "error", "target", "light", "warning", "trans", "gearbox",
+                "diff",
+            ],
+            Self::LateralG | Self::LongitudinalG => &["raw", "offset", "cal", "error"],
+            Self::Brake => &[
+                "temp", "fan", "light", "error", "raw", "volt", "fluid", "booster", "bias",
+            ],
+            Self::ShortTermTrim => &[
+                "long term",
+                "target",
+                "error",
+                "idle",
+                "boost",
+                "knock",
+                "limit",
+                "max",
+                "min",
+            ],
         }
     }
 
@@ -609,6 +751,16 @@ impl ChannelRole {
             | Self::KnockRetard
             | Self::TriggerErrors
             | Self::WarningLamp
+            | Self::IgnitionTiming
+            | Self::IntakeAirTemp
+            | Self::BoostTarget
+            | Self::BoostOutput
+            | Self::OilPressure
+            | Self::OilTemp
+            | Self::LateralG
+            | Self::LongitudinalG
+            | Self::Brake
+            | Self::ShortTermTrim
             | Self::Gear => &[],
         }
     }
@@ -779,6 +931,11 @@ fn name_score(role: ChannelRole, raw_name: &str, custom: Option<&HashMap<String,
         score -= 10;
     }
     score
+}
+
+/// How well a name fits a role (0: not at all), by name alone, without custom field names.
+pub fn name_fit(role: ChannelRole, raw_name: &str) -> i32 {
+    name_score(role, raw_name, None)
 }
 
 /// The channels whose name fits a role, best first, whatever their values are.

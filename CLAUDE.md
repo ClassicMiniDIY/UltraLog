@@ -100,6 +100,8 @@ src/
 ├── vehicles.rs        # Pulls tool: saved cars (vehicles.json) and the choices per log
 ├── markers.rs         # Markers: data, content id of a log, placing saved markers on records
 ├── range_stats.rs     # Statistics of one channel over a time range (Shift+drag in the Log Viewer)
+├── same_scale.rs      # Same scale: one range per display unit within a plot (chart and export)
+├── starter_views.rs   # Starter views: ready-made stacked plots found from a log's channel roles
 ├── csv_export.rs      # CSV writer for the Log Viewer's channel export (CsvRange, quoting, formula guard)
 ├── colormap.rs        # Colour-map entry point: theme Sequential / Diverging maps (no rainbow LUTs)
 ├── laps.rs            # GPS coordinate-format normalization, track sanitization, lap detection
@@ -193,6 +195,7 @@ src/
     ├── health.rs                     # Health tool: report, limits, channel picks, file-card line, MCP data
     ├── pulls.rs                      # Pulls tool: list, plots over RPM, cars, exports, MCP data
     ├── markers.rs                    # Markers list, flags on the plots, save / import / export
+    ├── starter_views.rs              # Starter view buttons (empty chart, Tool Properties), apply
     ├── range_stats.rs                # Shift+drag range selection, its band, the bar above the cards
     ├── timeline.rs                   # Timeline scrubber and playback controls
     ├── menu.rs                       # Menu bar (Units, Tools, Help menus)
@@ -1147,6 +1150,35 @@ Named points and ranges on a log, kept for the next time it opens. Design:
 - The note field takes the focus **after** it is drawn, or the M that added the marker is typed into it.
 - `UltraLogApp::default()` has no `markers_dir`, so tests never touch the user's markers.
 - Log B's markers show at `t + offset_s` with a `B` tag. *Add marker* always writes to log A.
+
+### Starter Views and Same Scale Contract (src/starter_views.rs, src/same_scale.rs)
+
+The empty chart and Tool Properties offer ready-made stacked views (Overview, Fuel, Boost,
+Ignition and knock, Temperatures and pressures, Track). Design:
+`docs/plans/2026-12-16-starter-views.md` (S1-S7, C1-C6, V1-V6).
+
+- **Views name roles, a view is applied as a plot layout.** `find_views` returns raw channel
+  names; `apply_starter_view` builds a `PlotLayout` and calls `apply_plot_layout`, so log B,
+  pairs and caps behave as for a saved layout. Views are not saved anywhere.
+- **Only the best name (C2).** A role takes the top-scoring name that is not constant, never a
+  weaker one: when the real channel is missing or still, the next name in the list was wrong in
+  real logs (a calibration resistance as lambda). Health may take a weaker name, because it tests
+  values; the two can differ. A lambda target needs a score above 40 (the word `target` alone
+  matched throttle targets). Health picks count, an empty pick is "none".
+- **Cache:** `StarterViewsState::views` by `load_id`, dropped by `refresh_health` (picks, field
+  names), the time-unit switch and file removal. A new input to `find_views` must drop it too.
+- **Same scale is the fix for a wrong order, not a style.** The chart scales each channel to its
+  own range, which drew the Haltech target above the measured lambda in 34 % of records.
+  `PlotArea::same_scale` (stacked) and `Tab::single_same_scale` (single mode, its own switch)
+  turn on one range per **display** unit within a plot, converting each point first (AFR and λ
+  meet in λ; a lambda channel without a usable unit is read by name, then values). The shared
+  lambda range is cut to 0.6-1.6 λ and lines are clamped to the plot. Off, every point is as
+  before. The chart (`plot_scales`) and the export (`export_scales`, grouped by plot because the
+  export draws one chart) both call `same_scale::scales`; change one and you change both.
+- **`plot_layouts.json` is version 2** (`LayoutPlot::same_scale`). Older builds read it
+  read-only. Version 1 files still load.
+- **Health's *Show in the Log Viewer*** puts a value and its target in a new plot with the
+  switch on (stacked), never changing a plot the user built (`show_range_in_log(.., same_scale)`).
 
 ### Pulls Contract (src/analysis/pulls.rs, src/vehicles.rs, src/ui/pulls.rs)
 

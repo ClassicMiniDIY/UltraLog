@@ -243,6 +243,8 @@ pub struct UltraLogApp {
     pub(crate) pulls: crate::ui::pulls::PullsState,
     /// The Health tool: limits, channel picks per log
     pub(crate) health: crate::ui::health::HealthState,
+    /// Starter views of the open logs (`crate::starter_views`)
+    pub(crate) starter: crate::ui::starter_views::StarterViewsState,
     /// Power and torque units of the Pulls tool
     pub(crate) power_unit: crate::units::PowerUnit,
     /// The template picked in the Histogram's Templates section.
@@ -370,6 +372,7 @@ impl Default for UltraLogApp {
             histogram_templates: Default::default(),
             pulls: Default::default(),
             health: Default::default(),
+            starter: Default::default(),
             power_unit: Default::default(),
             selected_histogram_template: None,
             histogram_template_name: String::new(),
@@ -1255,6 +1258,7 @@ impl UltraLogApp {
             acc.remove_log(load_id);
         }
         self.pulls.forget(load_id);
+        self.starter.forget(load_id);
         if self.files[file_index].health.is_some() {
             self.refresh_health(file_index);
         }
@@ -1654,6 +1658,7 @@ impl UltraLogApp {
             let removed = self.files.remove(index);
             self.pulls.forget(removed.load_id);
             self.health.forget(removed.load_id);
+            self.starter.forget(removed.load_id);
             for tab_idx in 0..self.tabs.len() {
                 self.update_tab_time_range(tab_idx);
             }
@@ -1822,6 +1827,34 @@ impl UltraLogApp {
 
         tab.plot_areas.push(new_plot);
         self.show_toast_success("Plot area created");
+    }
+
+    /// Put log channels of `file_index` in a new plot area of their own with *Same scale* on
+    /// (S4), so a plot the user built is not changed. `false` when the tab has no room for
+    /// another plot.
+    pub(crate) fn add_channels_in_new_plot(
+        &mut self,
+        tab_idx: usize,
+        file_index: usize,
+        channels: &[usize],
+        name: String,
+    ) -> bool {
+        const MAX_PLOT_AREAS: usize = 10;
+        let tab = &mut self.tabs[tab_idx];
+        if tab.plot_areas.len() >= MAX_PLOT_AREAS
+            || tab.total_channel_units() + channels.len() > MAX_TOTAL_CHANNELS
+        {
+            return false;
+        }
+        let mut area = PlotArea::new(tab.next_plot_area_id, name);
+        area.same_scale = true;
+        tab.next_plot_area_id += 1;
+        tab.plot_areas.push(area);
+        let plot_idx = tab.plot_areas.len() - 1;
+        for &channel in channels {
+            self.insert_channel(tab_idx, file_index, channel, Some(plot_idx));
+        }
+        true
     }
 
     /// Delete a plot area and remove its channels
@@ -2277,6 +2310,7 @@ impl UltraLogApp {
                     height_px: p.height_pixels,
                     collapsed: p.collapsed,
                     channels: p.channel_indices.iter().filter_map(|&i| entry(i)).collect(),
+                    same_scale: p.same_scale,
                 })
                 .collect()
         } else {
@@ -2286,6 +2320,7 @@ impl UltraLogApp {
                 height_px: first.map_or(300.0, |p| p.height_pixels),
                 collapsed: false,
                 channels: (0..tab.selected_channels.len()).filter_map(entry).collect(),
+                same_scale: tab.single_same_scale,
             }]
         };
         PlotLayout {
@@ -2402,6 +2437,7 @@ impl UltraLogApp {
                     .iter()
                     .flat_map(|p| p.channels.iter().cloned())
                     .collect(),
+                same_scale: first.is_some_and(|p| p.same_scale),
             }]
         };
         report.over_capacity += layout
@@ -2431,9 +2467,13 @@ impl UltraLogApp {
                     area.height_pixels = p.height_px.max(MIN_PLOT_HEIGHT);
                 }
                 area.collapsed = layout.stacked && p.collapsed;
+                area.same_scale = p.same_scale;
                 area
             })
             .collect();
+        if !layout.stacked {
+            tab.single_same_scale = plots.first().is_some_and(|p| p.same_scale);
+        }
         if tab.plot_areas.is_empty() {
             tab.plot_areas.push(PlotArea::new(0, "Plot 1".to_string()));
         }
@@ -4562,6 +4602,7 @@ mod tests {
                     name: "boost".into(),
                     computed: false,
                 }],
+                same_scale: false,
             }],
         };
         let report = app.apply_plot_layout(0, &layout);
@@ -4616,6 +4657,7 @@ mod tests {
                 height_px: 300.0,
                 collapsed: false,
                 channels,
+                same_scale: false,
             }],
         };
         let report = app.apply_plot_layout(0, &layout);
@@ -4640,6 +4682,7 @@ mod tests {
                     name: "Boost psi".into(),
                     computed: true,
                 }],
+                same_scale: false,
             }],
         };
         assert_eq!(app.apply_plot_layout(0, &layout).missing, ["Boost psi"]);

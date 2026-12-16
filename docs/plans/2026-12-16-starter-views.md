@@ -1,6 +1,6 @@
 # Starter views
 
-Status: design, waiting for Cole. For 4.0.0 (roadmap item 7).
+Status: built on release/4.0.0 (2026-12-16) with the recommended answers to the questions below. For 4.0.0 (roadmap item 7).
 
 ## Problem
 

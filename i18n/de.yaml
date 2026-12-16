@@ -77,6 +77,36 @@ compare:
   align_cancel: "Abbrechen"
 
 # Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
+views:
+  title: "Startansichten"
+  hint: "Plots aus den Kanälen dieses Logs. Eine Ansicht ersetzt die Plots in diesem Tab."
+  none: "Dieses Log hat keine Kanäle für eine Startansicht."
+  or_start_with: "Oder mit einer Ansicht beginnen:"
+  applied: "%{name}: %{count} Kanäle hinzugefügt."
+  overview: "Übersicht"
+  fuel: "Kraftstoff"
+  boost: "Ladedruck"
+  ignition: "Zündung und Klopfen"
+  temperatures: "Temperaturen und Drücke"
+  track: "Strecke"
+  plot:
+    engine: "Motor"
+    throttle: "Drosselklappe"
+    load: "Last"
+    mixture: "Lambda"
+    trims: "Kraftstoffkorrekturen"
+    injectors: "Einspritzventile"
+    boost: "Ladedruck"
+    boost_output: "Ladedruckregelung"
+    timing: "Zündzeitpunkt"
+    knock: "Klopfen"
+    temperatures: "Temperaturen"
+    pressures: "Drücke"
+    battery: "Batterie"
+    speed: "Geschwindigkeit"
+    driver: "Gas und Bremse"
+    g: "Beschleunigung"
+
 layouts:
   title: "Plot-Layouts"
   none_saved: "Noch keine gespeicherten Layouts. Richten Sie Ihre Plots ein und speichern Sie sie hier."
@@ -578,6 +608,8 @@ range:
 
 chart:
   select_channels: "Kanäle auswählen, um Diagramm anzuzeigen"
+  same_scale: "Gleiche Skala"
+  same_scale_tooltip: "Kanäle mit derselben Einheit teilen sich einen Bereich, damit ein Wert und sein Sollwert in der richtigen Reihenfolge gezeichnet werden. Lambda und AFR zählen als eine Einheit."
   cursor: "Cursor"
   rich: "fett"
   target: "Ziel"
