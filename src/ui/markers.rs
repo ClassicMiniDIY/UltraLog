@@ -35,7 +35,7 @@ pub struct PendingImport {
 /// Largest marker file read on import. A full one is about 200 KB.
 const MAX_IMPORT_BYTES: u64 = 4 * 1024 * 1024;
 /// Places turned into markers by one *Mark all*.
-const MAX_MARK_ALL: usize = 100;
+pub(crate) const MAX_MARK_ALL: usize = 100;
 
 /// Where a file's markers are kept in memory: by content, so two copies of a log share them.
 fn marker_key(file: &LoadedFile) -> Cow<'_, str> {

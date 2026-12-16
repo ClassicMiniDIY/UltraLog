@@ -52,6 +52,7 @@ pub mod expression_filter;
 pub mod find;
 pub mod formula_editor;
 pub mod formula_syntax;
+pub mod health;
 pub mod heatmap;
 pub mod histogram;
 pub mod markers;

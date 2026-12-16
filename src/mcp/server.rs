@@ -966,6 +966,25 @@ impl UltraLogMcpServer {
     }
 
     #[tool(
+        description = "Get the health report of a log: places that are worth a look, such as lean running under load, high injector duty, low fuel pressure, knock, hot coolant, battery voltage, trigger errors, sensors without a reading and ECU warning lamps. Each finding has its worst value, its limit and its places in time. The findings are evidence from the log, not a verdict on the engine. Pass on the checks that could not run and why: they say nothing about the engine."
+    )]
+    async fn get_health_report(
+        &self,
+        Parameters(req): Parameters<FileIdRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::GetHealthReport {
+                file_id: req.file_id,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Health(h))) => Self::json_result(&h),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
         description = "Find the full-throttle pulls in a log: time, RPM range, gear and, when the user has chosen a car for the log in the Pulls tool, the estimated peak power and torque at the wheels. Power is worked out from the car's weight and acceleration, so it is an estimate, and it is not valid for a log from a dyno."
     )]
     async fn find_pulls(

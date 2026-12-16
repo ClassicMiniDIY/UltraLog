@@ -27,6 +27,7 @@ impl UltraLogApp {
                 self.render_table_tool_properties(ui)
             }
             ActiveTool::Pulls => self.render_pulls_properties(ui),
+            ActiveTool::Health => self.render_health_properties(ui),
         }
     }
 

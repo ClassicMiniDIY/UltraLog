@@ -326,6 +326,7 @@ impl Parseable for Torque {
         let mut has_reading: Vec<bool> = Vec::new();
         let mut section: Option<Section> = None;
         let mut sessions = 0usize;
+        let mut session_starts: Vec<usize> = Vec::new();
 
         let mut start_time = String::new();
         let mut raw_times: Vec<f64> = Vec::new();
@@ -372,6 +373,7 @@ impl Parseable for Torque {
                     columns.push(Some(idx));
                 }
                 section = Some(Section { columns });
+                session_starts.push(raw_times.len());
                 continue;
             }
 
@@ -476,7 +478,10 @@ impl Parseable for Torque {
         // the first one), the same as the Haltech, MSL and RaceChrono parsers.
         let mut last_values = vec![0.0; kept.len()];
         let mut store = crate::parsers::types::ColumnStore::with_capacity(kept.len(), rows.len());
-        for row in rows {
+        for (record, row) in rows.into_iter().enumerate() {
+            if session_starts.contains(&record) {
+                store.start_recording();
+            }
             for (idx, value) in row {
                 if let Some(position) = kept_position[idx] {
                     last_values[position] = value;
@@ -700,6 +705,7 @@ mod tests {
         if let Meta::Torque(meta) = &log.meta {
             assert_eq!(meta.sessions, 2);
         }
+        assert_eq!(log.columns.recordings(), [0..1, 1..2]);
     }
 
     #[test]

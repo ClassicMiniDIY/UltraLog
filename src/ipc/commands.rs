@@ -154,6 +154,9 @@ pub enum IpcCommand {
     /// Full-throttle pulls of a file
     FindPulls { file_id: String },
 
+    /// What the health checks found in a file
+    GetHealthReport { file_id: String },
+
     /// The power curve of one pull, numbered from 1
     GetPullCurve { file_id: String, pull: usize },
 
@@ -257,6 +260,9 @@ pub enum ResponseData {
 
     /// Full-throttle pulls of a file, in time order
     Pulls(PullsInfo),
+
+    /// The health report of a file
+    Health(HealthInfo),
 
     /// The power curve of one pull
     PullCurve(PullCurveInfo),
@@ -390,6 +396,46 @@ pub struct MarkerInfo {
     /// The end of a range marker
     pub end_time: Option<f64>,
     pub text: String,
+}
+
+/// The health report of a log. A check that could not run says nothing about the engine
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HealthInfo {
+    pub findings: Vec<HealthFinding>,
+    /// Checks that ran and found nothing
+    pub nothing_found: Vec<String>,
+    pub could_not_run: Vec<HealthNotRun>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HealthFinding {
+    pub id: String,
+    pub title: String,
+    /// A remark, not something to look into
+    pub note_only: bool,
+    pub channel: Option<String>,
+    /// The worst value of all places, in `unit`
+    pub worst: Option<f64>,
+    pub limit: Option<f64>,
+    pub unit: Option<String>,
+    pub total_seconds: f64,
+    pub total_places: usize,
+    /// In time order; only the first ones when there are many
+    pub places: Vec<HealthPlace>,
+}
+
+/// Times are in the file's own time
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HealthPlace {
+    pub start_time: f64,
+    pub end_time: f64,
+    pub worst: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HealthNotRun {
+    pub check: String,
+    pub reason: String,
 }
 
 /// The full-throttle pulls of a log

@@ -186,12 +186,13 @@ fn test_active_tool_names() {
     assert_eq!(ActiveTool::AccelEnrich.name(), "Accel Enrichment");
     assert_eq!(ActiveTool::FuelCorrection.name(), "Fuel Correction");
     assert_eq!(ActiveTool::Pulls.name(), "Pulls");
+    assert_eq!(ActiveTool::Health.name(), "Health");
 }
 
 #[test]
 fn test_active_tool_all_is_shortcut_order() {
     // Cmd+1..7 index into this array; the existing tools must not move.
-    assert_eq!(ActiveTool::ALL.len(), 7);
+    assert_eq!(ActiveTool::ALL.len(), 8);
     assert!(ActiveTool::ALL[0] == ActiveTool::LogViewer);
     assert!(ActiveTool::ALL[1] == ActiveTool::ScatterPlot);
     assert!(ActiveTool::ALL[2] == ActiveTool::Histogram);
@@ -199,6 +200,7 @@ fn test_active_tool_all_is_shortcut_order() {
     assert!(ActiveTool::ALL[4] == ActiveTool::AccelEnrich);
     assert!(ActiveTool::ALL[5] == ActiveTool::FuelCorrection);
     assert!(ActiveTool::ALL[6] == ActiveTool::Pulls);
+    assert!(ActiveTool::ALL[7] == ActiveTool::Health);
 }
 
 #[test]
@@ -213,6 +215,7 @@ fn test_active_tool_generator_kind_round_trips() {
                     | ActiveTool::ScatterPlot
                     | ActiveTool::Histogram
                     | ActiveTool::Pulls
+                    | ActiveTool::Health
             )),
         }
     }

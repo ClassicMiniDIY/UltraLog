@@ -331,6 +331,23 @@ impl UltraLogApp {
 
             ui.add_space(8.0);
 
+            // Health checks after a load
+            let old_health_auto = self.health.auto;
+            components::checkbox(ui, &mut self.health.auto, t!("settings.health_auto"));
+            ui.label(
+                egui::RichText::new(t!("settings.health_auto_desc"))
+                    .small()
+                    .color(self.tokens.ink_subtle),
+            );
+            if self.health.auto != old_health_auto {
+                self.user_settings.health_auto = self.health.auto;
+                if let Err(e) = self.user_settings.save() {
+                    self.show_toast_error(&t!("toast.failed_to_save", error = e));
+                }
+            }
+
+            ui.add_space(8.0);
+
             // Chart grid
             let old_show_grid = self.show_grid;
             components::checkbox(ui, &mut self.show_grid, t!("settings.show_grid"));

@@ -284,6 +284,8 @@ impl UltraLogApp {
                     has_table
                 }
                 ActiveTool::Pulls => self.has_pulls_chart(),
+                // Copied as text from the tool itself
+                ActiveTool::Health => false,
             };
 
             ui.add_enabled_ui(can_export_png, |ui| {

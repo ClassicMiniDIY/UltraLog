@@ -1,6 +1,7 @@
 # Log health report
 
-Status: draft 2026-12-15, waiting for Cole's approval. For 4.0.0 (roadmap item 6).
+Status: approved by Cole and built 2026-12-15, with the recommended choices. For 4.0.0 (roadmap
+item 6). Differences from this text are in "As built" at the end.
 
 ## Problem
 
@@ -178,3 +179,25 @@ an expected value.
 3. **Limits.** One set for all logs (recommended for now), or a set per saved car from the Pulls
    tool. Per car is what oil pressure needs, but a log has a car only after the user picks one.
    If you want oil pressure in this version, choose per car.
+
+## As built
+
+- **Wideband without a reading at the start of a recording is a note**, not a check (C8). All 6
+  places in the Haltech log are of this kind: the sensor was probably still warming up after a
+  restart. Any other sensor at a start, and any sensor after a normal reading, stays a check.
+- **P1 and P2 are on `ColumnStore`**, not on `Log`: `start_recording()` / `recordings()` and
+  `add_filled()` / `filled()`.
+- **C3 finds 60 places, not 51**, with the same total time (542 s). The draft script joined places
+  across a join; H4 does not allow that.
+- **C4 ignores the 2 s before the engine stops.** The DynamicEFI log counts 2,502 knock events while
+  the engine stalls.
+- **C8 also reads** temperature, pressure, throttle and pedal channels that are in no role. A channel
+  without a reading on over 90 % of the records is a sensor that the car does not have.
+- **Channels are found by name first** (`name_candidates`), then by the check's own test of the
+  values. `suggest_mapping` drops a channel with unusual values without a reason, and the report must
+  say why a check did not run. RPM is the case that matters: a cranking log has a middle RPM of 66.
+- **Short names** such as `ECT`, `MIL` and `KnkCt` are matched only as the whole name.
+- `Lambda` also refuses `axis` (rusEFI `afrTableYAxis` is a table axis), `Rpm` refuses `sampling`, and
+  `CutActive` refuses `table`.
+- **Time.** 63 ms for the 223,559-record Haltech log and 2 ms or less for most others, on the loading
+  thread. The load itself did not change: 0.9 s for 830,000 × 100 before and after.

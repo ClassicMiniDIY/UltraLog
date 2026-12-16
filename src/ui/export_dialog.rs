@@ -124,7 +124,7 @@ impl UltraLogApp {
             ActiveTool::LambdaDelay | ActiveTool::AccelEnrich | ActiveTool::FuelCorrection => {
                 t!("export.title_table")
             }
-            ActiveTool::Pulls => t!("export.title_chart"),
+            ActiveTool::Pulls | ActiveTool::Health => t!("export.title_chart"),
         }
         .to_string()
     }

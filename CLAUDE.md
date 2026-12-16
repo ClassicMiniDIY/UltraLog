@@ -123,6 +123,7 @@ src/
 │   ├── mod.rs         # Analyzer trait + shared analysis framework
 │   ├── afr.rs         # AFR/Lambda analysis (fuel trim drift CUSUM, rich/lean zones)
 │   ├── derived.rs      # Derived metrics (Volumetric Efficiency, injector duty cycle, ...)
+│   ├── health.rs       # Log health report: the checks, findings and why a check did not run (see Health Report Contract)
 │   ├── pulls.rs        # Pull finder and virtual dyno: detection, gears, power curve (see Pulls Contract)
 │   ├── filters.rs      # Signal-processing filters (moving average, etc.)
 │   ├── scatter.rs      # Scatter Plot binning (bin_scatter): hits + per-cell Z mean/min/max, shared by screen and export
@@ -189,6 +190,7 @@ src/
     ├── channels.rs                   # Selected-channel cards
     ├── chart.rs                      # Chart rendering, legends, LTTB algorithm
     ├── find.rs                       # Find box in Tool Properties, marks on the plots, Cmd+F/G
+    ├── health.rs                     # Health tool: report, limits, channel picks, file-card line, MCP data
     ├── pulls.rs                      # Pulls tool: list, plots over RPM, cars, exports, MCP data
     ├── markers.rs                    # Markers list, flags on the plots, save / import / export
     ├── range_stats.rs                # Shift+drag range selection, its band, the bar above the cards
@@ -210,7 +212,7 @@ src/
     │   ├── mod.rs                    # Night Drive runtime: tokens_at, series/seq/div, egui Visuals, install/current
     │   ├── tokens.rs                 # GENERATED from design/tokens/tokens.json — never edit by hand
     │   └── codegen.rs                # tokens.json -> tokens.rs generator (cargo run --example gen_theme)
-    ├── tool_switcher.rs              # Switch between the seven tools (ActiveTool::ALL)
+    ├── tool_switcher.rs              # Switch between the eight tools (ActiveTool::ALL)
     ├── scatter_plot.rs               # XY scatter plot: hits or a Z channel (mean/min/max) per cell, ZScale
     ├── histogram.rs                  # 2D histogram/heatmap view for channel distributions
     ├── export.rs                     # Builds the ExportSheet per tool; file export and Copy image
@@ -494,7 +496,7 @@ low cells are never interpolated and export blank.
 - **Tools, not a window** - `ActiveTool::LambdaDelay` / `ActiveTool::AccelEnrich` render like
   Histogram: setup in the Tool Properties panel (`render_table_tool_properties`), results in the
   central panel (`render_table_tool_view`). `ActiveTool::generator_kind()` is the one helper the
-  match sites use, and `ActiveTool::ALL` fixes the switcher / View-menu / Cmd+1..7 order, so a new
+  match sites use, and `ActiveTool::ALL` fixes the switcher / View-menu / Cmd+1..8 order, so a new
   tool is appended there; the `KEYS` array in `handle_keyboard_shortcuts` (`src/app.rs`) zips
   with it and must grow by one key too, or the new tool has no shortcut. Tool switches go through `UltraLogApp::set_active_tool`
   (analytics + table selection reset), not direct assignment.
@@ -586,7 +588,7 @@ UI rendering is split into focused modules that implement methods on `UltraLogAp
 - **`menu.rs`** - Top menu bar (File, Edit, View, Help; Units submenu with 8 unit categories)
 - **`toast.rs`** - Toast notification overlay for user feedback
 - **`tab_bar.rs`** - Chrome-style tabs for multi-file support
-- **`tool_switcher.rs`** - Switch between the seven tools in `ActiveTool::ALL` (Log Viewer, Scatter Plot, Histogram, Lambda Delay, Accel Enrichment, Fuel Correction, Pulls)
+- **`tool_switcher.rs`** - Switch between the eight tools in `ActiveTool::ALL` (Log Viewer, Scatter Plot, Histogram, Lambda Delay, Accel Enrichment, Fuel Correction, Pulls, Health)
 - **`scatter_plot.rs`** - XY scatter plot for channel correlation analysis. Cells are coloured by hit count or, per plot, by the mean / min / max of a Z channel (issue #114), with an auto or fixed colour range; the X/Y/Z pickers list computed channels too
 - **`histogram.rs`** - 2D histogram/heatmap view of channel distributions, with configurable cell coloring (average Z-value or hit count)
 - **`export.rs`** / **`export_dialog.rs`** / **`export_sheet/`** - the ExportDialog and the one ExportSheet layout every PNG/PDF export uses (see the Export Contract)
@@ -942,7 +944,7 @@ from.
 
 ### Settings Persistence Contract
 
-`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format, plus the CSV flag and range), `power_unit` (Pulls tool).
+`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format, plus the CSV flag and range), `power_unit` (Pulls tool), `health_auto` and `health_limits` (Health tool).
 
 - **Load** - `UltraLogApp::new` calls `UserSettings::load()` and copies each field into the corresponding live `UltraLogApp` field (e.g. `app.color_blind_mode = user_settings.color_blind_mode`).
 - **Save** - `UltraLogApp` implements `eframe::App::save`, which eframe calls on its auto-save interval (~30s) and again at shutdown. `save()` rebuilds a `UserSettings` from the current live fields, and only writes to disk if it differs from the last-loaded/saved value.
@@ -973,6 +975,12 @@ channel on the UI thread the first time any channel was read (599 ms and +840 MB
   ragged log every record after the short row evaluates against the next row's value (the old
   row store gave 0.0 for the missing cell and kept later rows in place). No parser produces
   ragged rows today; a parser that can must not rely on either behaviour.
+- **Recordings and filled readings** (4.0.0). `recordings()` gives the record ranges of the recordings
+  in one file: Haltech `Log :` lines between data rows, an MSL step back of over 1 s, a repeated
+  Torque header. `filled()` lists stretches of 1 s or more where the file says "no reading" and the
+  parser repeated the last value (Haltech sentinel only; a blank cell does not count, because slow
+  channels are blank on most rows). Both only describe the data: the values are the same as before.
+  A parser that learns of a restart should call `start_recording()` before it pushes the row.
 - **The expression engine takes `&ColumnStore`** (`evaluate_all_records*`, `generate_preview`,
   `compute_*_statistics`; pass `&log.columns`). The record count is `ColumnStore::len()`.
 - **Parsers** end in a `ColumnStore` sized to `channels.len()` and call `finish()`. The text
@@ -1169,6 +1177,31 @@ power. Design and differences: `docs/plans/2026-12-15-pull-finder-virtual-dyno.m
   `dir`, so tests never touch the user's files.
 - **The export chart** uses `ChartModel::axes` (labelled value axis, X is not time) and `lower`. With
   both `None` the Log Viewer's sheet is drawn as before.
+
+### Health Report Contract (src/analysis/health.rs, src/ui/health.rs)
+
+The eighth tool (`ActiveTool::Health`, Cmd+8): checks that run on the loading thread after every parse
+(`check_loaded`), with the result in `LoadedFile::health`. Design and differences:
+`docs/plans/2026-12-15-log-health-report.md` (H1-H6, U1-U3, C1-C10).
+
+- **Evidence, not a verdict.** A finding names its channel, limit, worst value and places. No text may
+  say what is wrong with the engine. The file card line is the only sign: no toast, no window.
+- **A check that did not run says why** (`Reason`), on the screen, in the copied text and in MCP.
+  "Nothing found" may only list checks that ran.
+- **Nothing is compared across a join or a gap**: use `Ctx::runs`, `Ctx::held` and `Ctx::rises`, which
+  work per segment. 9 coolant jumps in the Haltech multi-log are all at joins.
+- **Channels: by name, then the check's own test.** `name_candidates` does not look at values, unlike
+  `suggest_mapping`, because a cranking log fails the usual RPM test. Short names go in
+  `ChannelRole::exact_names`, never in a hint list (`ect` is inside "injector").
+- **Counters** count rises only, with the engine in the state the check is about. Trigger errors at
+  0 RPM and knock in the 2 s before a stop are not findings.
+- **Limits are stored in °C, V, % and degrees** whatever the display units are, for all logs. A
+  changed limit is applied by `settle_health_limits` when the mouse button is up.
+- **A new check** needs: `Check` and `Kind` with ids, texts under `health.check` / `found` / `hint` in 15
+  locales, and a run over `exampleLogs/` first. Every check of the draft gave false findings on
+  real logs. `tests/integration/health_tests.rs` pins the real ones and the false ones.
+- Picks per log are in `{config_dir}/health/<content id>.json`; `UltraLogApp::default()` has no `dir`.
+- Call `refresh_health` after anything that changes a log's times or channels in place.
 
 ### Plot Layout Contract (issue #124)
 
@@ -1644,6 +1677,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Range Statistics** - Shift+drag on the chart shows Min, Mean, Max and Change per channel on the cards (see the Range Statistics Contract)
 - **Find by Condition** - Step through the places where a formula is true, marked on the plots
 - **Pulls (virtual dyno)** - Full-throttle pulls of every open log over RPM, estimated wheel power and torque, saved cars, also in MCP (`find_pulls`, `get_pull_curve`; see the Pulls Contract)
+- **Health Report** - Checks every log when it opens and lists places worth a look, also in MCP (`get_health_report`; see the Health Report Contract)
 - **Markers** - Points and ranges with a note, saved per log, also in PDF/PNG exports and MCP (`list_markers`, `add_marker`, `delete_marker`)
 - **Initial Zoom** - Charts start zoomed to first 60 seconds for better initial view
 - **Multi-File Tabs** - Chrome-style tabs for working with multiple log files simultaneously
@@ -1662,7 +1696,7 @@ Handled in `UltraLogApp::handle_keyboard_shortcuts` (`src/app.rs`); ignored whil
 - **M** - Add a marker at the cursor or on the selected range (Log Viewer)
 - **Cmd/Ctrl+F** - Find by condition; **Cmd/Ctrl+G** / **Cmd/Ctrl+Shift+G** - next / previous place
 - **Cmd/Ctrl+,** - Open Settings panel
-- **Cmd/Ctrl+1..7** - Switch tool, in `ActiveTool::ALL` order (Log Viewer / Scatter Plot / Histogram / Lambda Delay / Accel Enrichment / Fuel Correction / Pulls)
+- **Cmd/Ctrl+1..8** - Switch tool, in `ActiveTool::ALL` order (Log Viewer / Scatter Plot / Histogram / Lambda Delay / Accel Enrichment / Fuel Correction / Pulls / Health)
 - **Cmd/Ctrl+Shift+F/C/T** - Switch side panel (Files / Tool Properties / Tools)
 - **Arrow Left/Right** - Step cursor one record (Shift = 10 records)
 - **Home/End** - Jump cursor to start/end of log

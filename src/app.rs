@@ -241,6 +241,8 @@ pub struct UltraLogApp {
     pub(crate) histogram_templates: crate::histogram_templates::HistogramTemplateLibrary,
     /// The Pulls tool: saved cars, pulls per log, what is ticked
     pub(crate) pulls: crate::ui::pulls::PullsState,
+    /// The Health tool: limits, channel picks per log
+    pub(crate) health: crate::ui::health::HealthState,
     /// Power and torque units of the Pulls tool
     pub(crate) power_unit: crate::units::PowerUnit,
     /// The template picked in the Histogram's Templates section.
@@ -367,6 +369,7 @@ impl Default for UltraLogApp {
             confirm_delete_layout: None,
             histogram_templates: Default::default(),
             pulls: Default::default(),
+            health: Default::default(),
             power_unit: Default::default(),
             selected_histogram_template: None,
             histogram_template_name: String::new(),
@@ -425,6 +428,10 @@ impl UltraLogApp {
             markers_dir: UserSettings::get_config_dir().map(|d| d.join("markers")),
             histogram_templates: crate::histogram_templates::HistogramTemplateLibrary::load(),
             pulls: crate::ui::pulls::PullsState::load(),
+            health: crate::ui::health::HealthState::new(
+                user_settings.health_auto,
+                user_settings.health_limits,
+            ),
             power_unit: user_settings.power_unit,
             ..Self::default()
         };
@@ -610,9 +617,21 @@ impl UltraLogApp {
         let (sender, receiver): (Sender<LoadResult>, Receiver<LoadResult>) = channel();
         self.load_receiver = Some(receiver);
 
+        let checks = self.health.auto.then(|| {
+            (
+                self.health.dir.clone(),
+                self.health.limits,
+                self.custom_normalizations.clone(),
+            )
+        });
+
         // Spawn background thread for loading
         thread::spawn(move || {
-            let result = Self::load_file_sync(path.clone());
+            let mut result = Self::load_file_sync(path.clone());
+            if let (LoadResult::Success(file), Some((dir, limits, custom))) = (&mut result, checks)
+            {
+                crate::ui::health::check_loaded(file, dir.as_ref(), &limits, &custom);
+            }
             if matches!(result, LoadResult::Error(_)) {
                 // Extension, magic bytes and size only; see analytics.rs
                 analytics::track_file_load_failed(&path);
@@ -1236,6 +1255,9 @@ impl UltraLogApp {
             acc.remove_log(load_id);
         }
         self.pulls.forget(load_id);
+        if self.files[file_index].health.is_some() {
+            self.refresh_health(file_index);
+        }
         // The run report counts events that were just dropped
         self.table_generator.last_report.clear();
 
@@ -1631,6 +1653,7 @@ impl UltraLogApp {
 
             let removed = self.files.remove(index);
             self.pulls.forget(removed.load_id);
+            self.health.forget(removed.load_id);
             for tab_idx in 0..self.tabs.len() {
                 self.update_tab_time_range(tab_idx);
             }
@@ -3031,7 +3054,7 @@ impl UltraLogApp {
 
             // ⌘1..7 - Switch tool modes (same order as ActiveTool::ALL)
             if cmd && !shift {
-                const KEYS: [egui::Key; 7] = [
+                const KEYS: [egui::Key; 8] = [
                     egui::Key::Num1,
                     egui::Key::Num2,
                     egui::Key::Num3,
@@ -3039,6 +3062,7 @@ impl UltraLogApp {
                     egui::Key::Num5,
                     egui::Key::Num6,
                     egui::Key::Num7,
+                    egui::Key::Num8,
                 ];
                 for (key, tool) in KEYS.into_iter().zip(ActiveTool::ALL) {
                     if i.key_pressed(key) {
@@ -3219,6 +3243,8 @@ impl eframe::App for UltraLogApp {
             high_contrast: self.high_contrast,
             export: self.export_choice,
             power_unit: self.power_unit,
+            health_auto: self.health.auto,
+            health_limits: self.health.limits,
             field_normalization: self.field_normalization,
             cursor_tracking: self.cursor_tracking,
             auto_check_updates: self.auto_check_updates,
@@ -3252,7 +3278,9 @@ impl eframe::App for UltraLogApp {
         // Rebuild fonts and theme if the language, font scale or a theme setting changed
         self.sync_fonts(ctx);
         self.sync_theme(ctx);
-        self.settle_pull_changes(ctx.input(|i| i.pointer.any_down()));
+        let button_down = ctx.input(|i| i.pointer.any_down());
+        self.settle_pull_changes(button_down);
+        self.settle_health_limits(button_down);
 
         // Check for updates on startup (runs once)
         self.check_startup_update();
@@ -3473,6 +3501,10 @@ impl UltraLogApp {
                         self.render_table_tool_view(ui);
                     }
                     ActiveTool::Pulls => self.render_pulls_view(ui),
+                    ActiveTool::Health => {
+                        self.render_tab_bar(ui);
+                        self.render_health_view(ui);
+                    }
                 }
             });
 

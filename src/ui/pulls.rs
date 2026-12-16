@@ -11,7 +11,7 @@ use egui_plot::{Line, LineStyle, Plot, PlotPoints};
 use rust_i18n::t;
 
 use crate::analysis::pulls::{
-    self, CurvePoint, Found, NoPower, Physics, Pull, PullChannels, Smoothing, Weather,
+    self, CurvePoint, Found, NoPower, Physics, Pull, PullChannels, Smoothing, Weather, to_kpa,
 };
 use crate::analysis::tables::channel_map::{
     ChannelMapping, ChannelRole, RoleSpec, suggest_mapping,
@@ -236,20 +236,6 @@ fn pull_channels<'a>(
         gear: get(ChannelRole::Gear),
         cuts: [get(ChannelRole::FuelCut), get(ChannelRole::CutActive)],
     }
-}
-
-/// Air pressure in kPa, whatever its unit: the ranges of kPa, mbar, bar, psi and inHg at the
-/// heights people drive at do not overlap.
-fn to_kpa(value: f64) -> Option<f64> {
-    let per_unit = match value {
-        v if (60.0..=110.0).contains(&v) => 1.0,
-        v if (600.0..=1100.0).contains(&v) => 0.1,
-        v if (0.6..=1.1).contains(&v) => 100.0,
-        v if (8.7..=16.0).contains(&v) => 6.894_757,
-        v if (17.7..=32.5).contains(&v) => 3.386_389,
-        _ => return None,
-    };
-    Some(value * per_unit)
 }
 
 /// The gear and ratio (km/h per 1000 RPM) the power of a pull is worked out with: the gear
@@ -1098,19 +1084,42 @@ impl UltraLogApp {
             return;
         };
         self.switch_to_file_tab(file_index);
+        let shown = if self.get_selected_channels().is_empty() {
+            shown
+        } else {
+            Vec::new()
+        };
+        self.show_range_in_log(file_index, range, first, &shown, 0.0);
+    }
+
+    /// Open a log in the Log Viewer at a range that starts at record `first`, with the given
+    /// channels on the chart and at least `min_margin` seconds on both sides.
+    pub(crate) fn show_range_in_log(
+        &mut self,
+        file_index: usize,
+        range: (f64, f64),
+        first: usize,
+        channels: &[usize],
+        min_margin: f64,
+    ) {
+        self.switch_to_file_tab(file_index);
         self.set_active_tool(ActiveTool::LogViewer);
-        if self.get_selected_channels().is_empty() {
-            for channel in shown {
+        for &channel in channels {
+            let shown = self
+                .get_selected_channels()
+                .iter()
+                .any(|c| (c.file_index, c.channel_index) == (file_index, channel));
+            if !shown {
                 self.add_channel(file_index, channel);
             }
         }
-        self.set_stats_range(Some(range));
+        self.set_stats_range((range.1 > range.0).then_some(range));
         self.set_cursor_time(Some(range.0));
         self.set_cursor_record(Some(first));
         self.is_playing = false;
         self.last_frame_time = None;
         if !self.cursor_tracking {
-            let margin = 0.1 * (range.1 - range.0);
+            let margin = (0.1 * (range.1 - range.0)).max(min_margin);
             self.zoom_to_range = Some((range.0 - margin, range.1 + margin));
         }
     }
@@ -1964,7 +1973,7 @@ fn chart_model(
     }
 }
 
-fn section(ui: &mut egui::Ui, title: &str) {
+pub(super) fn section(ui: &mut egui::Ui, title: &str) {
     ui.add_space(space::SPACE_3);
     ui.label(egui::RichText::new(title).heading().strong());
 }
@@ -1989,7 +1998,7 @@ fn name_field(ui: &mut egui::Ui, id: &str, current: &str, width: f32) -> Option<
 }
 
 /// A number the user types; true when it changed.
-fn number(
+pub(super) fn number(
     ui: &mut egui::Ui,
     value: &mut f64,
     range: std::ops::RangeInclusive<f64>,
@@ -2007,7 +2016,7 @@ fn number(
 }
 
 /// A channel from a list with a search box. An empty name means none.
-fn channel_picker(
+pub(super) fn channel_picker(
     ui: &mut egui::Ui,
     id: &str,
     names: &[String],

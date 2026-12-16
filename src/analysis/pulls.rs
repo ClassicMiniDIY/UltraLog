@@ -650,6 +650,20 @@ pub fn over_rpm(ch: &PullChannels, pull: &Pull, values: &[f64]) -> Vec<[f64; 2]>
         .collect()
 }
 
+/// Air pressure in kPa, whatever its unit: the ranges of kPa, mbar, bar, psi and inHg at the
+/// heights people drive at do not overlap.
+pub(crate) fn to_kpa(value: f64) -> Option<f64> {
+    let per_unit = match value {
+        v if (60.0..=110.0).contains(&v) => 1.0,
+        v if (600.0..=1100.0).contains(&v) => 0.1,
+        v if (0.6..=1.1).contains(&v) => 100.0,
+        v if (8.7..=16.0).contains(&v) => 6.894_757,
+        v if (17.7..=32.5).contains(&v) => 3.386_389,
+        _ => return None,
+    };
+    Some(value * per_unit)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

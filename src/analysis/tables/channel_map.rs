@@ -76,6 +76,16 @@ pub enum ChannelRole {
     Gear,
     /// Outside air pressure (pull finder)
     Barometer,
+    /// Battery or ECU supply voltage (health report)
+    Battery,
+    /// The ECU's count of knock events (health report)
+    KnockCount,
+    /// Timing the ECU takes out for knock (health report)
+    KnockRetard,
+    /// Trigger or sync error counter (health report)
+    TriggerErrors,
+    /// Check-engine lamp or engine-protection severity (health report)
+    WarningLamp,
 }
 
 impl ChannelRole {
@@ -102,6 +112,11 @@ impl ChannelRole {
             Self::VehicleSpeed => "Vehicle speed",
             Self::Gear => "Gear",
             Self::Barometer => "Air pressure",
+            Self::Battery => "Battery voltage",
+            Self::KnockCount => "Knock count",
+            Self::KnockRetard => "Knock retard",
+            Self::TriggerErrors => "Trigger errors",
+            Self::WarningLamp => "Warning lamp",
         }
     }
 
@@ -154,6 +169,11 @@ impl ChannelRole {
             Self::VehicleSpeed => "Road speed. A driven wheel is best: it turns with the engine.",
             Self::Gear => "The log's own gear channel. Shown only.",
             Self::Barometer => "Outside air pressure.",
+            Self::Battery => "Battery or ECU supply voltage.",
+            Self::KnockCount => "The ECU's counter of knock events. Not the noise level.",
+            Self::KnockRetard => "Timing the ECU takes out because of knock, in degrees.",
+            Self::TriggerErrors => "Counter of trigger or sync errors.",
+            Self::WarningLamp => "Check-engine lamp or engine-protection severity.",
         }
     }
 
@@ -185,6 +205,11 @@ impl ChannelRole {
             | Self::InjectorDuty
             | Self::FuelPressure
             | Self::FuelPressureExpected
+            | Self::Battery
+            | Self::KnockCount
+            | Self::KnockRetard
+            | Self::TriggerErrors
+            | Self::WarningLamp
             | Self::Gear => &[],
             Self::AcceleratorPedal => &["Accelerator Pedal"],
             Self::VehicleSpeed => &["Vehicle Speed"],
@@ -214,6 +239,7 @@ impl ChannelRole {
             Self::FuelPressureExpected => &["fuel pressure expected", "expected fuel pressure"],
             Self::VehicleSpeed => &["driven wheel", "vehicle speed", "vss"],
             Self::AcceleratorPedal => &["accelerator pedal position"],
+            Self::Battery => &["battery v", "vbatt", "bat volt", "batt volt"],
             _ => &[],
         }
     }
@@ -283,6 +309,55 @@ impl ChannelRole {
             Self::VehicleSpeed => &["speed", "vss", "gps_speed"],
             Self::Gear => &["gear"],
             Self::Barometer => &["baro", "atmospheric", "ambient pressure"],
+            Self::Battery => &[
+                "batt",
+                "bat volt",
+                "control module voltage",
+                "voltage (control module)",
+            ],
+            Self::KnockCount => &["knock count"],
+            // MHD logs one `Cyl2 Timing Cor` per cylinder
+            Self::KnockRetard => &[
+                "knock retard",
+                "knocking retard",
+                "knock correction",
+                "knock control bank",
+                "adv. knock",
+                "cyl1 timing cor",
+                "cyl2 timing cor",
+                "cyl3 timing cor",
+                "cyl4 timing cor",
+                "cyl5 timing cor",
+                "cyl6 timing cor",
+                "cyl7 timing cor",
+                "cyl8 timing cor",
+            ],
+            Self::TriggerErrors => &[
+                "trigger error count",
+                "trigger system error count",
+                "sync loss",
+                "syncloss",
+                "sync error count",
+            ],
+            Self::WarningLamp => &[
+                "check engine",
+                "engine protection severity",
+                "malfunction indicator",
+            ],
+        }
+    }
+
+    /// Whole names, lower-case, that are too short to look for inside other names.
+    fn exact_names(self) -> &'static [&'static str] {
+        match self {
+            Self::Lambda => &["a/f ratio", "wb"],
+            Self::LambdaTarget => &["lambda_cmd"],
+            Self::CoolantTemp => &["ect", "cts"],
+            Self::InjectorDuty => &["dc%"],
+            Self::KnockCount => &["knkct"],
+            Self::KnockRetard => &["knockr"],
+            Self::WarningLamp => &["mil"],
+            _ => &[],
         }
     }
 
@@ -296,6 +371,7 @@ impl ChannelRole {
                 "error",
                 "derivative",
                 "driveshaft",
+                "sampling",
                 "rpm/s",
                 "accel",
                 "max",
@@ -363,6 +439,10 @@ impl ChannelRole {
                 "good",
                 "ready",
                 "protect",
+                // ME221 `Fuel Lambda Mod` is a fuel multiplier. Not `mod` alone: "Mode", "Module"
+                "lambda mod",
+                // rusEFI `afrTableYAxis` is the load axis of the AFR table
+                "axis",
                 // Sensor voltage (a 0-1 V narrowband reads higher when richer),
                 // so a "... Sensor Voltage" channel is not lambda.
                 "volt",
@@ -374,7 +454,9 @@ impl ChannelRole {
             Self::TpsRate => &["max", "enrichment"],
             Self::FuelCut => &["retard", "timing"],
             Self::ClosedLoopState => &["long term", "ltft", "target", "error", "boost", "idle"],
-            Self::CoolantTemp => &["gauge", "raw", "target", "error", "output"],
+            Self::CoolantTemp => &[
+                "gauge", "raw", "target", "error", "output", "head", "cht", "cylinder",
+            ],
             Self::Clutch => &[],
             Self::AeActive => &[
                 "max",
@@ -400,7 +482,7 @@ impl ChannelRole {
                 "correcting",
                 "learning",
             ],
-            Self::CutActive => &["function", "rpm", "target", "speed", "timing"],
+            Self::CutActive => &["function", "rpm", "target", "speed", "timing", "table"],
             Self::InjectorDuty => &["boost", "idle", "solenoid", "pump", "fan", "stage 2", "vvt"],
             Self::FuelPressure => &["expected", "target", "error", "differential", "raw"],
             Self::FuelPressureExpected => &["error", "raw"],
@@ -457,6 +539,42 @@ impl ChannelRole {
                 "raw", "status", "error", "detect", "corr", "retard", "torque", "boost", "box",
             ],
             Self::Barometer => &["mult", "corr", "raw", "volt", "error", "comp", "status"],
+            Self::Battery => &[
+                "raw",
+                "corr",
+                "derivative",
+                "low",
+                "temp",
+                "current",
+                "charge",
+                "minimum",
+                "maximum",
+                "light",
+                "status",
+                "hybrid",
+            ],
+            Self::KnockCount => &["threshold", "window", "reset"],
+            Self::KnockRetard => &[
+                "max",
+                "limit",
+                "threshold",
+                "table",
+                "fuel",
+                "dfco",
+                "decel",
+                "iat",
+                "clt",
+                "idle",
+                "rate",
+                "window",
+                "duration",
+                "state",
+                "enable",
+                "active",
+                "gain",
+            ],
+            Self::TriggerErrors => &["can ", "reset", "limit", "threshold"],
+            Self::WarningLamp => &["limiting", "reset", "enable", "threshold"],
         }
     }
 
@@ -484,6 +602,11 @@ impl ChannelRole {
             | Self::AeActive
             | Self::CutActive
             | Self::InjectorDuty
+            | Self::Battery
+            | Self::KnockCount
+            | Self::KnockRetard
+            | Self::TriggerErrors
+            | Self::WarningLamp
             | Self::Gear => &[],
         }
     }
@@ -636,7 +759,9 @@ fn name_score(role: ChannelRole, raw_name: &str, custom: Option<&HashMap<String,
         } else {
             100
         };
-    } else if role.strong_hints().iter().any(|h| lower.contains(h)) {
+    } else if role.strong_hints().iter().any(|h| lower.contains(h))
+        || role.exact_names().contains(&lower.trim())
+    {
         score = 50;
     } else if let Some(meta) = get_spec_metadata(raw_name)
         && role.spec_categories().contains(&meta.category)
@@ -652,6 +777,30 @@ fn name_score(role: ChannelRole, raw_name: &str, custom: Option<&HashMap<String,
         score -= 10;
     }
     score
+}
+
+/// The channels whose name fits a role, best first, whatever their values are.
+pub fn name_candidates(
+    log: &Log,
+    role: ChannelRole,
+    custom: Option<&HashMap<String, String>>,
+) -> Vec<Candidate> {
+    let mut found: Vec<Candidate> = log
+        .channels
+        .iter()
+        .map(|c| c.name())
+        .map(|channel| Candidate {
+            score: name_score(role, &channel, custom),
+            channel,
+        })
+        .filter(|c| c.score > 0)
+        .collect();
+    found.sort_by(|a, b| {
+        b.score
+            .cmp(&a.score)
+            .then_with(|| a.channel.cmp(&b.channel))
+    });
+    found
 }
 
 /// Score every channel in `log` for each role in `specs` and pick the best.

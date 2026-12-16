@@ -284,6 +284,10 @@ impl Parseable for Msl {
             if prev_raw.is_finite() && raw_time < prev_raw {
                 // Session restart: shift so the axis never goes backwards.
                 time_offset += prev_raw - raw_time;
+                // A step back of 1 s or less is jitter, not a new session
+                if (prev_raw - raw_time) * scale > 1.0 {
+                    store.start_recording();
+                }
             }
             prev_raw = raw_time;
 
@@ -521,6 +525,11 @@ mod tests {
         }
         assert!((log.times[2] - 1.0).abs() < 1e-9);
         assert!((log.times[3] - 2.0).abs() < 1e-9);
+        // A step back of 1 s is still jitter
+        assert_eq!(log.columns.recordings().len(), 1);
+        let restart = sample.replace("1.0\t1100", "9.0\t1100");
+        let log = Msl.parse(&restart).unwrap();
+        assert_eq!(log.columns.recordings(), [0..2, 2..4]);
     }
 
     #[test]

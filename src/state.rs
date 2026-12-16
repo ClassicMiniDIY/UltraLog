@@ -122,6 +122,8 @@ pub struct LoadedFile {
     /// Identifies the log by content (`markers::content_id`), so its saved markers are found
     /// again after a rename. `None` for a log that was not read from disk.
     pub content_id: Option<String>,
+    /// The health report; `None` until the checks have run.
+    pub health: Option<crate::analysis::health::Report>,
 }
 
 impl LoadedFile {
@@ -145,6 +147,7 @@ impl LoadedFile {
             log,
             channels_with_data,
             content_id: None,
+            health: None,
             load_id: NEXT_LOAD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         }
     }
@@ -437,11 +440,13 @@ pub enum ActiveTool {
     FuelCorrection,
     /// Full-throttle pulls on one RPM axis, with estimated wheel power
     Pulls,
+    /// What the checks found in the log
+    Health,
 }
 
 impl ActiveTool {
-    /// Every tool, in tool-switcher / menu / shortcut order (Cmd+1..7).
-    pub const ALL: [ActiveTool; 7] = [
+    /// Every tool, in tool-switcher / menu / shortcut order (Cmd+1..8).
+    pub const ALL: [ActiveTool; 8] = [
         ActiveTool::LogViewer,
         ActiveTool::ScatterPlot,
         ActiveTool::Histogram,
@@ -449,6 +454,7 @@ impl ActiveTool {
         ActiveTool::AccelEnrich,
         ActiveTool::FuelCorrection,
         ActiveTool::Pulls,
+        ActiveTool::Health,
     ];
 
     /// Get the display name for this tool
@@ -461,6 +467,7 @@ impl ActiveTool {
             ActiveTool::AccelEnrich => "Accel Enrichment",
             ActiveTool::FuelCorrection => "Fuel Correction",
             ActiveTool::Pulls => "Pulls",
+            ActiveTool::Health => "Health",
         }
     }
 

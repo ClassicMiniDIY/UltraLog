@@ -43,6 +43,11 @@ impl UltraLogApp {
                 Err(e) => IpcResponse::error(e),
             },
 
+            IpcCommand::GetHealthReport { file_id } => match self.file_index(&file_id) {
+                Ok(idx) => IpcResponse::ok_with_data(ResponseData::Health(self.health_info(idx))),
+                Err(e) => IpcResponse::error(e),
+            },
+
             IpcCommand::GetPullCurve { file_id, pull } => {
                 let curve = self
                     .file_index(&file_id)
@@ -193,6 +198,7 @@ impl UltraLogApp {
                 ActiveTool::AccelEnrich => "accel_enrich".to_string(),
                 ActiveTool::FuelCorrection => "fuel_correction".to_string(),
                 ActiveTool::Pulls => "pulls".to_string(),
+                ActiveTool::Health => "health".to_string(),
             },
         };
 
