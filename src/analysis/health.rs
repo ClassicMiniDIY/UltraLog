@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use super::pulls::to_kpa;
 use super::tables::channel_map::{ChannelRole, name_candidates};
 use super::tables::fuel_correction::{to_celsius, to_lambda};
-use super::tables::stats::{effective_update_interval, median, median_interval, percentile};
+use super::tables::stats::{effective_update_interval, median, percentile};
 use crate::find::{Place, places};
 use crate::json_library::{JsonLibrary, LibraryItem};
 use crate::parsers::types::{Log, Meta};
@@ -526,7 +526,13 @@ fn running_time(times: &[f64], rpm: &[f64], segments: &[Range<usize>]) -> Vec<f6
 
 /// Cut the recordings at gaps: longer than a second and than five usual intervals.
 fn cut_at_gaps(times: &[f64], recordings: &[Range<usize>]) -> (Vec<Range<usize>>, Vec<Place>) {
-    let limit = (5.0 * median_interval(times).unwrap_or(0.0)).max(1.0);
+    // Some loggers write several records with the same time
+    let steps: Vec<f64> = times
+        .windows(2)
+        .map(|w| w[1] - w[0])
+        .filter(|s| *s > 0.0)
+        .collect();
+    let limit = (5.0 * median(&steps).unwrap_or(0.0)).max(1.0);
     let (mut segments, mut gaps) = (Vec::new(), Vec::new());
     for r in recordings {
         let mut start = r.start;
@@ -569,7 +575,11 @@ fn absolute_kpa(c: &Column) -> Option<Vec<f64>> {
 /// Throttle or pedal in %, also when the log has it from 0 to 1.
 fn percent_open(c: &Column) -> Option<Vec<f64>> {
     let high = percentile(c.values, 99.9)?;
-    let scale = if high <= 1.1 { 100.0 } else { 1.0 };
+    let scale = if high <= 1.1 && c.unit != "%" {
+        100.0
+    } else {
+        1.0
+    };
     (high * scale <= 130.0).then(|| c.values.iter().map(|v| v * scale).collect())
 }
 
@@ -616,6 +626,10 @@ pub fn run(
         ctx.running = running_time(times, c.values, &ctx.segments);
         report.channels.insert(ChannelRole::Rpm, c.name.clone());
     }
+    // A channel that stays at 0 may have no signal, so it does not say that the engine stands
+    let rpm_is_still = (rpm.is_none() && candidates.iter().all(|c| constant(c.values)))
+        .then(|| candidates.first().map(|c| c.name.clone()))
+        .flatten();
     let has_run = ctx.running.iter().any(|r| *r >= 0.0);
     let rpm_shown = rpm_name.as_deref().unwrap_or_default();
 
@@ -624,6 +638,8 @@ pub fn run(
     for check in Check::ALL {
         let outcome = if candidates.is_empty() {
             Err(Reason::NoChannel(ChannelRole::Rpm))
+        } else if let Some(name) = &rpm_is_still {
+            Err(Reason::Constant(name.clone()))
         } else if rpm.is_none() || (!has_run && check != Check::Trigger) {
             Err(Reason::NeverRunning)
         } else {
@@ -679,7 +695,7 @@ type Used = BTreeMap<ChannelRole, String>;
 fn working_lambda<'a>(ctx: &Ctx<'a>) -> Result<(Column<'a>, Vec<f64>), Reason> {
     let c = ctx.best(ChannelRole::Lambda, |c| {
         let l = lambda(c.values);
-        let mid = median(&l);
+        let mid = median(&l).filter(|_| !matches!(c.unit.as_str(), "V" | "v" | "mV"));
         fits(c, mid.is_some_and(|m| (0.4..=6.0).contains(&m)))?;
         let span = percentile(&l, 98.0).zip(percentile(&l, 2.0));
         if span.is_some_and(|(a, b)| a - b < LAMBDA_STILL) {
@@ -800,10 +816,10 @@ fn lean(ctx: &Ctx, limits: &Limits, used: &mut Used, rpm: &str) -> Outcome {
 
 fn duty(ctx: &Ctx, limits: &Limits, used: &mut Used, rpm: &str) -> Outcome {
     let c = ctx.best(ChannelRole::InjectorDuty, |c| {
-        fits(
-            c,
-            median(c.values).is_some_and(|m| (0.0..=100.0).contains(&m)),
-        )
+        // Over 100 % is real (an injector that cannot close), far over it is not a duty
+        let high = percentile(c.values, 99.9);
+        let ok = median(c.values).is_some_and(|m| (0.0..=100.0).contains(&m));
+        fits(c, ok && high.is_some_and(|h| h <= 200.0))
     })?;
     used.insert(ChannelRole::InjectorDuty, c.name.clone());
     let hit = |i: usize| ctx.running[i] >= 0.0 && c.values[i] > limits.duty_pct;
@@ -1066,10 +1082,8 @@ fn lamp(ctx: &Ctx, used: &mut Used, rpm: &str) -> Outcome {
     let mut found = Vec::new();
     for c in &lamps {
         // The lamp is on before the engine starts, and goes out when it runs
-        let on: Vec<bool> = (0..ctx.times.len())
-            .map(|i| ctx.running[i] >= 2.0 && c.values[i] > 0.0)
-            .collect();
-        found.extend(ctx.finding(Kind::LampOn, &c.name, places(&on), |i| c.values[i], &[rpm]));
+        let on = ctx.runs(0.0, |i| ctx.running[i] >= 2.0 && c.values[i] > 0.0);
+        found.extend(ctx.finding(Kind::LampOn, &c.name, on, |i| c.values[i], &[rpm]));
     }
     Ok(found)
 }
@@ -1417,6 +1431,12 @@ mod tests {
         let mut s = SyntheticLog::new(HZ, 10.0);
         let n = s.times.len();
         s.add("RPM", vec![0.0; n]);
+        let r = check(&s);
+        let still = Reason::Constant("RPM".into());
+        assert!(r.not_run.len() == Check::ALL.len() && r.not_run.iter().all(|(_, r)| *r == still));
+
+        let mut s = SyntheticLog::new(HZ, 10.0);
+        s.add("RPM", (0..n).map(|i| (i % 40) as f64).collect());
         let r = check(&s);
         assert!(r.not_run.iter().all(|(_, r)| *r == Reason::NeverRunning));
         let empty = SyntheticLog::new(HZ, 0.0);

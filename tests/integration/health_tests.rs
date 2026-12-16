@@ -1,6 +1,7 @@
 //! The health report on real logs. The numbers were worked out apart from this code.
 
 use ultralog::analysis::health::{Check, Finding, Kind, Reason, Report, run};
+use ultralog::analysis::tables::channel_map::ChannelRole;
 use ultralog::app::UltraLogApp;
 use ultralog::state::{LoadResult, LoadedFile};
 
@@ -132,7 +133,35 @@ fn false_ones_of_the_draft_stay_away() {
     let r = report(&load("emerald/EM Log MG ZS Turbo short drive.lg1"));
     let battery = r.not_run.iter().find(|(c, _)| *c == Check::Battery);
     assert!(matches!(battery, Some((_, Reason::Implausible(_)))));
-    let r = report(&load("motorsportElectronics/ME221_2026_04_12_11_59_52.csv"));
-    let used = r.channels.values().any(|c| c == "Fuel Lambda Mod");
-    assert!(!used);
+    // `Fuel Lambda Mod` is a multiplier and `O2 Val` a voltage
+    for path in [
+        "ME221_2026_04_12_11_59_52.csv",
+        "ME221_2025_12_22_13_13_40.csv",
+    ] {
+        let r = report(&load(&format!("motorsportElectronics/{path}")));
+        assert!(r.findings.is_empty(), "{path}: {:?}", r.findings);
+        let lambda = r.channels.get(&ChannelRole::Lambda).map(String::as_str);
+        assert_eq!(lambda, Some("WBO2 Curr. AFR"), "{path}");
+    }
+}
+
+#[test]
+fn a_locomotive_has_no_injector_duty_and_no_gaps() {
+    // `AIDCLV` goes to 984, and more than half of the records repeat the time before
+    let r = report(&load("locomotive/115292475.csv"));
+    assert!(r.findings.is_empty(), "{:?}", r.findings);
+    let duty = r.not_run.iter().find(|(c, _)| *c == Check::Duty);
+    assert!(matches!(duty, Some((_, Reason::Implausible(n))) if n == "AIDCLV"));
+}
+
+#[test]
+fn engine_speed_without_a_signal_does_not_say_the_engine_stands() {
+    let r = report(&load("aim/BMW_THill 5mi_BY_Race_a_1441.xrk"));
+    assert_eq!(r.not_run.len(), Check::ALL.len());
+    for (check, why) in &r.not_run {
+        assert!(
+            matches!(why, Reason::Constant(n) if n == "EngRPM"),
+            "{check:?}: {why:?}"
+        );
+    }
 }

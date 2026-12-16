@@ -33,7 +33,7 @@ pub struct HealthState {
     /// The place shown of each finding, by log and position in the report.
     place: HashMap<(u64, usize), usize>,
     /// A limit changed, and the reports are from before.
-    stale: bool,
+    pub(super) stale: bool,
     channel_search: (String, String),
 }
 

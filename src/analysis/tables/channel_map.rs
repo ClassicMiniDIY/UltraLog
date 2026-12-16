@@ -443,6 +443,8 @@ impl ChannelRole {
                 "lambda mod",
                 // rusEFI `afrTableYAxis` is the load axis of the AFR table
                 "axis",
+                // ME221 `O2 Val` is the sensor's voltage; `WBO2 Curr. AFR` is the reading
+                "o2 val",
                 // Sensor voltage (a 0-1 V narrowband reads higher when richer),
                 // so a "... Sensor Voltage" channel is not lambda.
                 "volt",

@@ -41,7 +41,7 @@ channel read, and not what is wrong with the engine.
 |---|---|---|
 | Oil pressure 0 for a whole rusEFI log | No sensor connected | H2 |
 | 100 V and 23 V batteries (Speeduino `Gbattery`, Emerald) | A percent channel; a channel whose scale is not confirmed | H3 |
-| ME221 lean under load | `Fuel Lambda Mod` is a correction, not the sensor | H3 |
+| ME221 lean under load | `Fuel Lambda Mod` is a correction and `O2 Val` a voltage, not the reading | H3 |
 | MHD N55 bank 1 lean for a whole pull | The channel stays at 15.1 while bank 2 goes to 12 | H3 |
 | Coolant jumps of more than 10 °C | All 9 are where the Haltech file joins two recordings | H4 |
 | 80 wideband "dropouts" in the Haltech log | The sensor was out of range (above 2 λ), usually with the throttle closed | C8 |
