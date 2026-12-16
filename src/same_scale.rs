@@ -58,8 +58,12 @@ impl Scale {
         }
     }
 
-    /// `v` (raw) on the 0..1 axis. A constant channel sits at mid-height.
+    /// `v` (raw) on the 0..1 axis. A constant channel sits at mid-height. `NaN` (no value)
+    /// stays `NaN`, so the line breaks there.
     pub fn place(&self, prefs: &UnitPreferences, v: f64) -> f64 {
+        if v.is_nan() {
+            return f64::NAN;
+        }
         let range = (self.hi - self.lo).abs();
         if range < f64::EPSILON {
             return 0.5;

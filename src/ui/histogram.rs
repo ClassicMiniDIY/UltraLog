@@ -117,6 +117,10 @@ impl HistAxis {
 
     /// The cell a value falls in, or `None` when it is skipped.
     pub fn bin(&self, v: f64) -> Option<usize> {
+        // NaN (no value) is never binned: `uniform_bin` would clamp it into the first cell
+        if !v.is_finite() {
+            return None;
+        }
         match self {
             Self::Uniform {
                 min,
@@ -330,6 +334,10 @@ pub(crate) fn bin_histogram(
             let Some(&val) = data.get(i) else {
                 continue 'sample_loop;
             };
+            // A sample with no value of the filter channel cannot be in its range
+            if !val.is_finite() {
+                continue 'sample_loop;
+            }
             if let Some(min) = filter.min_value
                 && val < min
             {
@@ -345,6 +353,10 @@ pub(crate) fn bin_histogram(
         let (Some(x_bin), Some(y_bin)) = (x_axis.bin(x[i]), y_axis.bin(y[i])) else {
             continue;
         };
+        // In Average Z mode a sample with no Z is skipped whole, so hits and the Z sums agree
+        if z.is_some_and(|z| !z[i].is_finite()) {
+            continue;
+        }
 
         samples += 1;
         hit_counts[y_bin][x_bin] += 1;
@@ -2738,6 +2750,29 @@ mod tests {
             HistAxis::uniform(custom_x, x, 2),
             HistAxis::uniform(None, y, 2),
         )
+    }
+
+    #[test]
+    fn nan_samples_are_never_binned() {
+        let nan = f64::NAN;
+        // A NaN X or Y is skipped, not clamped into the first cell
+        let x = [0.0, 1.0, 2.0, 3.0, nan, 0.0];
+        let y = [0.0, 0.0, 3.0, 3.0, 0.0, nan];
+        let b = bin2(&x, &y, None, &[], None).unwrap();
+        assert_eq!(b.hit_counts, vec![vec![2, 0], vec![0, 2]]);
+        assert_eq!(b.samples, 4);
+        // A NaN Z drops the whole sample in Average Z mode, so hits and sums agree
+        let z = [10.0, nan, 30.0, 40.0];
+        let b = bin2(&X, &Y, Some(&z), &[], None).unwrap();
+        assert_eq!(b.hit_counts, vec![vec![1, 0], vec![0, 2]]);
+        assert_eq!(b.z_sums, vec![vec![10.0, 0.0], vec![0.0, 70.0]]);
+        // A NaN filter value is outside the filter's range
+        let f = filter(0, None);
+        let data = [1.0, nan, 1.0, 1.0];
+        let b = bin2(&X, &Y, None, &[(&f, &data)], None).unwrap();
+        assert_eq!(b.samples, 3);
+        // A breakpoint axis with open ends does not take NaN into an outer cell either
+        assert_eq!(breakpoint_axis(&[0.0, 10.0, 20.0]).bin(nan), None);
     }
 
     #[test]

@@ -1088,6 +1088,17 @@ impl UltraLogApp {
     }
 
     fn compute_stats(&self, times: &[f64], values: &[f64]) -> ChannelStats {
+        // NaN is "no value" (a lap channel outside a lap): left out, or one NaN would make the
+        // mean, deviation and median NaN, which serde_json writes as null.
+        if values.iter().any(|v| !v.is_finite()) {
+            let (t, v): (Vec<f64>, Vec<f64>) = values
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| v.is_finite())
+                .map(|(i, &v)| (times.get(i).copied().unwrap_or(0.0), v))
+                .unzip();
+            return self.compute_stats(&t, &v);
+        }
         if values.is_empty() {
             return ChannelStats {
                 min: 0.0,
@@ -1554,5 +1565,16 @@ mod tests {
         assert_eq!(config.x_channel, Some(0));
         assert_eq!(config.y_channel, Some(1));
         assert_eq!(config.z_channel, None);
+    }
+
+    #[test]
+    fn stats_leave_out_nan_values() {
+        let app = UltraLogApp::default();
+        let nan = f64::NAN;
+        let s = app.compute_stats(&[0.0, 1.0, 2.0, 3.0], &[nan, 4.0, 2.0, nan]);
+        assert_eq!(s.count, 2);
+        assert_eq!((s.min, s.max, s.mean, s.median), (2.0, 4.0, 3.0, 3.0));
+        assert_eq!((s.min_time, s.max_time), (2.0, 1.0));
+        assert_eq!(app.compute_stats(&[0.0], &[nan]).count, 0);
     }
 }

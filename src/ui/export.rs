@@ -524,8 +524,8 @@ impl UltraLogApp {
             let raw: Vec<[f64; 2]> =
                 crate::app::UltraLogApp::downsample_lttb(&times[a..b], &data[a..b], CHART_POINTS)
                     .into_iter()
-                    .filter(|p| p[1].is_finite())
-                    .map(|[t, v]| [t + offset, v])
+                    // A non-finite value is "no value": kept as NaN so the line breaks there
+                    .map(|[t, v]| [t + offset, if v.is_finite() { v } else { f64::NAN }])
                     .collect();
             let points = clip_to_range(&raw, t0, t1)
                 .into_iter()

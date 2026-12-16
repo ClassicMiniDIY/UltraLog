@@ -865,6 +865,8 @@ impl UltraLogApp {
                     .and_then(|r| {
                         self.get_value_at_record(selected.file_index, selected.channel_index, r)
                     })
+                    // NaN is "no value" (a lap channel outside a lap): a dash, never "NaN"
+                    .filter(|value| value.is_finite())
                     .map(|value| {
                         let (converted, unit) = self
                             .unit_preferences
@@ -1108,25 +1110,7 @@ impl UltraLogApp {
                         end_idx += 1;
                     }
                     if end_idx > idx {
-                        let mut min_i = idx;
-                        let mut max_i = idx;
-                        for i in idx..end_idx {
-                            if data[i] < data[min_i] {
-                                min_i = i;
-                            }
-                            if data[i] > data[max_i] {
-                                max_i = i;
-                            }
-                        }
-                        if min_i == max_i {
-                            points.push([times[min_i], data[min_i]]);
-                        } else if min_i < max_i {
-                            points.push([times[min_i], data[min_i]]);
-                            points.push([times[max_i], data[max_i]]);
-                        } else {
-                            points.push([times[max_i], data[max_i]]);
-                            points.push([times[min_i], data[min_i]]);
-                        }
+                        push_bucket_min_max(&mut points, &times[idx..end_idx], &data[idx..end_idx]);
                     }
                     idx = end_idx;
                 }
@@ -1171,6 +1155,12 @@ impl UltraLogApp {
 
     /// Downsample data using the LTTB (Largest Triangle Three Buckets) algorithm.
     /// This preserves visual characteristics while reducing point count for performance.
+    ///
+    /// A `NaN` value means "no value here" (a lap channel outside a lap) and must break the line,
+    /// never pull it to a number. `NaN` samples are left out of the bucket averages and never
+    /// chosen while a bucket has a finite sample; a bucket that holds a `NaN` keeps one `NaN`
+    /// point in time order, so the line breaks there. For input with no `NaN` the output is
+    /// exactly what it was before `NaN` handling was added.
     pub fn downsample_lttb(times: &[f64], values: &[f64], target_points: usize) -> Vec<[f64; 2]> {
         let n = times.len();
 
@@ -1191,6 +1181,7 @@ impl UltraLogApp {
         // Bucket size
         let bucket_size = (n - 2) as f64 / (target_points - 2) as f64;
 
+        // The anchor of the triangle: the last finite point chosen (the first point when none).
         let mut a_index = 0usize;
 
         for i in 0..(target_points - 2) {
@@ -1205,40 +1196,114 @@ impl UltraLogApp {
             let next_bucket_end = next_bucket_end.min(n);
 
             let (avg_x, avg_y) = if next_bucket_start < next_bucket_end {
-                let count = (next_bucket_end - next_bucket_start) as f64;
-                let sum_x: f64 = times[next_bucket_start..next_bucket_end].iter().sum();
-                let sum_y: f64 = values[next_bucket_start..next_bucket_end].iter().sum();
-                (sum_x / count, sum_y / count)
+                let mut count = 0usize;
+                let mut sum_x = 0.0f64;
+                let mut sum_y = 0.0f64;
+                for j in next_bucket_start..next_bucket_end {
+                    if !values[j].is_nan() {
+                        count += 1;
+                        sum_x += times[j];
+                        sum_y += values[j];
+                    }
+                }
+                if count > 0 {
+                    (sum_x / count as f64, sum_y / count as f64)
+                } else {
+                    // No value in the next bucket: aim at its middle, level with the anchor
+                    let mid = times[next_bucket_start..next_bucket_end]
+                        .iter()
+                        .sum::<f64>()
+                        / (next_bucket_end - next_bucket_start) as f64;
+                    (mid, values[a_index])
+                }
             } else {
                 (times[n - 1], values[n - 1])
             };
 
             // Find point in current bucket with largest triangle area
             let mut max_area = -1.0f64;
-            let mut max_index = bucket_start;
+            let mut max_index = None;
+            let mut nan_index = None;
 
             let a_x = times[a_index];
             let a_y = values[a_index];
 
             for j in bucket_start..bucket_end {
+                if values[j].is_nan() {
+                    nan_index.get_or_insert(j);
+                    continue;
+                }
                 // Calculate triangle area
                 let area =
                     ((a_x - avg_x) * (values[j] - a_y) - (a_x - times[j]) * (avg_y - a_y)).abs();
 
-                if area > max_area {
+                if area > max_area || max_index.is_none() {
                     max_area = area;
-                    max_index = j;
+                    max_index = Some(j);
                 }
             }
 
-            result.push([times[max_index], values[max_index]]);
-            a_index = max_index;
+            match (max_index, nan_index) {
+                (Some(m), None) => result.push([times[m], values[m]]),
+                (Some(m), Some(gap)) => {
+                    // The value and the break, in time order
+                    if gap < m {
+                        result.push([times[gap], f64::NAN]);
+                        result.push([times[m], values[m]]);
+                    } else {
+                        result.push([times[m], values[m]]);
+                        result.push([times[gap], f64::NAN]);
+                    }
+                }
+                (None, Some(gap)) => result.push([times[gap], f64::NAN]),
+                // An empty bucket (not reached while n > target_points), as before
+                (None, None) => result.push([times[bucket_start], values[bucket_start]]),
+            }
+            if let Some(m) = max_index {
+                a_index = m;
+            }
         }
 
         // Always include last point
         result.push([times[n - 1], values[n - 1]]);
 
         result
+    }
+}
+
+/// Push one bucket of the anchored chart downsampler: its minimum and maximum in time order.
+/// `NaN` (no value) is never a minimum or maximum; a bucket holding one also gets one `NaN`
+/// point in time order, so the line breaks there instead of joining across the gap. For a
+/// bucket with no `NaN` the points are the same as before `NaN` handling was added.
+fn push_bucket_min_max(points: &mut Vec<[f64; 2]>, times: &[f64], data: &[f64]) {
+    let mut min_i: Option<usize> = None;
+    let mut max_i: Option<usize> = None;
+    let mut gap: Option<usize> = None;
+    for (i, &v) in data.iter().enumerate() {
+        if v.is_nan() {
+            gap.get_or_insert(i);
+            continue;
+        }
+        if min_i.is_none_or(|m| v < data[m]) {
+            min_i = Some(i);
+        }
+        if max_i.is_none_or(|m| v > data[m]) {
+            max_i = Some(i);
+        }
+    }
+    let mut picked: Vec<usize> = Vec::with_capacity(3);
+    if let (Some(lo), Some(hi)) = (min_i, max_i) {
+        picked.push(lo.min(hi));
+        if lo != hi {
+            picked.push(lo.max(hi));
+        }
+    }
+    if let Some(g) = gap {
+        let at = picked.partition_point(|&i| i < g);
+        picked.insert(at, g);
+    }
+    for i in picked {
+        points.push([times[i], data[i]]);
     }
 }
 
@@ -1667,5 +1732,161 @@ mod tests {
         let rows = app.series_rows(&channels);
         assert!(rows[0].value.is_some());
         assert_eq!(rows[1].value, None);
+    }
+
+    /// LTTB as it was before NaN handling, kept to pin that finite input is unchanged.
+    fn lttb_before_nan(times: &[f64], values: &[f64], target_points: usize) -> Vec<[f64; 2]> {
+        let n = times.len();
+        if n <= target_points || target_points < 3 {
+            return times.iter().zip(values).map(|(t, v)| [*t, *v]).collect();
+        }
+        let mut result = vec![[times[0], values[0]]];
+        let bucket_size = (n - 2) as f64 / (target_points - 2) as f64;
+        let mut a_index = 0usize;
+        for i in 0..(target_points - 2) {
+            let bucket_start = ((i as f64 + 1.0) * bucket_size).floor() as usize + 1;
+            let bucket_end = ((((i + 2) as f64) * bucket_size).floor() as usize + 1).min(n - 1);
+            let next_start = bucket_end;
+            let next_end = ((((i + 3) as f64) * bucket_size).floor() as usize + 1).min(n);
+            let (avg_x, avg_y) = if next_start < next_end {
+                let count = (next_end - next_start) as f64;
+                let sx: f64 = times[next_start..next_end].iter().sum();
+                let sy: f64 = values[next_start..next_end].iter().sum();
+                (sx / count, sy / count)
+            } else {
+                (times[n - 1], values[n - 1])
+            };
+            let mut max_area = -1.0f64;
+            let mut max_index = bucket_start;
+            let (a_x, a_y) = (times[a_index], values[a_index]);
+            for j in bucket_start..bucket_end {
+                let area =
+                    ((a_x - avg_x) * (values[j] - a_y) - (a_x - times[j]) * (avg_y - a_y)).abs();
+                if area > max_area {
+                    max_area = area;
+                    max_index = j;
+                }
+            }
+            result.push([times[max_index], values[max_index]]);
+            a_index = max_index;
+        }
+        result.push([times[n - 1], values[n - 1]]);
+        result
+    }
+
+    /// A noisy finite series (xorshift), with repeats and a flat stretch.
+    fn noisy(n: usize) -> (Vec<f64>, Vec<f64>) {
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let times: Vec<f64> = (0..n).map(|i| i as f64 * 0.01).collect();
+        let values = (0..n)
+            .map(|i| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                if (4000..4500).contains(&i) {
+                    2.0
+                } else {
+                    (i as f64 * 0.003).sin() * 50.0 + (state % 1000) as f64 / 100.0
+                }
+            })
+            .collect();
+        (times, values)
+    }
+
+    #[test]
+    fn lttb_is_unchanged_for_finite_input() {
+        let (times, values) = noisy(30_000);
+        for target in [3, 100, 2000, 29_999] {
+            let new = UltraLogApp::downsample_lttb(&times, &values, target);
+            let old = lttb_before_nan(&times, &values, target);
+            let bits = |v: &[[f64; 2]]| {
+                v.iter()
+                    .map(|p| (p[0].to_bits(), p[1].to_bits()))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(bits(&new), bits(&old), "target {target}");
+        }
+    }
+
+    #[test]
+    fn lttb_keeps_a_break_where_values_are_nan() {
+        let (times, mut values) = noisy(10_000);
+        for v in &mut values[3000..6000] {
+            *v = f64::NAN;
+        }
+        let points = UltraLogApp::downsample_lttb(&times, &values, 500);
+        // The gap is in the output as NaN, and no finite point is taken from inside it
+        assert!(points.iter().any(|p| p[1].is_nan()));
+        for p in &points {
+            let i = (p[0] / 0.01).round() as usize;
+            if (3000..6000).contains(&i) {
+                assert!(p[1].is_nan(), "a value at {i} inside the gap");
+            } else {
+                assert!(p[1].is_finite(), "NaN at {i} outside the gap");
+            }
+        }
+        // Points stay in time order, and the values either side still show their peaks
+        assert!(points.windows(2).all(|w| w[0][0] <= w[1][0]));
+        let finite_max = points
+            .iter()
+            .filter(|p| p[1].is_finite())
+            .map(|p| p[1])
+            .fold(f64::NEG_INFINITY, f64::max);
+        assert!(finite_max > 45.0);
+    }
+
+    #[test]
+    fn bucket_min_max_skips_nan_and_marks_the_break() {
+        let mut points = Vec::new();
+        super::push_bucket_min_max(
+            &mut points,
+            &[0.0, 1.0, 2.0, 3.0],
+            &[f64::NAN, 5.0, 1.0, 3.0],
+        );
+        assert_eq!(points.len(), 3);
+        assert!(points[0][1].is_nan() && points[0][0] == 0.0);
+        assert_eq!(&points[1..], &[[1.0, 5.0], [2.0, 1.0]]);
+
+        // All NaN: one break point
+        let mut points = Vec::new();
+        super::push_bucket_min_max(&mut points, &[0.0, 1.0], &[f64::NAN, f64::NAN]);
+        assert_eq!(points.len(), 1);
+        assert!(points[0][1].is_nan());
+
+        // Finite: first minimum, first maximum, in time order, as before
+        let mut points = Vec::new();
+        super::push_bucket_min_max(&mut points, &[0.0, 1.0, 2.0, 3.0], &[2.0, 9.0, 1.0, 9.0]);
+        assert_eq!(points, vec![[1.0, 9.0], [2.0, 1.0]]);
+        let mut points = Vec::new();
+        super::push_bucket_min_max(&mut points, &[0.0, 1.0], &[4.0, 4.0]);
+        assert_eq!(points, vec![[0.0, 4.0]]);
+    }
+
+    #[test]
+    fn a_nan_value_shows_no_number_in_the_legend() {
+        let mut app = UltraLogApp::default();
+        app.files.push(file("a.csv", 20, |t| {
+            if (5.0..10.0).contains(&t) {
+                f64::NAN
+            } else {
+                t
+            }
+        }));
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        app.active_tab = Some(0);
+        app.update_tab_time_range(0);
+        app.add_channel(0, 0);
+        let channels = app.tabs[0].selected_channels.clone();
+        assert_eq!(app.series_rows_at(&channels, Some(7.0))[0].value, None);
+        assert!(app.series_rows_at(&channels, Some(12.0))[0].value.is_some());
+    }
+
+    #[test]
+    fn a_nan_value_stays_nan_on_the_plot_scale() {
+        let scale = crate::same_scale::Scale::own((1.0, 1.0));
+        let prefs = crate::units::UnitPreferences::default();
+        // Even a constant channel's NaN is not put at mid-height
+        assert!(scale.place(&prefs, f64::NAN).is_nan());
+        assert_eq!(scale.place(&prefs, 1.0), 0.5);
     }
 }

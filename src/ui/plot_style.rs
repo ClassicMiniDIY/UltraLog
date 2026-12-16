@@ -85,29 +85,32 @@ pub fn draw_series(
         } else {
             row.color
         };
-        if bloom > 0.0 && !dimmed {
-            plot_ui.line(
-                Line::new("", points.iter().copied().collect::<PlotPoints<'_>>())
-                    .color(row.color.gamma_multiply(0.25))
-                    .width(stroke::STROKE_SERIES + 2.0 * bloom)
-                    .style(line_style(row.stroke))
-                    .allow_hover(false),
-            );
-        }
         let width = if style.solo == Some(i) {
             stroke::STROKE_INDICATOR
         } else {
             stroke::STROKE_SERIES
         };
-        plot_ui.line(
-            Line::new(
-                row.name.clone(),
-                points.iter().copied().collect::<PlotPoints<'_>>(),
-            )
-            .color(color)
-            .width(width)
-            .style(line_style(row.stroke)),
-        );
+        // One line per run of values: a NaN (no value) breaks the line, never joins across it.
+        for run in finite_runs(points) {
+            if bloom > 0.0 && !dimmed {
+                plot_ui.line(
+                    Line::new("", run.iter().copied().collect::<PlotPoints<'_>>())
+                        .color(row.color.gamma_multiply(0.25))
+                        .width(stroke::STROKE_SERIES + 2.0 * bloom)
+                        .style(line_style(row.stroke))
+                        .allow_hover(false),
+                );
+            }
+            plot_ui.line(
+                Line::new(
+                    row.name.clone(),
+                    run.iter().copied().collect::<PlotPoints<'_>>(),
+                )
+                .color(color)
+                .width(width)
+                .style(line_style(row.stroke)),
+            );
+        }
     }
 
     if let Some(time) = cursor_time {
@@ -117,6 +120,14 @@ pub fn draw_series(
                 .width(stroke::STROKE_CURSOR),
         );
     }
+}
+
+/// The runs of points between `NaN` (no value) points, each one line. A point with a
+/// non-finite Y is a break; a lone finite point between two breaks is a run of one.
+pub fn finite_runs(points: &[[f64; 2]]) -> impl Iterator<Item = &[[f64; 2]]> {
+    points
+        .split(|p| !p[1].is_finite() || !p[0].is_finite())
+        .filter(|run| !run.is_empty())
 }
 
 /// Floor segments in plot coordinates: a horizon at 45 % of the height, lines fanning from a
@@ -372,7 +383,10 @@ pub fn direct_labels(
         .enumerate()
         .filter_map(|(i, _)| {
             let pts = points.get(i)?.as_ref()?;
-            let last = pts.iter().rev().find(|p| p[0] <= x_max)?;
+            let last = pts
+                .iter()
+                .rev()
+                .find(|p| p[0] <= x_max && p[1].is_finite())?;
             let pos = transform.position_from_point(&PlotPoint::new(last[0], last[1]));
             Some((pos.y, i))
         })
@@ -576,7 +590,33 @@ pub fn hover_readout(
 
 #[cfg(test)]
 mod tests {
-    use super::{legend_fit, readout_origin};
+    use super::{finite_runs, legend_fit, readout_origin};
+
+    #[test]
+    fn nan_points_break_the_line_into_runs() {
+        let nan = f64::NAN;
+        let points = [
+            [0.0, nan],
+            [1.0, 1.0],
+            [2.0, 2.0],
+            [3.0, nan],
+            [4.0, nan],
+            [5.0, 5.0],
+            [6.0, f64::INFINITY],
+            [7.0, 7.0],
+        ];
+        let runs: Vec<&[[f64; 2]]> = finite_runs(&points).collect();
+        assert_eq!(
+            runs,
+            vec![
+                &[[1.0, 1.0], [2.0, 2.0]][..],
+                &[[5.0, 5.0]][..],
+                &[[7.0, 7.0]][..]
+            ]
+        );
+        let finite = [[0.0, 1.0], [1.0, 2.0]];
+        assert_eq!(finite_runs(&finite).collect::<Vec<_>>(), vec![&finite[..]]);
+    }
     use eframe::egui::{Rect, pos2, vec2};
 
     #[test]

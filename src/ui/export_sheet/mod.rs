@@ -549,10 +549,15 @@ fn draw_chart(c: &mut dyn Canvas, chart: &ChartModel, t: &Tokens, rect: Rect) {
                 .map(|p| pos2(x_of(p[0]), plot.bottom() - p[1] as f32 * plot.height()))
                 .collect()
         };
-        c.polyline(&place(&s.points), 1.2, color, dash);
+        // One polyline per run of values: a NaN (no value) breaks the line
+        for run in crate::ui::plot_style::finite_runs(&s.points) {
+            c.polyline(&place(run), 1.2, color, dash);
+        }
         for line in &s.extra {
             let dash = line.dashed.then_some([4.0, 2.5]);
-            c.polyline(&place(&line.points), line.width, color, dash);
+            for run in crate::ui::plot_style::finite_runs(&line.points) {
+                c.polyline(&place(run), line.width, color, dash);
+            }
         }
     }
     // Numbers closer than one label are left out; the lines stay.
