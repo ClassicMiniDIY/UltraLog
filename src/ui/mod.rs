@@ -70,4 +70,5 @@ pub mod theme;
 pub mod timeline;
 pub mod toast;
 pub mod tool_switcher;
+pub mod tune;
 pub mod update_dialog;

@@ -124,9 +124,19 @@ pub struct LoadedFile {
     pub content_id: Option<String>,
     /// The health report; `None` until the checks have run.
     pub health: Option<crate::analysis::health::Report>,
+    /// A tune the user opened for this log (`.msq`). Used instead of the tune in the log.
+    pub opened_tune: Option<std::sync::Arc<crate::tune::Tune>>,
 }
 
 impl LoadedFile {
+    /// The tune for this log: one the user opened, else the one in the log (tune design T1).
+    pub fn tune(&self) -> Option<&std::sync::Arc<crate::tune::Tune>> {
+        self.opened_tune.as_ref().or(match &self.log.meta {
+            crate::parsers::types::Meta::Speeduino(m) => m.tune.as_ref(),
+            _ => None,
+        })
+    }
+
     /// Create a new LoadedFile, computing channel data flags
     pub fn new(path: PathBuf, name: String, ecu_type: EcuType, log: Log) -> Self {
         // Pre-compute which channels have data (any non-zero values). Runs on
@@ -148,6 +158,7 @@ impl LoadedFile {
             channels_with_data,
             content_id: None,
             health: None,
+            opened_tune: None,
             load_id: NEXT_LOAD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         }
     }

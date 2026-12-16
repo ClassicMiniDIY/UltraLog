@@ -50,6 +50,9 @@ pub struct UltraLogApp {
     pub(crate) toast_message: Option<(String, std::time::Instant, ToastType)>,
     /// Track dropped files to prevent duplicates
     last_drop_time: Option<std::time::Instant>,
+    /// A tune dropped together with a log: (the log, the tune). Attached when that log has
+    /// loaded, never to another one (tune T7).
+    pending_tune: Option<(PathBuf, PathBuf)>,
     /// Channel for receiving loaded files from background thread
     load_receiver: Option<Receiver<LoadResult>>,
     /// Files queued to load once the current background load finishes.
@@ -292,6 +295,7 @@ impl Default for UltraLogApp {
             selected_file: None,
             toast_message: None,
             last_drop_time: None,
+            pending_tune: None,
             load_receiver: None,
             pending_loads: Vec::new(),
             loading_path: None,
@@ -1069,7 +1073,6 @@ impl UltraLogApp {
                     }
                     self.tabs.push(tab);
                     self.active_tab = Some(self.tabs.len() - 1);
-
                     match self.files[file_index].assumed_time_unit {
                         // The file named no time unit: say which one was used and where
                         // to switch it, instead of the plain success toast.
@@ -1085,8 +1088,21 @@ impl UltraLogApp {
 
                     self.load_markers(file_index);
                     self.finish_compare_request(file_index);
+                    // After the load toast, so the tune's own toast (or its error) is seen
+                    if self
+                        .pending_tune
+                        .as_ref()
+                        .is_some_and(|(log, _)| *log == self.files[file_index].path)
+                        && let Some((_, tune)) = self.pending_tune.take()
+                    {
+                        self.attach_tune(file_index, tune);
+                    }
                 }
                 LoadResult::Error(e) => {
+                    if self.pending_tune.as_ref().map(|(log, _)| log) == self.loading_path.as_ref()
+                    {
+                        self.pending_tune = None;
+                    }
                     self.show_toast_error(&format!("Error: {}", e));
                     if let Some(path) = &self.loading_path {
                         self.pending_compare.retain(|(p, _)| p != path);
@@ -3039,8 +3055,22 @@ impl UltraLogApp {
         if !dropped_files.is_empty() {
             self.last_drop_time = Some(std::time::Instant::now());
 
+            // A tune never reaches the log loader (so it is not a failed load): it is told
+            // apart by its first bytes and attached to a log (tune design T7)
+            let (tunes, logs): (Vec<PathBuf>, Vec<PathBuf>) =
+                dropped_files.into_iter().partition(|p| is_tune_file(p));
+            if let Some(tune) = tunes.into_iter().next() {
+                match logs.first() {
+                    None => self.open_tune_file(tune),
+                    // The log is open already: attach now, it will not load again
+                    Some(log) => match self.files.iter().position(|f| &f.path == log) {
+                        Some(i) => self.attach_tune(i, tune),
+                        None => self.pending_tune = Some((log.clone(), tune)),
+                    },
+                }
+            }
             // First file loads immediately; the rest queue behind it
-            for path in dropped_files {
+            for path in logs {
                 self.start_loading_file(path);
             }
         }
@@ -3597,6 +3627,17 @@ pub(crate) fn time_unit_key(unit: crate::state::TimeUnit) -> &'static str {
         crate::state::TimeUnit::Seconds => "files.time_unit_seconds",
         crate::state::TimeUnit::Milliseconds => "files.time_unit_milliseconds",
     }
+}
+
+/// Whether a file is a TunerStudio tune, by its first 4 KB (tune design T7).
+fn is_tune_file(path: &std::path::Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 4096];
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return false;
+    };
+    let n = f.read(&mut head).unwrap_or(0);
+    crate::tune::looks_like_tune(&head[..n])
 }
 
 #[cfg(test)]

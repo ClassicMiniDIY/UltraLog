@@ -40,6 +40,18 @@ impl UltraLogApp {
                     ui.close();
                 }
 
+                // Attach a TunerStudio tune to the active tab's log (tune design T7)
+                if ui
+                    .add_enabled(
+                        self.active_tab.is_some(),
+                        egui::Button::new(t!("tune.open")),
+                    )
+                    .clicked()
+                {
+                    self.open_tune_dialog();
+                    ui.close();
+                }
+
                 // Compare the active tab with another log (issue #98)
                 if let Some(tab_idx) = self.active_tab {
                     ui.add_enabled_ui(!is_loading, |ui| {

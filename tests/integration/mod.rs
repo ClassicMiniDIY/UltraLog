@@ -15,3 +15,4 @@ pub mod health_tests;
 pub mod knock_map_tests;
 pub mod pasted_table_tests;
 pub mod starter_views_tests;
+pub mod tune_tests;

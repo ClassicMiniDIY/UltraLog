@@ -1,7 +1,11 @@
 # Open a tune file
 
-Status: design, waiting for Cole. For 4.0.0 (roadmap item 9). Revised after a skeptical review
-(2026-12-16).
+Status: built on release/4.0.0 (2026-12-16) with the recommended answers to Q1-Q7. Revised after a
+skeptical review before the build.
+
+Built differently from the text below: the tune in the log is parsed on the loading thread (a few
+ms; `SpeeduinoMeta::tune`), not kept as a byte range; it is small and parsing it once is simpler
+than reading the file again. A Knock Map takes the ignition table's axes with no load unit map.
 
 ## Problem
 

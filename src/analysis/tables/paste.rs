@@ -76,6 +76,8 @@ pub struct PastedGrid {
     pub format: PasteFormat,
     /// Use the row axis as X and the column axis as Y.
     pub transpose: bool,
+    /// The tune table this grid was built from (`crate::tune`), `None` for a paste.
+    pub tune_table: Option<String>,
 }
 
 /// What a pasted axis is in, relative to the logged channel it is binned against.
@@ -333,6 +335,7 @@ pub fn parse_table(text: &str) -> Result<PastedGrid, String> {
             cells,
         },
         transpose: false,
+        tune_table: None,
     })
 }
 
@@ -501,6 +504,20 @@ impl PastedGrid {
         (0..rows)
             .map(|y| (0..cols).map(|x| self.value(x, y)).collect())
             .collect()
+    }
+
+    /// The values only, in pasted row and column order, tab-separated: what TunerStudio's table
+    /// editor takes on paste (tune design Q2). Values as in [`Self::render`].
+    pub fn render_values(&self, f: impl Fn(usize, usize, f64) -> f64) -> String {
+        let full = self.render(f);
+        let eol = if self.format.crlf { "\r\n" } else { "\n" };
+        let sep = self.format.sep.as_str();
+        let mut out: Vec<String> = Vec::new();
+        for line in full.split(eol).skip(1).filter(|l| !l.is_empty()) {
+            let cells: Vec<&str> = line.split(sep).skip(1).filter(|c| !c.is_empty()).collect();
+            out.push(cells.join("\t"));
+        }
+        out.join("\n") + "\n"
     }
 
     /// Write the table back in its pasted layout, with each value replaced by `f(xi, yi, old)`

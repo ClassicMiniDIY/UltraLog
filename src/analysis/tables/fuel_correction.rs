@@ -1412,6 +1412,19 @@ pub fn corrected_table(
     layout: PastedLayout,
     opts: ApplyOptions,
 ) -> Result<(String, CopyStats), String> {
+    corrected_table_as(acc, grid, load, layout, opts, false)
+}
+
+/// [`corrected_table`], or with `values_only` the values without axes, as TunerStudio's table
+/// editor pastes them (tune design Q2).
+pub fn corrected_table_as(
+    acc: &TableAccumulator,
+    grid: &PastedGrid,
+    load: LoadKind,
+    layout: PastedLayout,
+    opts: ApplyOptions,
+    values_only: bool,
+) -> Result<(String, CopyStats), String> {
     let axes = pasted_axes(grid, load, layout)?;
     if acc.axes != axes {
         return Err(
@@ -1441,10 +1454,15 @@ pub fn corrected_table(
             }
         }
     }
-    let text = grid.render(|xi, yi, old| {
+    let cell = |xi: usize, yi: usize, old: f64| {
         let (c, r) = layout.cell(xi, yi);
         corrected_value(old, correction.cell(r, c), flags[r][c], opts)
-    });
+    };
+    let text = if values_only {
+        grid.render_values(cell)
+    } else {
+        grid.render(cell)
+    };
     Ok((text, stats))
 }
 

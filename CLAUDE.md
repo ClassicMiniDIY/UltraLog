@@ -109,6 +109,7 @@ src/
 ├── histogram_templates.rs # Saved histogram templates (issue #154): capture/apply, histogram_templates.json
 ├── json_library.rs    # JsonLibrary<T>: the safe JSON file behind plot layouts and histogram templates
 ├── tiles.rs           # Map tile providers, bounded worker pool, disk/texture caches
+├── tune.rs            # TunerStudio tunes (.msq, or the tune in an MLG): tables by name per firmware
 ├── expression/
 │   ├── mod.rs         # Formula parsing, channel refs, time shifts, evaluation
 │   ├── engine.rs      # Built-in expression compiler/evaluator (replaced meval)
@@ -217,6 +218,7 @@ src/
     │   ├── tokens.rs                 # GENERATED from design/tokens/tokens.json — never edit by hand
     │   └── codegen.rs                # tokens.json -> tokens.rs generator (cargo run --example gen_theme)
     ├── tool_switcher.rs              # Switch between the nine tools (ActiveTool::ALL)
+    ├── tune.rs                       # From tune menu, Open tune / drop / attach, file card line
     ├── scatter_plot.rs               # XY scatter plot: hits or a Z channel (mean/min/max) per cell, ZScale
     ├── histogram.rs                  # 2D histogram/heatmap view for channel distributions
     ├── export.rs                     # Builds the ExportSheet per tool; file export and Copy image
@@ -1375,6 +1377,46 @@ The ninth tool (`ActiveTool::KnockMap`, Cmd+9) and the fourth table generator
 - `KnockRetard` vetoes `long term`: Haltech's `Knock Control Bank 1 Long Term Trim` is the learned
   trim, not the knock the ECU reacts to now.
 
+### Tune File Contract (src/tune.rs, src/ui/tune.rs)
+
+A TunerStudio tune gives the table tools their table without a paste. Design:
+`docs/plans/2026-12-16-open-a-tune-file.md` (T1-T9, Q1-Q7).
+
+- **The tune in the log comes first.** TunerStudio writes the whole `<msq>` into an MLG v2 info
+  block; `Speeduino::parse_binary` reads it into `SpeeduinoMeta::tune`. It is the tune the ECU ran
+  for every record. `LoadedFile::tune()` returns an opened `.msq` (`opened_tune`) before it. The
+  Speeduino 2025 MLG and both rusEFI MLGs in `exampleLogs` carry one; `speeduino.mlg` does not.
+- **Tables by constant name, never the `.ini`.** `specs()` lists fuel, target and ignition tables
+  with their RPM and load axes for Speeduino, rusEFI and MegaSquirt; a name that is missing or
+  whose size does not fit its axes leaves the table out. No other constant is guessed at. The base
+  `.msq` in `not-a-log` says `Speeduino+202207` but has MegaSquirt names, so the family is the
+  signature's only when its fuel table resolves.
+- **A table goes through `parse_table`.** `Tune::table_text` writes it as TunerStudio shows it
+  (RPM across, highest load first, numbers to the constant's `digits`; `.msq` row 0 is the lowest
+  load), and `Tune::grid` parses that like a paste, so every paste check holds.
+  `PastedGrid::tune_table` names the source. A copy of a tune table is values only
+  (`render_values`, `corrected_table_as`), as TunerStudio's table editor pastes; *Copy with axes*
+  stays. Q2 (what TunerStudio pastes) is not confirmed in TunerStudio yet.
+- **The load is the tune's, and a mismatch is refused** (`TableLoad`, `ui::tune::load_refusal`):
+  Speeduino `algorithm` / `ignAlgorithm`, rusEFI `fuelAlgorithm` and the `*OverrideMode`s,
+  MegaSquirt `algorithm` / `IgnAlgorithm` (a second algorithm is a blend, `afrload` must be the
+  primary load). Fuel Correction's MAP role also drives its gates, so it is never remapped to a
+  fuel-load channel. The Speeduino 2025 tune has its ignition table over TPS.
+- **Units are not trusted.** rusEFI writes `lambdaTable` in `afr`, axes can have no unit or the
+  wrong one. An AFR target is offered a second time as λ through `Tune::stoich`: the tune's
+  `stoich`, but always 14.7 for rusEFI, whose `lambdaTable` AFR is at 14.7 whatever
+  `stoichRatioPrimary` says (12.5 in `rusefilog.mlg` would read its boost targets as λ 1.15).
+- **A tune file starts with XML** (`looks_like_tune`). Never test for `<msq` alone: an MLG log
+  with 42 fields or fewer has its embedded `<msq>` inside the first 4 KB.
+- **Read only, session only.** Nothing writes a tune; nothing saves which one was opened.
+  Closing the log drops it. A histogram template never names a tune table.
+- **A dropped `.msq` never reaches the log loader**: `is_tune_file` (first 4 KB) splits it off in
+  `handle_dropped_files`, so it fires no `file_load_failed`. Dropped with a log it waits in
+  `pending_tune` for that log's path only (attached at once when that log is already open), and
+  is attached after the load toast so its own toast is seen. `load_file_sync` and `identify_non_log` still refuse it as a log.
+- Fuel Correction keeps the tune table's values (`FuelPaste::tune_values`); a run on a log whose
+  tune holds a different table gets a warning (T6).
+
 ### Fuel Correction Contract (src/analysis/tables/fuel_correction.rs)
 
 The third table generator (`ActiveTool::FuelCorrection`, Cmd+6) suggests the fuel change per
@@ -1742,6 +1784,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Find by Condition** - Step through the places where a formula is true, marked on the plots
 - **Pulls (virtual dyno)** - Full-throttle pulls of every open log over RPM, estimated wheel power and torque, saved cars, also in MCP (`find_pulls`, `get_pull_curve`; see the Pulls Contract)
 - **Health Report** - Checks every log when it opens and lists places worth a look, also in MCP (`get_health_report`; see the Health Report Contract)
+- **Tune tables** - The tune TunerStudio writes into an MLG log, or an `.msq` opened with File → Open tune…, gives Histogram, Fuel Correction and Knock Map their table without a paste (see the Tune File Contract)
 - **Markers** - Points and ranges with a note, saved per log, also in PDF/PNG exports and MCP (`list_markers`, `add_marker`, `delete_marker`)
 - **Initial Zoom** - Charts start zoomed to first 60 seconds for better initial view
 - **Multi-File Tabs** - Chrome-style tabs for working with multiple log files simultaneously

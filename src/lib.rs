@@ -55,6 +55,7 @@ pub mod settings;
 pub mod starter_views;
 pub mod state;
 pub mod tiles;
+pub mod tune;
 pub mod ui;
 pub mod units;
 pub mod updater;

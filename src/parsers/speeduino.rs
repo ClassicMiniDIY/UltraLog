@@ -81,6 +81,9 @@ impl SpeeduinoChannel {
 pub struct SpeeduinoMeta {
     pub version: String,
     pub capture_date: String,
+    /// The tune TunerStudio wrote into the info block: the one the ECU ran (tune design T1).
+    #[serde(skip)]
+    pub tune: Option<std::sync::Arc<crate::tune::Tune>>,
 }
 
 /// Speeduino parser for MegaLogViewer binary format
@@ -280,6 +283,7 @@ impl Speeduino {
         let mut meta = SpeeduinoMeta::default();
         if info_data_start < data_begin_index && data_begin_index < data.len() {
             let info_bytes = &data[info_data_start..data_begin_index];
+            meta.tune = crate::tune::Tune::from_mlg_info(info_bytes).map(std::sync::Arc::new);
             let info_str = String::from_utf8_lossy(info_bytes);
 
             if let Some(version_start) = info_str.find("speeduino")
