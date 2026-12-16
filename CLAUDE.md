@@ -1178,7 +1178,10 @@ Ignition and knock, Temperatures and pressures, Track). Design:
 - **`plot_layouts.json` is version 2** (`LayoutPlot::same_scale`). Older builds read it
   read-only. Version 1 files still load.
 - **Health's *Show in the Log Viewer*** puts a value and its target in a new plot with the
-  switch on (stacked), never changing a plot the user built (`show_range_in_log(.., same_scale)`).
+  switch on (stacked). When one of them is already in a plot, the other joins that plot and the
+  switch goes on there (`add_channels_beside`), because two plots would give two ranges; only
+  channels that share a display unit with another in that plot change scale
+  (`show_range_in_log(.., same_scale)`).
 
 ### Pulls Contract (src/analysis/pulls.rs, src/vehicles.rs, src/ui/pulls.rs)
 

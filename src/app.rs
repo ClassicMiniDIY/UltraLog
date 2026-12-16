@@ -1857,6 +1857,34 @@ impl UltraLogApp {
         true
     }
 
+    /// Put log channels `missing` of `file_index` in the plot that already shows one of
+    /// `shown` (same file) and turn *Same scale* on there (S4), so a value and its target share
+    /// one range when one of them was on the chart before. `false` when none of `shown` is in a
+    /// plot.
+    pub(crate) fn add_channels_beside(
+        &mut self,
+        tab_idx: usize,
+        file_index: usize,
+        shown: &[usize],
+        missing: &[usize],
+    ) -> bool {
+        let tab = &self.tabs[tab_idx];
+        let Some(plot_idx) = tab
+            .selected_channels
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.file_index == file_index && shown.contains(&c.channel_index))
+            .find_map(|(i, _)| plot_of(tab, i))
+        else {
+            return false;
+        };
+        self.tabs[tab_idx].plot_areas[plot_idx].same_scale = true;
+        for &channel in missing {
+            self.insert_channel(tab_idx, file_index, channel, Some(plot_idx));
+        }
+        true
+    }
+
     /// Delete a plot area and remove its channels
     pub fn delete_plot_area(&mut self, plot_area_id: usize) {
         let Some(tab_idx) = self.active_tab else {

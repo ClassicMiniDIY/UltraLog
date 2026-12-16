@@ -316,6 +316,22 @@ mod tests {
         assert!(tab.plot_areas[1].same_scale);
         assert_eq!(tab.plot_areas[1].channel_indices.len(), 2);
 
+        // The value is already in the user's plot: the target joins it, on one scale
+        let mut app = app_with(&[HALTECH]);
+        app.toggle_stacked_mode();
+        app.add_channel(0, rpm);
+        app.add_channel(0, lambda);
+        app.show_range_in_log(0, (10.0, 12.0), 0, &[lambda, target], 2.0, true);
+        let tab = &app.tabs[0];
+        assert_eq!(tab.plot_areas.len(), 1);
+        assert!(tab.plot_areas[0].same_scale);
+        let names: Vec<String> = tab.plot_areas[0]
+            .channel_indices
+            .iter()
+            .map(|&i| tab.selected_channels[i].channel.name())
+            .collect();
+        assert_eq!(names, ["RPM", "Wideband O2 1", "Target Lambda"]);
+
         // Single-plot mode: the switch goes on only on an empty chart
         let mut app = app_with(&[HALTECH]);
         app.show_range_in_log(0, (10.0, 12.0), 0, &[lambda, target], 2.0, true);

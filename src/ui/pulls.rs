@@ -1094,9 +1094,10 @@ impl UltraLogApp {
 
     /// Open a log in the Log Viewer at a range that starts at record `first`, with the given
     /// channels on the chart and at least `min_margin` seconds on both sides. With
-    /// `same_scale` (a value and its target, S4) the channels not shown yet go into a new plot
-    /// of their own with *Same scale* on in stacked mode; in single-plot mode the switch is
-    /// turned on only when the chart was empty.
+    /// `same_scale` (a value and its target, S4) in stacked mode, the channels not shown yet
+    /// join the plot that already shows one of them and *Same scale* goes on there; when none
+    /// is shown they get a new plot of their own with the switch on. In single-plot mode the
+    /// switch is turned on only when the chart was empty.
     pub(crate) fn show_range_in_log(
         &mut self,
         file_index: usize,
@@ -1121,8 +1122,17 @@ impl UltraLogApp {
         let placed = match self.active_tab {
             Some(tab_idx) if same_scale && !missing.is_empty() => {
                 if self.tabs[tab_idx].stacked_mode {
-                    let name = self.files[file_index].log.channels[missing[0]].name();
-                    self.add_channels_in_new_plot(tab_idx, file_index, &missing, name)
+                    // One of them is on the chart already: join its plot, or the value and
+                    // its target would be on two plots with two ranges.
+                    let shown: Vec<usize> = channels
+                        .iter()
+                        .copied()
+                        .filter(|c| !missing.contains(c))
+                        .collect();
+                    self.add_channels_beside(tab_idx, file_index, &shown, &missing) || {
+                        let name = self.files[file_index].log.channels[missing[0]].name();
+                        self.add_channels_in_new_plot(tab_idx, file_index, &missing, name)
+                    }
                 } else {
                     if self.tabs[tab_idx].selected_channels.is_empty() {
                         self.tabs[tab_idx].single_same_scale = true;
