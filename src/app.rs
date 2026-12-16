@@ -2467,7 +2467,7 @@ impl UltraLogApp {
                     area.height_pixels = p.height_px.max(MIN_PLOT_HEIGHT);
                 }
                 area.collapsed = layout.stacked && p.collapsed;
-                area.same_scale = p.same_scale;
+                area.same_scale = layout.stacked && p.same_scale;
                 area
             })
             .collect();

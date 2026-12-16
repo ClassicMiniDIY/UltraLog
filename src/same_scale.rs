@@ -94,18 +94,32 @@ pub fn lambda_divisor(name: &str, unit: &str, values: &[f64]) -> Option<f64> {
     if !lambda_name {
         return None;
     }
+    let m = sampled_median(values)?;
     let lower = name.to_lowercase();
-    if lower.contains("afr") || lower.contains("a/f") {
-        return Some(STOICH);
-    }
-    if lower.contains("lambda") || lower.contains('λ') {
-        return Some(1.0);
-    }
-    // By the values: every 1 in `step`, so a long log costs little on every frame.
+    let divisor = if lower.contains("afr") || lower.contains("a/f") {
+        STOICH
+    } else if lower.contains("lambda") || lower.contains('λ') {
+        1.0
+    } else if m > 5.0 {
+        STOICH
+    } else {
+        1.0
+    };
+    // The name alone is not enough: a computed `Lambda Delta` or a `Lambda 1 Temp` has no unit
+    // either, and would press the real lambda flat.
+    (0.4..=6.0).contains(&(m / divisor)).then_some(divisor)
+}
+
+/// The median of every 1 in `step` values, so a long log costs little on every frame.
+fn sampled_median(values: &[f64]) -> Option<f64> {
     let step = (values.len() / 4000).max(1);
-    let sample: Vec<f64> = values.iter().step_by(step).copied().collect();
-    let m = median(&sample)?;
-    Some(if m > 5.0 { STOICH } else { 1.0 })
+    let sample: Vec<f64> = values
+        .iter()
+        .step_by(step)
+        .copied()
+        .filter(|v| v.is_finite())
+        .collect();
+    median(&sample)
 }
 
 /// The scale of each member. With `same` off, or for a member alone in its unit, it is the
@@ -170,7 +184,19 @@ pub fn scales(members: &[Member], same: bool, prefs: &UnitPreferences) -> Vec<Sc
         if lo > hi {
             continue;
         }
-        if unit == "λ" {
+        // Cut only a group that reads like petrol lambda: an E85 or methanol car logging true
+        // AFR reads far below 0.6 when divided by 14.7, and the cut would flatten all of it.
+        let medians: Vec<f64> = idx
+            .iter()
+            .filter_map(|&i| match &keyed[i] {
+                Some((_, Conversion::Lambda(d))) => {
+                    sampled_median(members[i].values).map(|m| m / d)
+                }
+                _ => None,
+            })
+            .collect();
+        let petrol = median(&medians).is_some_and(|m| (0.7..=1.4).contains(&m));
+        if unit == "λ" && petrol {
             let (a, b) = LAMBDA_RANGE;
             (lo, hi) = (lo.max(a), hi.min(b));
             if lo >= hi {
@@ -308,6 +334,31 @@ mod tests {
         assert_eq!(s[0], Scale::own((900.0, 6000.0)));
         assert_eq!(s[1], Scale::own((0.0, 120.0)));
         assert_eq!(s[2], Scale::own((5.0, 60.0)));
+    }
+
+    #[test]
+    fn a_unitless_channel_needs_lambda_values_too() {
+        assert_eq!(lambda_divisor("Lambda Delta", "", &[-0.1, 0.0, 0.1]), None);
+        assert_eq!(
+            lambda_divisor("Lambda 1 Temp", "", &[700.0, 750.0, 800.0]),
+            None
+        );
+        assert_eq!(lambda_divisor("Lambda 1", "", &[0.8, 0.9, 1.1]), Some(1.0));
+    }
+
+    #[test]
+    fn true_afr_on_e85_is_not_cut_to_petrol_lambda() {
+        let p = UnitPreferences::default();
+        let afr = [6.0, 7.0, 8.0, 9.8];
+        let target = [7.0, 7.5, 9.0, 9.8];
+        let m = [
+            member("AFR", "AFR", &afr),
+            member("AFR Target", "AFR", &target),
+        ];
+        let s = scales(&m, true, &p);
+        assert!((s[0].lo - 6.0 / STOICH).abs() < 1e-12, "not cut at 0.6");
+        assert!(s[0].place(&p, 7.0) > 0.0 && s[0].place(&p, 7.0) < 1.0);
+        assert!(order_kept(&afr, &target, &s[0], &s[1], &p));
     }
 
     #[test]
