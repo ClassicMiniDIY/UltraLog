@@ -24,8 +24,9 @@ use tokio::sync::oneshot;
 use super::client::GuiClient;
 use crate::ipc::DEFAULT_IPC_PORT;
 use crate::ipc::commands::{
-    DEFAULT_MAX_PLACES, DEFAULT_MAX_POINTS, IpcCommand, IpcResponse, MAX_PEAKS, MAX_PLACES_LIMIT,
-    MAX_POINTS_LIMIT, MAX_RANGE_STATS_CHANNELS, ResponseData,
+    DEFAULT_MAX_PLACES, DEFAULT_MAX_POINTS, HistogramParams, IpcCommand, IpcResponse,
+    MAX_EVENTS_LIMIT, MAX_HISTOGRAM_BINS, MAX_PEAKS, MAX_PLACES_LIMIT, MAX_POINTS_LIMIT,
+    MAX_RANGE_STATS_CHANNELS, MAX_TABLE_FILES, ResponseData, TableRunParams,
 };
 
 /// Maximum size of a single tool-result payload, in bytes.
@@ -59,6 +60,17 @@ const _: () = assert!(
 const _: () = assert!(
     MAX_RANGE_STATS_CHANNELS == 50,
     "update the get_range_stats description"
+);
+// The next three are quoted in the schema text of `TableRunParams` / `HistogramParams`
+// (src/ipc/commands.rs) and in the tool descriptions below.
+const _: () = assert!(MAX_TABLE_FILES == 8, "update the file_ids description");
+const _: () = assert!(
+    MAX_EVENTS_LIMIT == 1000,
+    "update the max_events description"
+);
+const _: () = assert!(
+    MAX_HISTOGRAM_BINS == 64,
+    "update the get_histogram descriptions"
 );
 
 /// Default port for the MCP HTTP server
@@ -1248,6 +1260,40 @@ impl UltraLogMcpServer {
             .await?
         {
             IpcResponse::Ok(Some(ResponseData::Tune(t))) => Self::json_result(&t),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Build a tuning table from one or more logs, as the app's table tools do: lambda_delay (injector-to-wideband delay, ms), accel_enrich (tip-in enrichment), fuel_correction (the fuel change per cell that would have put lambda on target; needs a lambda target channel) or knock_map (knock events over RPM and load). Channels are suggested per file; check each file's mapping (role, channel, score, tie) and pass mapping for roles that are wrong. Returns per-file reports (events found, rejected by reason id, for fuel_correction the samples used and why the rest were not), one measure of the grid as row-major column arrays (values, counts, confidence; low-confidence cells are not used in a table), Fuel Correction's flagged cells, and the measures you can ask for. Fuel Correction can bin on a tune table (axes_from_tune) or a pasted table. Runs headless: the app does not change unless show is true. A correction is a suggestion from the log, not a verdict; flagged and low-confidence cells need a look before use."
+    )]
+    async fn run_table_generator(
+        &self,
+        Parameters(req): Parameters<TableRunParams>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::RunTableGenerator(Box::new(req)))
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::TableRun(r))) => Self::json_result(&r),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "A 2-D histogram of a log without changing the app: samples binned over X and Y (up to 64 x 64 cells), each cell holding the hit count or the mean, min or max of a Z channel, for example lambda over RPM and MAP. Range filters and a formula filter choose the samples (an invalid formula is an error). Values are row-major (row 0 is the lowest Y cell), in the log's own units, null where a cell has fewer than min_hits samples."
+    )]
+    async fn get_histogram(
+        &self,
+        Parameters(req): Parameters<HistogramParams>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::GetHistogram(Box::new(req)))
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Histogram(h))) => Self::json_result(&h),
             IpcResponse::Error { message } => Err(Self::mcp_error(message)),
             _ => Err(Self::mcp_error("Unexpected response")),
         }

@@ -1,5 +1,8 @@
 //! IPC command and response types for GUI-MCP communication
 
+use std::collections::{BTreeMap, HashMap};
+
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Default number of samples returned by the data-bearing commands
@@ -39,6 +42,15 @@ pub const MAX_PLACES_LIMIT: usize = 500;
 
 /// Channels one `get_range_stats` call reads at most.
 pub const MAX_RANGE_STATS_CHANNELS: usize = 50;
+
+/// Files one `run_table_generator` call reads at most (each takes under 0.15 s on a 224k-row
+/// log, measured in step 1, so a call stays near 1 s).
+pub const MAX_TABLE_FILES: usize = 8;
+/// Events `run_table_generator` returns by default with `include_events`, and at most.
+pub const DEFAULT_MAX_EVENTS: usize = 200;
+pub const MAX_EVENTS_LIMIT: usize = 1000;
+/// Histogram cells per axis at most over MCP (as the table generators, `MAX_BINS_PER_AXIS`).
+pub const MAX_HISTOGRAM_BINS: usize = 64;
 
 /// A caller's cap for a list, clamped into `1..=max`.
 pub fn resolve_cap(requested: Option<usize>, default: usize, max: usize) -> usize {
@@ -252,6 +264,12 @@ pub enum IpcCommand {
     /// Read a TunerStudio .msq and attach it to a file for this session
     AttachTune { file_id: String, path: String },
 
+    /// Run a table generator over files, headless unless `show` is set
+    RunTableGenerator(Box<TableRunParams>),
+
+    /// Bin a 2-D histogram of a file, headless
+    GetHistogram(Box<HistogramParams>),
+
     /// Find peaks in a channel
     FindPeaks {
         file_id: String,
@@ -376,6 +394,12 @@ pub enum ResponseData {
 
     /// One table of a tune
     TuneTable(TuneTableInfo),
+
+    /// A table generator run
+    TableRun(Box<TableRunInfo>),
+
+    /// A histogram grid
+    Histogram(Box<HistogramInfo>),
 
     /// List of computed channel templates
     ComputedChannels(Vec<ComputedChannelInfo>),
@@ -718,6 +742,281 @@ pub struct TuneTableInfo {
     pub load_axis: Vec<f64>,
     /// One row per load breakpoint, in `load_axis` order
     pub values: Vec<Vec<f64>>,
+}
+
+/// Input of `run_table_generator` (also the MCP tool's parameters).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct TableRunParams {
+    #[schemars(description = "lambda_delay, accel_enrich, fuel_correction or knock_map")]
+    pub generator: String,
+    #[schemars(
+        description = "IDs of the loaded files to read (at most 8). Events from all of them go into one table"
+    )]
+    pub file_ids: Vec<String>,
+    #[schemars(
+        description = "Optional role id -> channel name, for roles the suggestion got wrong (role ids are in the response). Each file keeps the suggestion for any role not named here, or whose channel it does not have"
+    )]
+    #[serde(default)]
+    pub mapping: Option<HashMap<String, String>>,
+    #[schemars(description = "Optional load axis: map or tps. Default: the suggestion")]
+    #[serde(default)]
+    pub load: Option<String>,
+    #[schemars(
+        description = "Optional generator parameters by key (the response lists every key and the value used)"
+    )]
+    #[serde(default)]
+    pub params: Option<HashMap<String, serde_json::Value>>,
+    #[schemars(
+        description = "Fuel Correction and Knock Map: bin on this table of the first file's tune (from get_tune, e.g. veTable), one cell per breakpoint"
+    )]
+    #[serde(default)]
+    pub axes_from_tune: Option<String>,
+    #[schemars(
+        description = "Fuel Correction and Knock Map: bin on the breakpoints of a table pasted as text from ECU software (tab or comma separated, axes in the first row and column)"
+    )]
+    #[serde(default)]
+    pub pasted_table: Option<String>,
+    #[schemars(description = "For pasted_table: load runs across the top. Default: guessed")]
+    #[serde(default)]
+    pub load_across_top: Option<bool>,
+    #[schemars(
+        description = "For a tune or pasted table: what its load breakpoints are in, relative to the load channel. auto (default: suggested from the data, as a paste does), same, kpa_abs_to_gauge, kpa_gauge_to_abs, psi_to_kpa or bar_to_kpa"
+    )]
+    #[serde(default)]
+    pub load_unit_map: Option<String>,
+    #[schemars(
+        description = "Optional X (RPM) cell edges, ascending, instead of the generator's default"
+    )]
+    #[serde(default)]
+    pub x_edges: Option<Vec<f64>>,
+    #[schemars(
+        description = "Optional Y cell edges, ascending, instead of the generator's default"
+    )]
+    #[serde(default)]
+    pub y_edges: Option<Vec<f64>>,
+    #[schemars(
+        description = "Accel Enrichment and Fuel Correction: the lambda delay to use. gui (default: the Lambda Delay table in the app, if it has one), run (a Lambda Delay run on the same files), or none (a delay from RPM)"
+    )]
+    #[serde(default)]
+    pub delay_table: Option<String>,
+    #[schemars(
+        description = "Fuel Correction: a formula; only samples where it is true are used. An invalid formula is an error"
+    )]
+    #[serde(default)]
+    pub filter: Option<String>,
+    #[schemars(
+        description = "The measure to return (key from the response's measures). Default: the first"
+    )]
+    #[serde(default)]
+    pub measure: Option<String>,
+    #[schemars(description = "Return the events (accepted and rejected) with their measure value")]
+    #[serde(default)]
+    pub include_events: bool,
+    #[schemars(description = "Most events to return (default 200, max 1000), in time order")]
+    #[serde(default)]
+    pub max_events: Option<usize>,
+    #[schemars(
+        description = "Also show this table in the app's tool, replacing the table there. Default false: the app is not changed"
+    )]
+    #[serde(default)]
+    pub show: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TextWithId {
+    pub id: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MeasureInfo {
+    pub key: String,
+    pub label: String,
+    pub unit: String,
+    /// How a cell combines its events: median, sum or max
+    pub aggregate: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoleMappingInfo {
+    pub role: String,
+    pub label: String,
+    pub required: bool,
+    pub channel: Option<String>,
+    /// The suggestion's score for the chosen channel (higher is surer); none when named by the caller
+    pub score: Option<i32>,
+    /// The two best candidates were within 10 points: worth confirming
+    pub tie: bool,
+    pub from_caller: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FileRunInfo {
+    pub file_id: String,
+    pub name: String,
+    pub mapping: Vec<RoleMappingInfo>,
+    pub load: String,
+    /// Why this file gave no events (the other files still count)
+    pub error: Option<String>,
+    pub events_found: usize,
+    pub accepted: usize,
+    /// Rejected events by reason id
+    pub rejected: BTreeMap<String, usize>,
+    /// Generators that gate each sample (Fuel Correction): running samples, used samples, and
+    /// rejected samples by the first gate they failed
+    pub samples_running: usize,
+    pub samples_used: usize,
+    pub sample_rejects: BTreeMap<String, usize>,
+    pub warnings: Vec<String>,
+    pub filter: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AxisInfo {
+    pub label: String,
+    pub unit: String,
+    /// Cell edges, ascending; cell `i` is `edges[i]` to `edges[i + 1]`
+    pub edges: Vec<f64>,
+    /// The table breakpoints, one per cell, when the axis came from a table
+    pub breakpoints: Vec<f64>,
+    /// Values beyond the outer edges count toward the outer cells (as an ECU clamps a lookup)
+    pub open_ends: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CellFlagInfo {
+    pub row: usize,
+    pub col: usize,
+    /// large_correction, removes_fuel_at_rich_target, high_injector_duty, low_fuel_pressure
+    pub flags: Vec<String>,
+}
+
+/// One measure of a table, row-major: row r is Y cell r (lowest first), column c is X cell c.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TableGridInfo {
+    pub x_axis: AxisInfo,
+    pub y_axis: AxisInfo,
+    pub rows: usize,
+    pub cols: usize,
+    /// The cell value (median, sum or max), null for an empty cell
+    pub values: Vec<Option<f64>>,
+    /// Median absolute deviation of the cell's events, null for an empty cell or a sum / max
+    pub mad: Vec<Option<f64>>,
+    pub counts: Vec<usize>,
+    /// empty, low, medium or high. Low cells are not used for a table (exports leave them blank)
+    pub confidence: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TableEventInfo {
+    pub file_id: String,
+    pub time: f64,
+    pub rpm: f64,
+    pub axis_value: f64,
+    pub value: Option<f64>,
+    pub reject: Option<String>,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TableRunInfo {
+    pub generator: String,
+    pub measure: MeasureInfo,
+    pub measures: Vec<MeasureInfo>,
+    /// `default` (from the first file's data), `edges` (given), `tune:<table>` or `pasted`
+    pub axes_source: String,
+    /// The load-axis unit map used for a tune or pasted table
+    pub load_unit_map: Option<String>,
+    /// gui, run or none: where the lambda delay came from (Accel Enrichment, Fuel Correction)
+    pub delay_table: Option<String>,
+    pub params: BTreeMap<String, String>,
+    pub files: Vec<FileRunInfo>,
+    pub grid: TableGridInfo,
+    /// Fuel Correction cells a tuner should look at before using their value
+    pub flagged_cells: Vec<CellFlagInfo>,
+    pub events: Option<Capped<TableEventInfo>>,
+    pub warnings: Vec<TextWithId>,
+    pub shown: bool,
+    pub computation_time_ms: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct HistogramFilterParam {
+    #[schemars(description = "Channel name")]
+    pub channel: String,
+    #[schemars(description = "Keep samples at or above this value")]
+    #[serde(default)]
+    pub min: Option<f64>,
+    #[schemars(description = "Keep samples at or below this value")]
+    #[serde(default)]
+    pub max: Option<f64>,
+}
+
+/// Input of `get_histogram` (also the MCP tool's parameters).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct HistogramParams {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(description = "X channel (log or computed)")]
+    pub x: String,
+    #[schemars(description = "Y channel (log or computed)")]
+    pub y: String,
+    #[schemars(description = "Optional Z channel: each cell then holds a statistic of Z")]
+    #[serde(default)]
+    pub z: Option<String>,
+    #[schemars(description = "mean (default with z), min, max, or hits (default without z)")]
+    #[serde(default)]
+    pub stat: Option<String>,
+    #[schemars(description = "Cells across X (4 to 64, default 32)")]
+    #[serde(default)]
+    pub columns: Option<usize>,
+    #[schemars(description = "Cells up Y (4 to 64, default 32)")]
+    #[serde(default)]
+    pub rows: Option<usize>,
+    #[schemars(
+        description = "Optional [min, max] of X; samples outside are left out. Default: the data's range"
+    )]
+    #[serde(default)]
+    pub x_range: Option<[f64; 2]>,
+    #[schemars(
+        description = "Optional [min, max] of Y; samples outside are left out. Default: the data's range"
+    )]
+    #[serde(default)]
+    pub y_range: Option<[f64; 2]>,
+    #[schemars(description = "Optional range filters, all must pass")]
+    #[serde(default)]
+    pub filters: Vec<HistogramFilterParam>,
+    #[schemars(
+        description = "Optional formula filter: only samples where it is true. An invalid formula is an error"
+    )]
+    #[serde(default)]
+    pub filter: Option<String>,
+    #[schemars(description = "Cells with fewer samples are left empty (default 1)")]
+    #[serde(default)]
+    pub min_hits: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HistogramInfo {
+    pub x_channel: String,
+    pub x_unit: String,
+    pub y_channel: String,
+    pub y_unit: String,
+    pub z_channel: Option<String>,
+    pub z_unit: Option<String>,
+    pub stat: String,
+    pub rows: usize,
+    pub cols: usize,
+    /// Cell edges, ascending
+    pub x_edges: Vec<f64>,
+    pub y_edges: Vec<f64>,
+    /// Row-major: row r is Y cell r (lowest first). Null for a cell under min_hits
+    pub values: Vec<Option<f64>>,
+    pub hits: Vec<u32>,
+    /// Samples that landed in a cell
+    pub samples: usize,
+    pub records: usize,
+    pub filter: Option<String>,
 }
 
 /// Estimated power (W) and torque (N·m) at the wheels, in 50 RPM steps

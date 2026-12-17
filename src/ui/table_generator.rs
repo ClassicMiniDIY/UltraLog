@@ -28,7 +28,8 @@ use crate::analysis::tables::fuel_correction::{self as fc, ApplyOptions, CellFla
 use crate::analysis::tables::paste::{AxisUnitMap, PastedGrid, parse_table};
 use crate::analysis::tables::{
     AxisSpec, ChannelMapping, ChannelRole, GeneratorContext, GeneratorKind, LoadKind, MeasureSpec,
-    RunReport, TableAccumulator, TableAnalyzer, TableParamKind, mapped_column, suggest_mapping,
+    RunReport, TableAccumulator, TableAnalyzer, TableEvent, TableParamKind, mapped_column,
+    suggest_mapping,
 };
 use crate::analytics;
 use crate::app::UltraLogApp;
@@ -305,27 +306,14 @@ impl UltraLogApp {
         file_index: usize,
         keep_overrides: bool,
     ) {
+        let prev = keep_overrides
+            .then(|| self.table_generator.mappings.get(&kind))
+            .flatten()
+            .map(|m| m.mapping.clone());
+        let suggestion = self.mapping_for(kind, file_index, prev.as_ref());
+        let mapping = suggestion.mapping;
         let file = &self.files[file_index];
         let generator = &self.table_generator.generators[&kind];
-        let suggestion = suggest_mapping(
-            &file.log,
-            &generator.roles(),
-            Some(&self.custom_normalizations),
-        );
-        let mut mapping = suggestion.mapping;
-        if kind == GeneratorKind::FuelCorrection {
-            fc::prefer_channels(&file.log, &mut mapping);
-        }
-        if keep_overrides && let Some(prev) = self.table_generator.mappings.get(&kind) {
-            // Keep explicit choices that still exist in this log.
-            let names: Vec<String> = file.log.channels.iter().map(|c| c.name()).collect();
-            for (role, name) in &prev.mapping.assignments {
-                if names.iter().any(|n| n == name) {
-                    mapping.assignments.insert(*role, name.clone());
-                }
-            }
-            mapping.load_kind = prev.mapping.load_kind;
-        }
         let axes = generator.default_axes(&file.log, &mapping);
         let state = MappingState {
             load_id: file.load_id,
@@ -985,39 +973,32 @@ impl UltraLogApp {
         } else {
             None
         };
-        // Fuel Correction's expression filter. An invalid formula blocks the run, because a
-        // table built while the user believes samples are filtered would be wrong.
         let filter = &self.table_generator.fuel_filter;
-        let keep = if kind == GeneratorKind::FuelCorrection && filter.is_active() {
-            match crate::expression::filter::evaluate_filter(&filter.formula, &file.log) {
-                Ok(k) => Some(k),
-                Err(e) => {
-                    let msg = t!("filter.blocked", error = e).to_string();
-                    self.table_generator.last_error.insert(kind, msg.clone());
-                    self.show_toast_warning(&msg);
-                    return;
-                }
-            }
-        } else {
-            None
-        };
-        let ctx = GeneratorContext {
-            delay_table: delay_grid.as_ref(),
-            keep: keep.as_deref(),
-        };
-        let generator = &self.table_generator.generators[&kind];
+        let filter = (kind == GeneratorKind::FuelCorrection && filter.is_active())
+            .then(|| filter.formula.clone());
+        let tune_values = (kind == GeneratorKind::FuelCorrection)
+            .then_some(self.table_generator.fuel.tune_values.as_ref())
+            .flatten()
+            .map(|(n, v)| (*n, v.as_slice()));
+        let generator = self.table_generator.generators[&kind].as_ref();
+        let result = self.run_generator(
+            generator,
+            kind,
+            file_index,
+            &state.mapping,
+            &state.axes,
+            delay_grid.as_ref(),
+            filter.as_deref(),
+            tune_values,
+            &rust_i18n::locale(),
+        );
         let axes_match = self
             .table_generator
             .accumulators
             .get(&kind)
             .is_some_and(|a| a.axes == state.axes && !a.logs.is_empty());
-        let filter_text = keep
-            .is_some()
-            .then(|| self.table_generator.fuel_filter.formula.trim().to_string());
-        let result = generator.analyze(&file.log, &file.name, &state.mapping, &state.axes, &ctx);
         match result {
-            Ok((mut events, mut report)) => {
-                report.filter = filter_text;
+            Ok((events, mut report)) => {
                 // One table, one filter: say so when this run's filter differs from a log
                 // already in the table (the earlier events keep the filter they were run with).
                 if axes_match
@@ -1032,19 +1013,8 @@ impl UltraLogApp {
                         .to_string(),
                     );
                 }
-                // A table from one log's tune, run on a log whose tune holds another (T6)
-                if kind == GeneratorKind::FuelCorrection
-                    && let Some((name, values)) = &self.table_generator.fuel.tune_values
-                    && let Some(own) = file.tune().and_then(|t| t.table_values(name))
-                    && own != values.as_slice()
-                {
-                    report
-                        .warnings
-                        .push(t!("tune.other_tune", table = *name).to_string());
-                }
-                for e in &mut events {
-                    e.log_id = file.load_id;
-                }
+                let (load_id, name) = (file.load_id, file.name.clone());
+                let measures = self.table_generator.generators[&kind].measures();
                 let acc = if axes_match {
                     self.table_generator
                         .accumulators
@@ -1053,7 +1023,7 @@ impl UltraLogApp {
                 } else {
                     self.table_generator.accumulators.insert(
                         kind,
-                        TableAccumulator::new(kind, state.axes.clone(), generator.measures()),
+                        TableAccumulator::new(kind, state.axes.clone(), measures),
                     );
                     self.table_generator
                         .accumulators
@@ -1061,19 +1031,195 @@ impl UltraLogApp {
                         .expect("just inserted")
                 };
                 let summary = report.summary();
-                acc.add_log(file.load_id, &file.name, events, report.clone());
+                acc.add_log(load_id, &name, events, report.clone());
                 self.table_generator.last_report.insert(kind, report);
                 self.table_generator.last_error.remove(&kind);
                 self.table_generator.selected_cell = None;
                 self.show_toast(&summary);
             }
-            Err(e) => {
-                self.table_generator.last_error.insert(kind, e.to_string());
-                self.show_toast_error(&e.to_string());
+            Err(RunError::Filter(msg)) => {
+                self.table_generator.last_error.insert(kind, msg.clone());
+                self.show_toast_warning(&msg);
+            }
+            Err(RunError::Analysis(e)) => {
+                self.table_generator.last_error.insert(kind, e.clone());
+                self.show_toast_error(&e);
             }
         }
     }
 
+    /// The suggested mapping of `kind`'s roles for a file (Fuel Correction's channel preferences
+    /// included). Names in `keep` stay where the file has a channel of that exact name, and its
+    /// load kind is kept (P6: the GUI and MCP `run_table_generator`).
+    pub(crate) fn mapping_for(
+        &self,
+        kind: GeneratorKind,
+        file_index: usize,
+        keep: Option<&ChannelMapping>,
+    ) -> crate::analysis::tables::channel_map::Suggestion {
+        let file = &self.files[file_index];
+        let generator = &self.table_generator.generators[&kind];
+        let mut suggestion = suggest_mapping(
+            &file.log,
+            &generator.roles(),
+            Some(&self.custom_normalizations),
+        );
+        if kind == GeneratorKind::FuelCorrection {
+            fc::prefer_channels(&file.log, &mut suggestion.mapping);
+        }
+        if let Some(prev) = keep {
+            let names: Vec<String> = file.log.channels.iter().map(|c| c.name()).collect();
+            for (role, name) in &prev.assignments {
+                if names.iter().any(|n| n == name) {
+                    suggestion.mapping.assignments.insert(*role, name.clone());
+                }
+            }
+            suggestion.mapping.load_kind = prev.load_kind;
+        }
+        suggestion
+    }
+
+    /// Run a generator over one file: the Fuel Correction filter (an invalid formula blocks the
+    /// run), the run itself, and the tune warning (T6). Events carry the file's load id. The
+    /// caller folds them into an accumulator (P6: the GUI *Run* and MCP).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn run_generator(
+        &self,
+        generator: &dyn TableAnalyzer,
+        kind: GeneratorKind,
+        file_index: usize,
+        mapping: &ChannelMapping,
+        axes: &(AxisSpec, AxisSpec),
+        delay_table: Option<&crate::analysis::tables::TableGrid>,
+        filter: Option<&str>,
+        tune_values: Option<(&str, &[f64])>,
+        locale: &str,
+    ) -> Result<(Vec<TableEvent>, RunReport), RunError> {
+        let file = &self.files[file_index];
+        let keep = match filter.filter(|_| kind == GeneratorKind::FuelCorrection) {
+            Some(formula) => Some(
+                crate::expression::filter::evaluate_filter(formula, &file.log).map_err(|e| {
+                    RunError::Filter(t!("filter.blocked", locale = locale, error = e).to_string())
+                })?,
+            ),
+            None => None,
+        };
+        let ctx = GeneratorContext {
+            delay_table,
+            keep: keep.as_deref(),
+        };
+        let (mut events, mut report) = generator
+            .analyze(&file.log, &file.name, mapping, axes, &ctx)
+            .map_err(|e| RunError::Analysis(e.to_string()))?;
+        report.filter = keep
+            .is_some()
+            .then(|| filter.unwrap_or("").trim().to_string());
+        // A table from one log's tune, run on a log whose tune holds another (T6)
+        if let Some((name, values)) = tune_values
+            && let Some(own) = file.tune().and_then(|t| t.table_values(name))
+            && own != values
+        {
+            report
+                .warnings
+                .push(t!("tune.other_tune", locale = locale, table = name).to_string());
+        }
+        for e in &mut events {
+            e.log_id = file.load_id;
+        }
+        Ok((events, report))
+    }
+}
+
+impl UltraLogApp {
+    /// A copy of the GUI's generator of `kind`, with the parameters the user set.
+    pub(crate) fn generator_for(&self, kind: GeneratorKind) -> Box<dyn TableAnalyzer> {
+        self.table_generator.generators[&kind].clone_box()
+    }
+
+    /// The GUI's Lambda Delay table, when it has events (the delay Accel Enrichment and Fuel
+    /// Correction use).
+    pub(crate) fn gui_delay_table(&self) -> Option<crate::analysis::tables::TableGrid> {
+        self.table_generator
+            .accumulators
+            .get(&GeneratorKind::LambdaDelay)
+            .filter(|a| !a.is_empty())
+            .map(|a| a.grid(0))
+    }
+
+    /// Put a table made elsewhere (MCP `run_table_generator` with `show`, Q2) into the tool:
+    /// its accumulator, the first file's mapping and the axes, the shown measure and, for a
+    /// Fuel Correction on a table, that table. Switches to the tool and the first file's tab.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn show_table_run(
+        &mut self,
+        kind: GeneratorKind,
+        file_index: usize,
+        suggestion: crate::analysis::tables::channel_map::Suggestion,
+        acc: TableAccumulator,
+        report: Option<RunReport>,
+        measure: usize,
+        fuel: Option<FuelTable>,
+    ) {
+        let axes = acc.axes.clone();
+        self.table_generator.mappings.insert(
+            kind,
+            MappingState {
+                load_id: self.files[file_index].load_id,
+                x_text: axes.0.edges_text(),
+                y_text: axes.1.edges_text(),
+                mapping: suggestion.mapping,
+                ambiguous: suggestion.ambiguous,
+                candidates: suggestion.candidates,
+                axes,
+            },
+        );
+        self.table_generator.accumulators.insert(kind, acc);
+        match report {
+            Some(r) => self.table_generator.last_report.insert(kind, r),
+            None => self.table_generator.last_report.remove(&kind),
+        };
+        self.table_generator.last_error.remove(&kind);
+        self.table_generator.measure.insert(kind, measure);
+        if let Some((grid, layout, tune_values)) = fuel {
+            self.table_generator.fuel.grid = Some(grid);
+            self.table_generator.fuel.layout = layout;
+            self.table_generator.fuel.tune_values = tune_values;
+        }
+        if let Some(tab) = self.tabs.iter().position(|t| t.file_index == file_index) {
+            self.active_tab = Some(tab);
+            self.selected_file = Some(file_index);
+        }
+        if let Some(tool) = crate::state::ActiveTool::ALL
+            .into_iter()
+            .find(|t| t.generator_kind() == Some(kind))
+        {
+            self.set_active_tool(tool);
+        }
+        self.table_generator.selected_cell = None;
+    }
+}
+
+/// A fuel table to show: the grid, its layout and, from a tune, the table's name and values.
+pub(crate) type FuelTable = (PastedGrid, PastedLayout, Option<(&'static str, Vec<f64>)>);
+
+/// Why a generator run gave no table.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum RunError {
+    /// The Fuel Correction filter does not evaluate (the GUI shows it as a warning).
+    Filter(String),
+    /// The generator refused the log.
+    Analysis(String),
+}
+
+impl std::fmt::Display for RunError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RunError::Filter(m) | RunError::Analysis(m) => f.write_str(m),
+        }
+    }
+}
+
+impl UltraLogApp {
     fn render_table_results(&mut self, ui: &mut egui::Ui, kind: GeneratorKind) {
         let Some(acc) = self.table_generator.accumulators.get(&kind) else {
             return;

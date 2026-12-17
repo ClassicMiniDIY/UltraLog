@@ -95,6 +95,15 @@ impl UltraLogApp {
                 |s| ResponseData::Spectrum(Box::new(s)),
             ),
 
+            IpcCommand::RunTableGenerator(params) => {
+                let result = self.table_run_info(&params);
+                self.respond(result, |r| ResponseData::TableRun(Box::new(r)))
+            }
+
+            IpcCommand::GetHistogram(params) => self.respond(self.histogram_info(&params), |h| {
+                ResponseData::Histogram(Box::new(h))
+            }),
+
             IpcCommand::GetTune { file_id } => self.respond(
                 self.file_index(&file_id).map(|i| self.tune_info(i)),
                 ResponseData::Tune,
@@ -295,7 +304,7 @@ impl UltraLogApp {
         }
     }
 
-    fn file_index(&self, file_id: &str) -> Result<usize, String> {
+    pub(crate) fn file_index(&self, file_id: &str) -> Result<usize, String> {
         file_id
             .parse::<usize>()
             .ok()

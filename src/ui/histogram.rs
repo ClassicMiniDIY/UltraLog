@@ -387,7 +387,20 @@ impl UltraLogApp {
     /// export, so they always agree.
     pub(crate) fn histogram_bins(&self, tab_idx: usize) -> Result<HistogramBins, String> {
         let config = &self.tabs[tab_idx].histogram_state.config;
-        let file_idx = self.tabs[tab_idx].file_index;
+        // An invalid formula filters nothing; the editor shows its error.
+        let keep = self.histogram_filter_mask(tab_idx);
+        self.histogram_bins_for(self.tabs[tab_idx].file_index, config, keep.as_deref())
+    }
+
+    /// Bin a file's histogram as `config` says, with the formula filter's mask `keep` (P6: the
+    /// GUI, where an invalid formula filters nothing, and MCP `get_histogram`, where it is an
+    /// error).
+    pub(crate) fn histogram_bins_for(
+        &self,
+        file_idx: usize,
+        config: &HistogramConfig,
+        keep: Option<&[bool]>,
+    ) -> Result<HistogramBins, String> {
         if file_idx >= self.files.len() {
             return Err("No file".to_string());
         }
@@ -410,14 +423,12 @@ impl UltraLogApp {
             .filter(|f| f.enabled)
             .map(|f| (f, self.get_channel_data_ref(file_idx, f.channel_idx)))
             .collect();
-        // An invalid formula filters nothing; the editor shows its error.
-        let keep = self.histogram_filter_mask(tab_idx);
         bin_histogram(
             x,
             y,
             z_idx.map(|z| self.get_channel_data_ref(file_idx, z)),
             &filter_data,
-            keep.as_deref(),
+            keep,
             x_axis,
             y_axis,
         )
