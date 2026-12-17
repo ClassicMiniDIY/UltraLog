@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+  :root { --w: 1080px; --h: 1080px; }
+  /* Facebook shows the avatar as a circle: the mark sits inside the inscribed circle with clear space. */
+  .floor { height: 300px; }
+  .floor line { stroke-opacity: .38; stroke-width: 2; }
+  .mark { position: absolute; left: 50%; top: 47%; width: 720px; transform: translate(-50%, -50%);
+    filter: drop-shadow(0 0 18px rgba(255,92,173,.45)) drop-shadow(0 0 40px rgba(45,226,255,.18)); }
+</style></head>
+<body>
+  <div class="sky"></div>
+  {{FLOOR}}
+  <svg class="mark" viewBox="0 0 104 76" aria-label="UltraLog mark">
+    <defs>
+      <linearGradient id="ib" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2de2ff"/><stop offset=".38" stop-color="#a68aff"/><stop offset=".68" stop-color="#ff5cad"/><stop offset="1" stop-color="#ff6a3d"/></linearGradient>
+      <linearGradient id="it" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#a3e65a"/><stop offset=".35" stop-color="#ffd23f"/><stop offset=".65" stop-color="#ff8c42"/><stop offset="1" stop-color="#ff5cad"/></linearGradient>
+    </defs>
+    <polygon points="6,22 52,5 98,22 98,52 52,71 6,52" fill="#08070f" stroke="url(#ib)" stroke-width="5.5" stroke-linejoin="miter"/>
+    <polyline points="16,48 28,41 37,46 50,24 60,42 69,35 78,44 89,39" fill="none" stroke="url(#it)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+  </svg>
+</body></html>

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+  /* 1200 x 630 link card (Open Graph size). */
+  :root { --w: 1200px; --h: 630px; --title: 68px; --lede: 21px; --eyebrow: 16px; --url: 18px; --redline-h: 5px; }
+  .floor { height: 150px; }
+  .horizon { bottom: 150px; }
+  .sun { position: absolute; width: 280px; right: 150px; top: 36px; }
+  .copy { position: absolute; left: 72px; top: 72px; width: 520px; display: flex; flex-direction: column; gap: 16px; }
+  .lockup { width: 280px; margin-bottom: 10px; }
+  .shot { left: 640px; top: 120px; width: 660px; transform: perspective(1800px) rotateY(-8deg); transform-origin: left center; }
+  .url { position: absolute; left: 72px; bottom: 52px; }
+</style></head>
+<body>
+  <div class="sky"></div>
+  <div class="redline"></div>
+  {{SUN}}
+  <div class="horizon"></div>
+  {{FLOOR}}
+  <div class="shot"><img src="app-overview.png" alt=""></div>
+  <div class="copy">
+    <img class="lockup" src="../../../logos/ultralog-lockup.svg" alt="UltraLog">
+    <p class="eyebrow">Free · open source · 19 log formats</p>
+    <h1 class="title">Unlock your <em>performance</em> data</h1>
+    <p class="lede">The fast, beautiful ECU log viewer for tuners.</p>
+  </div>
+  <p class="url"><b>ultralog.co</b></p>
+</body></html>

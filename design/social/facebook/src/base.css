@@ -1,0 +1,33 @@
+/* Night Drive tokens (design/tokens/tokens.json, night theme) and the brand faces. */
+@font-face { font-family: Saira; font-weight: 600; src: url(../../../fonts/ttf/saira-latin-600-normal.ttf); }
+@font-face { font-family: Saira; font-weight: 700; font-style: italic; src: url(../../../fonts/ttf/saira-latin-700-italic.ttf); }
+@font-face { font-family: Saira; font-weight: 800; font-style: italic; src: url(../../../fonts/ttf/saira-latin-800-italic.ttf); }
+@font-face { font-family: Outfit; font-weight: 400; src: url(../../../fonts/ttf/outfit-latin-400-normal.ttf); }
+@font-face { font-family: Outfit; font-weight: 500; src: url(../../../fonts/ttf/outfit-latin-500-normal.ttf); }
+@font-face { font-family: JetBrains Mono; font-weight: 500; src: url(../../../fonts/ttf/jetbrains-mono-latin-500-normal.ttf); }
+:root {
+  --bg-void: #08070f; --bg-base: #0f0d1a; --bg-panel: #161327; --bg-raised: #1e1a33;
+  --line-subtle: #231f3a; --line: #2f2a4b;
+  --ink: #f3f0ff; --ink-muted: #b3abd6; --ink-subtle: #8f88b3;
+  --cyan: #2de2ff; --magenta: #ff5cad; --violet: #a68aff; --orange: #ff8c42; --gold: #ffd23f;
+  --redline: linear-gradient(90deg, var(--cyan) 0%, var(--violet) 30%, var(--magenta) 55%, var(--orange) 80%, var(--gold) 100%);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: var(--w); height: var(--h); overflow: hidden; }
+body { position: relative; background: var(--bg-void); color: var(--ink); font-family: Outfit, sans-serif; -webkit-font-smoothing: antialiased; }
+.sky { position: absolute; inset: 0; background: linear-gradient(180deg, var(--bg-void) 0%, var(--bg-base) 45%, #160a2e 72%, #2a0f3d 100%); }
+.redline { position: absolute; left: 0; right: 0; top: 0; height: var(--redline-h, 6px); background: var(--redline); z-index: 5; }
+.floor { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; }
+.floor line { stroke: var(--magenta); stroke-opacity: .32; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.horizon { position: absolute; left: 0; right: 0; height: 2px; background: var(--redline); opacity: .55; }
+.eyebrow { font: 600 var(--eyebrow, 22px)/1.3 Saira; letter-spacing: .12em; text-transform: uppercase; color: var(--cyan); }
+.title { font: italic 800 var(--title, 96px)/.96 Saira; letter-spacing: -.01em; }
+.title em { font-style: inherit; color: var(--magenta); }
+.lede { color: var(--ink-muted); font-size: var(--lede, 28px); line-height: 1.45; }
+.mono { font-family: "JetBrains Mono", monospace; font-variant-numeric: tabular-nums; }
+.shot { position: absolute; background: var(--bg-panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+  box-shadow: 0 40px 120px rgba(0,0,0,.65), 0 0 80px rgba(255,92,173,.12); }
+.shot::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--redline); z-index: 1; }
+.shot img { display: block; width: 100%; }
+.url { font: 500 var(--url, 22px)/1 "JetBrains Mono", monospace; color: var(--ink-muted); letter-spacing: .02em; }
+.url b { color: var(--ink); font-weight: 500; }

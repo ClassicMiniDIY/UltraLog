@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+  /* 1080 x 1080 feed post. */
+  :root { --w: 1080px; --h: 1080px; --title: 84px; --lede: 26px; --eyebrow: 19px; --url: 22px; }
+  .floor { height: 230px; }
+  .horizon { bottom: 230px; }
+  .sun { position: absolute; width: 300px; right: 80px; top: 110px; }
+  .copy { position: absolute; left: 80px; top: 96px; width: 700px; display: flex; flex-direction: column; gap: 20px; }
+  .lockup { width: 320px; margin-bottom: 12px; }
+  .shot { left: 80px; top: 590px; width: 1000px; }
+</style></head>
+<body>
+  <div class="sky"></div>
+  <div class="redline"></div>
+  {{SUN}}
+  <div class="horizon"></div>
+  {{FLOOR}}
+  <div class="shot"><img src="app-overview.png" alt=""></div>
+  <div class="copy">
+    <img class="lockup" src="../../../logos/ultralog-lockup.svg" alt="UltraLog">
+    <p class="eyebrow">Free · open source · 19 log formats</p>
+    <h1 class="title">Unlock your <em>performance</em> data</h1>
+  </div>
+</body></html>

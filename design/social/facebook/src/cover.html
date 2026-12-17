@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+  /* 1640 x 924 (16:9). Mobile shows all of it; desktop crops to the middle ~1640 x 624 (y 150-774),
+     and the page avatar overlaps the bottom-left, so all copy sits in that band and away from the corner. */
+  :root { --w: 1640px; --h: 924px; --title: 84px; --lede: 26px; --eyebrow: 20px; }
+  .floor { height: 230px; }
+  .horizon { bottom: 230px; }
+  .sun { position: absolute; width: 380px; right: 240px; top: 100px; }
+  .copy { position: absolute; left: 120px; top: 205px; width: 820px; display: flex; flex-direction: column; gap: 22px; }
+  .lockup { width: 360px; margin-bottom: 14px; }
+  .title { margin: 0; }
+  .lede { max-width: 640px; }
+  .shot { left: 960px; top: 250px; width: 860px; transform: perspective(2200px) rotateY(-8deg); transform-origin: left center; }
+</style></head>
+<body>
+  <div class="sky"></div>
+  <div class="redline"></div>
+  {{SUN}}
+  <div class="horizon"></div>
+  {{FLOOR}}
+  <div class="shot"><img src="app-overview.png" alt=""></div>
+  <div class="copy">
+    <img class="lockup" src="../../../logos/ultralog-lockup.svg" alt="UltraLog">
+    <p class="eyebrow">Free · open source · 19 log formats</p>
+    <h1 class="title">Unlock your<br><em>performance</em> data</h1>
+    <p class="lede">The fast, beautiful ECU log viewer for tuners. Haltech to Speeduino, street to track.</p>
+  </div>
+</body></html>
