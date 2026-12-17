@@ -117,6 +117,8 @@ pub(crate) struct OtherLogLaps {
 }
 
 pub const MAX_SECTORS: usize = 10;
+/// How far from the driven track an MCP lat/lon for a line or split may be.
+const MAX_POINT_OFF_TRACK_M: f64 = 50.0;
 
 /// Why a track was not saved.
 #[derive(Debug)]
@@ -746,7 +748,20 @@ impl UltraLogApp {
                 if !((-90.0..=90.0).contains(&lat) && (-180.0..=360.0).contains(&lon)) {
                     return Err("lat or lon is not a position in degrees".to_string());
                 }
-                track.gate_near(track.frame.to_m(lat, lon), lap_timing::DEFAULT_WIDTH_M)
+                let p = track.frame.to_m(lat, lon);
+                let gate = track.gate_near(p, lap_timing::DEFAULT_WIDTH_M);
+                // The nearest point of a track far away is not where the caller meant
+                if let Some(g) = gate {
+                    let at = track.frame.to_m(g.lat, g.lon);
+                    let off = (at[0] - p[0]).hypot(at[1] - p[1]);
+                    if off > MAX_POINT_OFF_TRACK_M {
+                        return Err(format!(
+                            "The point is {off:.0} m from the track (at most \
+                             {MAX_POINT_OFF_TRACK_M:.0} m)"
+                        ));
+                    }
+                }
+                gate
             }
             (None, None, Some(t)) => {
                 let times = self.files[file_idx].log.get_times_as_f64();
@@ -845,7 +860,8 @@ impl UltraLogApp {
                 self.front_tab(file_id)?;
                 let laps = self.other_log_laps(file_idx);
                 let found = laps.iter().find(|o| o.load_id == load_id).ok_or(
-                    "That log is not compared in this log's tab, or has no lap on its line.                      Call compare_logs first",
+                    "That log is not compared in this log's tab, or has no lap on its line. \
+                     Call compare_logs first",
                 )?;
                 if !found.laps.iter().any(|(num, _)| *num == n) {
                     let nums: Vec<usize> = found.laps.iter().map(|l| l.0).collect();

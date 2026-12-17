@@ -1705,6 +1705,14 @@ impl UltraLogApp {
                 }
             }
         }
+        let mut names: Vec<&str> = car.gears.iter().map(|g| g.name.as_str()).collect();
+        names.sort_unstable();
+        if let Some(w) = names.windows(2).find(|w| w[0] == w[1]) {
+            return Err(format!(
+                "Two gears are named {}: give each its own name",
+                w[0]
+            ));
+        }
         let info = vehicle_info(&car);
         self.change_vehicles(|cars| match cars.iter_mut().find(|c| c.id == car.id) {
             Some(c) => *c = car,
@@ -1739,7 +1747,18 @@ impl UltraLogApp {
         let mut logs: Vec<String> = Vec::new();
         if let Some(Ok(dir)) = self.pulls.dir.as_ref().map(std::fs::read_dir) {
             for entry in dir.flatten() {
-                let file = PullSetupFile::load_from(entry.path());
+                // Only the settings files, read without `load_from`: that copies an unreadable
+                // file to a `.bak`, and a read for a list must write nothing
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                    continue;
+                }
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let Ok(file) = PullSetupFile::parse(&text) else {
+                    continue;
+                };
                 if let Some(s) = file.items.first()
                     && s.vehicle.as_deref() == Some(id.as_str())
                 {

@@ -57,8 +57,9 @@ impl UltraLogApp {
             })
             .collect();
         let mut info = self.mark_places(file, &places, text.unwrap_or(formula));
+        // Places past the find cap were not offered, so they are over the limit too
+        info.over_limit += found.places.total - places.len();
         info.places = found.places.total;
-        info.over_limit = info.places - info.added - info.already_marked;
         Ok(info)
     }
 
@@ -191,10 +192,27 @@ mod tests {
         assert!(app.save_vehicle_info(&half).is_err());
         assert_eq!(app.vehicles_info().len(), 1);
 
+        let mut twice = car("Twice");
+        twice.gears.as_mut().unwrap()[1].name = Some("3".into());
+        assert!(
+            app.save_vehicle_info(&twice)
+                .unwrap_err()
+                .contains("named 3")
+        );
+
+        // Listing the logs that name the car writes nothing, whatever is in the folder
+        let dir = std::env::temp_dir().join(format!("ultralog-pulls-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.json"), "not json").unwrap();
+        std::fs::write(dir.join("a.json.bak"), "not json").unwrap();
+        app.pulls.dir = Some(dir.clone());
+        let before = std::fs::read_dir(&dir).unwrap().count();
         assert!(app.delete_vehicle_info("ZS", false).is_err());
         let deleted = app.delete_vehicle_info(&saved.id, true).unwrap();
         assert_eq!(deleted.deleted, "ZS");
         assert!(app.vehicles_info().is_empty());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), before);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -287,6 +305,14 @@ mod tests {
             })
             .unwrap();
         assert_eq!(user.line, "user");
+        // A point far from the track is refused, not moved to the track's nearest end
+        let far = app.set_lap_line_info(&LapLineParams {
+            file_id: "0".into(),
+            lat: Some(10.0),
+            lon: Some(10.0),
+            ..Default::default()
+        });
+        assert!(far.unwrap_err().contains("from the track"));
         assert!(user.laps.iter().any(|l| l.kind == "full"));
         assert!(
             app.set_lap_line_info(&LapLineParams {

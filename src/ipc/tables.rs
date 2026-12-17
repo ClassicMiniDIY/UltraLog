@@ -283,7 +283,8 @@ impl UltraLogApp {
             kind,
             GeneratorKind::AccelEnrich | GeneratorKind::FuelCorrection
         );
-        if p.filter.is_some() && kind != GeneratorKind::FuelCorrection {
+        let filter = p.filter.as_deref().map(str::trim).filter(|f| !f.is_empty());
+        if filter.is_some() && kind != GeneratorKind::FuelCorrection {
             return Err("filter is for fuel_correction".to_string());
         }
 
@@ -318,7 +319,20 @@ impl UltraLogApp {
                     p.generator
                 ));
             };
-            overrides.insert(role, channel.clone());
+            // A name no file has is a typo: refused, not run on the suggestion
+            let known = files.iter().any(|&f| {
+                self.files[f]
+                    .log
+                    .channels
+                    .iter()
+                    .any(|c| c.name().eq_ignore_ascii_case(channel.trim()))
+            });
+            if !known {
+                return Err(format!(
+                    "No file has a channel {channel} (role {id}). Call list_channels"
+                ));
+            }
+            overrides.insert(role, channel.trim().to_string());
         }
         let load = match p.load.as_deref() {
             None => None,
@@ -389,7 +403,7 @@ impl UltraLogApp {
                 mapping,
                 &run_axes.axes,
                 delay.as_ref(),
-                p.filter.as_deref(),
+                filter,
                 tune_values,
                 MCP_LOCALE,
             );
@@ -574,6 +588,7 @@ impl UltraLogApp {
                 last_report,
                 m,
                 run_axes.fuel,
+                filter,
             );
         }
         Ok(info)
@@ -823,6 +838,14 @@ mod tests {
         let mut p = params("fuel_correction", &["0"]);
         p.mapping = Some([("nope".to_string(), "RPM".to_string())].into());
         assert!(app.table_run_info(&p).unwrap_err().contains("rpm"));
+        // A typo in a channel name is refused, not run on the suggestion
+        let mut p = params("fuel_correction", &["0"]);
+        p.mapping = Some([("lambda".to_string(), "Wideband O2 Overal".to_string())].into());
+        assert!(app.table_run_info(&p).unwrap_err().contains("Overal"));
+        // An empty filter is no filter
+        let mut p = params("fuel_correction", &["0"]);
+        p.filter = Some("  ".into());
+        assert!(app.table_run_info(&p).is_ok());
         let mut p = params("fuel_correction", &["0"]);
         p.params = Some([("nope".to_string(), serde_json::json!(1))].into());
         assert!(app.table_run_info(&p).unwrap_err().contains("warmup_s"));
@@ -874,6 +897,18 @@ mod tests {
         let info = app.table_run_info(&p).unwrap();
         assert!(info.shown);
         assert!(app.active_tool == ActiveTool::LambdaDelay);
+        // A GUI fuel paste and filter do not stay under a table MCP shows without them
+        app.table_generator.fuel.grid = Some(
+            crate::analysis::tables::paste::parse_table(" \t1000\t2000\n50\t1\t2\n100\t3\t4")
+                .unwrap(),
+        );
+        app.table_generator.fuel_filter =
+            crate::expression::filter::ExpressionFilter::new("RPM > 1");
+        let mut fc = params("fuel_correction", &["0"]);
+        fc.show = true;
+        app.table_run_info(&fc).unwrap();
+        assert!(app.table_generator.fuel.grid.is_none());
+        assert!(!app.table_generator.fuel_filter.is_active());
         let acc = app
             .table_generator
             .table(GeneratorKind::LambdaDelay)

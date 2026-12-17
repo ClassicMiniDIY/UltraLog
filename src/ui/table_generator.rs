@@ -1159,6 +1159,7 @@ impl UltraLogApp {
         report: Option<RunReport>,
         measure: usize,
         fuel: Option<FuelTable>,
+        filter: Option<&str>,
     ) {
         let axes = acc.axes.clone();
         self.table_generator.mappings.insert(
@@ -1180,10 +1181,28 @@ impl UltraLogApp {
         };
         self.table_generator.last_error.remove(&kind);
         self.table_generator.measure.insert(kind, measure);
-        if let Some((grid, layout, tune_values)) = fuel {
-            self.table_generator.fuel.grid = Some(grid);
-            self.table_generator.fuel.layout = layout;
-            self.table_generator.fuel.tune_values = tune_values;
+        // The fuel table and filter the run used, or none: a GUI paste or filter left in place
+        // would not match the table shown (Copy corrected table refuses, T6 and mixed-filter
+        // warnings on the next Run)
+        if kind == GeneratorKind::FuelCorrection {
+            match fuel {
+                Some((grid, layout, tune_values)) => {
+                    self.table_generator.fuel.grid = Some(grid);
+                    self.table_generator.fuel.layout = layout;
+                    self.table_generator.fuel.tune_values = tune_values;
+                }
+                None => {
+                    self.table_generator.fuel.grid = None;
+                    self.table_generator.fuel.tune_values = None;
+                }
+            }
+            match filter {
+                Some(f) => {
+                    self.table_generator.fuel_filter =
+                        crate::expression::filter::ExpressionFilter::new(f)
+                }
+                None => self.table_generator.fuel_filter.enabled = false,
+            }
         }
         if let Some(tab) = self.tabs.iter().position(|t| t.file_index == file_index) {
             self.active_tab = Some(tab);

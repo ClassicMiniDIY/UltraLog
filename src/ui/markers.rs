@@ -157,11 +157,14 @@ impl UltraLogApp {
             .collect();
         let already_marked = tried_count - new.len();
         let added = self.add_markers_quiet(file_index, new);
+        // Over a limit: past the first MAX_MARK_ALL, or no room under MAX_MARKERS. A place
+        // `Marker::new` refuses (a time that is not finite) is neither
         crate::ipc::commands::PlacesMarkedInfo {
             places: places.len(),
             added,
             already_marked,
-            over_limit: places.len() - added - already_marked,
+            over_limit: places.len().saturating_sub(MAX_MARK_ALL)
+                + (tried_count - already_marked - added),
         }
     }
 
@@ -287,7 +290,8 @@ impl UltraLogApp {
         let formula = tab.find.formula.clone();
         let total = places.len();
         let info = self.mark_places(file_index, &places, &formula);
-        if info.added + info.already_marked < total.min(MAX_MARK_ALL) {
+        // Some had no room under MAX_MARKERS
+        if info.over_limit > total.saturating_sub(MAX_MARK_ALL) {
             self.show_toast_warning(&t!("markers.limit", max = MAX_MARKERS));
         } else {
             let marked = total.min(MAX_MARK_ALL);

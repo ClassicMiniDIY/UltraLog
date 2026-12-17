@@ -125,6 +125,13 @@ impl UltraLogApp {
                     "Unknown view {view}: use overview, fuel, boost, ignition, temperatures or track"
                 )
             })?;
+        // Refused before the screen changes
+        let file = self.file_index(file_id)?;
+        if !self.starter_views(file).iter().any(|v| v.kind == kind) {
+            return Err(format!(
+                "The log has no channels for the {view} view. Call list_starter_views"
+            ));
+        }
         let tab = self.front_tab(file_id)?;
         self.set_active_tool(ActiveTool::LogViewer);
         let report = self
@@ -178,15 +185,39 @@ impl UltraLogApp {
         offset_s: Option<f64>,
     ) -> Result<TabInfo, String> {
         let other = self.file_index(compare_file_id)?;
-        let tab = self.front_tab(file_id)?;
+        let own = self.file_index(file_id)?;
+        // Every check before the screen changes: the file's tab, if it has one yet
+        let existing = self.tabs.iter().find(|t| t.file_index == own);
+        let compares = existing.is_some_and(|t| t.other(other).is_some());
         if offset_s.is_some_and(|o| !o.is_finite()) {
             return Err("offset_s must be a finite number of seconds".to_string());
         }
         match action {
+            "add" if own == other => {
+                return Err("A log cannot be compared with itself".to_string());
+            }
+            "add" if !compares && existing.is_some_and(|t| t.next_role().is_none()) => {
+                return Err(format!(
+                    "The tab already compares {MAX_COMPARE_LOGS} logs. Remove one first"
+                ));
+            }
+            "remove" if !compares => {
+                return Err("The tab does not compare that log".to_string());
+            }
+            "offset" if !compares => {
+                return Err("The tab does not compare that log. Add it first".to_string());
+            }
+            "offset" if offset_s.is_none() => return Err("offset needs offset_s".to_string()),
+            "add" | "remove" | "offset" => {}
+            _ => {
+                return Err(format!(
+                    "Unknown action {action}: use add, remove or offset"
+                ));
+            }
+        }
+        let tab = self.front_tab(file_id)?;
+        match action {
             "add" => {
-                if self.tabs[tab].file_index == other {
-                    return Err("A log cannot be compared with itself".to_string());
-                }
                 if self.tabs[tab].other(other).is_none() && !self.add_compare_file(tab, other) {
                     return Err(format!(
                         "The tab already compares {MAX_COMPARE_LOGS} logs. Remove one first"
@@ -196,23 +227,11 @@ impl UltraLogApp {
                     self.set_compare_offset(tab, other, o);
                 }
             }
-            "remove" => {
-                if self.tabs[tab].other(other).is_none() {
-                    return Err("The tab does not compare that log".to_string());
-                }
-                self.remove_compare_file(tab, other);
-            }
-            "offset" => {
-                if self.tabs[tab].other(other).is_none() {
-                    return Err("The tab does not compare that log. Add it first".to_string());
-                }
-                let o = offset_s.ok_or("offset needs offset_s")?;
-                self.set_compare_offset(tab, other, o);
-            }
+            "remove" => self.remove_compare_file(tab, other),
             _ => {
-                return Err(format!(
-                    "Unknown action {action}: use add, remove or offset"
-                ));
+                if let Some(o) = offset_s {
+                    self.set_compare_offset(tab, other, o);
+                }
             }
         }
         Ok(self.tab_info(tab))
@@ -307,6 +326,11 @@ mod tests {
         assert_eq!(applied.tab.plots[0].name, overview.plots[0].title);
         assert!(app.active_tool == ActiveTool::LogViewer);
         assert!(app.apply_starter_view_info("0", "dyno").is_err());
+        // A refused call leaves the screen as it was
+        app.set_active_tool(ActiveTool::Histogram);
+        assert!(app.apply_starter_view_info("0", "track").is_err());
+        assert!(app.active_tool == ActiveTool::Histogram);
+        app.set_active_tool(ActiveTool::LogViewer);
 
         let one = app.set_same_scale_info("0", Some(0), false).unwrap();
         assert!(!one.plots[0].same_scale);
@@ -335,6 +359,10 @@ mod tests {
         assert!(app.compare_logs_info("0", "0", "add", None).is_err());
         assert!(app.compare_logs_info("0", "1", "offset", None).is_err());
         assert!(app.compare_logs_info("0", "1", "swap", None).is_err());
+        // Refused before the tab changes: file 1 has no tab yet
+        let tabs = app.tabs.len();
+        assert!(app.compare_logs_info("1", "0", "remove", None).is_err());
+        assert_eq!(app.tabs.len(), tabs);
         let state_tabs: Vec<TabInfo> = (0..app.tabs.len()).map(|t| app.tab_info(t)).collect();
         assert_eq!(state_tabs[0].compared[0].file_id, "1");
         let tab = app.compare_logs_info("0", "1", "remove", None).unwrap();
