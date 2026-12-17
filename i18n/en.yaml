@@ -611,6 +611,31 @@ range:
   clear: "Clear"
   copied: "Range statistics copied"
 
+# Frequency window (src/ui/spectrum.rs)
+spectrum:
+  title: "Frequency"
+  button: "Frequency"
+  button_tooltip: "Show the frequency spectrum of a channel over the selected range"
+  select_range: "Select a range on the chart (Shift+drag) to see its frequency spectrum."
+  no_channels: "Select a channel in the Log Viewer to see its spectrum."
+  channel: "Channel"
+  amplitude: "Amplitude"
+  hertz: "Hz"
+  info: "%{points} points at %{rate} Hz · resolution %{res} Hz · amplitudes are approximate"
+  held: "The value changes about every %{secs} s: above %{hz} Hz (grey) may be steps of held values."
+  alias: "A peak can be an alias: the logger does not filter what is faster than %{hz} Hz."
+  own_unit: "Shown in the log's unit (%{unit}): the display unit does not convert by a scale."
+  hover: "Point at the spectrum to read it."
+  copy: "Copy"
+  copied: "Spectrum copied"
+  refuse_no_data: "This channel has no readings in the range."
+  refuse_too_few: "The range has %{n} points. Select a range of at least %{min}."
+  refuse_too_many: "The range has %{n} points. Select a range of fewer than %{max}."
+  refuse_join: "The range crosses the start of another recording at %{t}. Select one side of it."
+  refuse_gap: "The range crosses a gap in the data at %{t}. Select one side of it."
+  refuse_filled: "The range crosses a stretch at %{t} where the log had no reading. Select a range without it."
+  refuse_constant: "This channel does not change in the range."
+
 chart:
   select_channels: "Select channels to display chart"
   same_scale: "Same scale"

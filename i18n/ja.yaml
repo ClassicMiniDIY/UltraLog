@@ -607,6 +607,31 @@ range:
   clear: "解除"
   copied: "範囲の統計をコピーしました"
 
+# Frequency window (src/ui/spectrum.rs)
+spectrum:
+  title: "周波数"
+  button: "周波数"
+  button_tooltip: "選択した範囲で、チャンネルの周波数スペクトルを表示します"
+  select_range: "チャートで範囲を選択（Shift+ドラッグ）すると、その周波数スペクトルを表示します。"
+  no_channels: "ログビューアでチャンネルを選択すると、そのスペクトルを表示します。"
+  channel: "チャンネル"
+  amplitude: "振幅"
+  hertz: "Hz"
+  info: "%{rate} Hz で %{points} 点 · 分解能 %{res} Hz · 振幅は概算です"
+  held: "値はおよそ %{secs} 秒ごとに変化します。%{hz} Hz を超える部分（グレー）は保持された値の段差の可能性があります。"
+  alias: "ピークはエイリアスの可能性があります。ロガーは %{hz} Hz より速い成分をフィルタしません。"
+  own_unit: "ログの単位（%{unit}）で表示しています。表示単位は倍率による換算をしません。"
+  hover: "スペクトル上にポインターを置くと値を読み取れます。"
+  copy: "コピー"
+  copied: "スペクトルをコピーしました"
+  refuse_no_data: "この範囲にはこのチャンネルの値がありません。"
+  refuse_too_few: "範囲の点数は %{n} 点です。%{min} 点以上の範囲を選択してください。"
+  refuse_too_many: "範囲の点数は %{n} 点です。%{max} 点未満の範囲を選択してください。"
+  refuse_join: "範囲は %{t} で別の記録の開始をまたいでいます。どちらか片側を選択してください。"
+  refuse_gap: "範囲は %{t} でデータの欠落をまたいでいます。どちらか片側を選択してください。"
+  refuse_filled: "範囲は %{t} でログに値がなかった区間をまたいでいます。その区間を含まない範囲を選択してください。"
+  refuse_constant: "この範囲ではこのチャンネルは変化しません。"
+
 chart:
   select_channels: "チャートを表示するにはチャンネルを選択してください"
   same_scale: "同じスケール"

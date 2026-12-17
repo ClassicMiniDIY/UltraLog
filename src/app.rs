@@ -246,6 +246,8 @@ pub struct UltraLogApp {
     pub(crate) pulls: crate::ui::pulls::PullsState,
     /// Lap timing per log, saved tracks and the Laps window (lap delta design, D9)
     pub(crate) laps: crate::ui::laps::LapsState,
+    /// The frequency window (roadmap item 13)
+    pub(crate) spectrum: crate::ui::spectrum::SpectrumState,
     /// The Health tool: limits, channel picks per log
     pub(crate) health: crate::ui::health::HealthState,
     /// Starter views of the open logs (`crate::starter_views`)
@@ -378,6 +380,7 @@ impl Default for UltraLogApp {
             histogram_templates: Default::default(),
             pulls: Default::default(),
             laps: Default::default(),
+            spectrum: Default::default(),
             health: Default::default(),
             starter: Default::default(),
             power_unit: Default::default(),
@@ -439,6 +442,7 @@ impl UltraLogApp {
             histogram_templates: crate::histogram_templates::HistogramTemplateLibrary::load(),
             pulls: crate::ui::pulls::PullsState::load(),
             laps: crate::ui::laps::LapsState::load(),
+            spectrum: Default::default(),
             health: crate::ui::health::HealthState::new(
                 user_settings.health_auto,
                 user_settings.health_limits,
@@ -1289,6 +1293,8 @@ impl UltraLogApp {
         self.table_generator.last_report.clear();
 
         self.downsample_cache.clear();
+
+        self.spectrum.clear();
         self.range_stats_cache.clear();
         self.minmax_cache.clear();
         // Re-evaluated computed channels can be scatter axes
@@ -1708,6 +1714,7 @@ impl UltraLogApp {
             // File indices shift, so cached downsampled points and scatter
             // histograms are stale.
             self.downsample_cache.clear();
+            self.spectrum.clear();
             self.range_stats_cache.clear();
             self.scatter_histogram_cache.clear();
             self.histogram_grid_cache.clear();
@@ -3061,6 +3068,7 @@ impl UltraLogApp {
                 // Later computed channels shift down one index, so cached
                 // downsampled points, min/max and scatter grids no longer line up.
                 self.downsample_cache.clear();
+                self.spectrum.clear();
                 self.range_stats_cache.clear();
                 self.minmax_cache.clear();
                 self.scatter_histogram_cache.clear();
@@ -3606,6 +3614,7 @@ impl eframe::App for UltraLogApp {
         self.render_analysis_panel(ctx);
         self.render_laps_window(ctx);
         self.render_lap_overlay(ctx);
+        self.render_spectrum_window(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

@@ -584,6 +584,31 @@ range:
   clear: "Borrar"
   copied: "Estadísticas del rango copiadas"
 
+# Frequency window (src/ui/spectrum.rs)
+spectrum:
+  title: "Frecuencia"
+  button: "Frecuencia"
+  button_tooltip: "Muestra el espectro de frecuencia de un canal en el rango seleccionado"
+  select_range: "Seleccione un rango en el gráfico (Mayús+arrastrar) para ver su espectro de frecuencia."
+  no_channels: "Seleccione un canal en el Visor de Log para ver su espectro."
+  channel: "Canal"
+  amplitude: "Amplitud"
+  hertz: "Hz"
+  info: "%{points} puntos a %{rate} Hz · resolución %{res} Hz · las amplitudes son aproximadas"
+  held: "El valor cambia cada %{secs} s aprox.: por encima de %{hz} Hz (gris) pueden ser escalones de valores retenidos."
+  alias: "Un pico puede ser un alias: el registrador no filtra lo que es más rápido que %{hz} Hz."
+  own_unit: "Mostrado en la unidad del log (%{unit}): la unidad de visualización no convierte por factor."
+  hover: "Señale el espectro para leerlo."
+  copy: "Copiar"
+  copied: "Espectro copiado"
+  refuse_no_data: "Este canal no tiene lecturas en el rango."
+  refuse_too_few: "El rango tiene %{n} puntos. Seleccione un rango de al menos %{min}."
+  refuse_too_many: "El rango tiene %{n} puntos. Seleccione un rango de menos de %{max}."
+  refuse_join: "El rango cruza el inicio de otra grabación en %{t}. Seleccione un lado de ese punto."
+  refuse_gap: "El rango cruza un hueco en los datos en %{t}. Seleccione un lado de ese punto."
+  refuse_filled: "El rango cruza un tramo en %{t} donde el log no tenía lectura. Seleccione un rango sin él."
+  refuse_constant: "Este canal no cambia en el rango."
+
 chart:
   select_channels: "Seleccione canales para mostrar grafico"
   same_scale: "Misma escala"

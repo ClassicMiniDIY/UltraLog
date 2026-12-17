@@ -64,6 +64,7 @@ pub mod plot_style;
 pub mod pulls;
 pub mod range_stats;
 pub mod scatter_plot;
+pub mod spectrum;
 pub mod starter_views;
 pub mod tab_bar;
 pub mod table_export;

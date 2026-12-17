@@ -584,6 +584,31 @@ range:
   clear: "清除"
   copied: "范围统计已复制"
 
+# Frequency window (src/ui/spectrum.rs)
+spectrum:
+  title: "频率"
+  button: "频率"
+  button_tooltip: "显示所选范围内某通道的频谱"
+  select_range: "在图表上选择一个范围(Shift+拖动)以查看其频谱。"
+  no_channels: "在日志查看器中选择一个通道以查看其频谱。"
+  channel: "通道"
+  amplitude: "幅值"
+  hertz: "Hz"
+  info: "%{points} 个点,采样率 %{rate} Hz · 分辨率 %{res} Hz · 幅值为近似值"
+  held: "数值约每 %{secs} 秒变化一次:高于 %{hz} Hz(灰色)的部分可能是保持值形成的阶梯。"
+  alias: "峰值可能是混叠:记录器不会过滤高于 %{hz} Hz 的成分。"
+  own_unit: "以日志单位(%{unit})显示:显示单位不会按比例换算。"
+  hover: "将指针移到频谱上即可读取数值。"
+  copy: "复制"
+  copied: "频谱已复制"
+  refuse_no_data: "该范围内此通道没有读数。"
+  refuse_too_few: "该范围有 %{n} 个点。请选择至少 %{min} 个点的范围。"
+  refuse_too_many: "该范围有 %{n} 个点。请选择少于 %{max} 个点的范围。"
+  refuse_join: "该范围跨越了 %{t} 处另一段记录的开头。请选择其中一侧。"
+  refuse_gap: "该范围跨越了 %{t} 处的数据间隙。请选择其中一侧。"
+  refuse_filled: "该范围跨越了 %{t} 处日志没有读数的一段。请选择不包含该段的范围。"
+  refuse_constant: "该范围内此通道没有变化。"
+
 chart:
   select_channels: "选择通道以显示图表"
   same_scale: "同一刻度"

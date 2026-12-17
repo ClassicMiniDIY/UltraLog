@@ -16,6 +16,7 @@ pub mod filters;
 pub mod health;
 pub mod pulls;
 pub mod scatter;
+pub mod spectrum;
 pub mod statistics;
 pub mod tables;
 

@@ -607,6 +607,31 @@ range:
   clear: "Hapus"
   copied: "Statistik rentang disalin"
 
+# Frequency window (src/ui/spectrum.rs)
+spectrum:
+  title: "Frekuensi"
+  button: "Frekuensi"
+  button_tooltip: "Tampilkan spektrum frekuensi kanal pada rentang yang dipilih"
+  select_range: "Pilih rentang pada grafik (Shift+seret) untuk melihat spektrum frekuensinya."
+  no_channels: "Pilih kanal di Penampil Log untuk melihat spektrumnya."
+  channel: "Kanal"
+  amplitude: "Amplitudo"
+  hertz: "Hz"
+  info: "%{points} titik pada %{rate} Hz · resolusi %{res} Hz · amplitudo bersifat perkiraan"
+  held: "Nilai berubah sekitar setiap %{secs} s: di atas %{hz} Hz (abu-abu) mungkin berupa langkah nilai yang ditahan."
+  alias: "Puncak bisa berupa alias: logger tidak memfilter apa pun yang lebih cepat dari %{hz} Hz."
+  own_unit: "Ditampilkan dalam satuan log (%{unit}): satuan tampilan tidak mengonversi dengan faktor skala."
+  hover: "Arahkan ke spektrum untuk membacanya."
+  copy: "Salin"
+  copied: "Spektrum disalin"
+  refuse_no_data: "Kanal ini tidak memiliki pembacaan dalam rentang."
+  refuse_too_few: "Rentang memiliki %{n} titik. Pilih rentang minimal %{min} titik."
+  refuse_too_many: "Rentang memiliki %{n} titik. Pilih rentang dengan kurang dari %{max} titik."
+  refuse_join: "Rentang melintasi awal rekaman lain pada %{t}. Pilih salah satu sisinya."
+  refuse_gap: "Rentang melintasi celah data pada %{t}. Pilih salah satu sisinya."
+  refuse_filled: "Rentang melintasi bagian pada %{t} tempat log tidak memiliki pembacaan. Pilih rentang tanpa bagian itu."
+  refuse_constant: "Kanal ini tidak berubah dalam rentang."
+
 chart:
   select_channels: "Pilih kanal untuk menampilkan grafik"
   same_scale: "Skala sama"

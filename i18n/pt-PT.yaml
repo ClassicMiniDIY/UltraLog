@@ -607,6 +607,31 @@ range:
   clear: "Limpar"
   copied: "Estatísticas do intervalo copiadas"
 
+# Frequency window (src/ui/spectrum.rs)
+spectrum:
+  title: "Frequência"
+  button: "Frequência"
+  button_tooltip: "Mostra o espetro de frequência de um canal no intervalo selecionado"
+  select_range: "Selecione um intervalo no gráfico (Shift+arrastar) para ver o seu espetro de frequência."
+  no_channels: "Selecione um canal no Visualizador de Registos para ver o seu espetro."
+  channel: "Canal"
+  amplitude: "Amplitude"
+  hertz: "Hz"
+  info: "%{points} pontos a %{rate} Hz · resolução %{res} Hz · as amplitudes são aproximadas"
+  held: "O valor muda cerca de cada %{secs} s: acima de %{hz} Hz (cinzento) podem ser degraus de valores retidos."
+  alias: "Um pico pode ser um alias: o registador não filtra o que está acima de %{hz} Hz."
+  own_unit: "Mostrado na unidade do registo (%{unit}): a unidade de visualização não converte por fator."
+  hover: "Aponte para o espetro para o ler."
+  copy: "Copiar"
+  copied: "Espetro copiado"
+  refuse_no_data: "Este canal não tem leituras no intervalo."
+  refuse_too_few: "O intervalo tem %{n} pontos. Selecione um intervalo de pelo menos %{min}."
+  refuse_too_many: "O intervalo tem %{n} pontos. Selecione um intervalo de menos de %{max}."
+  refuse_join: "O intervalo atravessa o início de outro registo em %{t}. Selecione um dos lados."
+  refuse_gap: "O intervalo atravessa uma falha nos dados em %{t}. Selecione um dos lados."
+  refuse_filled: "O intervalo atravessa um troço em %{t} em que o registo não tinha leitura. Selecione um intervalo sem ele."
+  refuse_constant: "Este canal não muda no intervalo."
+
 chart:
   select_channels: "Selecione canais para apresentar o gráfico"
   same_scale: "Mesma escala"

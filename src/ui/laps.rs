@@ -416,6 +416,7 @@ impl UltraLogApp {
             }
         }
         self.downsample_cache.clear();
+        self.spectrum.clear();
         self.range_stats_cache.clear();
         self.minmax_cache.clear();
         self.scatter_histogram_cache.clear();
@@ -510,6 +511,7 @@ impl UltraLogApp {
         }
         self.remap_selections_after_computed_removed(file_idx, computed_idx);
         self.downsample_cache.clear();
+        self.spectrum.clear();
         self.range_stats_cache.clear();
         self.minmax_cache.clear();
         self.scatter_histogram_cache.clear();

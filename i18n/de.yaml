@@ -607,6 +607,31 @@ range:
   clear: "Löschen"
   copied: "Bereichsstatistik kopiert"
 
+# Frequency window (src/ui/spectrum.rs)
+spectrum:
+  title: "Frequenz"
+  button: "Frequenz"
+  button_tooltip: "Zeigt das Frequenzspektrum eines Kanals im gewählten Bereich"
+  select_range: "Wählen Sie im Diagramm einen Bereich (Umschalt+Ziehen), um sein Frequenzspektrum zu sehen."
+  no_channels: "Wählen Sie im Log-Betrachter einen Kanal, um sein Spektrum zu sehen."
+  channel: "Kanal"
+  amplitude: "Amplitude"
+  hertz: "Hz"
+  info: "%{points} Punkte bei %{rate} Hz · Auflösung %{res} Hz · Amplituden sind ungefähr"
+  held: "Der Wert ändert sich etwa alle %{secs} s: oberhalb von %{hz} Hz (grau) können es Stufen gehaltener Werte sein."
+  alias: "Ein Peak kann ein Alias sein: Der Logger filtert nichts, was schneller als %{hz} Hz ist."
+  own_unit: "In der Einheit des Logs (%{unit}) angezeigt: die Anzeigeeinheit rechnet nicht per Faktor um."
+  hover: "Zeiger über das Spektrum bewegen, um es abzulesen."
+  copy: "Kopieren"
+  copied: "Spektrum kopiert"
+  refuse_no_data: "Dieser Kanal hat im Bereich keine Messwerte."
+  refuse_too_few: "Der Bereich hat %{n} Punkte. Wählen Sie einen Bereich mit mindestens %{min}."
+  refuse_too_many: "Der Bereich hat %{n} Punkte. Wählen Sie einen Bereich mit weniger als %{max}."
+  refuse_join: "Der Bereich überschreitet bei %{t} den Anfang einer anderen Aufnahme. Wählen Sie eine Seite davon."
+  refuse_gap: "Der Bereich überschreitet bei %{t} eine Lücke in den Daten. Wählen Sie eine Seite davon."
+  refuse_filled: "Der Bereich überschreitet bei %{t} eine Stelle, an der das Log keinen Messwert hatte. Wählen Sie einen Bereich ohne sie."
+  refuse_constant: "Dieser Kanal ändert sich im Bereich nicht."
+
 chart:
   select_channels: "Kanäle auswählen, um Diagramm anzuzeigen"
   same_scale: "Gleiche Skala"

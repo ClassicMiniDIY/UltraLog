@@ -130,6 +130,7 @@ src/
 │   ├── health.rs       # Log health report: the checks, findings and why a check did not run (see Health Report Contract)
 │   ├── pulls.rs        # Pull finder and virtual dyno: detection, gears, power curve (see Pulls Contract)
 │   ├── filters.rs      # Signal-processing filters (moving average, etc.)
+│   ├── spectrum.rs     # Frequency view: resample, detrend, Hann, radix-2 FFT, peaks, range refusals
 │   ├── scatter.rs      # Scatter Plot binning (bin_scatter): hits + per-cell Z mean/min/max, shared by screen and export
 │   ├── statistics.rs   # Descriptive statistics and correlation analysis
 │   └── tables/         # Table generators (issues #3, #4) — see Table Generators below
@@ -222,6 +223,7 @@ src/
     ├── tune.rs                       # From tune menu, Open tune / drop / attach, file card line
     ├── laps.rs                       # Lap state per log, lap channels, saved tracks, Laps window, MCP laps
     ├── lap_overlay.rs                # Lap overlay window: a channel of two laps over distance, and the delta
+    ├── spectrum.rs                   # Frequency window: spectrum of one channel over the selected range
     ├── scatter_plot.rs               # XY scatter plot: hits or a Z channel (mean/min/max) per cell, ZScale
     ├── histogram.rs                  # 2D histogram/heatmap view for channel distributions
     ├── export.rs                     # Builds the ExportSheet per tool; file export and Copy image
@@ -1435,6 +1437,32 @@ Laps on a start/finish line, sector times and the delta to a reference lap. Desi
   Mercator), dragged by their handle (a drag elsewhere pans), and placed on release square to the
   track at the nearest point (`Track::gate_near`).
 
+### Frequency View Contract (src/analysis/spectrum.rs, src/ui/spectrum.rs)
+
+The *Frequency* button in the range bar opens a window with the amplitude spectrum of one selected
+channel over the selected range. Design: `docs/plans/2026-12-16-frequency-view.md` (F1-F8, Q1-Q6).
+
+- **A range is required.** The visible range changes on every pan and during tracked playback,
+  which would mean a transform per frame.
+- **Refused, never drawn wrong:** a range across a recording join, a time gap (the
+  `health::cut_at_gaps` rule) or a filled stretch of the channel; fewer than 64 or more than 2^18
+  grid points; a constant channel. A join can step a value with no time gap, and the step puts
+  energy across the whole spectrum.
+- **Order of work:** finite samples, ties averaged (Emerald), the update interval on these raw
+  samples (`effective_update_interval`; after resampling every value differs), conversion, linear
+  resampling at the median step, linear detrend, Hann, padding to 4× (next power of two),
+  amplitude `2|X|/Σw`. Peaks: above 4 × the median of the band above 2/T and 5 % of the largest (Hann sidelobes are 2.7 %), at least 1.5 resolutions
+  apart, never in the held band, parabolic on log magnitude. Fewer than 64 finite samples is refused.
+- **Held values:** above half the estimated update rate the spectrum is greyed with a note, not
+  hidden: the estimate counts value changes, so a coarse channel reads slower than it updates.
+  The window always warns that a peak can be an alias (no anti-alias filter in a logger).
+- **Units:** an affine display unit converts each sample; a reciprocal one (L/100km to mpg) keeps
+  the log's unit, because its amplitude would depend on the level (`spectrum::is_affine`).
+- **Cache:** one spectrum, keyed on load_id, file, channel, the range in the file's own time
+  (offset folded in) and the unit. Channel indices shift, so `SpectrumState::clear` is called
+  beside **every** `downsample_cache.clear()`. A new clear site must call both.
+- Not in exports or MCP; *Copy* gives every bin at the unpadded spacing (1/T) as TSV. The window's channel pick is indices too and is dropped by `clear`.
+
 ### Tune File Contract (src/tune.rs, src/ui/tune.rs)
 
 A TunerStudio tune gives the table tools their table without a paste. Design:
@@ -1844,6 +1872,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Health Report** - Checks every log when it opens and lists places worth a look, also in MCP (`get_health_report`; see the Health Report Contract)
 - **Lap timing** - A start/finish line on the Track Map (placed automatically, draggable), lap and sector times, best and theoretical best, the delta to a reference lap as channels, a lap overlay over distance, saved tracks, MCP `get_laps` (see the Lap Timing Contract)
 - **Tune tables** - The tune TunerStudio writes into an MLG log, or an `.msq` opened with File → Open tune…, gives Histogram, Fuel Correction and Knock Map their table without a paste (see the Tune File Contract)
+- **Frequency view** - Shift+drag a range, then *Frequency*: the spectrum of one channel, its three largest peaks with frequency and period (see the Frequency View Contract)
 - **Markers** - Points and ranges with a note, saved per log, also in PDF/PNG exports and MCP (`list_markers`, `add_marker`, `delete_marker`)
 - **Initial Zoom** - Charts start zoomed to first 60 seconds for better initial view
 - **Multi-File Tabs** - Chrome-style tabs for working with multiple log files simultaneously

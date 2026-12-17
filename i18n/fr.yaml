@@ -607,6 +607,31 @@ range:
   clear: "Effacer"
   copied: "Statistiques de plage copiées"
 
+# Frequency window (src/ui/spectrum.rs)
+spectrum:
+  title: "Fréquence"
+  button: "Fréquence"
+  button_tooltip: "Affiche le spectre de fréquence d'un canal sur la plage sélectionnée"
+  select_range: "Sélectionnez une plage sur le graphique (Maj+glisser) pour voir son spectre de fréquence."
+  no_channels: "Sélectionnez un canal dans la visionneuse de journaux pour voir son spectre."
+  channel: "Canal"
+  amplitude: "Amplitude"
+  hertz: "Hz"
+  info: "%{points} points à %{rate} Hz · résolution %{res} Hz · les amplitudes sont approximatives"
+  held: "La valeur change environ toutes les %{secs} s : au-delà de %{hz} Hz (gris), il peut s'agir de paliers de valeurs maintenues."
+  alias: "Un pic peut être un repliement : l'enregistreur ne filtre pas ce qui dépasse %{hz} Hz."
+  own_unit: "Affiché dans l'unité du journal (%{unit}) : l'unité d'affichage ne convertit pas par un facteur."
+  hover: "Pointez le spectre pour le lire."
+  copy: "Copier"
+  copied: "Spectre copié"
+  refuse_no_data: "Ce canal n'a aucune mesure sur la plage."
+  refuse_too_few: "La plage contient %{n} points. Sélectionnez une plage d'au moins %{min}."
+  refuse_too_many: "La plage contient %{n} points. Sélectionnez une plage de moins de %{max}."
+  refuse_join: "La plage traverse le début d'un autre enregistrement à %{t}. Sélectionnez l'un de ses côtés."
+  refuse_gap: "La plage traverse une lacune des données à %{t}. Sélectionnez l'un de ses côtés."
+  refuse_filled: "La plage traverse une portion à %{t} où le journal n'avait pas de mesure. Sélectionnez une plage sans elle."
+  refuse_constant: "Ce canal ne change pas sur la plage."
+
 chart:
   select_channels: "Selectionnez des canaux pour afficher le graphique"
   same_scale: "Même échelle"

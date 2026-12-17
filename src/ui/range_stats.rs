@@ -281,6 +281,12 @@ impl UltraLogApp {
                 ui.ctx().copy_text(tsv);
                 self.show_toast_success(&t!("range.copied"));
             }
+            if components::button_sm(ui, Kind::Ghost, None, t!("spectrum.button"))
+                .on_hover_text(t!("spectrum.button_tooltip"))
+                .clicked()
+            {
+                self.spectrum.open = true;
+            }
             if components::button_sm(ui, Kind::Ghost, None, t!("range.clear")).clicked() {
                 self.set_stats_range(None);
             }

@@ -66,6 +66,7 @@ UltraLog is an **independent, open-source** desktop application designed for aut
 - **Drag and drop** - Simply drop files onto the window to load them
 - **Per-tab state** - Each tab maintains its own channel selections and view settings
 - **Duplicate detection** - Prevents loading the same file twice
+- **Frequency view** - Select a range and click **Frequency** to see the spectrum of a channel: boost hunting, idle oscillation or closed-loop cycling show as peaks with their frequency and period
 - **Log compare** - Overlay up to two more logs in the same tab: channels group by name, log B is dashed and log C dotted in the same colour on a shared scale, with a time offset and **Align at cursor** per log to line up the pulls
 
 ### Unit Conversion

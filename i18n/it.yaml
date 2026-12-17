@@ -607,6 +607,31 @@ range:
   clear: "Cancella"
   copied: "Statistiche dell'intervallo copiate"
 
+# Frequency window (src/ui/spectrum.rs)
+spectrum:
+  title: "Frequenza"
+  button: "Frequenza"
+  button_tooltip: "Mostra lo spettro di frequenza di un canale sull'intervallo selezionato"
+  select_range: "Seleziona un intervallo sul grafico (Maiusc+trascina) per vederne lo spettro di frequenza."
+  no_channels: "Seleziona un canale nel Visualizzatore Log per vederne lo spettro."
+  channel: "Canale"
+  amplitude: "Ampiezza"
+  hertz: "Hz"
+  info: "%{points} punti a %{rate} Hz · risoluzione %{res} Hz · le ampiezze sono approssimate"
+  held: "Il valore cambia circa ogni %{secs} s: sopra %{hz} Hz (grigio) possono essere gradini di valori mantenuti."
+  alias: "Un picco può essere un alias: il logger non filtra ciò che è più veloce di %{hz} Hz."
+  own_unit: "Mostrato nell'unità del log (%{unit}): l'unità di visualizzazione non converte con un fattore di scala."
+  hover: "Punta sullo spettro per leggerlo."
+  copy: "Copia"
+  copied: "Spettro copiato"
+  refuse_no_data: "Questo canale non ha letture nell'intervallo."
+  refuse_too_few: "L'intervallo ha %{n} punti. Seleziona un intervallo di almeno %{min}."
+  refuse_too_many: "L'intervallo ha %{n} punti. Seleziona un intervallo di meno di %{max}."
+  refuse_join: "L'intervallo attraversa l'inizio di un'altra registrazione a %{t}. Seleziona un lato di essa."
+  refuse_gap: "L'intervallo attraversa una lacuna nei dati a %{t}. Seleziona un lato di essa."
+  refuse_filled: "L'intervallo attraversa un tratto a %{t} in cui il log non aveva letture. Seleziona un intervallo senza di esso."
+  refuse_constant: "Questo canale non cambia nell'intervallo."
+
 chart:
   select_channels: "Seleziona i canali per visualizzare il grafico"
   same_scale: "Stessa scala"
