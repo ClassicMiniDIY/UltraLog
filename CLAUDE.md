@@ -150,6 +150,9 @@ src/
 │   ├── mod.rs          # IPC module exports, DEFAULT_IPC_PORT
 │   ├── commands.rs     # IpcCommand/IpcResponse wire types shared with mcp/client.rs
 │   ├── handler.rs      # UltraLogApp command handlers (executes commands from the MCP server)
+│   ├── tables.rs       # MCP run_table_generator and get_histogram (on the GUI's own paths)
+│   ├── views.rs        # MCP view tools: starter views, Same scale, compare_logs, tool, spectrum
+│   ├── setup.rs        # MCP setup glue: markers, health picks (cars, pulls, laps live in ui/)
 │   └── server.rs       # TCP IPC server — background thread, wakes the GUI via a repaint callback
 ├── mcp/
 │   ├── mod.rs          # MCP module exports, DEFAULT_MCP_PORT
@@ -542,11 +545,36 @@ are session-only), the windowed cross-correlation mode, and the wiki page.
 
 UltraLog embeds an MCP (Model Context Protocol) HTTP server so Claude Desktop can drive the running GUI — select channels, add computed channels, and query log data.
 
-- **`mcp/server.rs`** - The MCP server itself (`rmcp` + `axum`), served over HTTP at `http://localhost:52385/mcp` (`DEFAULT_MCP_PORT`). This is what Claude Desktop connects to.
+- **`mcp/server.rs`** - The MCP server itself (`rmcp` + `axum`), served over HTTP at `http://localhost:52453/mcp` (`DEFAULT_MCP_PORT`). This is what Claude Desktop connects to.
 - **`mcp/client.rs`** - A TCP client the MCP server uses internally to talk to the GUI's IPC server. Each command opens a fresh TCP connection (no persistent/stale connections).
 - **`ipc/server.rs`** - A TCP server (`DEFAULT_IPC_PORT` = 52384) that runs in a background thread inside the GUI process and receives commands from `mcp/client.rs`.
 - **`ipc/commands.rs`** - The shared `IpcCommand`/`IpcResponse` wire types.
 - **`ipc/handler.rs`** - `UltraLogApp` methods that execute each `IpcCommand` against live app state.
+- **`ipc/tables.rs`, `ipc/views.rs`, `ipc/setup.rs`** - the 4.1.0 tools. A handler that needs a
+  tool's private state lives beside the GUI code as a `*_info` method (`pulls_info`,
+  `set_lap_line_info`, `lap_overlay_info`, ...).
+
+**MCP tool contract (4.1.0, 58 tools; design `docs/plans/2026-12-17-mcp-parity.md`, user page
+wiki *Claude-and-MCP*):**
+
+- **One implementation.** A tool calls the function the GUI calls (`run_generator`,
+  `histogram_bins_for`, `spectrum_for`, `mark_places`, `save_track_as`, `change_pull_setup`,
+  `apply_starter_view_to`, ...). When a GUI function mixes the work with toasts or screen state,
+  split it so both call the same core; never copy an analysis into `src/ipc/`.
+- **Read tools change nothing** (`get_*`, `find_*`, `list_*`, `run_*` without `show`): no cursor,
+  selection, tool switch, ticked pull, toast or GUI cache write. `find_pulls` scans without the
+  default tick (`settle_new_pulls` is the view's), `get_lap_overlay` does not touch
+  `LapsState::overlay`, `get_health_report` with `limits` does not store its report.
+- **Setup tools check every input before they change anything**, so a refused call changes
+  nothing (tests assert it), save through the GUI's change functions, never replace a saved item
+  of the same name without `replace: true`, and delete only with `confirm: true`.
+- **View tools act on the file's own tab** (`front_tab`), never on whichever tab is active.
+- **No MCP tool writes a file the user names** (no export to a path) and none changes
+  `UserSettings`: `eframe::App::save` writes those fields on every auto-save.
+- Each new tool gets a handler test through `UltraLogApp::default()` on `exampleLogs/` and, when
+  its response can grow, an `assert_response_fits` test.
+- `load_file_description_names_every_supported_format` and the server tests check descriptions;
+  the wiki page lists every tool, so a new tool goes there too.
 
 **Load-bearing contract:** the IPC server wakes the GUI via a repaint callback (`request_repaint()`), not a polling timer — see `IpcServer::start_with_repaint` in `src/ipc/server.rs` and its wiring in `UltraLogApp::new`. Incoming commands are drained in `UltraLogApp::process_ipc_commands`, which caps processing at **10 commands per frame** to avoid blocking the UI thread; if more are queued, it requests another repaint to continue next frame.
 
@@ -1893,7 +1921,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Analysis Algorithms** - AFR/Lambda drift and zone detection, derived metrics (VE, injector duty cycle), signal filters, and descriptive statistics (`src/analysis/`)
 - **Table Generators** - Lambda delay, acceleration enrichment and fuel correction tuning tables mined from one or more logs, each a top-level tool beside Histogram, with auto-suggested channel roles, confidence-tiered cells, an event inspector, and CSV/clipboard/PNG/PDF export (`src/analysis/tables/`, `src/ui/table_generator.rs`, `src/ui/table_export.rs`)
 - **GPS Track Map** - Right-side data panel with a track map: lap detection, channel-colored polyline (theme Sequential / Diverging map with editable range, 3px with a bg_void casing), hover-scrub/click-seek cursor sync, and opt-in Esri/OSM tile backgrounds (`src/ui/widgets/track_map.rs`, `src/tiles.rs`, `src/laps.rs`). GPS coordinate encodings are auto-detected and normalized to decimal degrees (`GpsCoordSpec` in `src/laps.rs`): NMEA `DDMM.mmmm`, milli/micro/1e-7-scaled integer degrees, and 0-360 longitude. Detection is conservative - values already in valid degree ranges are never transformed, and radians are deliberately not detected (ambiguous with genuine near-equator degree tracks).
-- **Claude Desktop / MCP Integration** - Embedded MCP server (`src/mcp/`) lets Claude control the running app over `http://localhost:52385/mcp` — select channels, add computed channels, query log data
+- **Claude Desktop / MCP Integration** - Embedded MCP server (`src/mcp/`) lets Claude control the running app over `http://localhost:52453/mcp` — select channels, add computed channels, query log data
 - **Unit Preferences** - Users can select display units for temperature, pressure, speed, distance, fuel economy, volume, flow rate, and acceleration
 - **Field Normalization** - Maps ECU-specific channel names to standardized names for cross-ECU comparison
 - **Scatter Plot Tool** - XY scatter plot for analyzing channel correlations; colour each cell by hit count or by the mean, min or max of a third channel (e.g. AFR over RPM × MAP, issue #114), also settable through MCP `show_scatter_plot` (`z_channel`, `z_stat`)
