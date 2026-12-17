@@ -36,6 +36,44 @@ impl UltraLogApp {
 
             IpcCommand::ListChannels { file_id } => self.handle_list_channels(&file_id),
 
+            IpcCommand::ListMarkers { file_id } => self.handle_list_markers(&file_id),
+
+            IpcCommand::FindPulls { file_id } => match self.file_index(&file_id) {
+                Ok(idx) => IpcResponse::ok_with_data(ResponseData::Pulls(self.pulls_info(idx))),
+                Err(e) => IpcResponse::error(e),
+            },
+
+            IpcCommand::GetHealthReport { file_id } => match self.file_index(&file_id) {
+                Ok(idx) => IpcResponse::ok_with_data(ResponseData::Health(self.health_info(idx))),
+                Err(e) => IpcResponse::error(e),
+            },
+
+            IpcCommand::GetLaps { file_id } => match self.file_index(&file_id) {
+                Ok(idx) => IpcResponse::ok_with_data(ResponseData::Laps(self.laps_info(idx))),
+                Err(e) => IpcResponse::error(e),
+            },
+
+            IpcCommand::GetPullCurve { file_id, pull } => {
+                let curve = self
+                    .file_index(&file_id)
+                    .and_then(|idx| self.pull_curve_info(idx, pull));
+                match curve {
+                    Ok(curve) => IpcResponse::ok_with_data(ResponseData::PullCurve(curve)),
+                    Err(e) => IpcResponse::error(e),
+                }
+            }
+
+            IpcCommand::AddMarker {
+                file_id,
+                time,
+                end_time,
+                text,
+            } => self.handle_add_marker(&file_id, time, end_time, &text),
+
+            IpcCommand::DeleteMarker { file_id, marker_id } => {
+                self.handle_delete_marker(&file_id, marker_id)
+            }
+
             IpcCommand::GetChannelData {
                 file_id,
                 channel_name,
@@ -164,6 +202,9 @@ impl UltraLogApp {
                 ActiveTool::LambdaDelay => "lambda_delay".to_string(),
                 ActiveTool::AccelEnrich => "accel_enrich".to_string(),
                 ActiveTool::FuelCorrection => "fuel_correction".to_string(),
+                ActiveTool::Pulls => "pulls".to_string(),
+                ActiveTool::Health => "health".to_string(),
+                ActiveTool::KnockMap => "knock_map".to_string(),
             },
         };
 
@@ -198,6 +239,90 @@ impl UltraLogApp {
             }
             _ => IpcResponse::error(format!("Invalid file ID: {}", file_id)),
         }
+    }
+
+    fn file_index(&self, file_id: &str) -> Result<usize, String> {
+        file_id
+            .parse::<usize>()
+            .ok()
+            .filter(|idx| *idx < self.files.len())
+            .ok_or_else(|| format!("Invalid file ID: {file_id}"))
+    }
+
+    fn marker_infos(&self, file_index: usize) -> Vec<MarkerInfo> {
+        let times = self.files[file_index].log.get_times_as_f64();
+        self.markers(file_index)
+            .iter()
+            .filter_map(|m| {
+                let (time, end_time) = m.span(times)?;
+                Some(MarkerInfo {
+                    id: m.id.clone(),
+                    time,
+                    end_time,
+                    text: m.text.clone(),
+                })
+            })
+            .collect()
+    }
+
+    fn handle_list_markers(&self, file_id: &str) -> IpcResponse {
+        match self.file_index(file_id) {
+            Ok(idx) => IpcResponse::ok_with_data(ResponseData::Markers(self.marker_infos(idx))),
+            Err(e) => IpcResponse::error(e),
+        }
+    }
+
+    fn handle_add_marker(
+        &mut self,
+        file_id: &str,
+        time: f64,
+        end_time: Option<f64>,
+        text: &str,
+    ) -> IpcResponse {
+        use crate::markers::{MAX_MARKERS, Marker};
+
+        let idx = match self.file_index(file_id) {
+            Ok(idx) => idx,
+            Err(e) => return IpcResponse::error(e),
+        };
+        let file = &self.files[idx];
+        let times = file.log.get_times_as_f64();
+        if end_time.is_some_and(|end| end < time) {
+            return IpcResponse::error("end_time is before time");
+        }
+        let at = |t: f64| crate::state::record_at(times, t);
+        let (Some(first), true) = (at(time), end_time.is_none_or(|end| at(end).is_some())) else {
+            return IpcResponse::error(format!(
+                "The time is outside the log ({} to {} s)",
+                times.first().unwrap_or(&0.0),
+                times.last().unwrap_or(&0.0)
+            ));
+        };
+        let last = end_time.and_then(at);
+        if last == Some(first) {
+            return IpcResponse::error("The range has only one record. Leave out end_time");
+        }
+        let Some(marker) = Marker::new(file, first, last, text) else {
+            return IpcResponse::error("The log has no record at that time");
+        };
+        let id = marker.id.clone();
+        if self.add_markers(idx, vec![marker]) == 0 {
+            return IpcResponse::error(format!("A log can have {MAX_MARKERS} markers"));
+        }
+        let mut infos = self.marker_infos(idx);
+        infos.retain(|m| m.id == id);
+        IpcResponse::ok_with_data(ResponseData::Markers(infos))
+    }
+
+    fn handle_delete_marker(&mut self, file_id: &str, marker_id: String) -> IpcResponse {
+        let idx = match self.file_index(file_id) {
+            Ok(idx) => idx,
+            Err(e) => return IpcResponse::error(e),
+        };
+        if self.delete_markers(idx, std::slice::from_ref(&marker_id), false) == 0 {
+            return IpcResponse::error(format!("No marker with ID {marker_id}"));
+        }
+        IpcResponse::ok()
     }
 
     fn handle_set_time_unit(&mut self, file_id: &str, unit: &str) -> IpcResponse {
@@ -471,8 +596,9 @@ impl UltraLogApp {
                     .iter()
                     .position(|c| c.name().eq_ignore_ascii_case(channel_name))
                 {
-                    let channel_idx = file.log.channels.len() + comp_idx;
-                    self.add_channel(file_idx, channel_idx);
+                    // The active tab is this file's (above). A computed channel is not in
+                    // `log.channels`, so it goes through its own path
+                    self.add_computed_channel_to_chart(comp_idx);
                     IpcResponse::ok()
                 } else {
                     IpcResponse::error(format!("Channel not found: {}", channel_name))
@@ -524,7 +650,15 @@ impl UltraLogApp {
     ) -> IpcResponse {
         // Validate the formula
         let available_channels = self.get_available_channel_names();
-        if let Err(e) = expression::validate_formula(&formula, &available_channels) {
+        let active_log = self
+            .active_tab
+            .and_then(|idx| self.files.get(self.tabs[idx].file_index))
+            .map(|file| &file.log);
+        let valid = match active_log {
+            Some(log) => expression::validate_for_log(&formula, log),
+            None => expression::validate_formula(&formula, &available_channels),
+        };
+        if let Err(e) = valid {
             return IpcResponse::error(format!("Invalid formula: {}", e));
         }
 
@@ -555,21 +689,7 @@ impl UltraLogApp {
                     Ok(bindings) => {
                         computed.channel_bindings = bindings.clone();
 
-                        // Evaluate, computing channel statistics first if the
-                        // formula uses statistical variables (z-scores etc.)
-                        let statistics = expression::formula_uses_statistics(&formula).then(|| {
-                            expression::compute_all_channel_statistics(
-                                &available_channels,
-                                &file.log.columns,
-                            )
-                        });
-                        match expression::evaluate_all_records_with_stats(
-                            &formula,
-                            &bindings,
-                            &file.log.columns,
-                            file.log.get_times_as_f64(),
-                            statistics.as_ref(),
-                        ) {
+                        match expression::evaluate_for_log(&formula, &bindings, &file.log) {
                             Ok(values) => {
                                 computed.cached_data = Some(values);
                             }
@@ -605,7 +725,16 @@ impl UltraLogApp {
         // Remove from active file's computed channels
         if let Some(tab_idx) = self.active_tab {
             let file_idx = self.tabs[tab_idx].file_index;
-            if let Some(computed) = self.file_computed_channels.get_mut(&file_idx)
+            // A lap channel: the three go together, as *Hide delta* takes them away
+            let lap = self.file_computed_channels.get(&file_idx).is_some_and(|c| {
+                c.iter().any(|c| {
+                    c.name().eq_ignore_ascii_case(name)
+                        && matches!(c.source, crate::computed::ComputedSource::Lap(_))
+                })
+            });
+            if lap {
+                self.set_lap_channels(file_idx, false);
+            } else if let Some(computed) = self.file_computed_channels.get_mut(&file_idx)
                 && let Some(pos) = computed
                     .iter()
                     .position(|c| c.name().eq_ignore_ascii_case(name))
@@ -615,6 +744,8 @@ impl UltraLogApp {
                 // Later computed channels shift down one index, so cached
                 // downsampled points, min/max and scatter grids no longer line up.
                 self.downsample_cache.clear();
+                self.spectrum.clear();
+                self.range_stats_cache.clear();
                 self.minmax_cache.clear();
                 self.scatter_histogram_cache.clear();
                 self.histogram_grid_cache.clear();
@@ -657,7 +788,7 @@ impl UltraLogApp {
         let available_channels: Vec<String> = file.log.channels.iter().map(|c| c.name()).collect();
 
         // Validate formula
-        if let Err(e) = expression::validate_formula(formula, &available_channels) {
+        if let Err(e) = expression::validate_for_log(formula, &file.log) {
             return IpcResponse::error(format!("Invalid formula: {}", e));
         }
 
@@ -668,18 +799,7 @@ impl UltraLogApp {
             Err(e) => return IpcResponse::error(e),
         };
 
-        // Compute channel statistics first if the formula uses statistical
-        // variables (z-scores etc.)
-        let statistics = expression::formula_uses_statistics(formula).then(|| {
-            expression::compute_all_channel_statistics(&available_channels, &file.log.columns)
-        });
-        let all_values = match expression::evaluate_all_records_with_stats(
-            formula,
-            &bindings,
-            &file.log.columns,
-            file.log.get_times_as_f64(),
-            statistics.as_ref(),
-        ) {
+        let all_values = match expression::evaluate_for_log(formula, &bindings, &file.log) {
             Ok(v) => v,
             Err(e) => return IpcResponse::error(e),
         };
@@ -841,6 +961,16 @@ impl UltraLogApp {
         if a.len() != b.len() || a.is_empty() {
             return IpcResponse::error("Channels have different lengths or are empty");
         }
+        // Lap channels are NaN outside full laps: correlate the records where both have a value
+        let (a, b): (Vec<f64>, Vec<f64>) = a
+            .iter()
+            .zip(&b)
+            .filter(|(x, y)| x.is_finite() && y.is_finite())
+            .map(|(x, y)| (*x, *y))
+            .unzip();
+        if a.len() < 2 {
+            return IpcResponse::error("Fewer than 2 records have a value in both channels");
+        }
 
         let coefficient = self.compute_correlation(&a, &b);
         let interpretation = self.interpret_correlation(coefficient);
@@ -984,6 +1114,17 @@ impl UltraLogApp {
     }
 
     fn compute_stats(&self, times: &[f64], values: &[f64]) -> ChannelStats {
+        // NaN is "no value" (a lap channel outside a lap): left out, or one NaN would make the
+        // mean, deviation and median NaN, which serde_json writes as null.
+        if values.iter().any(|v| !v.is_finite()) {
+            let (t, v): (Vec<f64>, Vec<f64>) = values
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| v.is_finite())
+                .map(|(i, &v)| (times.get(i).copied().unwrap_or(0.0), v))
+                .unzip();
+            return self.compute_stats(&t, &v);
+        }
         if values.is_empty() {
             return ChannelStats {
                 min: 0.0,
@@ -1182,7 +1323,7 @@ mod tests {
         app.tabs.push(Tab::new(0, "a.csv".to_string()));
         app.active_tab = Some(0);
         app.choose_compare_file(0, Some(1));
-        app.set_compare_offset(0, 2.0);
+        app.set_b_offset(0, 2.0);
         app.handle_set_cursor(4.0);
 
         let value = |app: &UltraLogApp, file: &str| match app.handle_get_cursor_values(file) {
@@ -1357,6 +1498,57 @@ mod tests {
     }
 
     #[test]
+    fn markers_over_ipc() {
+        let mut app = UltraLogApp::default();
+        app.files.push(timed_file("a.csv", 20));
+        let add = |time, end_time, text: &str| IpcCommand::AddMarker {
+            file_id: "0".into(),
+            time,
+            end_time,
+            text: text.into(),
+        };
+        let list = |app: &mut UltraLogApp| {
+            let cmd = IpcCommand::ListMarkers {
+                file_id: "0".into(),
+            };
+            match app.handle_ipc_command(cmd) {
+                IpcResponse::Ok(Some(ResponseData::Markers(m))) => m,
+                other => panic!("{other:?}"),
+            }
+        };
+        app.handle_ipc_command(add(8.0, Some(12.0), "pull"));
+        app.handle_ipc_command(add(3.0, None, "knock\nhere"));
+        let got = list(&mut app);
+        assert_eq!(got.len(), 2);
+        assert_eq!((got[0].time, got[0].end_time), (3.0, None));
+        assert_eq!(got[0].text, "knock here");
+        assert_eq!((got[1].time, got[1].end_time), (8.0, Some(12.0)));
+
+        for bad in [
+            add(99.0, None, ""),
+            add(5.0, Some(99.0), ""),
+            add(5.0, Some(4.0), ""),
+            add(5.0, Some(5.01), ""),
+            add(f64::NAN, None, ""),
+            IpcCommand::DeleteMarker {
+                file_id: "0".into(),
+                marker_id: "nope".into(),
+            },
+            IpcCommand::ListMarkers {
+                file_id: "4".into(),
+            },
+        ] {
+            let response = app.handle_ipc_command(bad);
+            assert!(matches!(response, IpcResponse::Error { .. }));
+        }
+        app.handle_ipc_command(IpcCommand::DeleteMarker {
+            file_id: "0".into(),
+            marker_id: got[0].id.clone(),
+        });
+        assert_eq!(list(&mut app).len(), 1);
+    }
+
+    #[test]
     fn finite_min_max_skips_nan_and_infinity() {
         assert_eq!(
             finite_min_max(&[f64::NAN, 2.0, f64::INFINITY, -1.0]),
@@ -1399,5 +1591,16 @@ mod tests {
         assert_eq!(config.x_channel, Some(0));
         assert_eq!(config.y_channel, Some(1));
         assert_eq!(config.z_channel, None);
+    }
+
+    #[test]
+    fn stats_leave_out_nan_values() {
+        let app = UltraLogApp::default();
+        let nan = f64::NAN;
+        let s = app.compute_stats(&[0.0, 1.0, 2.0, 3.0], &[nan, 4.0, 2.0, nan]);
+        assert_eq!(s.count, 2);
+        assert_eq!((s.min, s.max, s.mean, s.median), (2.0, 4.0, 3.0, 3.0));
+        assert_eq!((s.min_time, s.max_time), (2.0, 1.0));
+        assert_eq!(app.compute_stats(&[0.0], &[nan]).count, 0);
     }
 }

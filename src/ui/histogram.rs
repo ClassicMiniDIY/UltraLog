@@ -9,7 +9,7 @@ use rust_i18n::t;
 
 use crate::analysis::tables::AxisSpec;
 use crate::analysis::tables::binning::finite_bounds;
-use crate::analysis::tables::paste::{AxisUnitMap, fraction_outside, parse_table};
+use crate::analysis::tables::paste::{AxisUnitMap, PastedGrid, fraction_outside, parse_table};
 use crate::app::UltraLogApp;
 use crate::normalize::sort_channels_by_priority;
 use std::sync::Arc;
@@ -117,6 +117,10 @@ impl HistAxis {
 
     /// The cell a value falls in, or `None` when it is skipped.
     pub fn bin(&self, v: f64) -> Option<usize> {
+        // NaN (no value) is never binned: `uniform_bin` would clamp it into the first cell
+        if !v.is_finite() {
+            return None;
+        }
         match self {
             Self::Uniform {
                 min,
@@ -330,6 +334,10 @@ pub(crate) fn bin_histogram(
             let Some(&val) = data.get(i) else {
                 continue 'sample_loop;
             };
+            // A sample with no value of the filter channel cannot be in its range
+            if !val.is_finite() {
+                continue 'sample_loop;
+            }
             if let Some(min) = filter.min_value
                 && val < min
             {
@@ -345,6 +353,10 @@ pub(crate) fn bin_histogram(
         let (Some(x_bin), Some(y_bin)) = (x_axis.bin(x[i]), y_axis.bin(y[i])) else {
             continue;
         };
+        // In Average Z mode a sample with no Z is skipped whole, so hits and the Z sums agree
+        if z.is_some_and(|z| !z[i].is_finite()) {
+            continue;
+        }
 
         samples += 1;
         hit_counts[y_bin][x_bin] += 1;
@@ -545,6 +557,7 @@ impl UltraLogApp {
         let mut new_y_unit_map: Option<AxisUnitMap> = None;
         let mut new_transpose: Option<bool> = None;
         let mut do_paste = false;
+        let mut from_tune: Option<crate::tune::TuneTable> = None;
         let mut sample_filter_updates: Vec<(usize, SampleFilter)> = Vec::new();
         let mut sample_filters_to_remove: Vec<usize> = Vec::new();
         let mut new_sample_filter: Option<SampleFilter> = None;
@@ -1007,8 +1020,8 @@ impl UltraLogApp {
         );
         ui.add_space(8.0);
 
-        // Copy/Paste buttons
-        ui.horizontal(|ui| {
+        // Copy/Paste buttons; wrapped, so a large font cannot widen the side panel
+        ui.horizontal_wrapped(|ui| {
             let copy_button = egui::Button::new(
                 egui::RichText::new(format!("📋 {}", t!("histogram.copy")))
                     .text_style(egui::TextStyle::Body),
@@ -1034,6 +1047,22 @@ impl UltraLogApp {
             if ui.add(paste_button).clicked() {
                 do_paste = true;
             }
+
+            let tune = self
+                .files
+                .get(self.tabs[tab_idx].file_index)
+                .and_then(|f| f.tune())
+                .map(|t| t.as_ref());
+            from_tune = crate::ui::tune::from_tune_menu(
+                ui,
+                tune,
+                &[
+                    crate::tune::TableKind::Fuel,
+                    crate::tune::TableKind::Target,
+                    crate::tune::TableKind::Ignition,
+                ],
+                |_| None,
+            );
         });
 
         // Comparison controls (shown when table is pasted)
@@ -1372,7 +1401,9 @@ impl UltraLogApp {
         }
 
         // Handle paste after all config updates are done
-        if do_paste {
+        if let Some(table) = from_tune {
+            self.histogram_table_from_tune(tab_idx, &table);
+        } else if do_paste {
             self.paste_table_from_clipboard(tab_idx);
         }
     }
@@ -2545,9 +2576,17 @@ impl UltraLogApp {
         };
         let config = &self.tabs[tab_idx].histogram_state.config;
         let text = match &config.pasted_table {
-            Some(pasted) if bins.x_axis.is_breakpoints() => pasted
-                .grid
-                .render(|x, y, old| result[y][x].filter(|v| v.is_finite()).unwrap_or(old)),
+            Some(pasted) if bins.x_axis.is_breakpoints() => {
+                let cell = |x: usize, y: usize, old: f64| {
+                    result[y][x].filter(|v| v.is_finite()).unwrap_or(old)
+                };
+                // A tune table goes back as values only, as TunerStudio pastes (tune design Q2)
+                if pasted.grid.tune_table.is_some() {
+                    pasted.grid.render_values(cell)
+                } else {
+                    pasted.grid.render(cell)
+                }
+            }
             _ => grid_tsv(&bins, |x, y| result[y][x].map(|v| format!("{v:.2}"))),
         };
         if let Ok(mut clipboard) = arboard::Clipboard::new() {
@@ -2574,19 +2613,47 @@ impl UltraLogApp {
                 return;
             }
         };
-        let config = &mut self.tabs[tab_idx].histogram_state.config;
-        config.pasted_table = Some(PastedTable { grid });
-        config.table_axes = true;
-        config.show_comparison_view = true;
-        config.selected_cell = None;
-        let suggestion = self.resuggest_y_unit_map(tab_idx);
-        if let Some(map) = suggestion {
+        if let Some(map) = self.set_histogram_table(tab_idx, grid) {
             self.show_toast_warning(&format!(
                 "The table's load axis and the log look like different pressure references. \
                  Using: {}. Check it under the pasted table",
                 map.label()
             ));
         }
+    }
+
+    /// Use a table of the log's tune as the pasted table (tune design T3). Its rows are load,
+    /// its columns RPM, so the user picks Y = load and X = RPM.
+    fn histogram_table_from_tune(&mut self, tab_idx: usize, table: &crate::tune::TuneTable) {
+        let Some(tune) = self
+            .files
+            .get(self.tabs[tab_idx].file_index)
+            .and_then(|f| f.tune())
+            .cloned()
+        else {
+            return;
+        };
+        match tune.grid(table) {
+            Ok(grid) => {
+                let label = grid.tune_table.clone().unwrap_or_default();
+                let used = t!("tune.used", table = label);
+                match self.set_histogram_table(tab_idx, grid) {
+                    Some(map) => self.show_toast_warning(&format!("{used} · {}", map.label())),
+                    None => self.show_toast_success(&used),
+                }
+            }
+            Err(e) => self.show_toast_error(&format!("Could not read the table: {e}")),
+        }
+    }
+
+    /// Put a table in the comparison view; returns the load-axis unit map it suggested.
+    fn set_histogram_table(&mut self, tab_idx: usize, grid: PastedGrid) -> Option<AxisUnitMap> {
+        let config = &mut self.tabs[tab_idx].histogram_state.config;
+        config.pasted_table = Some(PastedTable { grid });
+        config.table_axes = true;
+        config.show_comparison_view = true;
+        config.selected_cell = None;
+        self.resuggest_y_unit_map(tab_idx)
     }
 
     /// Fraction of the X and Y channels outside the pasted axes, for the mismatch warning.
@@ -2683,6 +2750,29 @@ mod tests {
             HistAxis::uniform(custom_x, x, 2),
             HistAxis::uniform(None, y, 2),
         )
+    }
+
+    #[test]
+    fn nan_samples_are_never_binned() {
+        let nan = f64::NAN;
+        // A NaN X or Y is skipped, not clamped into the first cell
+        let x = [0.0, 1.0, 2.0, 3.0, nan, 0.0];
+        let y = [0.0, 0.0, 3.0, 3.0, 0.0, nan];
+        let b = bin2(&x, &y, None, &[], None).unwrap();
+        assert_eq!(b.hit_counts, vec![vec![2, 0], vec![0, 2]]);
+        assert_eq!(b.samples, 4);
+        // A NaN Z drops the whole sample in Average Z mode, so hits and sums agree
+        let z = [10.0, nan, 30.0, 40.0];
+        let b = bin2(&X, &Y, Some(&z), &[], None).unwrap();
+        assert_eq!(b.hit_counts, vec![vec![1, 0], vec![0, 2]]);
+        assert_eq!(b.z_sums, vec![vec![10.0, 0.0], vec![0.0, 70.0]]);
+        // A NaN filter value is outside the filter's range
+        let f = filter(0, None);
+        let data = [1.0, nan, 1.0, 1.0];
+        let b = bin2(&X, &Y, None, &[(&f, &data)], None).unwrap();
+        assert_eq!(b.samples, 3);
+        // A breakpoint axis with open ends does not take NaN into an outer cell either
+        assert_eq!(breakpoint_axis(&[0.0, 10.0, 20.0]).bin(nan), None);
     }
 
     #[test]

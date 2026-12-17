@@ -90,6 +90,56 @@ impl ComputedChannelTemplate {
     }
 }
 
+/// Where a computed channel's values come from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ComputedSource {
+    /// Evaluated from its formula
+    #[default]
+    Formula,
+    /// An analysis result; the formula is a placeholder
+    Analysis,
+    /// A lap channel, made and re-made by the lap timing (`src/ui/laps.rs`); the formula is a
+    /// placeholder
+    Lap(LapChannel),
+}
+
+/// The three lap channels (lap delta design, D5). Their names are fixed (plot layouts and MCP
+/// find them by name), not translated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LapChannel {
+    Delta,
+    Distance,
+    Number,
+}
+
+impl LapChannel {
+    pub const ALL: [LapChannel; 3] = [Self::Delta, Self::Distance, Self::Number];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Delta => "Lap delta",
+            Self::Distance => "Lap distance",
+            Self::Number => "Lap number",
+        }
+    }
+
+    pub fn unit(self) -> &'static str {
+        match self {
+            Self::Delta => "s",
+            Self::Distance => "m",
+            Self::Number => "",
+        }
+    }
+
+    pub fn placeholder(self) -> &'static str {
+        match self {
+            Self::Delta => "_lap_delta",
+            Self::Distance => "_lap_distance",
+            Self::Number => "_lap_number",
+        }
+    }
+}
+
 /// A computed channel instantiated for a specific log file
 #[derive(Clone, Debug)]
 pub struct ComputedChannel {
@@ -101,6 +151,8 @@ pub struct ComputedChannel {
     pub cached_data: Option<Vec<f64>>,
     /// Any errors from binding or evaluation
     pub error: Option<String>,
+    /// Where the values come from. Only `Formula` channels are ever evaluated.
+    pub source: ComputedSource,
 }
 
 impl ComputedChannel {
@@ -111,6 +163,7 @@ impl ComputedChannel {
             channel_bindings: HashMap::new(),
             cached_data: None,
             error: None,
+            source: ComputedSource::Formula,
         }
     }
 

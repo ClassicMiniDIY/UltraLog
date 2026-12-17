@@ -356,12 +356,26 @@ impl AbsoluteRule {
     }
 }
 
+/// How a cell turns its events' values into one value.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Aggregate {
+    /// Median, with MAD and the confidence tiers (the tuning tables).
+    #[default]
+    Median,
+    /// Sum of the values (Knock Map: knocks counted in the cell). Any event is a value to show,
+    /// so a non-empty cell is High.
+    Sum,
+    /// Largest value (Knock Map: worst retard). Same confidence as `Sum`.
+    Max,
+}
+
 /// Statistics for one table cell.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CellStats {
     /// Raw per-event values. Medians and MADs cannot be merged incrementally,
     /// so the samples are kept and re-derived when a log is removed.
     pub samples: Vec<f64>,
+    /// The cell value: the median, or the sum or maximum for those [`Aggregate`]s.
     pub median: f64,
     pub mad: f64,
     pub count: usize,
@@ -370,6 +384,29 @@ pub struct CellStats {
 
 impl CellStats {
     pub fn from_samples(samples: Vec<f64>, rule: ConfidenceRule) -> Self {
+        Self::aggregate(samples, rule, Aggregate::Median)
+    }
+
+    pub fn aggregate(samples: Vec<f64>, rule: ConfidenceRule, how: Aggregate) -> Self {
+        if how != Aggregate::Median {
+            let finite = samples.iter().copied().filter(|v| v.is_finite());
+            let count = finite.clone().count();
+            let value = match how {
+                Aggregate::Sum => finite.sum(),
+                _ => finite.fold(f64::NEG_INFINITY, f64::max),
+            };
+            return Self {
+                median: if count == 0 { 0.0 } else { value },
+                mad: 0.0,
+                count,
+                confidence: if count == 0 {
+                    Confidence::Empty
+                } else {
+                    Confidence::High
+                },
+                samples,
+            };
+        }
         let med = median(&samples).unwrap_or(0.0);
         let spread = mad(&samples).unwrap_or(0.0);
         let count = samples.iter().filter(|v| v.is_finite()).count();
@@ -410,6 +447,20 @@ impl TableGrid {
     where
         I: IntoIterator<Item = (f64, f64, f64)>,
     {
+        Self::build_with(x_axis, y_axis, points, rule, Aggregate::Median)
+    }
+
+    /// [`TableGrid::build`] with the cells aggregated by `how`.
+    pub fn build_with<I>(
+        x_axis: AxisSpec,
+        y_axis: AxisSpec,
+        points: I,
+        rule: ConfidenceRule,
+        how: Aggregate,
+    ) -> Self
+    where
+        I: IntoIterator<Item = (f64, f64, f64)>,
+    {
         let cols = x_axis.bins();
         let rows = y_axis.bins();
         let mut buckets: Vec<Vec<Vec<f64>>> = vec![vec![Vec::new(); cols]; rows];
@@ -424,7 +475,7 @@ impl TableGrid {
             .into_iter()
             .map(|row| {
                 row.into_iter()
-                    .map(|s| CellStats::from_samples(s, rule))
+                    .map(|s| CellStats::aggregate(s, rule, how))
                     .collect()
             })
             .collect();

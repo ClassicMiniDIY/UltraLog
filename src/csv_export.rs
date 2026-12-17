@@ -50,7 +50,7 @@ fn escape_field(field: &str) -> Cow<'_, str> {
 /// Headers come from log files and custom names, and a spreadsheet runs a cell that starts
 /// with `=`, `+`, `-`, `@`, a tab or a carriage return as a formula. An apostrophe makes it
 /// text. Values are numbers we format ourselves, so only headers need this.
-fn sanitize_header(header: &str) -> Cow<'_, str> {
+pub(crate) fn sanitize_header(header: &str) -> Cow<'_, str> {
     if header.starts_with(['=', '+', '-', '@', '\t', '\r']) {
         Cow::Owned(format!("'{header}"))
     } else {
@@ -85,6 +85,11 @@ fn push_value(buf: &mut String, value: f64) {
         buf.truncate(start);
         buf.push('0');
     }
+}
+
+/// A header cell, quoted and safe to open in a spreadsheet.
+pub fn header_field(name: &str) -> String {
+    escape_field(&sanitize_header(name)).to_string()
 }
 
 /// Write the CSV to `out`: a UTF-8 BOM (Excel otherwise reads `°C` and `λ` as ANSI), the
@@ -125,6 +130,23 @@ pub fn rows_in_range(times: &[f64], t0: f64, t1: f64) -> Range<usize> {
     let start = times.partition_point(|&t| t < t0);
     let end = times.partition_point(|&t| t <= t1).max(start);
     start..end
+}
+
+/// Write a whole file through a temp file beside it, so that a failed write does not damage a
+/// file the user chose to replace.
+pub fn write_file(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    let result = std::fs::File::create(&tmp)
+        .and_then(|mut file| {
+            std::io::Write::write_all(&mut file, text.as_bytes())?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }
 
 #[cfg(test)]

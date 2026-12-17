@@ -121,9 +121,13 @@ impl UltraLogApp {
             ActiveTool::LogViewer => t!("export.title_chart"),
             ActiveTool::ScatterPlot => t!("export.title_scatter"),
             ActiveTool::Histogram => t!("export.title_histogram"),
-            ActiveTool::LambdaDelay | ActiveTool::AccelEnrich | ActiveTool::FuelCorrection => {
+            ActiveTool::LambdaDelay
+            | ActiveTool::AccelEnrich
+            | ActiveTool::FuelCorrection
+            | ActiveTool::KnockMap => {
                 t!("export.title_table")
             }
+            ActiveTool::Pulls | ActiveTool::Health => t!("export.title_chart"),
         }
         .to_string()
     }
@@ -135,7 +139,8 @@ impl UltraLogApp {
         let mut open = true;
         let mut action = None;
         let mut choice = self.export_choice;
-        let csv_offered = self.active_tool == ActiveTool::LogViewer;
+        let pulls = self.active_tool == ActiveTool::Pulls;
+        let csv_offered = pulls || self.active_tool == ActiveTool::LogViewer;
         let shown = if csv_offered && choice.csv {
             Pick::Csv
         } else {
@@ -177,7 +182,9 @@ impl UltraLogApp {
                         Pick::Csv => choice.csv = true,
                     }
                 }
-                if pick == Pick::Csv {
+                if pick == Pick::Csv && pulls {
+                    components::notice(ui, Status::Info, "", &t!("pulls.csv_note"));
+                } else if pick == Pick::Csv {
                     ui.horizontal(|ui| {
                         ui.add_sized(
                             [64.0, 22.0],
@@ -249,6 +256,7 @@ impl UltraLogApp {
         self.export_choice = choice;
         self.show_export_dialog = open && action.is_none();
         match action {
+            Some(Action::Export) if pick == Pick::Csv && pulls => self.export_pulls_csv(),
             Some(Action::Export) if pick == Pick::Csv => self.export_csv(choice.csv_range),
             Some(Action::Export) => self.export_to_file(choice.format, choice.theme()),
             Some(Action::Copy) => self.copy_export_image(choice.theme()),

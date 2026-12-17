@@ -40,33 +40,69 @@ impl UltraLogApp {
                     ui.close();
                 }
 
+                // Attach a TunerStudio tune to the active tab's log (tune design T7)
+                if ui
+                    .add_enabled(
+                        self.active_tab.is_some(),
+                        egui::Button::new(t!("tune.open")),
+                    )
+                    .clicked()
+                {
+                    self.open_tune_dialog();
+                    ui.close();
+                }
+
                 // Compare the active tab with another log (issue #98)
                 if let Some(tab_idx) = self.active_tab {
                     ui.add_enabled_ui(!is_loading, |ui| {
                         ui.menu_button(t!("compare.compare_with"), |ui| {
-                            let tab_file = self.tabs[tab_idx].file_index;
-                            let current = self.tabs[tab_idx].compare_file();
-                            let mut choice: Option<Option<usize>> = None;
-                            if ui
-                                .radio(current.is_none(), t!("compare.none").as_ref())
-                                .clicked()
-                            {
-                                choice = Some(None);
-                            }
-                            for (i, file) in self.files.iter().enumerate() {
-                                if i != tab_file
-                                    && ui.radio(current == Some(i), file.name.as_str()).clicked()
+                            let tab = &self.tabs[tab_idx];
+                            let tab_file = tab.file_index;
+                            let can_add = tab.next_role().is_some();
+                            let comparing = tab.is_comparing();
+                            // A compared log shows its letter; picking it again stops comparing
+                            // with it, picking another file adds it
+                            let rows: Vec<(usize, String, Option<&'static str>)> = self
+                                .files
+                                .iter()
+                                .enumerate()
+                                .filter(|(i, _)| *i != tab_file)
+                                .map(|(i, f)| {
+                                    (i, f.name.clone(), tab.other(i).map(|o| o.role.letter()))
+                                })
+                                .collect();
+                            let mut toggle: Option<(usize, bool)> = None;
+                            for (i, name, letter) in rows {
+                                let label = match letter {
+                                    Some(l) => format!("{l} · {name}"),
+                                    None => name,
+                                };
+                                let on = letter.is_some();
+                                if ui
+                                    .add_enabled(on || can_add, egui::Button::selectable(on, label))
+                                    .clicked()
                                 {
-                                    choice = Some(Some(i));
+                                    toggle = Some((i, on));
                                 }
                             }
                             ui.separator();
-                            if ui.button(t!("compare.open_file")).clicked() {
+                            if ui
+                                .add_enabled(can_add, egui::Button::new(t!("compare.open_file")))
+                                .clicked()
+                            {
                                 ui.close();
                                 self.pick_compare_file(tab_idx);
                             }
-                            if let Some(file) = choice {
-                                self.choose_compare_file(tab_idx, file);
+                            if comparing && ui.button(t!("compare.stop")).clicked() {
+                                self.choose_compare_file(tab_idx, None);
+                                ui.close();
+                            }
+                            if let Some((file, on)) = toggle {
+                                if on {
+                                    self.remove_compare_file(tab_idx, file);
+                                } else {
+                                    self.add_compare_log(tab_idx, file);
+                                }
                                 self.set_active_tool(ActiveTool::LogViewer);
                                 ui.close();
                             }
@@ -110,8 +146,11 @@ impl UltraLogApp {
 
                 let has_scatter_data =
                     !self.files.is_empty() && self.active_tool == ActiveTool::ScatterPlot;
-                let can_export =
-                    has_chart_data || has_histogram_data || has_scatter_data || has_table_data;
+                let can_export = has_chart_data
+                    || has_histogram_data
+                    || has_scatter_data
+                    || has_table_data
+                    || (self.active_tool == ActiveTool::Pulls && self.has_pulls_chart());
 
                 ui.add_enabled_ui(can_export, |ui| {
                     if ui.button(t!("menu.export_ellipsis")).clicked() {
@@ -155,6 +194,9 @@ impl UltraLogApp {
                         ActiveTool::LambdaDelay => t!("menu.lambda_delay"),
                         ActiveTool::AccelEnrich => t!("menu.accel_enrich"),
                         ActiveTool::FuelCorrection => t!("menu.fuel_correction"),
+                        ActiveTool::Pulls => t!("tools.pulls"),
+                        ActiveTool::Health => t!("tools.health"),
+                        ActiveTool::KnockMap => t!("tools.knock_map"),
                     };
                     if ui
                         .radio(self.active_tool == tool, label.as_ref())

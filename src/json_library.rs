@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde::ser::SerializeStruct;
+use serde::ser::SerializeMap;
 
 use crate::settings::UserSettings;
 
@@ -37,6 +37,8 @@ pub trait LibraryItem: Clone + Serialize + DeserializeOwned {
 pub struct JsonLibrary<T: LibraryItem> {
     pub version: u32,
     pub items: Vec<T>,
+    /// The other fields of the file, written back as they were read.
+    pub header: serde_json::Map<String, serde_json::Value>,
     /// Where `save` writes. `None` (the default, and every test) keeps the library in memory.
     path: Option<PathBuf>,
     /// Why `save` must not write: the file could not be read and no backup could be made, or a
@@ -44,6 +46,8 @@ pub struct JsonLibrary<T: LibraryItem> {
     read_only: Option<String>,
     /// A problem found by `load`, for the app to show once.
     load_warning: Option<String>,
+    /// The last save failed, so the list in memory is newer than the file.
+    unsaved: bool,
 }
 
 impl<T: LibraryItem> Default for JsonLibrary<T> {
@@ -51,19 +55,24 @@ impl<T: LibraryItem> Default for JsonLibrary<T> {
         Self {
             version: T::CURRENT_VERSION,
             items: Vec::new(),
+            header: serde_json::Map::new(),
             path: None,
             read_only: None,
             load_warning: None,
+            unsaved: false,
         }
     }
 }
 
-/// `{"version": n, "<LIST_KEY>": [...]}`, in that order.
+/// `{"version": n, <header fields>, "<LIST_KEY>": [...]}`, in that order.
 impl<T: LibraryItem> Serialize for JsonLibrary<T> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut s = serializer.serialize_struct("JsonLibrary", 2)?;
-        s.serialize_field("version", &self.version)?;
-        s.serialize_field(T::LIST_KEY, &self.items)?;
+        let mut s = serializer.serialize_map(Some(2 + self.header.len()))?;
+        s.serialize_entry("version", &self.version)?;
+        for (key, value) in &self.header {
+            s.serialize_entry(key, value)?;
+        }
+        s.serialize_entry(T::LIST_KEY, &self.items)?;
         s.end()
     }
 }
@@ -115,6 +124,7 @@ impl<T: LibraryItem> JsonLibrary<T> {
         Ok(Self {
             version,
             items,
+            header: map,
             ..Self::default()
         })
     }
@@ -144,12 +154,7 @@ impl<T: LibraryItem> JsonLibrary<T> {
             Read::Missing => Self::default(),
             Read::Parsed(mut library) => {
                 if library.version > T::CURRENT_VERSION {
-                    let why = format!(
-                        "{} was written by a newer UltraLog (format {}); update UltraLog to change {}",
-                        path.display(),
-                        library.version,
-                        T::WHAT
-                    );
+                    let why = Self::newer_version(&path, library.version);
                     tracing::warn!("{why}");
                     library.read_only = Some(why.clone());
                     library.load_warning = Some(why);
@@ -193,8 +198,17 @@ impl<T: LibraryItem> JsonLibrary<T> {
         self.load_warning.take()
     }
 
+    fn newer_version(path: &Path, version: u32) -> String {
+        format!(
+            "{} was written by a newer UltraLog (format {version}); update UltraLog to change {}",
+            path.display(),
+            T::WHAT
+        )
+    }
+
     /// Re-read the file before a change, so a save from a second running UltraLog is not lost.
-    /// Keeps the in-memory list when the file is missing or unreadable.
+    /// Keeps the in-memory list when the file is missing or unreadable, and when the last save
+    /// failed. A file that a newer UltraLog has written since is not saved over.
     pub fn refresh(&mut self) {
         let Some(path) = &self.path else {
             return;
@@ -202,21 +216,33 @@ impl<T: LibraryItem> JsonLibrary<T> {
         if self.read_only.is_some() {
             return;
         }
-        if let Read::Parsed(disk) = Self::read(path)
-            && disk.version <= T::CURRENT_VERSION
-        {
+        if let Read::Parsed(disk) = Self::read(path) {
+            if disk.version > T::CURRENT_VERSION {
+                self.read_only = Some(Self::newer_version(path, disk.version));
+            }
+            if self.unsaved {
+                return;
+            }
             self.items = disk.items;
+            self.header = disk.header;
         }
     }
 
     /// Write the library to its path. In-memory libraries do nothing.
-    pub fn save(&self) -> Result<(), String> {
+    pub fn save(&mut self) -> Result<(), String> {
         let Some(path) = &self.path else {
             return Ok(());
         };
         if let Some(why) = &self.read_only {
             return Err(why.clone());
         }
+        let result = self.write_to(path);
+        self.unsaved = result.is_err();
+        result
+    }
+
+    /// Write the library to any path (an export), with the same crash safety as [`Self::save`].
+    pub fn write_to(&self, path: &Path) -> Result<(), String> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("Failed to create config directory: {e}"))?;

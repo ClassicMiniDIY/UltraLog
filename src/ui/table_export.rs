@@ -139,13 +139,24 @@ pub fn table_sheet(
 
     let (filled, high) = grid.coverage();
     let logs: Vec<&str> = acc.logs.iter().map(|l| l.name.as_str()).collect();
-    let mut coverage = format!(
-        "{}/{} cells \u{00B7} {} high confidence",
-        group_thousands(filled),
-        group_thousands(rows * cols),
-        high
-    );
-    if opts.exclude_low {
+    let by_events = measure.aggregate() != crate::analysis::tables::binning::Aggregate::Median;
+    let mut coverage = if by_events {
+        // A sum or maximum has no confidence tiers (Knock Map)
+        format!(
+            "{}/{} cells \u{00B7} {} events",
+            group_thousands(filled),
+            group_thousands(rows * cols),
+            group_thousands(acc.accepted_count())
+        )
+    } else {
+        format!(
+            "{}/{} cells \u{00B7} {} high confidence",
+            group_thousands(filled),
+            group_thousands(rows * cols),
+            high
+        )
+    };
+    if opts.exclude_low && !by_events {
         coverage.push_str(" \u{00B7} low blank");
     }
     // The scale uses the cells' decimals, which follow the delay unit (cycles have 2).

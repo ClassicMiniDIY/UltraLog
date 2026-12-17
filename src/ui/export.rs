@@ -14,9 +14,12 @@ use crate::analytics;
 use crate::app::UltraLogApp;
 use crate::csv_export::{CellFn, CsvColumn, CsvRange, channel_header, rows_in_range, write_csv};
 use crate::normalize::normalize_channel_name_with_custom;
-use crate::state::{ActiveTool, HistogramMode, ScatterPlotConfig, ScatterZ, record_at};
+use crate::same_scale::{self, Member, Scale};
+use crate::state::{
+    ActiveTool, HistogramMode, ScatterPlotConfig, ScatterZ, SelectedChannel, record_at,
+};
 use crate::ui::export_sheet::{
-    self, Body, ChartModel, ExportFormat, GridModel, SeriesModel, Sheet,
+    self, Body, ChartModel, ExportFormat, GridModel, MarkerModel, SeriesModel, Sheet,
 };
 use crate::ui::heatmap::MapKind;
 use crate::ui::scatter_plot::z_scale;
@@ -87,16 +90,6 @@ pub(crate) fn group_thousands(n: usize) -> String {
     out
 }
 
-/// A value on the chart's 0..=1 scale for a channel spanning `lo..=hi`. A constant channel
-/// sits at mid-height, as `chart.rs` draws it, not on the bottom border.
-fn normalize_like_chart(v: f64, lo: f64, hi: f64) -> f64 {
-    if (hi - lo).abs() < f64::EPSILON {
-        0.5
-    } else {
-        ((v - lo) / (hi - lo)).clamp(0.0, 1.0)
-    }
-}
-
 /// `points` (sorted by time) cut to `t0..=t1`: an edge point outside the range is moved to
 /// the boundary along its segment, so the edge segment keeps its true slope.
 fn clip_to_range(points: &[[f64; 2]], t0: f64, t1: f64) -> Vec<[f64; 2]> {
@@ -163,6 +156,7 @@ impl UltraLogApp {
             ActiveTool::LogViewer => "chart".into(),
             ActiveTool::ScatterPlot => "scatter_plot".into(),
             ActiveTool::Histogram => "histogram".into(),
+            ActiveTool::Pulls => "pulls".into(),
             _ => self
                 .active_tool
                 .generator_kind()
@@ -176,6 +170,7 @@ impl UltraLogApp {
             ActiveTool::LogViewer => self.chart_sheet(),
             ActiveTool::ScatterPlot => self.scatter_sheet(),
             ActiveTool::Histogram => self.histogram_sheet(),
+            ActiveTool::Pulls => self.pulls_sheet(),
             _ => {
                 let kind = self
                     .active_tool
@@ -211,8 +206,12 @@ impl UltraLogApp {
             ExportFormat::Png => "PNG Image",
         };
         let success = match (self.active_tool, format) {
-            (ActiveTool::LogViewer, ExportFormat::Pdf) => t!("toast.export_pdf_success"),
-            (ActiveTool::LogViewer, ExportFormat::Png) => t!("toast.export_png_success"),
+            (ActiveTool::LogViewer | ActiveTool::Pulls, ExportFormat::Pdf) => {
+                t!("toast.export_pdf_success")
+            }
+            (ActiveTool::LogViewer | ActiveTool::Pulls, ExportFormat::Png) => {
+                t!("toast.export_png_success")
+            }
             (ActiveTool::ScatterPlot, ExportFormat::Pdf) => t!("toast.scatter_exported_pdf"),
             (ActiveTool::ScatterPlot, ExportFormat::Png) => t!("toast.scatter_exported_png"),
             (ActiveTool::Histogram, ExportFormat::Pdf) => t!("toast.histogram_exported_pdf"),
@@ -425,6 +424,77 @@ impl UltraLogApp {
         Ok(plan.skipped)
     }
 
+    /// How each selected channel is drawn, as on the screen (S6): normalized to the whole
+    /// channel, a compare pair on one range (R1), and with *Same scale* on, one range per
+    /// display unit within each plot. The export draws all plots as one chart, so a channel's
+    /// plot is looked up for its switch.
+    pub(crate) fn export_scales(&self, channels: &[SelectedChannel]) -> Vec<Scale> {
+        let tab = self.active_tab.map(|i| &self.tabs[i]);
+        let range = |c: &SelectedChannel| {
+            let own = finite_bounds(self.get_channel_data_ref(c.file_index, c.channel_index))?;
+            let mut range = own;
+            for p in tab.into_iter().flat_map(|t| t.group_mates_of(c)) {
+                if let Some((lo, hi)) =
+                    finite_bounds(self.get_channel_data_ref(p.file_index, p.channel_index))
+                {
+                    range = (range.0.min(lo), range.1.max(hi));
+                }
+            }
+            Some(range)
+        };
+        // Groups of channel indices that are one plot, with the plot's switch.
+        let groups: Vec<(Vec<usize>, bool)> = match tab {
+            Some(t) if t.stacked_mode => {
+                let mut groups: Vec<(Vec<usize>, bool)> = t
+                    .plot_areas
+                    .iter()
+                    .map(|p| (p.channel_indices.clone(), p.same_scale))
+                    .collect();
+                let placed: Vec<usize> = groups.iter().flat_map(|g| g.0.clone()).collect();
+                groups.extend(
+                    (0..channels.len())
+                        .filter(|i| !placed.contains(i))
+                        .map(|i| (vec![i], false)),
+                );
+                groups
+            }
+            Some(t) => vec![((0..channels.len()).collect(), t.single_same_scale)],
+            None => vec![((0..channels.len()).collect(), false)],
+        };
+        let mut out: Vec<Scale> = vec![Scale::own((0.0, 1.0)); channels.len()];
+        for (indices, same) in groups {
+            let indices: Vec<usize> = indices
+                .into_iter()
+                .filter(|&i| i < channels.len())
+                .collect();
+            let names: Vec<String> = indices
+                .iter()
+                .map(|&i| channels[i].channel.name())
+                .collect();
+            let members: Vec<Member> = indices
+                .iter()
+                .zip(&names)
+                .map(|(&i, name)| {
+                    let c = &channels[i];
+                    Member {
+                        name,
+                        unit: c.channel.unit(),
+                        range: range(c),
+                        values: self.get_channel_data_ref(c.file_index, c.channel_index),
+                    }
+                })
+                .collect();
+            for (&i, scale) in
+                indices
+                    .iter()
+                    .zip(same_scale::scales(&members, same, &self.unit_preferences))
+            {
+                out[i] = scale;
+            }
+        }
+        out
+    }
+
     /// The Log Viewer chart over the visible time range.
     fn chart_sheet(&self) -> ExportResult<Sheet> {
         let channels = self.get_selected_channels();
@@ -437,29 +507,17 @@ impl UltraLogApp {
             return Err("Invalid time range".into());
         }
 
+        let scales = self.export_scales(channels);
         let mut series = Vec::new();
-        for selected in channels {
+        for (selected, scale) in channels.iter().zip(&scales) {
             let Some(file) = self.files.get(selected.file_index) else {
                 continue;
             };
             let times = file.log.get_times_as_f64();
             let data = self.get_channel_data_ref(selected.file_index, selected.channel_index);
-            if times.is_empty() || times.len() != data.len() {
+            if times.is_empty() || times.len() != data.len() || finite_bounds(data).is_none() {
                 continue;
             }
-            // Normalized to the whole channel, like the chart; a compare pair shares one range
-            // (R1).
-            let Some(mut bounds) = finite_bounds(data) else {
-                continue;
-            };
-            if let Some(partner) = tab.and_then(|t| t.partner_of(selected))
-                && let Some((plo, phi)) = finite_bounds(
-                    self.get_channel_data_ref(partner.file_index, partner.channel_index),
-                )
-            {
-                bounds = (bounds.0.min(plo), bounds.1.max(phi));
-            }
-            let (lo, hi) = bounds;
             // Log B is sliced in its own time, then moved onto the tab axis.
             let offset = tab.map_or(0.0, |t| t.time_offset(selected.file_index));
             let (s0, s1) = (t0 - offset, t1 - offset);
@@ -471,12 +529,12 @@ impl UltraLogApp {
             let raw: Vec<[f64; 2]> =
                 crate::app::UltraLogApp::downsample_lttb(&times[a..b], &data[a..b], CHART_POINTS)
                     .into_iter()
-                    .filter(|p| p[1].is_finite())
-                    .map(|[t, v]| [t + offset, v])
+                    // A non-finite value is "no value": kept as NaN so the line breaks there
+                    .map(|[t, v]| [t + offset, if v.is_finite() { v } else { f64::NAN }])
                     .collect();
             let points = clip_to_range(&raw, t0, t1)
                 .into_iter()
-                .map(|[t, v]| [t, normalize_like_chart(v, lo, hi)])
+                .map(|[t, v]| [t, scale.place(&self.unit_preferences, v).clamp(0.0, 1.0)])
                 .collect();
             let unit = self
                 .unit_preferences
@@ -488,9 +546,10 @@ impl UltraLogApp {
                 unit,
                 color_index: selected.color_index,
                 log: tab
-                    .filter(|t| t.compare.is_some())
+                    .filter(|t| t.is_comparing())
                     .map(|t| t.log_role(selected)),
                 points,
+                extra: Vec::new(),
             });
         }
         if series.is_empty() {
@@ -514,20 +573,78 @@ impl UltraLogApp {
                 file.log.channels.len()
             ),
         ];
-        // Both files and log B's offset, so the sheet says what is compared with what.
-        if let Some(compare) = tab.and_then(|t| t.compare.as_ref())
-            && let Some(b) = self.files.get(compare.file_index)
-        {
-            meta.push(format!(
-                "A {} \u{00B7} B {} \u{00B7} B offset {:+.2} s",
-                file.name, b.name, compare.offset_s
-            ));
+        // Every file and offset, one line per log, so the sheet says what is compared with
+        // what (long file names would not fit on one line).
+        if let Some(tab) = tab.filter(|t| t.is_comparing()) {
+            meta.push(format!("A {}", file.name));
+            for o in &tab.others {
+                if let Some(f) = self.files.get(o.file_index) {
+                    meta.push(format!(
+                        "{} {} \u{00B7} offset {:+.2} s",
+                        o.role.letter(),
+                        f.name,
+                        o.offset_s
+                    ));
+                }
+            }
         }
         Ok(Sheet {
             title: file.name.clone(),
             meta,
-            body: Body::Chart(ChartModel { series, t0, t1 }),
+            body: Body::Chart(ChartModel {
+                series,
+                t0,
+                t1,
+                markers: self.marker_models(t0, t1),
+                axes: None,
+                lower: None,
+            }),
         })
+    }
+
+    /// The markers of log A and log B inside `t0..=t1` of the active tab.
+    fn marker_models(&self, t0: f64, t1: f64) -> Vec<MarkerModel> {
+        let Some(tab) = self.active_tab.and_then(|i| self.tabs.get(i)) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let logs: Vec<(usize, String)> = std::iter::once((tab.file_index, String::new()))
+            .chain(
+                tab.others
+                    .iter()
+                    .map(|o| (o.file_index, format!("{} \u{00B7} ", o.role.letter()))),
+            )
+            .collect();
+        for (file_index, tag) in logs {
+            let Some(file) = self.files.get(file_index) else {
+                continue;
+            };
+            let offset = tab.time_offset(file_index);
+            for m in self.markers(file_index) {
+                let Some((start, end)) = m.span(&file.log.times) else {
+                    continue;
+                };
+                let (start, end) = (start + offset, end.map(|e| e + offset));
+                if start > t1 || end.unwrap_or(start) < t0 {
+                    continue;
+                }
+                let time = match end {
+                    Some(e) => format!(
+                        "{} \u{2013} {}",
+                        Self::format_time(start),
+                        Self::format_time(e)
+                    ),
+                    None => Self::format_time(start),
+                };
+                out.push(MarkerModel {
+                    start,
+                    end,
+                    label: format!("{time}  {tag}{}", m.text),
+                });
+            }
+        }
+        out.sort_by(|a, b| a.start.total_cmp(&b.start));
+        out
     }
 
     /// The histogram as the Histogram tool shows it (custom ranges, sample filters, min hits).
@@ -783,8 +900,9 @@ mod tests {
 
     #[test]
     fn constant_channel_sits_mid_height() {
-        assert_eq!(normalize_like_chart(5.0, 5.0, 5.0), 0.5);
-        assert_eq!(normalize_like_chart(7.5, 5.0, 10.0), 0.5);
+        let prefs = crate::units::UnitPreferences::default();
+        assert_eq!(Scale::own((5.0, 5.0)).place(&prefs, 5.0), 0.5);
+        assert_eq!(Scale::own((5.0, 10.0)).place(&prefs, 7.5), 0.5);
     }
 
     #[test]
@@ -948,7 +1066,7 @@ mod tests {
         app.update_tab_time_range(0);
         app.choose_compare_file(0, Some(1));
         app.add_channel(0, 0); // MAP pairs with B's MAP
-        app.set_compare_offset(0, -3.0);
+        app.set_b_offset(0, -3.0);
 
         let sheet = app.chart_sheet().expect("chart sheet");
         let Body::Chart(chart) = &sheet.body else {
@@ -964,7 +1082,12 @@ mod tests {
         let top = |p: &[[f64; 2]]| p.iter().map(|q| q[1]).fold(f64::MIN, f64::max);
         assert!((top(&a.points) - 10.0 / 16.0).abs() < 1e-9);
         assert!((top(&b.points) - 1.0).abs() < 1e-9);
-        assert!(sheet.meta.last().unwrap().contains("B offset -3.00 s"));
+        // One line per compared log: its letter, file and offset
+        let last = sheet.meta.last().unwrap();
+        assert!(
+            last.starts_with("B ") && last.ends_with("offset -3.00 s"),
+            "{last}"
+        );
     }
 
     fn csv_text(app: &UltraLogApp, range: CsvRange) -> Vec<String> {
@@ -1095,7 +1218,7 @@ mod tests {
         app.update_tab_time_range(0);
         app.choose_compare_file(0, Some(1));
         app.add_channel(0, 0); // MAP pairs with B's MAP
-        app.set_compare_offset(0, 5.0);
+        app.set_b_offset(0, 5.0);
 
         let lines = csv_text(&app, CsvRange::Full);
         // Rows are log A's records only; tags as in the legend.

@@ -30,6 +30,9 @@ pub struct LayoutPlot {
     pub collapsed: bool,
     #[serde(default)]
     pub channels: Vec<LayoutChannel>,
+    /// *Same scale*: channels with the same display unit share one range (format version 2).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub same_scale: bool,
 }
 
 fn default_height() -> f32 {
@@ -54,14 +57,15 @@ impl PlotLayout {
     }
 }
 
-/// The global list of saved layouts, in `plot_layouts.json`. The file format (list key
-/// `layouts`, version 1) is unchanged from 3.3.0.
+/// The global list of saved layouts, in `plot_layouts.json` (list key `layouts`). Version 2
+/// (4.0.0) adds `same_scale` to a plot. 4.0.0 reads version 1; an older build reads version 2
+/// read-only, because serde would drop the new field when it saved.
 pub type PlotLayoutLibrary = JsonLibrary<PlotLayout>;
 
 impl LibraryItem for PlotLayout {
     const FILE_NAME: &'static str = "plot_layouts.json";
     const LIST_KEY: &'static str = "layouts";
-    const CURRENT_VERSION: u32 = 1;
+    const CURRENT_VERSION: u32 = 2;
     const WHAT: &'static str = "layouts";
 
     fn name(&self) -> &str {
@@ -106,6 +110,7 @@ mod tests {
                         computed: true,
                     },
                 ],
+                same_scale: false,
             }],
         }
     }
@@ -209,7 +214,7 @@ mod tests {
     fn a_newer_file_is_never_saved_over() {
         let dir = temp_dir();
         let path = dir.join("plot_layouts.json");
-        let original = r#"{"version":2,"layouts":[{"name":"a","future":true}]}"#;
+        let original = r#"{"version":3,"layouts":[{"name":"a","future":true}]}"#;
         std::fs::write(&path, original).unwrap();
         let mut lib = PlotLayoutLibrary::load_from(path.clone());
         assert_eq!(lib.items.len(), 1);
@@ -217,6 +222,29 @@ mod tests {
         lib.upsert(layout("b"));
         assert!(lib.save().is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_version_1_file_loads_and_same_scale_survives_a_save() {
+        let dir = temp_dir();
+        let path = dir.join("plot_layouts.json");
+        std::fs::write(
+            &path,
+            r#"{"version":1,"layouts":[{"name":"a","stacked":true,"plots":[{"name":"P"}]}]}"#,
+        )
+        .unwrap();
+        let mut lib = PlotLayoutLibrary::load_from(path.clone());
+        assert_eq!(lib.take_load_warning(), None);
+        assert!(!lib.items[0].plots[0].same_scale);
+        let mut on = layout("b");
+        on.plots[0].same_scale = true;
+        lib.upsert(on.clone());
+        lib.save().unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"version\": 2"), "{text}");
+        let loaded = PlotLayoutLibrary::load_from(path);
+        assert_eq!(loaded.find("b"), Some(&on));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

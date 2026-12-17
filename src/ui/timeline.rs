@@ -5,7 +5,7 @@ use rust_i18n::t;
 
 use crate::analytics;
 use crate::app::UltraLogApp;
-use crate::ui::components::icon;
+use crate::ui::components::{self, icon};
 use crate::ui::fonts::{self, style};
 use crate::ui::theme::tokens::{radius, space};
 
@@ -232,6 +232,17 @@ impl UltraLogApp {
                         .text_style(egui::TextStyle::Monospace)
                         .color(t.ink_muted),
                     );
+                }
+            }
+
+            if self.active_tool == crate::state::ActiveTool::LogViewer {
+                ui.separator();
+                self.range_stats_button(ui);
+                if components::button_sm(ui, components::Kind::Ghost, None, t!("markers.add"))
+                    .on_hover_text(t!("markers.add_tooltip"))
+                    .clicked()
+                {
+                    self.add_marker_here();
                 }
             }
         });

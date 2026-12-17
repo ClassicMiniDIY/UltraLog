@@ -24,6 +24,7 @@ impl UltraLogApp {
                 .color(t.ink),
         );
         ui.separator();
+        self.render_range_bar(ui);
 
         let use_normalization = self.field_normalization;
 
@@ -31,25 +32,28 @@ impl UltraLogApp {
         let selected_channels = self.get_selected_channels().to_vec();
 
         // Pre-compute all display data to avoid borrow conflicts in closure
+        /// One value line on a card. `jump` is the record and its time in the channel's own log.
+        struct StatRow {
+            label: std::borrow::Cow<'static, str>,
+            value: String,
+            jump: Option<(usize, f64)>,
+            hint: &'static str,
+        }
         struct ChannelCardData {
             color: egui::Color32,
             stroke: SeriesStroke,
             unit: String,
             display_name: String,
             is_computed: bool,
-            min_str: Option<String>,
-            max_str: Option<String>,
-            min_record: Option<usize>,
-            max_record: Option<usize>,
-            min_time: Option<f64>,
-            max_time: Option<f64>,
+            rows: Vec<StatRow>,
             file_index: usize,
             /// "A" / "B" while the tab compares two logs.
             tag: Option<&'static str>,
             /// Log B's file name, shown under the name on B cards.
             source: Option<String>,
             /// A log-A card with no partner while comparing ("not in B").
-            not_in_b: bool,
+            /// Compared logs this channel's group has no member from ("not in B, C")
+            not_in: Vec<&'static str>,
             has_partner: bool,
         }
 
@@ -57,6 +61,18 @@ impl UltraLogApp {
         let extrema: Vec<_> = selected_channels
             .iter()
             .map(|s| self.get_channel_extrema(s.file_index, s.channel_index))
+            .collect();
+        // Over the selected range, in display units. Without a range only fuel economy needs
+        // them: its conversion is a reciprocal, so the raw minimum is the displayed maximum.
+        let range = self.stats_range();
+        let range_values: Vec<_> = selected_channels
+            .iter()
+            .map(|s| {
+                let whole = || {
+                    (s.channel.unit() == "L/100km").then_some((f64::NEG_INFINITY, f64::INFINITY))
+                };
+                range.or_else(whole).map(|r| self.channel_range_stats(s, r))
+            })
             .collect();
 
         let tab = self.active_tab.map(|idx| &self.tabs[idx]);
@@ -66,11 +82,21 @@ impl UltraLogApp {
         for (idx, selected) in selected_channels.iter().enumerate() {
             let (color32, series_stroke) = self.channel_style(selected);
             let tag = self.log_tag(selected);
-            let has_partner = tab.is_some_and(|t| t.partner(idx).is_some());
-            let source = (tag == Some("B"))
-                .then(|| self.files.get(selected.file_index).map(|f| f.name.clone()))
-                .flatten();
-            let not_in_b = tag == Some("A") && !has_partner && !selected.channel.is_computed();
+            let has_partner = tab.is_some_and(|t| t.group_mates(idx).next().is_some());
+            let source = tag
+                .filter(|t| *t != "A")
+                .and_then(|_| self.files.get(selected.file_index).map(|f| f.name.clone()));
+            let not_in: Vec<&'static str> = match tab {
+                Some(t) if tag == Some("A") && !selected.channel.is_computed() => {
+                    let have = t.group_roles(idx);
+                    t.others
+                        .iter()
+                        .filter(|o| !have.contains(&o.role))
+                        .map(|o| o.role.letter())
+                        .collect()
+                }
+                _ => Vec::new(),
+            };
             let mut card_unit = String::new();
 
             // Get display name
@@ -81,27 +107,63 @@ impl UltraLogApp {
                 channel_name
             };
 
-            // Min/max with record indices, from the cache (no per-frame column scan)
-            let (min_str, max_str, min_record, max_record, min_time, max_time) =
-                match (extrema[idx], self.files.get(selected.file_index)) {
-                    (Some(e), Some(file)) => {
-                        let times = file.log.get_times_as_f64();
-                        let source_unit = selected.channel.unit();
-                        let (conv_min, display_unit) =
-                            self.unit_preferences.convert_value(e.min, source_unit);
-                        let (conv_max, _) = self.unit_preferences.convert_value(e.max, source_unit);
-                        card_unit = display_unit.to_string();
-                        (
-                            Some(format!("{conv_min:.1}")),
-                            Some(format!("{conv_max:.1}")),
-                            Some(e.min_index),
-                            Some(e.max_index),
-                            times.get(e.min_index).copied(),
-                            times.get(e.max_index).copied(),
-                        )
-                    }
-                    _ => (None, None, None, None, None, None),
-                };
+            let times = self
+                .files
+                .get(selected.file_index)
+                .map_or(&[][..], |f| f.log.get_times_as_f64());
+            let row = |label, value: String, record: Option<usize>, hint| StatRow {
+                label,
+                value,
+                jump: record.and_then(|r| Some((r, *times.get(r)?))),
+                hint,
+            };
+            const TO_MIN: &str = "Jump to minimum";
+            const TO_MAX: &str = "Jump to maximum";
+            let mut rows = Vec::new();
+            if let Some((stats, unit)) = &range_values[idx] {
+                card_unit = unit.clone();
+                // A channel with no sample in the range shows a dash, never 0
+                let text = |v: Option<f64>| v.map_or("\u{2013}".to_string(), |v| format!("{v:.1}"));
+                let at =
+                    |f: fn(&crate::range_stats::RangeStats) -> f64| text(stats.as_ref().map(f));
+                let min = row(
+                    "Min".into(),
+                    at(|s| s.min),
+                    stats.map(|s| s.min_index),
+                    TO_MIN,
+                );
+                let max = row(
+                    "Max".into(),
+                    at(|s| s.max),
+                    stats.map(|s| s.max_index),
+                    TO_MAX,
+                );
+                if range.is_some() {
+                    let mean = row(t!("range.mean"), at(|s| s.mean), None, "");
+                    let change = row(t!("range.change"), at(|s| s.change), None, "");
+                    rows.extend([min, mean, max, change]);
+                } else if stats.is_some() {
+                    rows.extend([min, max]);
+                }
+            } else if let Some(e) = extrema[idx] {
+                // Min/max with record indices, from the cache (no per-frame column scan)
+                let source_unit = selected.channel.unit();
+                let (min, unit) = self.unit_preferences.convert_value(e.min, source_unit);
+                let (max, _) = self.unit_preferences.convert_value(e.max, source_unit);
+                card_unit = unit.to_string();
+                rows.push(row(
+                    "Min".into(),
+                    format!("{min:.1}"),
+                    Some(e.min_index),
+                    TO_MIN,
+                ));
+                rows.push(row(
+                    "Max".into(),
+                    format!("{max:.1}"),
+                    Some(e.max_index),
+                    TO_MAX,
+                ));
+            }
 
             channel_cards.push(ChannelCardData {
                 color: color32,
@@ -109,16 +171,11 @@ impl UltraLogApp {
                 unit: card_unit,
                 display_name,
                 is_computed: selected.channel.is_computed(),
-                min_str,
-                max_str,
-                min_record,
-                max_record,
-                min_time,
-                max_time,
+                rows,
                 file_index: selected.file_index,
                 tag,
                 source,
-                not_in_b,
+                not_in,
                 has_partner,
             });
         }
@@ -186,7 +243,7 @@ impl UltraLogApp {
                                         && components::icon_button(
                                             ui,
                                             icon::TRASH,
-                                            t!("compare.remove_pair"),
+                                            t!("compare.remove_group"),
                                         )
                                         .clicked()
                                     {
@@ -204,39 +261,26 @@ impl UltraLogApp {
                                             .text_style(fonts::text_style(style::DATA_SM))
                                             .color(t.ink_subtle),
                                     );
-                                } else if card.not_in_b {
+                                } else if !card.not_in.is_empty() {
                                     ui.label(
-                                        egui::RichText::new(t!("compare.not_in_b"))
-                                            .text_style(fonts::text_style(style::DATA_SM))
-                                            .color(t.ink_subtle),
+                                        egui::RichText::new(t!(
+                                            "compare.not_in",
+                                            logs = card.not_in.join(", ")
+                                        ))
+                                        .text_style(fonts::text_style(style::DATA_SM))
+                                        .color(t.ink_subtle),
                                     );
                                 }
 
-                                for (label, value, record, time, hint) in [
-                                    (
-                                        "Min",
-                                        &card.min_str,
-                                        card.min_record,
-                                        card.min_time,
-                                        "Jump to minimum",
-                                    ),
-                                    (
-                                        "Max",
-                                        &card.max_str,
-                                        card.max_record,
-                                        card.max_time,
-                                        "Jump to maximum",
-                                    ),
-                                ] {
-                                    let Some(value) = value else { continue };
+                                for stat in &card.rows {
                                     ui.horizontal(|ui| {
                                         ui.label(
-                                            egui::RichText::new(label)
+                                            egui::RichText::new(stat.label.as_ref())
                                                 .text_style(fonts::text_style(style::LABEL))
                                                 .color(t.ink_subtle),
                                         );
                                         ui.label(
-                                            egui::RichText::new(value)
+                                            egui::RichText::new(&stat.value)
                                                 .text_style(egui::TextStyle::Monospace)
                                                 .color(t.ink),
                                         );
@@ -247,9 +291,13 @@ impl UltraLogApp {
                                                     .color(t.ink_subtle),
                                             );
                                         }
-                                        if let (Some(record), Some(time)) = (record, time)
-                                            && components::icon_button(ui, icon::CARET_RIGHT, hint)
-                                                .clicked()
+                                        if let Some((record, time)) = stat.jump
+                                            && components::icon_button(
+                                                ui,
+                                                icon::CARET_RIGHT,
+                                                stat.hint,
+                                            )
+                                            .clicked()
                                         {
                                             jump_to = Some((card.file_index, record, time));
                                         }

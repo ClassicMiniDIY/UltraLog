@@ -31,6 +31,9 @@ impl ActiveTool {
             ActiveTool::LambdaDelay => icon::TIMER,
             ActiveTool::AccelEnrich => icon::CHART_LINE_UP,
             ActiveTool::FuelCorrection => icon::GAS_PUMP,
+            ActiveTool::Pulls => icon::GAUGE,
+            ActiveTool::Health => icon::HEARTBEAT,
+            ActiveTool::KnockMap => icon::WAVE_SAWTOOTH,
         }
     }
 }
@@ -53,6 +56,9 @@ impl UltraLogApp {
                     ActiveTool::LambdaDelay => t!("tools.lambda_delay"),
                     ActiveTool::AccelEnrich => t!("tools.accel_enrich"),
                     ActiveTool::FuelCorrection => t!("tools.fuel_correction"),
+                    ActiveTool::Pulls => t!("tools.pulls"),
+                    ActiveTool::Health => t!("tools.health"),
+                    ActiveTool::KnockMap => t!("tools.knock_map"),
                 }
                 .to_uppercase();
 

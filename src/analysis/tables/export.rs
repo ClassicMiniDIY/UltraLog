@@ -199,18 +199,29 @@ pub fn to_csv(
         grid.x_axis.header()
     ));
     let (filled, high) = grid.coverage();
-    out.push_str(&format!(
-        "# {} accepted events, {}/{} cells filled, {} high confidence{}\n",
-        acc.accepted_count(),
-        filled,
-        grid.rows() * grid.cols(),
-        high,
-        if opts.exclude_low {
-            ", low-confidence cells left blank"
-        } else {
-            ""
-        }
-    ));
+    // A sum or maximum per cell (Knock Map) has no spread or confidence tiers
+    let by_events = measure.aggregate() != super::binning::Aggregate::Median;
+    if by_events {
+        out.push_str(&format!(
+            "# {} accepted events, {}/{} cells filled\n",
+            acc.accepted_count(),
+            filled,
+            grid.rows() * grid.cols(),
+        ));
+    } else {
+        out.push_str(&format!(
+            "# {} accepted events, {}/{} cells filled, {} high confidence{}\n",
+            acc.accepted_count(),
+            filled,
+            grid.rows() * grid.cols(),
+            high,
+            if opts.exclude_low {
+                ", low-confidence cells left blank"
+            } else {
+                ""
+            }
+        ));
+    }
     if delay_table && opts.delay_unit != DelayUnit::Milliseconds {
         out.push_str(&format!(
             "# Delay converted at the cell's centre RPM for {} cylinders\n",
@@ -218,8 +229,16 @@ pub fn to_csv(
         ));
     }
     out.push_str(&value_grid(&grid, &measure, opts, delay_table, ","));
-    out.push_str("# Sample counts\n");
+    // A sum or maximum counts events, not samples
+    out.push_str(if by_events {
+        "# Events\n"
+    } else {
+        "# Sample counts\n"
+    });
     out.push_str(&aux_grid(&grid, ",", |c| c.count.to_string()));
+    if by_events {
+        return out;
+    }
     out.push_str("# Median absolute deviation\n");
     out.push_str(&aux_grid(&grid, ",", |c| {
         if c.is_empty() {

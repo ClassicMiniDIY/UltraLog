@@ -135,6 +135,34 @@ pub enum IpcCommand {
     /// Get values at the current cursor position
     GetCursorValues { file_id: String },
 
+    /// List the markers of a file
+    ListMarkers { file_id: String },
+
+    /// Add a marker at a time, or on a range when `end_time` is given
+    AddMarker {
+        file_id: String,
+        /// Seconds in the file's own time
+        time: f64,
+        #[serde(default)]
+        end_time: Option<f64>,
+        text: String,
+    },
+
+    /// Delete one marker
+    DeleteMarker { file_id: String, marker_id: String },
+
+    /// Full-throttle pulls of a file
+    FindPulls { file_id: String },
+
+    /// What the health checks found in a file
+    GetHealthReport { file_id: String },
+
+    /// Laps and sector times of a file on its start/finish line
+    GetLaps { file_id: String },
+
+    /// The power curve of one pull, numbered from 1
+    GetPullCurve { file_id: String, pull: usize },
+
     /// Find peaks in a channel
     FindPeaks {
         file_id: String,
@@ -229,6 +257,21 @@ pub enum ResponseData {
 
     /// Values at cursor position
     CursorValues(Vec<CursorValue>),
+
+    /// Markers of a file, in time order
+    Markers(Vec<MarkerInfo>),
+
+    /// Full-throttle pulls of a file, in time order
+    Pulls(PullsInfo),
+
+    /// The health report of a file
+    Health(HealthInfo),
+
+    /// Laps of a file
+    Laps(LapsInfo),
+
+    /// The power curve of one pull
+    PullCurve(PullCurveInfo),
 
     /// List of computed channel templates
     ComputedChannels(Vec<ComputedChannelInfo>),
@@ -348,6 +391,111 @@ pub struct CursorValue {
     pub channel_name: String,
     pub value: f64,
     pub unit: String,
+}
+
+/// A marker on a log
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarkerInfo {
+    pub id: String,
+    /// Seconds in the file's own time
+    pub time: f64,
+    /// The end of a range marker
+    pub end_time: Option<f64>,
+    pub text: String,
+}
+
+/// The health report of a log. A check that could not run says nothing about the engine
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HealthInfo {
+    pub findings: Vec<HealthFinding>,
+    /// Checks that ran and found nothing
+    pub nothing_found: Vec<String>,
+    pub could_not_run: Vec<HealthNotRun>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HealthFinding {
+    pub id: String,
+    pub title: String,
+    /// A remark, not something to look into
+    pub note_only: bool,
+    pub channel: Option<String>,
+    /// The worst value of all places, in `unit`
+    pub worst: Option<f64>,
+    pub limit: Option<f64>,
+    pub unit: Option<String>,
+    pub total_seconds: f64,
+    pub total_places: usize,
+    /// In time order; only the first ones when there are many
+    pub places: Vec<HealthPlace>,
+}
+
+/// Times are in the file's own time
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HealthPlace {
+    pub start_time: f64,
+    pub end_time: f64,
+    pub worst: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HealthNotRun {
+    pub check: String,
+    pub reason: String,
+}
+
+/// The full-throttle pulls of a log
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PullsInfo {
+    pub pulls: Vec<PullInfo>,
+    /// What counted as full throttle. None when the log has no throttle channel: pulls are then
+    /// found by RPM alone
+    pub full_throttle: Option<f64>,
+    /// The highest throttle held, when the log has no full-throttle running
+    pub highest_throttle: Option<f64>,
+    /// The saved car chosen for this log. Without one there is no power
+    pub car: Option<String>,
+}
+
+/// One full-throttle pull. Times are in the file's own time
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PullInfo {
+    /// From 1, for get_pull_curve
+    pub number: usize,
+    pub start_time: f64,
+    pub end_time: f64,
+    pub rpm_from: f64,
+    pub rpm_to: f64,
+    /// A measured gear (A, B, ...) or a gear of the car
+    pub gear: Option<String>,
+    pub kmh_per_1000_rpm: Option<f64>,
+    /// Why the pull has no power
+    pub no_power: Option<String>,
+    pub peak_power: Option<PullPeak>,
+    pub peak_torque: Option<PullPeak>,
+}
+
+/// A peak at the wheels, estimated
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PullPeak {
+    pub value: f64,
+    pub unit: String,
+    pub rpm: f64,
+    /// The peak is at the end of the pull, so the engine's own peak can be higher
+    pub at_end_of_pull: bool,
+}
+
+/// Estimated power and torque at the wheels, in 50 RPM steps
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PullCurveInfo {
+    pub number: usize,
+    pub rpm: Vec<f64>,
+    pub wheel_power: Vec<f64>,
+    pub power_unit: String,
+    pub torque: Vec<f64>,
+    pub torque_unit: String,
+    /// What the figures depend on
+    pub notes: Vec<String>,
 }
 
 /// Information about a computed channel template
@@ -811,4 +959,30 @@ mod tests {
         assert_eq!(resolve_max_points(Some(usize::MAX)), MAX_POINTS_LIMIT);
         assert_eq!(resolve_max_points(Some(MAX_POINTS_LIMIT)), MAX_POINTS_LIMIT);
     }
+}
+
+/// The laps of a log for MCP `get_laps`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LapsInfo {
+    /// Where the line comes from: `auto`, `user`, a saved track's name, or `none`
+    pub line: String,
+    pub laps: Vec<LapRow>,
+    pub best_lap: Option<usize>,
+    pub theoretical_best_s: Option<f64>,
+    /// Laps the logger itself counted, when the log has a lap number channel
+    pub logger_laps: Option<usize>,
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LapRow {
+    /// `out`, `full` or `in`
+    pub kind: String,
+    /// 1, 2, ... for full laps; 0 for out and in laps
+    pub number: usize,
+    pub start_s: f64,
+    pub time_s: f64,
+    pub sectors_s: Vec<Option<f64>>,
+    /// The car stopped during the lap; never the best lap
+    pub stopped: bool,
 }

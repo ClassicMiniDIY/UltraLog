@@ -56,6 +56,15 @@ pub struct UserSettings {
     /// Log Viewer's CSV flag and range.
     #[serde(default)]
     pub export: ExportChoice,
+    /// Power and torque units of the Pulls tool
+    #[serde(default)]
+    pub power_unit: crate::units::PowerUnit,
+    /// Run the health checks on every log when it opens
+    #[serde(default = "default_true")]
+    pub health_auto: bool,
+    /// Limits of the health checks, in °C, V, % and degrees
+    #[serde(default)]
+    pub health_limits: crate::analysis::health::Limits,
     /// Normalize ECU-specific channel names to standardized names
     #[serde(default = "default_true")]
     pub field_normalization: bool,
@@ -146,6 +155,9 @@ impl Default for UserSettings {
             ultra_intensity: default_ultra_intensity(),
             high_contrast: false,
             export: ExportChoice::default(),
+            power_unit: Default::default(),
+            health_auto: default_true(),
+            health_limits: Default::default(),
             field_normalization: default_true(),
             cursor_tracking: default_true(),
             auto_check_updates: default_true(),

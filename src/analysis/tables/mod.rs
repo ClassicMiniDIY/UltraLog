@@ -19,6 +19,7 @@ pub mod channel_map;
 pub mod events;
 pub mod export;
 pub mod fuel_correction;
+pub mod knock_map;
 pub mod lambda_delay;
 pub mod paste;
 pub mod stats;
@@ -75,6 +76,8 @@ pub enum RejectReason {
     TooShort,
     /// The user's expression filter was false for the sample.
     Filtered,
+    /// The engine was starting, or about to stop (Knock Map).
+    NotRunning,
 }
 
 impl RejectReason {
@@ -98,6 +101,7 @@ impl RejectReason {
             Self::AeActive => "AE active",
             Self::TooShort => "too short",
             Self::Filtered => "filtered out",
+            Self::NotRunning => "engine not running",
         }
     }
 }
@@ -113,6 +117,16 @@ pub struct MeasureSpec {
 }
 
 impl MeasureSpec {
+    /// How a cell aggregates this measure. The tuning tables take the median; the Knock Map
+    /// sums its knocks and takes the worst retard.
+    pub fn aggregate(&self) -> binning::Aggregate {
+        match self.key {
+            knock_map::KNOCKS => binning::Aggregate::Sum,
+            knock_map::WORST_RETARD => binning::Aggregate::Max,
+            _ => binning::Aggregate::Median,
+        }
+    }
+
     /// Whether the measure is a lambda deviation where positive means leaner than target, so a
     /// diverging scale may be labelled rich · target · lean. Other signed measures (Lambda Delay's
     /// PW step, where positive means more fuel) get the plain ± scale.
@@ -314,13 +328,15 @@ pub enum GeneratorKind {
     LambdaDelay,
     AccelEnrich,
     FuelCorrection,
+    KnockMap,
 }
 
 impl GeneratorKind {
-    pub const ALL: [GeneratorKind; 3] = [
+    pub const ALL: [GeneratorKind; 4] = [
         GeneratorKind::LambdaDelay,
         GeneratorKind::AccelEnrich,
         GeneratorKind::FuelCorrection,
+        GeneratorKind::KnockMap,
     ];
 
     pub fn id(self) -> &'static str {
@@ -328,6 +344,7 @@ impl GeneratorKind {
             Self::LambdaDelay => lambda_delay::ID,
             Self::AccelEnrich => accel_enrich::ID,
             Self::FuelCorrection => fuel_correction::ID,
+            Self::KnockMap => knock_map::ID,
         }
     }
 
@@ -340,6 +357,7 @@ impl GeneratorKind {
             Self::LambdaDelay => Box::new(lambda_delay::LambdaDelayGenerator::default()),
             Self::AccelEnrich => Box::new(accel_enrich::AccelEnrichGenerator::default()),
             Self::FuelCorrection => Box::new(fuel_correction::FuelCorrectionGenerator::default()),
+            Self::KnockMap => Box::new(knock_map::KnockMapGenerator::default()),
         }
     }
 }
@@ -433,11 +451,15 @@ impl TableAccumulator {
     /// same evidence.
     pub fn grid(&self, measure: usize) -> TableGrid {
         let build = |m: usize| {
-            TableGrid::build(
+            TableGrid::build_with(
                 self.axes.0.clone(),
                 self.axes.1.clone(),
                 self.accepted().map(|e| (e.rpm, e.axis_value, e.value(m))),
                 self.rule,
+                self.measures
+                    .get(m)
+                    .map(|s| s.aggregate())
+                    .unwrap_or_default(),
             )
         };
         let mut grid = build(measure);

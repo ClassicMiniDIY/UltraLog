@@ -9,7 +9,8 @@ use rust_i18n::t;
 use crate::app::UltraLogApp;
 use crate::computed::ComputedChannelTemplate;
 use crate::expression::{
-    build_channel_bindings, extract_channel_references, generate_preview, validate_formula,
+    build_channel_bindings, extract_channel_references, preview_for_log, validate_for_log,
+    validate_formula,
 };
 use crate::ui::components::{self, Kind, Status};
 use crate::ui::fonts::{self, style};
@@ -83,7 +84,7 @@ impl UltraLogApp {
 
                 // Quick pattern buttons
                 ui.add_space(4.0);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(
                         egui::RichText::new(t!("formula.insert"))
                             .small()
@@ -100,6 +101,11 @@ impl UltraLogApp {
                         ("()", "("),
                         ("abs", "abs("),
                         ("sqrt", "sqrt("),
+                        ("smooth", "smooth("),
+                        ("rate", "rate("),
+                        ("accel_hp", "accel_hp("),
+                        ("aero_hp", "aero_hp("),
+                        ("roll_hp", "roll_hp("),
                     ] {
                         if ui
                             .small_button(
@@ -386,8 +392,16 @@ impl UltraLogApp {
         // Get available channels
         let available_channels = self.get_available_channel_names();
 
-        // Validate the formula
-        match validate_formula(&formula, &available_channels) {
+        // Validate the formula, with the channels' units when there is a log
+        let log = self
+            .active_tab
+            .and_then(|idx| self.files.get(self.tabs[idx].file_index))
+            .map(|file| &file.log);
+        let valid = match log {
+            Some(log) => validate_for_log(&formula, log),
+            None => validate_formula(&formula, &available_channels),
+        };
+        match valid {
             Ok(()) => {
                 self.formula_editor_state.validation_error = None;
 
@@ -399,13 +413,9 @@ impl UltraLogApp {
                         let refs = extract_channel_references(&formula);
                         if let Ok(bindings) = build_channel_bindings(&refs, &available_channels) {
                             // Get 100 samples for meaningful statistics
-                            if let Ok(preview) = generate_preview(
-                                &formula,
-                                &bindings,
-                                &file.log.columns,
-                                &file.log.times,
-                                100,
-                            ) {
+                            if let Ok(preview) =
+                                preview_for_log(&formula, &bindings, &file.log, 100)
+                            {
                                 self.formula_editor_state.preview_values = Some(preview);
                             }
                         }

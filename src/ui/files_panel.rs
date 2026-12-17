@@ -73,6 +73,18 @@ impl UltraLogApp {
             .collect();
         let assumed_units: Vec<Option<TimeUnit>> =
             self.files.iter().map(|f| f.assumed_time_unit).collect();
+        let health_lines: Vec<Option<(components::Status, String)>> = self
+            .files
+            .iter()
+            .map(|f| f.health.as_ref().map(crate::ui::health::card_line))
+            .collect();
+        let mut health_to_open: Option<usize> = None;
+        let tune_lines: Vec<Option<(String, String, bool)>> = self
+            .files
+            .iter()
+            .map(|f| f.tune().map(|tune| crate::ui::tune::card_line(f, tune)))
+            .collect();
+        let mut tune_to_detach: Option<usize> = None;
 
         ui.label(
             RichText::new(t!("files.loaded_files", count = file_info.len()))
@@ -135,6 +147,46 @@ impl UltraLogApp {
                         .color(t.ink_subtle),
                     );
 
+                    // What the health checks found: the only sign of them outside the tool
+                    if let Some((status, text)) = &health_lines[i] {
+                        let color = match status {
+                            components::Status::Warning => t.warning,
+                            _ => t.ink_subtle,
+                        };
+                        let line = RichText::new(format!("{} {text}", status.icon()))
+                            .text_style(fonts::text_style(style::DATA_SM))
+                            .color(color);
+                        let response = ui
+                            .add(
+                                egui::Label::new(line)
+                                    .truncate()
+                                    .sense(egui::Sense::click()),
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(t!("health.open"));
+                        if response.clicked() {
+                            health_to_open = Some(i);
+                        }
+                    }
+
+                    // The tune in use (tune design T1): in the log, or opened by the user
+                    if let Some((text, hover, opened)) = &tune_lines[i] {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(text)
+                                        .text_style(fonts::text_style(style::DATA_SM))
+                                        .color(t.ink_subtle),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(hover);
+                            if *opened && ui.small_button(t!("tune.detach")).clicked() {
+                                tune_to_detach = Some(i);
+                            }
+                        });
+                    }
+
                     // The file named no time unit: say which one was used and let the user
                     // switch it (issue #80 / #95 class: a duration off by 1000x).
                     if let Some(unit) = assumed_unit {
@@ -178,6 +230,13 @@ impl UltraLogApp {
 
         if let Some((index, unit)) = time_unit_change {
             self.set_assumed_time_unit(index, unit);
+        }
+
+        if let Some(index) = tune_to_detach {
+            self.files[index].opened_tune = None;
+        }
+        if let Some(index) = health_to_open {
+            self.open_health(index);
         }
 
         // Handle deferred file switching

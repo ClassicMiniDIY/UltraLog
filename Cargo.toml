@@ -1,6 +1,6 @@
 [package]
 name = "ultralog"
-version = "3.7.2"
+version = "4.0.0"
 edition = "2024"
 # egui/eframe 0.37 is the binding constraint on the minimum supported Rust
 # version; edition 2024 itself only needs 1.85.
@@ -91,6 +91,7 @@ rmcp = { version = "3.10", features = ["server", "transport-streamable-http-serv
 tokio = { version = "1", features = ["full"] }
 axum = "0.8"
 schemars = "1.2"
+roxmltree = "0.21.3"  # Read-only XML for TunerStudio .msq tunes (src/tune.rs)
 
 # Windows-only: ZIP extraction for auto-updates (install_windows in src/updater.rs)
 [target.'cfg(windows)'.dependencies]

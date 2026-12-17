@@ -43,12 +43,43 @@ pub struct SeriesModel {
     pub log: Option<LogRole>,
     /// `(time, value 0..=1)` within the sheet's time range.
     pub points: Vec<[f64; 2]>,
+    /// More lines in the same colour, not in the legend (torque, the dashed ends of a pull).
+    pub extra: Vec<ExtraLine>,
+}
+
+pub struct ExtraLine {
+    pub points: Vec<[f64; 2]>,
+    pub width: f32,
+    pub dashed: bool,
+}
+
+/// Labelled axes for a chart that is not over time, with one value scale for every series.
+pub struct ChartAxes {
+    /// Above the plot: what is on the value axis.
+    pub title: String,
+    /// Position 0..=1 from the bottom, and its label.
+    pub y_ticks: Vec<(f64, String)>,
 }
 
 pub struct ChartModel {
     pub series: Vec<SeriesModel>,
     pub t0: f64,
     pub t1: f64,
+    /// Markers inside `t0..=t1`, in time order. Numbered on the chart, listed under the legend.
+    pub markers: Vec<MarkerModel>,
+    /// `None` is the Log Viewer's chart: time along the bottom, every series on its own scale.
+    pub axes: Option<ChartAxes>,
+    /// A second chart under this one, with the same X axis and legend.
+    pub lower: Option<Box<ChartModel>>,
+}
+
+/// A marker on an exported chart.
+pub struct MarkerModel {
+    pub start: f64,
+    /// The end of a range marker.
+    pub end: Option<f64>,
+    /// Time and text for the list.
+    pub label: String,
 }
 
 /// How sure a table cell is (count badge fill style).
@@ -314,16 +345,42 @@ fn draw_sheet(c: &mut dyn Canvas, sheet: &Sheet, theme: ExportTheme, page: Rect,
         Body::Grids(_) => Vec::new(),
     };
     let legend_lines = legend.iter().map(|e| e.line + 1).max().unwrap_or(1);
-    let legend_h = 24.0 + LEGEND_LINE * (legend_lines - 1) as f32;
+    let markers = match &sheet.body {
+        // A long legend needs the space itself
+        Body::Chart(chart) if legend_lines > 4 => marker_list(chart, 2),
+        Body::Chart(chart) => marker_list(chart, MAX_LISTED_MARKERS),
+        Body::Grids(_) => Vec::new(),
+    };
+    let marker_rows = markers.len().div_ceil(MARKER_COLUMNS);
+    let markers_h = if marker_rows > 0 {
+        4.0 + LEGEND_LINE * marker_rows as f32
+    } else {
+        0.0
+    };
+    let legend_h = 24.0 + LEGEND_LINE * (legend_lines - 1) as f32 + markers_h;
+    // Meta lines past the third (one per compared log) push the body down, or they would
+    // be drawn over the plot.
+    let meta_extra = 12.0 * sheet.meta.len().saturating_sub(3) as f32;
     let body = Rect::from_min_max(
-        pos2(content.left(), title_base + 18.0),
+        pos2(content.left(), title_base + 18.0 + meta_extra),
         pos2(content.right(), content.bottom() - 18.0 - legend_h),
     );
     draw_body(c, &sheet.body, &t, body);
     let legend_y = body.bottom() + 16.0;
     match &sheet.body {
         Body::Chart(chart) => {
-            draw_series_legend(c, chart, &legend, &t, pos2(body.left(), legend_y))
+            draw_series_legend(c, chart, &legend, &t, pos2(body.left(), legend_y));
+            let top = legend_y + LEGEND_LINE * legend_lines as f32 + 4.0;
+            let column = content.width() / MARKER_COLUMNS as f32;
+            for (i, line) in markers.iter().enumerate() {
+                let (col, row) = (i / marker_rows, i % marker_rows);
+                let at = pos2(
+                    content.left() + column * col as f32,
+                    top + LEGEND_LINE * row as f32,
+                );
+                let line = fit_text(line, column - 12.0);
+                c.text(at, &line, Face::Ui, 8.5, t.ink_muted, HAlign::Left);
+            }
         }
         Body::Grids(grids) => {
             // One ColorScale when every grid shares it; otherwise each grid gets its own under
@@ -368,7 +425,17 @@ fn grid_columns(rect: Rect, n: usize) -> Vec<Rect> {
 
 fn draw_body(c: &mut dyn Canvas, body: &Body, t: &Tokens, rect: Rect) {
     match body {
-        Body::Chart(chart) => draw_chart(c, chart, t, rect),
+        Body::Chart(chart) => {
+            let Some(lower) = &chart.lower else {
+                return draw_chart(c, chart, t, rect);
+            };
+            let split = rect.top() + rect.height() * 0.62;
+            let (mut upper, mut under) = (rect, rect);
+            upper.max.y = split - 6.0;
+            under.min.y = split + 6.0;
+            draw_chart(c, chart, t, upper);
+            draw_chart(c, lower, t, under);
+        }
         Body::Grids(grids) => {
             for (g, r) in grids.iter().zip(grid_columns(rect, grids.len())) {
                 draw_grid(c, g, t, r);
@@ -379,7 +446,7 @@ fn draw_body(c: &mut dyn Canvas, body: &Body, t: &Tokens, rect: Rect) {
 
 fn series_style(t: &Tokens, s: &SeriesModel) -> (Color32, Option<[f32; 2]>) {
     let (color, stroke) = match s.log {
-        Some(role) => theme::compare_series(t, s.color_index, true, role == LogRole::B),
+        Some(role) => theme::compare_series(t, s.color_index, true, role),
         None => theme::series(t, s.color_index, true),
     };
     let dash = match stroke {
@@ -391,7 +458,7 @@ fn series_style(t: &Tokens, s: &SeriesModel) -> (Color32, Option<[f32; 2]>) {
 }
 
 /// "Nice" tick spacing for `span` seconds aiming at about `count` ticks.
-fn nice_step(span: f64, count: f64) -> f64 {
+pub(crate) fn nice_step(span: f64, count: f64) -> f64 {
     let raw = (span / count).max(1e-9);
     let mag = 10f64.powf(raw.log10().floor());
     let norm = raw / mag;
@@ -408,7 +475,18 @@ fn nice_step(span: f64, count: f64) -> f64 {
 }
 
 fn draw_chart(c: &mut dyn Canvas, chart: &ChartModel, t: &Tokens, rect: Rect) {
-    let plot = Rect::from_min_max(rect.left_top(), pos2(rect.right(), rect.bottom() - 14.0));
+    let mut plot = Rect::from_min_max(rect.left_top(), pos2(rect.right(), rect.bottom() - 14.0));
+    if let Some(axes) = &chart.axes {
+        c.text(
+            pos2(plot.left(), plot.top() + 7.0),
+            &axes.title,
+            Face::Ui,
+            8.5,
+            t.ink_muted,
+            HAlign::Left,
+        );
+        plot.min += vec2(34.0, 12.0);
+    }
     c.fill_rect(plot, t.plot_bg);
     let span = (chart.t1 - chart.t0).max(1e-9);
     let x_of = |time: f64| plot.left() + ((time - chart.t0) / span) as f32 * plot.width();
@@ -430,14 +508,25 @@ fn draw_chart(c: &mut dyn Canvas, chart: &ChartModel, t: &Tokens, rect: Rect) {
         );
         c.text(
             pos2(x, rect.bottom()),
-            &format_tick(tick, step),
+            &match chart.axes {
+                Some(_) => format!("{tick:.0}"),
+                None => format_tick(tick, step),
+            },
             Face::Mono,
             7.0,
             t.plot_axis,
             HAlign::Center,
         );
     }
-    for i in 1..4 {
+    for (at, label) in chart.axes.iter().flat_map(|a| &a.y_ticks) {
+        let y = plot.bottom() - *at as f32 * plot.height();
+        let line = [pos2(plot.left(), y), pos2(plot.right(), y)];
+        c.polyline(&line, 0.4, grid, None);
+        let place = pos2(plot.left() - 4.0, y + 2.5);
+        c.text(place, label, Face::Mono, 7.0, t.plot_axis, HAlign::Right);
+    }
+    let quarters = if chart.axes.is_some() { 0 } else { 4 };
+    for i in 1..quarters {
         let y = plot.top() + plot.height() * i as f32 / 4.0;
         c.polyline(
             &[pos2(plot.left(), y), pos2(plot.right(), y)],
@@ -447,16 +536,97 @@ fn draw_chart(c: &mut dyn Canvas, chart: &ChartModel, t: &Tokens, rect: Rect) {
         );
     }
 
+    for m in &chart.markers {
+        let (a, b) = (m.start.max(chart.t0), m.end.map(|e| e.min(chart.t1)));
+        if let Some(b) = b.filter(|b| *b > a) {
+            let band = Rect::from_x_y_ranges(x_of(a)..=x_of(b), plot.y_range());
+            c.fill_rect(band, flatten(t.ink.gamma_multiply(0.06), t.plot_bg));
+        }
+    }
+
     for s in &chart.series {
         let (color, dash) = series_style(t, s);
-        let pts: Vec<Pos2> = s
-            .points
-            .iter()
-            .map(|p| pos2(x_of(p[0]), plot.bottom() - p[1] as f32 * plot.height()))
-            .collect();
-        c.polyline(&pts, 1.2, color, dash);
+        let place = |points: &[[f64; 2]]| -> Vec<Pos2> {
+            points
+                .iter()
+                .map(|p| pos2(x_of(p[0]), plot.bottom() - p[1] as f32 * plot.height()))
+                .collect()
+        };
+        // One polyline per run of values: a NaN (no value) breaks the line
+        for run in crate::ui::plot_style::finite_runs(&s.points) {
+            c.polyline(&place(run), 1.2, color, dash);
+        }
+        for line in &s.extra {
+            let dash = line.dashed.then_some([4.0, 2.5]);
+            for run in crate::ui::plot_style::finite_runs(&line.points) {
+                c.polyline(&place(run), line.width, color, dash);
+            }
+        }
+    }
+    // Numbers closer than one label are left out; the lines stay.
+    let mut free = plot.left();
+    for (i, m) in chart.markers.iter().enumerate() {
+        for time in std::iter::once(m.start).chain(m.end) {
+            if (chart.t0..=chart.t1).contains(&time) {
+                let x = x_of(time);
+                let line = [pos2(x, plot.top()), pos2(x, plot.bottom())];
+                c.polyline(&line, 0.6, t.ink_subtle, None);
+            }
+        }
+        let number = (i + 1).to_string();
+        let w = text::width(&number, Face::Mono, 7.0) + 4.0;
+        let x = x_of(m.start.max(chart.t0)).min(plot.right() - w);
+        if x >= free {
+            c.fill_rect(
+                Rect::from_min_size(pos2(x, plot.top()), vec2(w, 9.0)),
+                t.ink,
+            );
+            c.text(
+                pos2(x + w / 2.0, plot.top() + 7.0),
+                &number,
+                Face::Mono,
+                7.0,
+                t.plot_bg,
+                HAlign::Center,
+            );
+            free = x + w + 1.0;
+        }
     }
     c.stroke_rect(plot, 0.6, flatten(t.plot_grid_major, t.plot_bg));
+}
+
+/// Markers listed under the legend, and the columns they are in.
+const MAX_LISTED_MARKERS: usize = 10;
+const MARKER_COLUMNS: usize = 2;
+
+/// The marker list: `1  0:12.345  knock`, then how many are not listed.
+fn marker_list(chart: &ChartModel, max: usize) -> Vec<String> {
+    let mut lines: Vec<String> = chart
+        .markers
+        .iter()
+        .take(max)
+        .enumerate()
+        .map(|(i, m)| format!("{}  {}", i + 1, m.label))
+        .collect();
+    if let Some(more) = chart.markers.len().checked_sub(max + 1) {
+        lines.push(t!("markers.more", count = more + 1).to_string());
+    }
+    lines
+}
+
+/// `line` cut with an ellipsis to `width` points.
+fn fit_text(line: &str, width: f32) -> String {
+    if text::width(line, Face::Ui, 8.5) <= width {
+        return line.to_string();
+    }
+    let mut cut: Vec<char> = line.chars().collect();
+    loop {
+        cut.pop();
+        let short: String = cut.iter().chain(['\u{2026}'].iter()).collect();
+        if cut.is_empty() || text::width(&short, Face::Ui, 8.5) <= width {
+            return short;
+        }
+    }
 }
 
 /// Decimals that resolve `step` (0.5 → 1, 0.05 → 2, 0.002 → 3).
@@ -504,8 +674,7 @@ fn legend_layout(chart: &ChartModel, width: f32) -> Vec<LegendEntry> {
     let (mut line, mut x) = (0, 0.0);
     for (series, s) in chart.series.iter().enumerate() {
         let name = match s.log {
-            Some(LogRole::A) => format!("A \u{00B7} {}", s.name),
-            Some(LogRole::B) => format!("B \u{00B7} {}", s.name),
+            Some(role) => format!("{} \u{00B7} {}", role.letter(), s.name),
             None => s.name.clone(),
         };
         let label = if s.unit.is_empty() {
@@ -835,6 +1004,7 @@ mod tests {
                         [x, 0.5 + 0.4 * ((x + i as f64).sin())]
                     })
                     .collect(),
+                extra: Vec::new(),
             })
             .collect();
         Sheet {
@@ -847,6 +1017,9 @@ mod tests {
                 series,
                 t0: 0.0,
                 t1: 20.0,
+                markers: Vec::new(),
+                axes: None,
+                lower: None,
             }),
         }
     }
@@ -907,6 +1080,7 @@ mod tests {
                             [x, 0.5 + 0.4 * (x * 0.3 + i as f64).sin()]
                         })
                         .collect(),
+                    extra: Vec::new(),
                 })
                 .collect();
         }
@@ -935,6 +1109,7 @@ mod tests {
                                 [x, 0.45 + 0.35 * ((x - shift) * 0.6 + slot as f64).sin()]
                             })
                             .collect(),
+                        extra: Vec::new(),
                     }
                 })
                 .collect();
@@ -1014,6 +1189,33 @@ mod tests {
     }
 
     #[test]
+    fn markers_are_numbered_and_listed() {
+        let mut sheet = chart_sheet();
+        let Body::Chart(chart) = &mut sheet.body else {
+            panic!("a chart")
+        };
+        chart.markers = (0..14)
+            .map(|i| MarkerModel {
+                start: f64::from(i),
+                end: (i % 3 == 0).then_some(f64::from(i) + 30.0),
+                label: format!("0:{i:02}.000  {}", "knock at part load ".repeat(i as usize)),
+            })
+            .collect();
+        let list = marker_list(chart, MAX_LISTED_MARKERS);
+        assert_eq!(list.len(), MAX_LISTED_MARKERS + 1);
+        assert!(list[10].contains('4'), "{}", list[10]);
+        for line in &list {
+            assert!(text::width(&fit_text(line, 200.0), Face::Ui, 8.5) <= 200.0);
+        }
+        assert!(render_pdf(&sheet, ExportTheme::Paper).starts_with(b"%PDF"));
+        let img = render_png(&sheet, ExportTheme::Paper);
+        assert_eq!(img.height(), 1080);
+        if let Ok(dir) = std::env::var("EXPORT_SHEET_DUMP") {
+            img.save(format!("{dir}/markers.png")).unwrap();
+        }
+    }
+
+    #[test]
     fn legend_wraps_inside_the_sheet() {
         let series = (0..12)
             .map(|i| SeriesModel {
@@ -1022,12 +1224,16 @@ mod tests {
                 color_index: i,
                 log: None,
                 points: Vec::new(),
+                extra: Vec::new(),
             })
             .collect();
         let chart = ChartModel {
             series,
             t0: 0.0,
             t1: 1.0,
+            markers: Vec::new(),
+            axes: None,
+            lower: None,
         };
         let width = 900.0;
         let entries = legend_layout(&chart, width);

@@ -353,6 +353,19 @@ pub struct ColumnStore {
     /// 0 for a correct parser; tests assert it, since the old row store kept
     /// such values and its per-row width checks caught them.
     dropped_values: usize,
+    /// First record of each recording, in order, when the file holds several. Empty when the
+    /// parser knows of only one.
+    recordings: Vec<usize>,
+    /// Stretches where the file says "no reading" and the parser repeated the last value.
+    filled: Vec<Filled>,
+}
+
+/// Records `first..=last` of a channel hold a repeated value: the file had no reading there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Filled {
+    pub channel: usize,
+    pub first: usize,
+    pub last: usize,
 }
 
 /// Number of lines in `text` (newlines + 1): the capacity text parsers give
@@ -376,8 +389,7 @@ impl ColumnStore {
     pub fn with_capacity(channels: usize, records: usize) -> Self {
         Self {
             columns: (0..channels).map(|_| Vec::with_capacity(records)).collect(),
-            records: 0,
-            dropped_values: 0,
+            ..Self::default()
         }
     }
 
@@ -401,7 +413,7 @@ impl ColumnStore {
         let mut store = Self {
             columns: Vec::with_capacity(columns.len()),
             records,
-            dropped_values: 0,
+            ..Self::default()
         };
         for column in columns {
             store.push_column(column);
@@ -440,6 +452,33 @@ impl ColumnStore {
     #[cfg(test)]
     pub(crate) fn column_vec_mut(&mut self, channel: usize) -> Option<&mut Vec<f64>> {
         self.columns.get_mut(channel)
+    }
+
+    /// The next record is the first of a new recording.
+    pub fn start_recording(&mut self) {
+        if self.recordings.last() != Some(&self.records) {
+            self.recordings.push(self.records);
+        }
+    }
+
+    /// The recordings of the log as record ranges: the whole log when the parser marked none.
+    /// Nothing may be compared across their ends.
+    pub fn recordings(&self) -> Vec<std::ops::Range<usize>> {
+        let mut starts: Vec<usize> = self.recordings.clone();
+        starts.retain(|s| *s < self.records);
+        if starts.first() != Some(&0) && self.records > 0 {
+            starts.insert(0, 0);
+        }
+        let ends = starts.iter().skip(1).copied().chain([self.records]);
+        starts.iter().zip(ends).map(|(a, b)| *a..b).collect()
+    }
+
+    pub fn add_filled(&mut self, filled: Filled) {
+        self.filled.push(filled);
+    }
+
+    pub fn filled(&self) -> &[Filled] {
+        &self.filled
     }
 
     /// Release spare capacity once the last row is pushed.

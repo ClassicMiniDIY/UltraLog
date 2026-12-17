@@ -240,6 +240,35 @@ pub struct SetTimeUnitRequest {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct AddMarkerRequest {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(description = "Time of the marker in seconds, in the file's own time")]
+    pub time: f64,
+    #[schemars(description = "End of the range in seconds. Leave out to mark one point")]
+    #[serde(default)]
+    pub end_time: Option<f64>,
+    #[schemars(description = "Short note shown beside the marker (at most 200 characters)")]
+    pub text: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct PullCurveRequest {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(description = "Number of the pull, from find_pulls (the first is 1)")]
+    pub pull: usize,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DeleteMarkerRequest {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(description = "ID of the marker (from list_markers or add_marker)")]
+    pub marker_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct FileIdRequest {
     #[schemars(description = "ID of the loaded file (use get_state to see loaded files)")]
     pub file_id: String,
@@ -595,7 +624,7 @@ impl UltraLogMcpServer {
     }
 
     #[tool(
-        description = "Create a new computed channel from a mathematical formula. Supports: +, -, *, /, ^, sin, cos, tan, sqrt, abs, ln, log10, min, max; comparisons < <= > >= == != (1 true, 0 false), && || ! and if(cond, a, b). Time-shifting: RPM[-1] (previous sample), RPM@-0.1s (100ms ago)."
+        description = "Create a new computed channel from a mathematical formula. Supports: +, -, *, /, ^, sin, cos, tan, sqrt, abs, ln, log10, min, max; comparisons < <= > >= == != (1 true, 0 false), && || ! and if(cond, a, b). Centred time windows in seconds: smooth(x, 0.5) is the mean, rate(x, 0.5) the slope per second. Estimated wheel power in hp: accel_hp(speed, mass_kg, seconds), aero_hp(speed, cd, area_m2), roll_hp(speed, mass_kg, crr); a speed channel (also inside smooth, abs, min, max) is read in the log's own unit, math with * / ^ on a speed is read as km/h; lb(x) converts pounds to kg. Time-shifting: RPM[-1] (previous sample), RPM@-0.1s (100ms ago)."
     )]
     async fn create_computed_channel(
         &self,
@@ -871,6 +900,145 @@ impl UltraLogMcpServer {
                 "Scatter plot displayed",
             )])),
             IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+        }
+    }
+
+    #[tool(
+        description = "List the markers (named points and ranges) on a log, in time order. The user sees them as flags on the chart."
+    )]
+    async fn list_markers(
+        &self,
+        Parameters(req): Parameters<FileIdRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::ListMarkers {
+                file_id: req.file_id,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Markers(m))) => Self::json_result(&m),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Mark a point or a range on a log with a short note, so the user can find it on the chart. Markers are saved and come back the next time the log is opened. Returns the new marker with its ID."
+    )]
+    async fn add_marker(
+        &self,
+        Parameters(req): Parameters<AddMarkerRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::AddMarker {
+                file_id: req.file_id,
+                time: req.time,
+                end_time: req.end_time,
+                text: req.text,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Markers(m))) => Self::json_result(&m),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Delete one marker from a log by its ID. Only delete a marker the user asked to delete or one you added."
+    )]
+    async fn delete_marker(
+        &self,
+        Parameters(req): Parameters<DeleteMarkerRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::DeleteMarker {
+                file_id: req.file_id,
+                marker_id: req.marker_id,
+            })
+            .await?
+        {
+            IpcResponse::Ok(_) => Ok(CallToolResult::success(vec![ContentBlock::text(
+                "Marker deleted",
+            )])),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+        }
+    }
+
+    #[tool(
+        description = "Get the health report of a log: places that are worth a look, such as lean running under load, high injector duty, low fuel pressure, knock, hot coolant, battery voltage, trigger errors, sensors without a reading and ECU warning lamps. Each finding has its worst value, its limit and its places in time. The findings are evidence from the log, not a verdict on the engine. Pass on the checks that could not run and why: they say nothing about the engine."
+    )]
+    async fn get_health_report(
+        &self,
+        Parameters(req): Parameters<FileIdRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::GetHealthReport {
+                file_id: req.file_id,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Health(h))) => Self::json_result(&h),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Get the laps of a log with GPS: lap and sector times, the best lap, the theoretical best (sum of the best sectors), out and in laps, and laps with a stop. Laps are timed where the car crosses a start/finish line. When the line was placed automatically (line = auto) it is the first place the car comes back to, which may not be the circuit's real start/finish line; say so. The user can move the line and the sector splits on the Track Map. Lap delta, lap distance and lap number are channels (Lap delta, Lap distance, Lap number) once the user turns on the delta in the Laps window."
+    )]
+    async fn get_laps(
+        &self,
+        Parameters(req): Parameters<FileIdRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::GetLaps {
+                file_id: req.file_id,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Laps(l))) => Self::json_result(&l),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Find the full-throttle pulls in a log: time, RPM range, gear and, when the user has chosen a car for the log in the Pulls tool, the estimated peak power and torque at the wheels. Power is worked out from the car's weight and acceleration, so it is an estimate, and it is not valid for a log from a dyno."
+    )]
+    async fn find_pulls(
+        &self,
+        Parameters(req): Parameters<FileIdRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::FindPulls {
+                file_id: req.file_id,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Pulls(p))) => Self::json_result(&p),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Get the estimated wheel power and torque curve of one pull, in 50 RPM steps. Needs a car with a weight, chosen by the user in the Pulls tool. Pass on the notes with the figures."
+    )]
+    async fn get_pull_curve(
+        &self,
+        Parameters(req): Parameters<PullCurveRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::GetPullCurve {
+                file_id: req.file_id,
+                pull: req.pull,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::PullCurve(c))) => Self::json_result(&c),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
         }
     }
 

@@ -205,22 +205,26 @@ pub fn series(t: &Tokens, idx: usize, color_blind_like: bool) -> (Color32, Serie
 }
 
 /// Series colour and stroke while a tab compares two logs (issue #98): the colour of slot `idx`,
-/// solid for log A and dashed for log B, so a pair reads as one colour. The stroke shows the log,
+/// solid for log A, dashed for log B and dotted for log C, so a group reads as one colour. The stroke shows the log,
 /// so slots past the palette repeat colours without a stroke change (the one exception to
 /// [`series`]); the A/B tag in the legend and labels still tells them apart.
 pub fn compare_series(
     t: &Tokens,
     idx: usize,
     color_blind_like: bool,
-    log_b: bool,
+    role: crate::state::LogRole,
 ) -> (Color32, SeriesStroke) {
     let (color, _) = series(t, idx, color_blind_like);
-    let stroke = if log_b {
-        SeriesStroke::Dashed
-    } else {
-        SeriesStroke::Solid
-    };
-    (color, stroke)
+    (color, role_stroke(role))
+}
+
+/// The stroke of a compared log: A solid, B dashed, C dotted (the colour is the channel's).
+pub fn role_stroke(role: crate::state::LogRole) -> SeriesStroke {
+    match role {
+        crate::state::LogRole::A => SeriesStroke::Solid,
+        crate::state::LogRole::B => SeriesStroke::Dashed,
+        crate::state::LogRole::C => SeriesStroke::Dotted,
+    }
 }
 
 /// Sequential colour map sample, `v` in 0..=1, interpolated in OKLab between the 7 stops.
@@ -632,15 +636,24 @@ mod tests {
     }
 
     #[test]
-    fn compare_series_dashes_log_b_in_the_same_colour() {
+    fn compare_series_strokes_each_log_in_the_same_colour() {
+        use crate::state::LogRole;
         let t = tokens_at(ThemeSettings::default());
         for cvd in [false, true] {
             for idx in [0, 3, 9, 12] {
-                let (a, sa) = compare_series(&t, idx, cvd, false);
-                let (b, sb) = compare_series(&t, idx, cvd, true);
-                assert_eq!(a, b);
+                let (a, sa) = compare_series(&t, idx, cvd, LogRole::A);
+                let (b, sb) = compare_series(&t, idx, cvd, LogRole::B);
+                let (c, sc) = compare_series(&t, idx, cvd, LogRole::C);
+                assert_eq!((a, b), (c, c));
                 assert_eq!(a, series(&t, idx, cvd).0);
-                assert_eq!((sa, sb), (SeriesStroke::Solid, SeriesStroke::Dashed));
+                assert_eq!(
+                    (sa, sb, sc),
+                    (
+                        SeriesStroke::Solid,
+                        SeriesStroke::Dashed,
+                        SeriesStroke::Dotted
+                    )
+                );
             }
         }
     }

@@ -378,7 +378,7 @@ fn lagged(times: &[f64], values: &[f64], window_s: f64) -> Vec<f64> {
 }
 
 /// A temperature in °C from a channel in `unit` (K, °F, else °C).
-fn to_celsius(unit: &str, v: f64) -> f64 {
+pub(crate) fn to_celsius(unit: &str, v: f64) -> f64 {
     let u = unit.trim().trim_start_matches('°').to_lowercase();
     match u.as_str() {
         "k" | "kelvin" => v - 273.15,
@@ -407,7 +407,7 @@ fn pearson(pairs: &[(f64, f64)]) -> f64 {
 }
 
 /// A mixture channel converted to lambda, with its detected unit.
-fn to_lambda(raw: &[f64], stoich: f64) -> (Vec<f64>, FuelMixtureUnit) {
+pub(crate) fn to_lambda(raw: &[f64], stoich: f64) -> (Vec<f64>, FuelMixtureUnit) {
     let masked = mask_invalid(raw, None);
     let finite: Vec<f64> = masked.iter().copied().filter(|v| v.is_finite()).collect();
     let unit = detect_fuel_mixture_unit(&finite);
@@ -1412,6 +1412,19 @@ pub fn corrected_table(
     layout: PastedLayout,
     opts: ApplyOptions,
 ) -> Result<(String, CopyStats), String> {
+    corrected_table_as(acc, grid, load, layout, opts, false)
+}
+
+/// [`corrected_table`], or with `values_only` the values without axes, as TunerStudio's table
+/// editor pastes them (tune design Q2).
+pub fn corrected_table_as(
+    acc: &TableAccumulator,
+    grid: &PastedGrid,
+    load: LoadKind,
+    layout: PastedLayout,
+    opts: ApplyOptions,
+    values_only: bool,
+) -> Result<(String, CopyStats), String> {
     let axes = pasted_axes(grid, load, layout)?;
     if acc.axes != axes {
         return Err(
@@ -1441,10 +1454,15 @@ pub fn corrected_table(
             }
         }
     }
-    let text = grid.render(|xi, yi, old| {
+    let cell = |xi: usize, yi: usize, old: f64| {
         let (c, r) = layout.cell(xi, yi);
         corrected_value(old, correction.cell(r, c), flags[r][c], opts)
-    });
+    };
+    let text = if values_only {
+        grid.render_values(cell)
+    } else {
+        grid.render(cell)
+    };
     Ok((text, stats))
 }
 

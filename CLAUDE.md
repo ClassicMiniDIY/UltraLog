@@ -96,16 +96,25 @@ src/
 ├── units.rs           # Unit preference types and conversions
 ├── normalize.rs       # Field name normalization system
 ├── computed.rs        # Computed channels data types and library
+├── find.rs            # Find by condition: runs of records where a formula is true, stepping, spans
+├── vehicles.rs        # Pulls tool: saved cars (vehicles.json) and the choices per log
+├── markers.rs         # Markers: data, content id of a log, placing saved markers on records
+├── range_stats.rs     # Statistics of one channel over a time range (Shift+drag in the Log Viewer)
+├── same_scale.rs      # Same scale: one range per display unit within a plot (chart and export)
+├── starter_views.rs   # Starter views: ready-made stacked plots found from a log's channel roles
 ├── csv_export.rs      # CSV writer for the Log Viewer's channel export (CsvRange, quoting, formula guard)
 ├── colormap.rs        # Colour-map entry point: theme Sequential / Diverging maps (no rainbow LUTs)
-├── laps.rs            # GPS coordinate-format normalization, track sanitization, lap detection
+├── laps.rs            # GPS coordinate-format normalization, track sanitization, circle-gate lap fallback
+├── lap_timing.rs      # Laps on a start/finish line: fixes, crossings, sectors, auto line, delta, path match
 ├── layouts.rs         # Saved plot layouts (issue #124): PlotLayoutLibrary in plot_layouts.json
 ├── histogram_templates.rs # Saved histogram templates (issue #154): capture/apply, histogram_templates.json
 ├── json_library.rs    # JsonLibrary<T>: the safe JSON file behind plot layouts and histogram templates
 ├── tiles.rs           # Map tile providers, bounded worker pool, disk/texture caches
+├── tune.rs            # TunerStudio tunes (.msq, or the tune in an MLG): tables by name per firmware
 ├── expression/
 │   ├── mod.rs         # Formula parsing, channel refs, time shifts, evaluation
 │   ├── engine.rs      # Built-in expression compiler/evaluator (replaced meval)
+│   ├── window.rs      # smooth / rate: sliding windows in seconds over a whole column
 │   └── filter.rs      # Expression filters: evaluate_filter, presets (see Expression Filter Contract)
 ├── updater.rs          # Auto-update functionality
 ├── analytics.rs        # Privacy-respecting analytics (PostHog; see Failed-Load Analytics Contract)
@@ -118,7 +127,10 @@ src/
 │   ├── mod.rs         # Analyzer trait + shared analysis framework
 │   ├── afr.rs         # AFR/Lambda analysis (fuel trim drift CUSUM, rich/lean zones)
 │   ├── derived.rs      # Derived metrics (Volumetric Efficiency, injector duty cycle, ...)
+│   ├── health.rs       # Log health report: the checks, findings and why a check did not run (see Health Report Contract)
+│   ├── pulls.rs        # Pull finder and virtual dyno: detection, gears, power curve (see Pulls Contract)
 │   ├── filters.rs      # Signal-processing filters (moving average, etc.)
+│   ├── spectrum.rs     # Frequency view: resample, detrend, Hann, radix-2 FFT, peaks, range refusals
 │   ├── scatter.rs      # Scatter Plot binning (bin_scatter): hits + per-cell Z mean/min/max, shared by screen and export
 │   ├── statistics.rs   # Descriptive statistics and correlation analysis
 │   └── tables/         # Table generators (issues #3, #4) — see Table Generators below
@@ -130,6 +142,7 @@ src/
 │       ├── lambda_delay.rs # Lambda delay table generator (#4)
 │       ├── accel_enrich.rs # Acceleration enrichment table generator (#3)
 │       ├── fuel_correction.rs # Fuel Correction table (3.6.0): steady-state gates, visits, trim folding, lean-out flags
+│       ├── knock_map.rs    # Knock Map (4.0.0): knock events over RPM × load, knocks summed, worst retard
 │       ├── export.rs       # CSV / clipboard TSV rendering, delay unit conversion
 │       ├── paste.rs        # Strict parser/writer for tables pasted from ECU software (keeps the pasted layout)
 │       └── synthetic.rs    # Synthetic-log builder + xorshift RNG for ground-truth tests
@@ -182,6 +195,12 @@ src/
     │   └── track_map.rs              # GPS Track Map widget (polyline, laps, tile backgrounds)
     ├── channels.rs                   # Selected-channel cards
     ├── chart.rs                      # Chart rendering, legends, LTTB algorithm
+    ├── find.rs                       # Find box in Tool Properties, marks on the plots, Cmd+F/G
+    ├── health.rs                     # Health tool: report, limits, channel picks, file-card line, MCP data
+    ├── pulls.rs                      # Pulls tool: list, plots over RPM, cars, exports, MCP data
+    ├── markers.rs                    # Markers list, flags on the plots, save / import / export
+    ├── starter_views.rs              # Starter view buttons (empty chart, Tool Properties), apply
+    ├── range_stats.rs                # Shift+drag range selection, its band, the bar above the cards
     ├── timeline.rs                   # Timeline scrubber and playback controls
     ├── menu.rs                       # Menu bar (Units, Tools, Help menus)
     ├── toast.rs                      # Toast notification system
@@ -200,7 +219,11 @@ src/
     │   ├── mod.rs                    # Night Drive runtime: tokens_at, series/seq/div, egui Visuals, install/current
     │   ├── tokens.rs                 # GENERATED from design/tokens/tokens.json — never edit by hand
     │   └── codegen.rs                # tokens.json -> tokens.rs generator (cargo run --example gen_theme)
-    ├── tool_switcher.rs              # Switch between the six tools (ActiveTool::ALL)
+    ├── tool_switcher.rs              # Switch between the nine tools (ActiveTool::ALL)
+    ├── tune.rs                       # From tune menu, Open tune / drop / attach, file card line
+    ├── laps.rs                       # Lap state per log, lap channels, saved tracks, Laps window, MCP laps
+    ├── lap_overlay.rs                # Lap overlay window: a channel of two laps over distance, and the delta
+    ├── spectrum.rs                   # Frequency window: spectrum of one channel over the selected range
     ├── scatter_plot.rs               # XY scatter plot: hits or a Z channel (mean/min/max) per cell, ZScale
     ├── histogram.rs                  # 2D histogram/heatmap view for channel distributions
     ├── export.rs                     # Builds the ExportSheet per tool; file export and Copy image
@@ -259,6 +282,19 @@ src/
   - Extracts channel references with time-shift syntax (regex preprocessing). Words inside a quoted reference are skipped by the regex match's own span; until 3.6.0 it used `formula.find`, which saw only the first copy, so a quoted name used twice was split into channel words
   - **A NaN or infinite result is written as 0.0** by `evaluate_all_records*`; a filter built on a formula relies on that to drop records whose condition is NaN
   - Validates formulas against available channels
+  - **Window and power functions (4.0.0):** `smooth(x, s)`, `rate(x, s)`, `accel_hp`, `aero_hp`,
+    `roll_hp`, `lb`. `smooth`/`rate` need neighbouring records, so the compiler lifts each call out
+    (`SeriesCall`): its argument is evaluated over the whole log into a column, the window runs over
+    it, and the call becomes a slot. Inside a window NaN and infinity are left out, never turned
+    into 0. These names are **not** in `RESERVED_NAMES`: they are functions only where a `(`
+    follows, so an unquoted channel called `rate` keeps working
+  - **Speed units** (`engine::speed_to_mps`): math that keeps the unit (a plain channel, `smooth`,
+    `abs`, `max(Speed, 0)`, `A + B`, `_mean_Speed`) is read in the log's own unit. Math with `*`,
+    `/`, `^` or `rate` is km/h, and on a channel in another unit it needs the conversion factor in
+    it (`Speed * 1.609344`) or it is an error. No speed unit is an error too, never a guess. Only `validate_for_log` / `evaluate_for_log` know the
+    units, so **app code must use those**, not `validate_formula` / `evaluate_all_records*`
+  - A formula with a window function depends on the time axis like an `@` shift does:
+    `formula_depends_on_time` decides what the assumed-time-unit switch re-evaluates
   - Statistical variables (`_mean_X`, `_stdev_X`, ...) resolve to constants at compile time — callers must pass statistics via `evaluate_all_records_with_stats` when `formula_uses_statistics()` is true (a formula using them without statistics is now an error instead of silent zeros)
 
 - **`updater.rs`** - Auto-update system:
@@ -422,7 +458,8 @@ The `analysis_panel.rs` UI module (see below) hosts these analyzers, with catego
 
 ### Table Generators (src/analysis/tables/)
 
-Three generators mine events out of loaded logs into 2-D tuning tables (design doc:
+Three generators mine events out of loaded logs into 2-D tuning tables, and a fourth (Knock Map,
+see its contract) maps knock events the same way (design doc:
 `docs/plans/2026-07-16-tuning-table-generators.md`, revised per the 2026-09-17 review on issues #3/#4):
 
 - **`lambda_delay.rs`** (issue #4) - injector pulse-width steps → first wideband crossing of
@@ -471,7 +508,7 @@ low cells are never interpolated and export blank.
 - **Tools, not a window** - `ActiveTool::LambdaDelay` / `ActiveTool::AccelEnrich` render like
   Histogram: setup in the Tool Properties panel (`render_table_tool_properties`), results in the
   central panel (`render_table_tool_view`). `ActiveTool::generator_kind()` is the one helper the
-  match sites use, and `ActiveTool::ALL` fixes the switcher / View-menu / Cmd+1..6 order, so a new
+  match sites use, and `ActiveTool::ALL` fixes the switcher / View-menu / Cmd+1..9 order, so a new
   tool is appended there; the `KEYS` array in `handle_keyboard_shortcuts` (`src/app.rs`) zips
   with it and must grow by one key too, or the new tool has no shortcut. Tool switches go through `UltraLogApp::set_active_tool`
   (analytics + table selection reset), not direct assignment.
@@ -563,7 +600,7 @@ UI rendering is split into focused modules that implement methods on `UltraLogAp
 - **`menu.rs`** - Top menu bar (File, Edit, View, Help; Units submenu with 8 unit categories)
 - **`toast.rs`** - Toast notification overlay for user feedback
 - **`tab_bar.rs`** - Chrome-style tabs for multi-file support
-- **`tool_switcher.rs`** - Switch between the six tools in `ActiveTool::ALL` (Log Viewer, Scatter Plot, Histogram, Lambda Delay, Accel Enrichment, Fuel Correction)
+- **`tool_switcher.rs`** - Switch between the nine tools in `ActiveTool::ALL` (Log Viewer, Scatter Plot, Histogram, Lambda Delay, Accel Enrichment, Fuel Correction, Pulls, Health, Knock Map)
 - **`scatter_plot.rs`** - XY scatter plot for channel correlation analysis. Cells are coloured by hit count or, per plot, by the mean / min / max of a Z channel (issue #114), with an auto or fixed colour range; the X/Y/Z pickers list computed channels too
 - **`histogram.rs`** - 2D histogram/heatmap view of channel distributions, with configurable cell coloring (average Z-value or hit count)
 - **`export.rs`** / **`export_dialog.rs`** / **`export_sheet/`** - the ExportDialog and the one ExportSheet layout every PNG/PDF export uses (see the Export Contract)
@@ -919,7 +956,7 @@ from.
 
 ### Settings Persistence Contract
 
-`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format, plus the CSV flag and range).
+`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format, plus the CSV flag and range), `power_unit` (Pulls tool), `health_auto` and `health_limits` (Health tool).
 
 - **Load** - `UltraLogApp::new` calls `UserSettings::load()` and copies each field into the corresponding live `UltraLogApp` field (e.g. `app.color_blind_mode = user_settings.color_blind_mode`).
 - **Save** - `UltraLogApp` implements `eframe::App::save`, which eframe calls on its auto-save interval (~30s) and again at shutdown. `save()` rebuilds a `UserSettings` from the current live fields, and only writes to disk if it differs from the last-loaded/saved value.
@@ -950,6 +987,12 @@ channel on the UI thread the first time any channel was read (599 ms and +840 MB
   ragged log every record after the short row evaluates against the next row's value (the old
   row store gave 0.0 for the missing cell and kept later rows in place). No parser produces
   ragged rows today; a parser that can must not rely on either behaviour.
+- **Recordings and filled readings** (4.0.0). `recordings()` gives the record ranges of the recordings
+  in one file: Haltech `Log :` lines between data rows, an MSL step back of over 1 s, a repeated
+  Torque header. `filled()` lists stretches of 1 s or more where the file says "no reading" and the
+  parser repeated the last value (Haltech sentinel only; a blank cell does not count, because slow
+  channels are blank on most rows). Both only describe the data: the values are the same as before.
+  A parser that learns of a restart should call `start_recording()` before it pushes the row.
 - **The expression engine takes `&ColumnStore`** (`evaluate_all_records*`, `generate_preview`,
   `compute_*_statistics`; pass `&log.columns`). The record count is `ColumnStore::len()`.
 - **Parsers** end in a `ColumnStore` sized to `channels.len()` and call `finish()`. The text
@@ -979,13 +1022,14 @@ Several `UltraLogApp` fields cache expensive per-file, per-channel computations 
 
 - **`downsample_cache`** (`(file_index, channel_index) -> (DownsampleViewKey, Vec<[f64; 2]>)`) - LTTB-downsampled chart points, tagged with the view key (zoom/bucket state) they were computed for. Read/written in `src/ui/chart.rs`.
 - **`minmax_cache`** (`CacheKey -> Option<ChannelExtrema>`) - Per-channel min and max of the *finite* values with the record of each (first minimum, last maximum). It feeds the chart's y scale, the selected-channel cards and the histogram's Auto-range defaults, so none of them scans a whole column per frame. `None` is cached for a non-empty channel with no finite value; an empty slice (an unevaluated computed channel) is never cached. Read it through `get_channel_extrema` / `get_channel_min_max`.
+- **`range_stats_cache`** (`RangeStatsKey -> Option<RangeStats>`) - range statistics per file, channel, range (bits, in the file's own time) and display unit; see the Range Statistics Contract. **Cleared wherever `downsample_cache` is.**
 - **`histogram_grid_cache`** (`HistogramCacheKey -> Arc<HistogramBins>`) - binned histogram grids (`ui::histogram::bin_histogram`). The key holds every input besides the data: file, X, Y, Z (none in Hit Count mode), grid size, custom ranges, enabled sample filters (floats by bits) and the active expression filter's formula. Cleared at `HISTOGRAM_CACHE_MAX_ENTRIES` and **wherever `scatter_histogram_cache` is cleared**.
 - **`scatter_histogram_cache`** (keyed by `ScatterCacheKey { file, x, y, z }`) - binned `ScatterGrid`s (or the `ScatterError` that refused one) for the scatter view (`src/ui/scatter_plot.rs`). The Z statistic and colour range are applied at draw time, so they are not in the key. Cleared when it reaches `SCATTER_CACHE_MAX_ENTRIES` (a 512² grid with Z planes is ~5 MiB).
 
 None of these caches holds a copy of a whole raw column: raw channels are borrowed from
 `log.columns` (Column Store Contract), so loading or reading a channel invalidates nothing.
 
-**Load-bearing invariant:** these caches are keyed by index (file index / channel index), not by identity. Any code path that mutates or reindexes channel data — removing a file, or removing/editing a computed channel (which shifts later computed channels' indices down) — **must clear the relevant caches**, or stale entries will silently render the wrong data against a different channel's index. See `remove_computed_channel` and the file-removal path in `src/app.rs`, and `handle_delete_computed_channel` in `src/ipc/handler.rs`, for the current call sites (`self.downsample_cache.clear()`, `self.minmax_cache.clear()`, `self.scatter_histogram_cache.clear()`, `self.histogram_grid_cache.clear()`). The assumed-time-unit switch clears them too, because it re-evaluates time-shifted computed channels in place. Both computed-channel removals also call `remap_selections_after_computed_removed`, because scatter and histogram selections are channel indices too: a selection of the removed channel is cleared and later indices shift down. For a scatter plot that is X, Y and Z (Z falls back to Hits; `ScatterPlotConfig::remap_after_channel_removed`). For the histogram of every tab whose own file lost the channel it is X, Y, Z and each sample filter's channel (a filter on the removed channel is dropped, and the selected cell is cleared; `HistogramConfig::remap_after_channel_removed`). Until 2026-12 the histogram was not remapped and silently binned whatever channel took the old index. A new view that stores channel indices must join this function.
+**Load-bearing invariant:** these caches are keyed by index (file index / channel index), not by identity. Any code path that mutates or reindexes channel data — removing a file, or removing/editing a computed channel (which shifts later computed channels' indices down) — **must clear the relevant caches**, or stale entries will silently render the wrong data against a different channel's index. See `remove_computed_channel` and the file-removal path in `src/app.rs`, and `handle_delete_computed_channel` in `src/ipc/handler.rs`, for the current call sites (`self.downsample_cache.clear()`, `self.range_stats_cache.clear()`, `self.minmax_cache.clear()`, `self.scatter_histogram_cache.clear()`, `self.histogram_grid_cache.clear()`). The assumed-time-unit switch clears them too, because it re-evaluates time-shifted computed channels in place. Both computed-channel removals also call `remap_selections_after_computed_removed`, because scatter and histogram selections are channel indices too: a selection of the removed channel is cleared and later indices shift down. For a scatter plot that is X, Y and Z (Z falls back to Hits; `ScatterPlotConfig::remap_after_channel_removed`). For the histogram of every tab whose own file lost the channel it is X, Y, Z and each sample filter's channel (a filter on the removed channel is dropped, and the selected cell is cleared; `HistogramConfig::remap_after_channel_removed`). Until 2026-12 the histogram was not remapped and silently binned whatever channel took the old index. A new view that stores channel indices must join this function.
 
 A cache that holds derived **colours** has a second key: `UltraLogApp::theme_generation`, which
 increments on every theme install. The Track Map's coloured-polyline cache stores it
@@ -1005,7 +1049,7 @@ meta flag and add an arm there, or the user is never told.
   an `s | ms` segmented control.
 - **The switch rescales in place, no reload.** It divides or multiplies `log.times` by 1000
   (a round trip is exact to within 1 ulp), then: re-evaluates computed channels whose formula
-  has a time shift (`@-0.5s`); drops the file's `analysis_results`, its events from every
+  has a time shift (`@-0.5s`) or a window function (`rate`); drops the file's `analysis_results`, its events from every
   table-generator accumulator (by `load_id`) and the run reports; clears the downsample, min/max
   and scatter caches and `chart_last_x_bounds`; and, in every tab where the file is log A or B,
   resets the compare offset to 0 (an alignment does not survive a rescale) and cancels a pending
@@ -1018,50 +1062,197 @@ meta flag and add an arm there, or the user is never told.
   calls the same `set_assumed_time_unit` as the switch and refuses a file that states its unit.
 - Session-only: the choice is not persisted, and reloading the file guesses again.
 
-### Log Compare Contract (issue #98)
+### Log Compare Contract (issue #98, 4.0 item 11)
 
-A tab can overlay a second log: `Tab::compare: Option<CompareState>` names log **B** (the tab's own
-file is log **A**), log B's time offset, the Align-at-cursor pick flag and the A | B list switch.
-Design: `docs/plans/2026-10-25-log-compare.md` (decisions D1-D5, rules R1-R4). Session-only; not
-in `UserSettings`.
+A tab can overlay up to two more logs: `Tab::others: Vec<CompareLog>` (file, offset, `LogRole`
+B or C; the tab's own file is log **A**), `Tab::align` (the pending Align-at-cursor pick, with its
+file) and `Tab::list_file` (the A | B | C list switch). Designs: `docs/plans/2026-10-25-log-compare.md`
+(D1-D5, R1-R4) and `docs/plans/2026-12-16-compare-more-logs.md`. Session-only; not in `UserSettings`.
 
-- **One time axis.** Tab time is log A's time. Log B's sample at file time `t` is drawn at
-  `t + offset_s` (`Tab::time_offset`). Values at the cursor come from `UltraLogApp::record_at`
-  (nearest sample, the same rule as the cursor record and the track-map dot, and **`None` outside
-  that log's span**, R4) for every file, in the legend and in IPC `get_cursor_values`. The tab's
-  `cursor_record` is a record of log A only; arrow keys step it with `state::arrow_step`, which
-  enters log A from the near edge when the cursor is outside A's span. The track-map dot hides
-  outside A's span. Align at cursor stores the cursor time when it starts (`align_target`), and
-  a pick is cancelled on a tab or tool switch. `Tab::time_range` is the union of A and
-  shifted B (`update_tab_time_range`, which also clamps the cursor); call it after any compare or
-  offset change (`set_compare_file`, `set_compare_offset` do).
-- **Pairs are colour slots.** A pair is an A and a B channel with the same `color_index`
-  (`Tab::partner` / `partner_of`). `insert_channel` pairs by `pair_key` (normalized display name,
-  case-insensitive); computed channels are never paired (R3). A pair counts as **one** against
-  `MAX_CHANNELS` / `MAX_CHANNELS_PER_PLOT` / `MAX_TOTAL_CHANNELS` (`Tab::channel_units`,
-  `plot_has_capacity`, R2).
-- **A pair shares one y range** (R1): `UltraLogApp::pair_y_range` on screen and the same union
-  in `chart_sheet`. Otherwise every channel is scaled to its own 0..1 and two pulls with different
-  peaks look identical.
+- **Letters are stable.** `next_role` gives the lowest free letter; removing B keeps C as C, and
+  the next log added is B. `MAX_COMPARE_LOGS` (2) is the cap; an open over the cap toasts
+  (`compare.full`) and the file stays in its own tab. `pending_compare` keeps one request per
+  open, so a tab may wait for two files.
+- **One time axis.** Tab time is log A's time. A compared log's sample at file time `t` is drawn
+  at `t + offset_s` (`Tab::time_offset(file)`). Values at the cursor come from
+  `UltraLogApp::record_at` (nearest sample, **`None` outside that log's span**, R4) for every file.
+  The tab's `cursor_record` is a record of log A only; arrow keys step it with `state::arrow_step`.
+  Each log has its own offset and its own Align at cursor (`start_alignment(tab, file)`; the pick
+  stores the cursor time). A pick is cancelled on a tab or tool switch. `Tab::time_range` is the
+  union of A and every shifted log (`update_tab_time_range`, which also clamps the cursor); call
+  it after any compare or offset change (`set_compare_file`, `add_compare_file`,
+  `remove_compare_file`, `set_compare_offset` do).
+- **Groups are colour slots.** A group is the log channels with the same `color_index`, at most
+  one per log (`Tab::group_mates`, `group_roles`). `insert_channel` joins a channel to a group of
+  the same `pair_key` (normalized display name, case-insensitive) that has no member from its log
+  (`group_without`); a log-A channel then fills the group from every compared log (`fill_group`).
+  Computed channels are never grouped (R3). A group counts as **one** against `MAX_CHANNELS` /
+  `MAX_CHANNELS_PER_PLOT` (`Tab::channel_units`, `plot_has_capacity`, R2); with two compared logs
+  the total cap counts series (`total_cap_units`), because three lines per slot is the cost.
+- **A group shares one y range** (R1): `UltraLogApp::pair_y_range` on screen and the same union
+  in `export_scales`. Otherwise every channel is scaled to its own 0..1 and two pulls with
+  different peaks look identical.
+- **The stroke shows the log, the colour shows the channel**: `theme::compare_series(.., role)`,
+  A solid, B dashed, C dotted (`role_stroke`). Slots past the palette repeat colours without a
+  stroke change; the letter in the legend, direct labels and cards tells them apart.
 - **The downsample cache holds raw file-time points.** `compute_viewport_points` applies the
-  offset and the y scale to the copy it returns, so a nudge smaller than one LTTB bucket (or a new
-  pair range) shows at once. Never store shifted or normalized points in `downsample_cache`.
-- **Every file-index consumer must accept log B or refuse it on purpose.** The add guards use
-  `Tab::accepts_file`; the track map's "Color by" and `color_source` take log A only (B's values
-  do not line up with the track's records); scatter, histogram and table generators read log A.
-  A Min/Max jump on a B card goes through `cursor_for_file_sample`.
+  offset and the y scale to the copy it returns. Never store shifted or normalized points in
+  `downsample_cache`.
+- **Every file-index consumer must accept every compared log or refuse it on purpose.** The add
+  guards use `Tab::accepts_file`; the track map's "Color by" takes log A only; scatter, histogram
+  and table generators read log A. Health shows a report per log in letter order; markers and
+  the laps reference list cover every compared log (the laps of the others are cached on the
+  line, splits and the compared logs' load_ids, `LapsState::others_cache`).
 - **Removal is index-shifting, in every tab.** `remove_file` calls `Tab::remap_after_file_removed`
-  on **all** tabs (log B can be any file, before or after the tab's own), and every removal of a
-  selected channel goes through `Tab::remove_selected_channel`, which also shifts
-  `plot_areas.channel_indices` and the track-map colour slot. A stale index renders another file's
-  channel with no error (same class as the cache invalidation contract).
-- **Exports** use the tab range (`get_time_range`, not the app-wide `time_range`), slice log B in
-  its own time and shift it, dash it via `SeriesModel::log`, tag the legend `A · ` / `B · ` and add
-  a meta line with both files and the offset.
-- **MCP/IPC:** no compare commands. `get_cursor_values` reads the tab's own file at the cursor
-  record and any other file (log B included) through `record_at`, so log B gets its own record and
-  no values outside its span. `deselect_all_channels` keeps log B. `set_time_range` writes the
-  tab's range directly, so the next compare or offset change replaces it with the data range.
+  on **all** tabs (which calls `remove_other` for a closed compared log, and shifts `others`,
+  `align` and `list_file`), and every removal of a selected channel goes through
+  `Tab::remove_selected_channel`. A stale index renders another file's channel with no error.
+- **Exports** use the tab range, slice each log in its own time and shift it, stroke it by
+  `SeriesModel::log`, tag the legend with the letter and add one meta line per log (file and
+  offset).
+- **MCP/IPC:** no compare commands. `get_cursor_values` reads every file through `record_at`.
+  `deselect_all_channels` keeps the compared logs. Tests written for two logs use the
+  `cfg(test)` helpers `Tab::compare_file`, `Tab::partner`, `set_b_offset` and `start_b_alignment`.
+
+### Range Statistics Contract (src/range_stats.rs, src/ui/range_stats.rs)
+
+Shift+drag on a plot (or *Range stats* beside the record counter) sets `Tab::stats_range`, and the
+channel cards show Min / Mean / Max / Change for it. Design:
+`docs/plans/2026-12-15-range-stats-and-formula-functions.md` (A1-A10).
+
+- **Tab time, session-only.** Log B's samples are read at `t - offset_s`. Set it through
+  `set_stats_range`, which orders and clamps the ends. `update_tab_time_range` clamps it again,
+  and the assumed-time-unit switch drops it *before* that, because its ends are in the old unit.
+- **The selection must not move the view.** `selecting_range` turns `allow_drag` off, and both
+  places that set `chart_interacted` on a drag skip while `range_drag` is set (single mode and
+  `render_single_plot`). A third plot mode needs the same two checks. With Shift held a click
+  clears the range and does not move the cursor. Escape does not clear it.
+- **Full column, never the plotted points.** A column that is not one value per record, or has no
+  finite sample in the range, shows an en dash, not 0.
+- **Min and max are taken over converted samples, the mean over raw ones.** L/100km to mpg is a
+  reciprocal: it swaps min and max, and a mean of mpg values is not the economy. The whole-log
+  cards use the same code for that unit.
+
+### Find by Condition (src/find.rs, src/ui/find.rs)
+
+`Tab::find` holds a formula and the places (runs of records) where it is true. It uses
+`evaluate_filter`, so the NaN rules of the Expression Filter Contract apply, and it searches log A
+only. The result is stored as record numbers and **must be dropped when the formula or the time axis
+changes** (`set_assumed_time_unit` does). Steps compare record numbers, not times, because some
+logs (Emerald) repeat timestamps. A new search may stay where the cursor is; a step always moves.
+The marks are joined below one pixel (`visible_spans`), so a noisy condition stays cheap to draw.
+
+### Markers Contract (src/markers.rs, src/ui/markers.rs)
+
+Named points and ranges on a log, kept for the next time it opens. Design:
+`docs/plans/2026-12-15-markers-and-notes.md` (M1-M11).
+
+- **Found by content, not path.** `content_id` (size + FNV-1a 128 of both ends and 64 blocks between)
+  names the file `{config_dir}/markers/<id>.json`. **Never change `content_id`**: every saved marker
+  would be lost. A parser change does not touch it.
+- **The record number is the position**, the time is the fallback. Times are stored as the parser read
+  them (`parsed_time_scale` undoes an assumed-time-unit switch). `fit_to_log` uses the times only when
+  the saved record count differs, and runs after every load **and every `refresh()`**.
+- **All changes go through `UltraLogApp::change_markers`** (refresh, fit, change, sort, save). Markers
+  are keyed in memory by content, not file index, so closing a file needs no remap.
+- `JsonLibrary::header` keeps the other top-level fields of a library file and writes them back; a
+  marker file has `log`, `log_id` and `records` there. An export is the same format, so any marker
+  file can be imported. One from another log is placed by time, after the user agrees.
+- **A failed save stays in memory** (`JsonLibrary::unsaved`): `refresh()` then keeps the list instead
+  of reading the older file. `refresh()` also makes the library read-only when a newer UltraLog has
+  written the file since it was loaded.
+- eframe's auto-save (about 30 s) saves a note while it is typed, so Escape brings back the last
+  saved text, not always the text from before the edit.
+- The note field takes the focus **after** it is drawn, or the M that added the marker is typed into it.
+- `UltraLogApp::default()` has no `markers_dir`, so tests never touch the user's markers.
+- Log B's markers show at `t + offset_s` with a `B` tag. *Add marker* always writes to log A.
+
+### Starter Views and Same Scale Contract (src/starter_views.rs, src/same_scale.rs)
+
+The empty chart and Tool Properties offer ready-made stacked views (Overview, Fuel, Boost,
+Ignition and knock, Temperatures and pressures, Track). Design:
+`docs/plans/2026-12-16-starter-views.md` (S1-S7, C1-C6, V1-V6).
+
+- **Views name roles, a view is applied as a plot layout.** `find_views` returns raw channel
+  names; `apply_starter_view` builds a `PlotLayout` and calls `apply_plot_layout`, so log B,
+  pairs and caps behave as for a saved layout. Views are not saved anywhere.
+- **Only the best name (C2).** A role takes the top-scoring name that is not constant, never a
+  weaker one: when the real channel is missing or still, the next name in the list was wrong in
+  real logs (a calibration resistance as lambda). Health may take a weaker name, because it tests
+  values; the two can differ. A lambda target needs a score above 40 (the word `target` alone
+  matched throttle targets). Health picks count, an empty pick is "none".
+- **Cache:** `StarterViewsState::views` by `load_id`, dropped by `refresh_health` (picks, field
+  names), the time-unit switch and file removal. A new input to `find_views` must drop it too.
+- **Same scale is the fix for a wrong order, not a style.** The chart scales each channel to its
+  own range, which drew the Haltech target above the measured lambda in 34 % of records.
+  `PlotArea::same_scale` (stacked) and `Tab::single_same_scale` (single mode, its own switch)
+  turn on one range per **display** unit within a plot, converting each point first (AFR and λ
+  meet in λ; a lambda channel without a usable unit is read by name, then values). The shared
+  lambda range is cut to 0.6-1.6 λ and lines are clamped to the plot. Off, every point is as
+  before. The chart (`plot_scales`) and the export (`export_scales`, grouped by plot because the
+  export draws one chart) both call `same_scale::scales`; change one and you change both.
+- **`plot_layouts.json` is version 2** (`LayoutPlot::same_scale`). Older builds read it
+  read-only. Version 1 files still load.
+- **Health's *Show in the Log Viewer*** puts a value and its target in a new plot with the
+  switch on (stacked). When one of them is already in a plot, the other joins that plot and the
+  switch goes on there (`add_channels_beside`), because two plots would give two ranges; only
+  channels that share a display unit with another in that plot change scale
+  (`show_range_in_log(.., same_scale)`).
+
+### Pulls Contract (src/analysis/pulls.rs, src/vehicles.rs, src/ui/pulls.rs)
+
+The seventh tool (`ActiveTool::Pulls`, Cmd+7): full-throttle pulls over RPM with estimated wheel
+power. Design and differences: `docs/plans/2026-12-15-pull-finder-virtual-dyno.md`.
+
+- **Power comes from RPM and one ratio per gear, never from the speed channel.** Real logs update
+  speed far less often than RPM (2 Hz against 20 Hz in a Haltech dyno session). The ratio is the
+  median of all steady pulls in that gear, or the car's own gear when within 8 %. Never fit a ratio
+  per pull: power goes with its square, and two equal runs would differ.
+- **Speed is late in many logs**, which reads as a ratio that is too low in low gears. `find_gears`
+  finds one delay per log. Wheelspin can fit between two speed readings, so `before_jump` looks at
+  RPM alone.
+- **No guesses.** No car preset, no default drivetrain loss, a speed without a unit is not used, and
+  a pull that slips or is shorter than two fitting windows gives no power. A wrong figure looks like
+  a right one. The word *estimated* stays on the screen, in the exports and in MCP.
+- **The fit is quadratic over a fixed RPM span**, the same for every pull. A straight line cuts the
+  top off the curve. `edge` points (window cut by the end of the pull) are dashed.
+- **State:** `PullsState::logs` is keyed by `load_id`; `forget` drops a log on close and on a
+  time-unit switch. `pull_views` caches by the values of every input (cars, setups, ticks, smoothing),
+  so a new input must join its key. Channels are mapped when a log is scanned, not on every frame.
+  A pick refers to a car or gear by `id`, never by name, and to a pull by record, not by number.
+- **Saving:** go through `change_pull_setup` / `change_vehicles`. While a mouse button is down they
+  change memory only, and `settle_pull_changes` (once per frame) writes when it is up, so a dragged
+  number is not saved on every frame.
+- **Files:** cars in `vehicles.json`; the choices for a log in `pulls/<content id>.json`, found like
+  markers but a separate file, because marker files are shared. `UltraLogApp::default()` has no
+  `dir`, so tests never touch the user's files.
+- **The export chart** uses `ChartModel::axes` (labelled value axis, X is not time) and `lower`. With
+  both `None` the Log Viewer's sheet is drawn as before.
+
+### Health Report Contract (src/analysis/health.rs, src/ui/health.rs)
+
+The eighth tool (`ActiveTool::Health`, Cmd+8): checks that run on the loading thread after every parse
+(`check_loaded`), with the result in `LoadedFile::health`. Design and differences:
+`docs/plans/2026-12-15-log-health-report.md` (H1-H6, U1-U3, C1-C10).
+
+- **Evidence, not a verdict.** A finding names its channel, limit, worst value and places. No text may
+  say what is wrong with the engine. The file card line is the only sign: no toast, no window.
+- **A check that did not run says why** (`Reason`), on the screen, in the copied text and in MCP.
+  "Nothing found" may only list checks that ran.
+- **Nothing is compared across a join or a gap**: use `Ctx::runs`, `Ctx::held` and `Ctx::rises`, which
+  work per segment. 9 coolant jumps in the Haltech multi-log are all at joins.
+- **Channels: by name, then the check's own test.** `name_candidates` does not look at values, unlike
+  `suggest_mapping`, because a cranking log fails the usual RPM test. Short names go in
+  `ChannelRole::exact_names`, never in a hint list (`ect` is inside "injector").
+- **Counters** count rises only, with the engine in the state the check is about. Trigger errors at
+  0 RPM and knock in the 2 s before a stop are not findings.
+- **Limits are stored in °C, V, % and degrees** whatever the display units are, for all logs. A
+  changed limit is applied by `settle_health_limits` when the mouse button is up.
+- **A new check** needs: `Check` and `Kind` with ids, texts under `health.check` / `found` / `hint` in 15
+  locales, and a run over `exampleLogs/` first. Every check of the draft gave false findings on
+  real logs. `tests/integration/health_tests.rs` pins the real ones and the false ones.
+- Picks per log are in `{config_dir}/health/<content id>.json`; `UltraLogApp::default()` has no `dir`.
+- Call `refresh_health` after anything that changes a log's times or channels in place.
 
 ### Plot Layout Contract (issue #124)
 
@@ -1170,6 +1361,147 @@ into ECU software, so it is parsed strictly. Design: `docs/plans/2026-12-12-fuel
   value. The comparison view shows the same result the copy writes. A cell without log data, or
   a division by a zero cell, never has a result: it used to count as 0, so × and ÷ wrote 0 into
   the copied table.
+
+### Knock Map Contract (src/analysis/tables/knock_map.rs)
+
+The ninth tool (`ActiveTool::KnockMap`, Cmd+9) and the fourth table generator
+(`GeneratorKind::KnockMap`). Design: `docs/plans/2026-12-16-knock-map.md` (K1-K6).
+
+- **Events, not samples.** A counter rise is one event (its value is the rise; a fall is a reset).
+  Without a counter, a run of retard above the threshold is one event at its peak. With both, the
+  counter decides and the retard gives the worst value in the window after the event.
+- **A family of channels is one channel.** The mapped name and every channel with the same name
+  apart from its digits and the same unit (`Cyl1..6 Timing Cor`) are read together: rises summed,
+  worst cylinder. The suggestion for MHD is `Cyl1 Timing Cor`, which never moves; the family is
+  what finds the knock on cylinders 2-6.
+- **Cells aggregate by `MeasureSpec::aggregate`**: `knocks` sums, `worst_retard` takes the maximum
+  (`binning::Aggregate`, `TableGrid::build_with`). A sum or maximum has no spread: any non-empty
+  cell is High, the confidence legend and *exclude low* are hidden, and the inspector, tooltip and
+  export meta say events, not median / MAD / confidence. `CellStats::median` holds the cell value
+  for every aggregate. A new measure with another key is a median, as before.
+- **Not while starting or stopping** (`RejectReason::NotRunning`): the DynamicEFI example counts
+  2,502 while it stalls, and all of it is rejected.
+- **Per recording, masked.** The knock channels go through `mask_invalid` like RPM and load (a
+  sentinel once read as 2,147,483,617° of retard). Rises, retard runs, the retard window and the
+  start / stop test never cross a recording join or a time gap (`health::cut_at_gaps`, as the
+  Health report cuts). A recording that begins with the engine running has no start in it, so a
+  log that begins mid-pull keeps its first second. A retard adding timing counts as 0.
+- `KnockRetard` vetoes `long term`: Haltech's `Knock Control Bank 1 Long Term Trim` is the learned
+  trim, not the knock the ECU reacts to now.
+
+### Lap Timing Contract (src/lap_timing.rs, src/ui/laps.rs)
+
+Laps on a start/finish line, sector times and the delta to a reference lap. Design:
+`docs/plans/2026-12-16-lap-delta-and-sectors.md` (D1-D10). No fixture has a real track session
+(the AiM parser does not read GPS), so the core is pinned on synthetic circuits with known times.
+
+- **Fixes, not samples.** A fix is the first record of each new position; crossings, distance and
+  the delta use fixes only. Nothing crosses a recording join or a time gap: the track's runs are
+  `health::cut_at_gaps` segments, and a lap never spans two runs.
+- **A crossing counts** in the line's direction, at most 60° off its normal (the other leg of a
+  figure eight), 20 s and 300 m after the last one of the run. Its time is a cubic Hermite in the
+  speeds of the two fixes (from neighbouring fixes, not a speed channel, whose unit is not
+  trusted), limited to keep the curve monotone. Measured: within 10 ms at 10 Hz, 0.1 s at 1 Hz.
+- **The automatic line** goes where the car first comes back, moving over 20 km/h, in the same
+  direction (45°), 20 s and 300 m later (segment grid, linear in the fixes). It is refused when no
+  lap is a circuit lap: every lap stopped (a queue) or driven out and back (`doubles_back`, a hill
+  climb's return road). The circle gate (`laps::detect_laps`) stays only as the Track Map's lap
+  list when there is no line. The line is not the real start/finish line, and the UI and MCP say so.
+- **Delta by place, not distance.** A fix is projected onto the reference lap's segments, forward
+  only within 150 m; over 30 m off the path the delta is `NaN` until it is back within 15 m, found
+  by a whole-path search in the same direction. At the closing line it is exactly the lap time
+  difference.
+- **Lap channels are `ComputedSource::Lap`** (`Lap delta`, `Lap distance`, `Lap number`; fixed
+  English names, plot layouts and MCP find them by name). They are **re-made in place** (same
+  index) and every channel-indexed cache is cleared then; never remove and add them, which would
+  drop them from their plots. They are `NaN` outside full laps, which the chart, stats, bins and
+  exports skip (the NaN commit before this feature). Formulas, Find and filters do not see them
+  (they bind only the log's own channels). *Hide delta* and MCP `delete_computed_channel` remove all
+  three through `remove_file_computed_channel`, which also fixes every tab's selection.
+- **State per log, keyed by `load_id`** (`LapsState::logs`): line, splits, sectors, table,
+  reference. File removal forgets it; the time-unit switch (`laps_times_changed`) rebuilds the
+  track and laps but keeps the line, splits and reference, and re-makes the lap channels.
+- **Log B as reference** is projected into log A's frame on log A's line (D8), so the offset of
+  log B does not matter. Its laps are worked out only while the reference list is open.
+- **Saved tracks** (`tracks.json`, `JsonLibrary<SavedTrack>`, list key `tracks`, version 1): name,
+  line, splits, the best lap's path every 10 m. A log is offered a track when 80 % of its fixes are
+  within 20 m of the path, never by the line alone (layouts share a line). Never applied silently;
+  moving a line changes the log at once and the saved track only on *Save track*.
+- **Lap overlay** (`ui::lap_overlay`, Q2): two full laps of the same log, both traced
+  (`lap_timing::lap_trace`) against the *second* lap's path, so X is distance along that lap and
+  the two meet by place. It reads a log channel (by index, converted through `unit_preferences`),
+  not log B and not computed channels. The traces are cached on load_id, channel, lap numbers and
+  the laps' start and end times; anything else that changes a log channel's values in place must
+  clear `LapsState::overlay`. A click puts the cursor on the first lap's record at that distance.
+- **Map lines**: drawn from degrees through `TrackProjection::project_deg` (both local and
+  Mercator), dragged by their handle (a drag elsewhere pans), and placed on release square to the
+  track at the nearest point (`Track::gate_near`).
+
+### Frequency View Contract (src/analysis/spectrum.rs, src/ui/spectrum.rs)
+
+The *Frequency* button in the range bar opens a window with the amplitude spectrum of one selected
+channel over the selected range. Design: `docs/plans/2026-12-16-frequency-view.md` (F1-F8, Q1-Q6).
+
+- **A range is required.** The visible range changes on every pan and during tracked playback,
+  which would mean a transform per frame.
+- **Refused, never drawn wrong:** a range across a recording join, a time gap (the
+  `health::cut_at_gaps` rule) or a filled stretch of the channel; fewer than 64 or more than 2^18
+  grid points; a constant channel. A join can step a value with no time gap, and the step puts
+  energy across the whole spectrum.
+- **Order of work:** finite samples, ties averaged (Emerald), the update interval on these raw
+  samples (`effective_update_interval`; after resampling every value differs), conversion, linear
+  resampling at the median step, linear detrend, Hann, padding to 4× (next power of two),
+  amplitude `2|X|/Σw`. Peaks: above 4 × the median of the band above 2/T and 5 % of the largest (Hann sidelobes are 2.7 %), at least 1.5 resolutions
+  apart, never in the held band, parabolic on log magnitude. Fewer than 64 finite samples is refused.
+- **Held values:** above half the estimated update rate the spectrum is greyed with a note, not
+  hidden: the estimate counts value changes, so a coarse channel reads slower than it updates.
+  The window always warns that a peak can be an alias (no anti-alias filter in a logger).
+- **Units:** an affine display unit converts each sample; a reciprocal one (L/100km to mpg) keeps
+  the log's unit, because its amplitude would depend on the level (`spectrum::is_affine`).
+- **Cache:** one spectrum, keyed on load_id, file, channel, the range in the file's own time
+  (offset folded in) and the unit. Channel indices shift, so `SpectrumState::clear` is called
+  beside **every** `downsample_cache.clear()`. A new clear site must call both.
+- Not in exports or MCP; *Copy* gives every bin at the unpadded spacing (1/T) as TSV. The window's channel pick is indices too and is dropped by `clear`.
+
+### Tune File Contract (src/tune.rs, src/ui/tune.rs)
+
+A TunerStudio tune gives the table tools their table without a paste. Design:
+`docs/plans/2026-12-16-open-a-tune-file.md` (T1-T9, Q1-Q7).
+
+- **The tune in the log comes first.** TunerStudio writes the whole `<msq>` into an MLG v2 info
+  block; `Speeduino::parse_binary` reads it into `SpeeduinoMeta::tune`. It is the tune the ECU ran
+  for every record. `LoadedFile::tune()` returns an opened `.msq` (`opened_tune`) before it. The
+  Speeduino 2025 MLG and both rusEFI MLGs in `exampleLogs` carry one; `speeduino.mlg` does not.
+- **Tables by constant name, never the `.ini`.** `specs()` lists fuel, target and ignition tables
+  with their RPM and load axes for Speeduino, rusEFI and MegaSquirt; a name that is missing or
+  whose size does not fit its axes leaves the table out. No other constant is guessed at. The base
+  `.msq` in `not-a-log` says `Speeduino+202207` but has MegaSquirt names, so the family is the
+  signature's only when its fuel table resolves.
+- **A table goes through `parse_table`.** `Tune::table_text` writes it as TunerStudio shows it
+  (RPM across, highest load first, numbers to the constant's `digits`; `.msq` row 0 is the lowest
+  load), and `Tune::grid` parses that like a paste, so every paste check holds.
+  `PastedGrid::tune_table` names the source. A copy of a tune table is values only
+  (`render_values`, `corrected_table_as`), as TunerStudio's table editor pastes; *Copy with axes*
+  stays. Q2 (what TunerStudio pastes) is not confirmed in TunerStudio yet.
+- **The load is the tune's, and a mismatch is refused** (`TableLoad`, `ui::tune::load_refusal`):
+  Speeduino `algorithm` / `ignAlgorithm`, rusEFI `fuelAlgorithm` and the `*OverrideMode`s,
+  MegaSquirt `algorithm` / `IgnAlgorithm` (a second algorithm is a blend, `afrload` must be the
+  primary load). Fuel Correction's MAP role also drives its gates, so it is never remapped to a
+  fuel-load channel. The Speeduino 2025 tune has its ignition table over TPS.
+- **Units are not trusted.** rusEFI writes `lambdaTable` in `afr`, axes can have no unit or the
+  wrong one. An AFR target is offered a second time as λ through `Tune::stoich`: the tune's
+  `stoich`, but always 14.7 for rusEFI, whose `lambdaTable` AFR is at 14.7 whatever
+  `stoichRatioPrimary` says (12.5 in `rusefilog.mlg` would read its boost targets as λ 1.15).
+- **A tune file starts with XML** (`looks_like_tune`). Never test for `<msq` alone: an MLG log
+  with 42 fields or fewer has its embedded `<msq>` inside the first 4 KB.
+- **Read only, session only.** Nothing writes a tune; nothing saves which one was opened.
+  Closing the log drops it. A histogram template never names a tune table.
+- **A dropped `.msq` never reaches the log loader**: `is_tune_file` (first 4 KB) splits it off in
+  `handle_dropped_files`, so it fires no `file_load_failed`. Dropped with a log it waits in
+  `pending_tune` for that log's path only (attached at once when that log is already open), and
+  is attached after the load toast so its own toast is seen. `load_file_sync` and `identify_non_log` still refuse it as a log.
+- Fuel Correction keeps the tune table's values (`FuelPaste::tune_values`); a run on a log whose
+  tune holds a different table gets a warning (T6).
 
 ### Fuel Correction Contract (src/analysis/tables/fuel_correction.rs)
 
@@ -1392,7 +1724,7 @@ the tokens, and the CI colour gate keeps it that way.
 - **Series beyond the palette** change stroke, not colour: `theme::series` returns
   `SeriesStroke::Dashed` for the second lap and `Dotted` after (laps of 10, or of 8 when
   `color_blind_like` — Color blind mode, High contrast and exports). **One exception:** while a
-  tab compares two logs, `theme::compare_series` uses the stroke for the log (A solid, B dashed),
+  tab compares logs, `theme::compare_series` uses the stroke for the log (A solid, B dashed, C dotted),
   so slots past the palette repeat colours without a stroke change; the A/B tag in the legend,
   direct labels and cards tells them apart. Draw selected channels through
   `UltraLogApp::channel_style`, never `series_style`, so compare mode is respected.
@@ -1527,13 +1859,21 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Export Options** - Export the chart, scatter plots, histogram or a tuning table as PNG or PDF on the Paper or Graphite sheet, or copy it as an image for pasting; export the Log Viewer's selected channels as CSV (full log or visible range, legend names, display units)
 - **Histogram Templates** - Save the Histogram's axes, grid, Data Range and filters under a name and apply them to the next log (issue #154); the pasted table is not saved (see the Histogram Template Contract)
 - **Plot Layouts** - Save the Log Viewer's plot mode, plot areas, heights and channels under a name and apply them to any log (issue #124); channels match by name (see the Plot Layout Contract)
-- **Log Compare** - Overlay a second log in the same tab (issue #98): channels pair by name, log B is dashed in its pair's colour on a shared scale, with a time offset, Align at cursor, A/B tags and compare-aware exports (see the Log Compare Contract)
+- **Log Compare** - Overlay up to two more logs in the same tab (issue #98): channels group by name, log B dashed and log C dotted in the group's colour on a shared scale, an offset and Align at cursor per log, A/B/C tags and compare-aware exports (see the Log Compare Contract)
 - **Night Drive design system** - one dark theme with an Ultra intensity slider (Stealth · Night Drive · Ultra), Color blind mode (Okabe-Ito series, cividis and blue/orange maps) and High contrast; tokens generated from `design/tokens/tokens.json` (see the Theme Contract)
 - **About window** - Help → About UltraLog: version, licence, links, Check for Updates
 - **Playback** - Play through log data at 0.25x to 8x speed
 - **Cursor Tracking** - Lock view to follow cursor during playback/scrubbing
 - **Min/Max Legend** - Shows peak values for each channel
 - **Hover Readout** - A hairline and a value box at the mouse pointer with every series' value there (issue #98 follow-up), beside the cursor legend; `plot_style::hover_readout`, rows from `series_rows_at`, so log B and R4 apply. It turns off egui_plot's crosshair (`show_crosshair(!hover_readout)`); Settings → Display → Values at the pointer
+- **Range Statistics** - Shift+drag on the chart shows Min, Mean, Max and Change per channel on the cards (see the Range Statistics Contract)
+- **Find by Condition** - Step through the places where a formula is true, marked on the plots
+- **Pulls (virtual dyno)** - Full-throttle pulls of every open log over RPM, estimated wheel power and torque, saved cars, also in MCP (`find_pulls`, `get_pull_curve`; see the Pulls Contract)
+- **Health Report** - Checks every log when it opens and lists places worth a look, also in MCP (`get_health_report`; see the Health Report Contract)
+- **Lap timing** - A start/finish line on the Track Map (placed automatically, draggable), lap and sector times, best and theoretical best, the delta to a reference lap as channels, a lap overlay over distance, saved tracks, MCP `get_laps` (see the Lap Timing Contract)
+- **Tune tables** - The tune TunerStudio writes into an MLG log, or an `.msq` opened with File → Open tune…, gives Histogram, Fuel Correction and Knock Map their table without a paste (see the Tune File Contract)
+- **Frequency view** - Shift+drag a range, then *Frequency*: the spectrum of one channel, its three largest peaks with frequency and period (see the Frequency View Contract)
+- **Markers** - Points and ranges with a note, saved per log, also in PDF/PNG exports and MCP (`list_markers`, `add_marker`, `delete_marker`)
 - **Initial Zoom** - Charts start zoomed to first 60 seconds for better initial view
 - **Multi-File Tabs** - Chrome-style tabs for working with multiple log files simultaneously
 - **Internationalization** - `rust-i18n`-backed language selection (`src/i18n.rs`)
@@ -1542,12 +1882,16 @@ ColorScale, and the footer (ultralog.co · version · export date).
 
 ### Keyboard Shortcuts
 
+Mouse on the chart: **Shift+drag** selects a range for the statistics, **Shift+click** clears it.
+
 Handled in `UltraLogApp::handle_keyboard_shortcuts` (`src/app.rs`); ignored while a text field has focus.
 
 - **Cmd/Ctrl+O** - Open file
 - **Cmd/Ctrl+W** - Close current tab
+- **M** - Add a marker at the cursor or on the selected range (Log Viewer)
+- **Cmd/Ctrl+F** - Find by condition; **Cmd/Ctrl+G** / **Cmd/Ctrl+Shift+G** - next / previous place
 - **Cmd/Ctrl+,** - Open Settings panel
-- **Cmd/Ctrl+1..6** - Switch tool, in `ActiveTool::ALL` order (Log Viewer / Scatter Plot / Histogram / Lambda Delay / Accel Enrichment / Fuel Correction)
+- **Cmd/Ctrl+1..9** - Switch tool, in `ActiveTool::ALL` order (Log Viewer / Scatter Plot / Histogram / Lambda Delay / Accel Enrichment / Fuel Correction / Pulls / Health / Knock Map)
 - **Cmd/Ctrl+Shift+F/C/T** - Switch side panel (Files / Tool Properties / Tools)
 - **Arrow Left/Right** - Step cursor one record (Shift = 10 records)
 - **Home/End** - Jump cursor to start/end of log

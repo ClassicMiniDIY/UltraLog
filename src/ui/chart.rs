@@ -6,6 +6,7 @@ use rust_i18n::t;
 
 use crate::app::UltraLogApp;
 use crate::normalize::normalize_channel_name_with_custom;
+use crate::same_scale::{self, Member, Scale};
 use crate::state::{
     DownsampleViewKey, MAX_CHART_POINTS, MIN_PLOT_HEIGHT, PLOT_RESIZE_HANDLE_HEIGHT, PlotArea,
     SelectedChannel,
@@ -30,6 +31,15 @@ impl UltraLogApp {
             self.cancel_alignment(tab_idx);
         }
 
+        // Drop a selection whose plot went away mid-drag (it would keep every plot from panning)
+        // or whose tab changed.
+        if let Some(drag) = self.range_drag
+            && (drag.tabs != (self.active_tab, self.tabs.len())
+                || ui.input(|i| !i.pointer.primary_down() && !i.pointer.primary_released()))
+        {
+            self.range_drag = None;
+        }
+
         // Check if stacked mode is enabled
         let stacked_mode = self
             .active_tab
@@ -40,6 +50,12 @@ impl UltraLogApp {
             self.render_chart_stacked_mode(ui);
         } else {
             self.render_chart_single_mode(ui);
+        }
+
+        // Every plot has shown the requested range. Keep it: the initial zoom must not return.
+        if self.zoom_to_range.take().is_some() {
+            self.set_chart_interacted(true);
+            ui.ctx().request_repaint();
         }
     }
 
@@ -90,15 +106,10 @@ impl UltraLogApp {
 
         // Get selected channels from active tab
         let selected_channels = self.get_selected_channels().to_vec();
+        self.starter.chart_height = ui.available_height();
 
         if selected_channels.is_empty() {
-            ui.centered_and_justified(|ui| {
-                ui.label(
-                    egui::RichText::new(t!("chart.select_channels"))
-                        .heading()
-                        .color(self.tokens.ink_subtle),
-                );
-            });
+            self.render_empty_chart(ui);
             return;
         }
 
@@ -106,10 +117,10 @@ impl UltraLogApp {
         // Detail scales with zoom level: a 1% viewport gets MAX_CHART_POINTS
         // over that 1%, not over the whole log.
         let viewport = self.chart_last_x_bounds.get(&0).copied();
-        let chart_points: Vec<Option<Vec<[f64; 2]>>> = selected_channels
-            .iter()
-            .map(|selected| self.channel_plot_points(selected, 0, viewport))
-            .collect();
+        let same = self
+            .active_tab
+            .is_some_and(|i| self.tabs[i].single_same_scale);
+        let chart_points = self.plot_points(&selected_channels, 0, viewport, same);
 
         let rows = self.series_rows(&selected_channels);
 
@@ -122,6 +133,9 @@ impl UltraLogApp {
         let chart_interacted = self.get_chart_interacted();
         let initial_view_seconds = self.initial_view_seconds;
         let jump_to_time = self.get_jump_to_time();
+        let zoom_to_range = self.zoom_to_range;
+        // Shift+drag selects a range for the statistics, so it must not pan
+        let selecting = self.selecting_range(ui);
         let scroll_to_zoom = self.scroll_to_zoom;
         let show_grid = self.show_grid;
         let grid_color = grid_color_with_opacity(self.tokens.plot_grid_major, self.grid_opacity);
@@ -159,7 +173,7 @@ impl UltraLogApp {
             .show_grid([show_grid, show_grid])
             .grid_color(grid_color)
             .allow_zoom([true, false]) // Only allow X-axis zoom
-            .allow_drag([!cursor_tracking, false]) // Only allow X-axis drag, never Y
+            .allow_drag([!cursor_tracking && !selecting, false]) // Only allow X-axis drag, never Y
             .allow_scroll([!cursor_tracking && !scroll_to_zoom, false]); // Disable scroll-pan when scroll-to-zoom enabled
 
         let response = with_plot_bg(ui, tokens.plot_bg, |ui| {
@@ -170,7 +184,9 @@ impl UltraLogApp {
                 let mut x_max = current_bounds.max()[0];
 
                 // Handle jump-to-time request (from min/max jump buttons)
-                if let (Some(jump_time), Some((min_t, max_t))) = (jump_to_time, time_range) {
+                if let Some((start, end)) = zoom_to_range {
+                    (x_min, x_max) = (start, end);
+                } else if let (Some(jump_time), Some((min_t, max_t))) = (jump_to_time, time_range) {
                     // Center the view on the jump target time
                     let current_width = (x_max - x_min).max(view_window);
                     let half_width = current_width / 2.0;
@@ -272,6 +288,9 @@ impl UltraLogApp {
         let final_bounds = response.transform.bounds();
         self.chart_last_x_bounds
             .insert(0, (final_bounds.min()[0], final_bounds.max()[0]));
+        self.handle_range_select(ui, &response, 0);
+        self.paint_markers(ui, &response.transform, 0);
+        self.paint_find_places(ui, &response.transform);
         self.paint_plot_overlays(
             ui,
             &response,
@@ -285,8 +304,9 @@ impl UltraLogApp {
 
         // Detect user interaction with chart (drag, zoom, scroll)
         // This marks the chart as "interacted" so we stop using the initial zoomed view
-        if response.response.dragged()
-            || response.response.drag_started()
+        // A range selection is a drag too, but it leaves the view alone.
+        if (self.range_drag.is_none()
+            && (response.response.dragged() || response.response.drag_started()))
             || ui.input(|i| i.zoom_delta() != 1.0)
             || ui.input(|i| i.smooth_scroll_delta.x != 0.0)
             || (scroll_to_zoom && scroll_delta_y.abs() > 0.1)
@@ -317,6 +337,11 @@ impl UltraLogApp {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }
         if !response.clicked() {
+            return;
+        }
+        // Shift+click clears the statistics range and leaves the cursor and playback alone
+        if !picking && ui.input(|i| i.modifiers.shift) {
+            self.set_stats_range(None);
             return;
         }
         let Some(pos) = pointer else {
@@ -363,22 +388,17 @@ impl UltraLogApp {
         let plot_areas = self.tabs[tab_idx].plot_areas.clone();
         let num_selected = self.tabs[tab_idx].selected_channels.len();
 
+        // Get available height to constrain scroll area
+        let max_scroll_height = ui.available_height();
+        self.starter.chart_height = max_scroll_height;
+
         if num_selected == 0 {
-            ui.centered_and_justified(|ui| {
-                ui.label(
-                    egui::RichText::new(t!("chart.select_channels"))
-                        .heading()
-                        .color(self.tokens.ink_subtle),
-                );
-            });
+            self.render_empty_chart(ui);
             return;
         }
 
         // Track resize drag
         let mut resize_drag: Option<(usize, f32)> = None;
-
-        // Get available height to constrain scroll area
-        let max_scroll_height = ui.available_height();
 
         // Wrap in scroll area to allow vertical scrolling when plots don't fit
         egui::ScrollArea::vertical()
@@ -500,10 +520,13 @@ impl UltraLogApp {
     ) {
         // Compute viewport-aware downsampled + normalized points for this plot area.
         let viewport = self.chart_last_x_bounds.get(&plot_area_id).copied();
-        let chart_points: Vec<Option<Vec<[f64; 2]>>> = channels
-            .iter()
-            .map(|selected| self.channel_plot_points(selected, plot_area_id, viewport))
-            .collect();
+        let same = self.active_tab.is_some_and(|i| {
+            self.tabs[i]
+                .plot_areas
+                .iter()
+                .any(|p| p.id == plot_area_id && p.same_scale)
+        });
+        let chart_points = self.plot_points(channels, plot_area_id, viewport, same);
 
         let rows = self.series_rows(channels);
 
@@ -516,6 +539,9 @@ impl UltraLogApp {
         let chart_interacted = self.get_chart_interacted();
         let initial_view_seconds = self.initial_view_seconds;
         let jump_to_time = self.get_jump_to_time();
+        let zoom_to_range = self.zoom_to_range;
+        // Shift+drag selects a range for the statistics, so it must not pan
+        let selecting = self.selecting_range(ui);
 
         // Fixed Y bounds
         const Y_MIN: f64 = -0.05;
@@ -546,7 +572,7 @@ impl UltraLogApp {
             .show_grid([show_grid, show_grid])
             .grid_color(grid_color)
             .allow_zoom([true, false])
-            .allow_drag([!cursor_tracking, false])
+            .allow_drag([!cursor_tracking && !selecting, false])
             .allow_scroll([!cursor_tracking, false]);
 
         let response = with_plot_bg(ui, tokens.plot_bg, |ui| {
@@ -557,7 +583,9 @@ impl UltraLogApp {
                 let mut x_max = current_bounds.max()[0];
 
                 // Handle jump-to-time request
-                if let (Some(jump_time), Some((min_t, max_t))) = (jump_to_time, time_range) {
+                if let Some((start, end)) = zoom_to_range {
+                    (x_min, x_max) = (start, end);
+                } else if let (Some(jump_time), Some((min_t, max_t))) = (jump_to_time, time_range) {
                     let current_width = (x_max - x_min).max(view_window);
                     let half_width = current_width / 2.0;
                     x_min = (jump_time - half_width).max(min_t);
@@ -615,6 +643,9 @@ impl UltraLogApp {
         let final_bounds = response.transform.bounds();
         self.chart_last_x_bounds
             .insert(plot_area_id, (final_bounds.min()[0], final_bounds.max()[0]));
+        self.handle_range_select(ui, &response, plot_area_id);
+        self.paint_markers(ui, &response.transform, plot_area_id);
+        self.paint_find_places(ui, &response.transform);
         self.paint_plot_overlays(
             ui,
             &response,
@@ -627,8 +658,9 @@ impl UltraLogApp {
         );
 
         // Detect interaction
-        if response.response.dragged()
-            || response.response.drag_started()
+        // A range selection is a drag too, but it leaves the view alone.
+        if (self.range_drag.is_none()
+            && (response.response.dragged() || response.response.drag_started()))
             || ui.input(|i| i.zoom_delta() != 1.0)
             || ui.input(|i| i.smooth_scroll_delta.x != 0.0)
         {
@@ -731,6 +763,15 @@ impl UltraLogApp {
             if components::icon_button(ui, icon::TRASH, "Delete plot area").clicked() {
                 self.delete_plot_area(plot_area.id);
             }
+            let mut same = plot_area.same_scale;
+            if components::checkbox(ui, &mut same, t!("chart.same_scale"))
+                .on_hover_text(t!("chart.same_scale_tooltip"))
+                .changed()
+                && let Some(tab_idx) = self.active_tab
+                && let Some(area) = self.tabs[tab_idx].plot_areas.get_mut(plot_idx)
+            {
+                area.same_scale = same;
+            }
         });
     }
 
@@ -824,6 +865,8 @@ impl UltraLogApp {
                     .and_then(|r| {
                         self.get_value_at_record(selected.file_index, selected.channel_index, r)
                     })
+                    // NaN is "no value" (a lap channel outside a lap): a dash, never "NaN"
+                    .filter(|value| value.is_finite())
                     .map(|value| {
                         let (converted, unit) = self
                             .unit_preferences
@@ -937,19 +980,57 @@ impl UltraLogApp {
         selected: &SelectedChannel,
         plot_area_id: usize,
         viewport: Option<(f64, f64)>,
+        scale: &Scale,
     ) -> Option<Vec<[f64; 2]>> {
         let offset = self
             .active_tab
             .map_or(0.0, |idx| self.tabs[idx].time_offset(selected.file_index));
-        let y_range = self.pair_y_range(selected).unwrap_or((0.0, 1.0));
         self.compute_viewport_points(
             selected.file_index,
             selected.channel_index,
             plot_area_id,
             viewport.map(|(lo, hi)| (lo - offset, hi - offset)),
             offset,
-            y_range,
+            scale,
         )
+    }
+
+    /// The chart points of every channel of one plot, each on its scale (`plot_scales`).
+    fn plot_points(
+        &mut self,
+        channels: &[SelectedChannel],
+        plot_area_id: usize,
+        viewport: Option<(f64, f64)>,
+        same: bool,
+    ) -> Vec<Option<Vec<[f64; 2]>>> {
+        let scales = self.plot_scales(channels, same);
+        channels
+            .iter()
+            .zip(&scales)
+            .map(|(selected, scale)| {
+                self.channel_plot_points(selected, plot_area_id, viewport, scale)
+            })
+            .collect()
+    }
+
+    /// How each channel of one plot is drawn: its own range (a compare pair's union, R1), or
+    /// with *Same scale* on, one range per display unit (`crate::same_scale`).
+    pub(crate) fn plot_scales(&mut self, channels: &[SelectedChannel], same: bool) -> Vec<Scale> {
+        let ranges: Vec<Option<(f64, f64)>> =
+            channels.iter().map(|c| self.pair_y_range(c)).collect();
+        let names: Vec<String> = channels.iter().map(|c| c.channel.name()).collect();
+        let members: Vec<Member> = channels
+            .iter()
+            .zip(&ranges)
+            .zip(&names)
+            .map(|((c, range), name)| Member {
+                name,
+                unit: c.channel.unit(),
+                range: *range,
+                values: self.get_channel_data_ref(c.file_index, c.channel_index),
+            })
+            .collect();
+        same_scale::scales(&members, same, &self.unit_preferences)
     }
 
     /// Downsampled points of one channel over `viewport` (in the file's own time), scaled to
@@ -963,8 +1044,9 @@ impl UltraLogApp {
         plot_area_id: usize,
         viewport: Option<(f64, f64)>,
         offset: f64,
-        (min_y, max_y): (f64, f64),
+        scale: &Scale,
     ) -> Option<Vec<[f64; 2]>> {
+        let prefs = self.unit_preferences.clone();
         let file = self.files.get(file_index)?;
         let times = file.log.get_times_as_f64();
         let data = self.get_channel_data_ref(file_index, channel_index);
@@ -996,21 +1078,11 @@ impl UltraLogApp {
         };
 
         let cache_key = (file_index, channel_index, plot_area_id);
+        // A constant channel sits at mid-height (`Scale::place`).
         let place = |points: &[[f64; 2]]| -> Vec<[f64; 2]> {
-            let range = (max_y - min_y).abs();
-            // Constant channels (range ≈ 0) get parked at the middle of the
-            // overlay strip so they remain visible instead of pinning to the
-            // bottom edge — matches the prior `normalize_points` behavior.
             points
                 .iter()
-                .map(|p| {
-                    let y = if range < f64::EPSILON {
-                        0.5
-                    } else {
-                        (p[1] - min_y) / range
-                    };
-                    [p[0] + offset, y]
-                })
+                .map(|p| [p[0] + offset, scale.place(&prefs, p[1])])
                 .collect()
         };
         if let Some((cached_key, points)) = self.downsample_cache.get(&cache_key)
@@ -1038,25 +1110,7 @@ impl UltraLogApp {
                         end_idx += 1;
                     }
                     if end_idx > idx {
-                        let mut min_i = idx;
-                        let mut max_i = idx;
-                        for i in idx..end_idx {
-                            if data[i] < data[min_i] {
-                                min_i = i;
-                            }
-                            if data[i] > data[max_i] {
-                                max_i = i;
-                            }
-                        }
-                        if min_i == max_i {
-                            points.push([times[min_i], data[min_i]]);
-                        } else if min_i < max_i {
-                            points.push([times[min_i], data[min_i]]);
-                            points.push([times[max_i], data[max_i]]);
-                        } else {
-                            points.push([times[max_i], data[max_i]]);
-                            points.push([times[min_i], data[min_i]]);
-                        }
+                        push_bucket_min_max(&mut points, &times[idx..end_idx], &data[idx..end_idx]);
                     }
                     idx = end_idx;
                 }
@@ -1101,6 +1155,12 @@ impl UltraLogApp {
 
     /// Downsample data using the LTTB (Largest Triangle Three Buckets) algorithm.
     /// This preserves visual characteristics while reducing point count for performance.
+    ///
+    /// A `NaN` value means "no value here" (a lap channel outside a lap) and must break the line,
+    /// never pull it to a number. `NaN` samples are left out of the bucket averages and never
+    /// chosen while a bucket has a finite sample; a bucket that holds a `NaN` keeps one `NaN`
+    /// point in time order, so the line breaks there. For input with no `NaN` the output is
+    /// exactly what it was before `NaN` handling was added.
     pub fn downsample_lttb(times: &[f64], values: &[f64], target_points: usize) -> Vec<[f64; 2]> {
         let n = times.len();
 
@@ -1121,6 +1181,7 @@ impl UltraLogApp {
         // Bucket size
         let bucket_size = (n - 2) as f64 / (target_points - 2) as f64;
 
+        // The anchor of the triangle: the last finite point chosen (the first point when none).
         let mut a_index = 0usize;
 
         for i in 0..(target_points - 2) {
@@ -1135,40 +1196,114 @@ impl UltraLogApp {
             let next_bucket_end = next_bucket_end.min(n);
 
             let (avg_x, avg_y) = if next_bucket_start < next_bucket_end {
-                let count = (next_bucket_end - next_bucket_start) as f64;
-                let sum_x: f64 = times[next_bucket_start..next_bucket_end].iter().sum();
-                let sum_y: f64 = values[next_bucket_start..next_bucket_end].iter().sum();
-                (sum_x / count, sum_y / count)
+                let mut count = 0usize;
+                let mut sum_x = 0.0f64;
+                let mut sum_y = 0.0f64;
+                for j in next_bucket_start..next_bucket_end {
+                    if !values[j].is_nan() {
+                        count += 1;
+                        sum_x += times[j];
+                        sum_y += values[j];
+                    }
+                }
+                if count > 0 {
+                    (sum_x / count as f64, sum_y / count as f64)
+                } else {
+                    // No value in the next bucket: aim at its middle, level with the anchor
+                    let mid = times[next_bucket_start..next_bucket_end]
+                        .iter()
+                        .sum::<f64>()
+                        / (next_bucket_end - next_bucket_start) as f64;
+                    (mid, values[a_index])
+                }
             } else {
                 (times[n - 1], values[n - 1])
             };
 
             // Find point in current bucket with largest triangle area
             let mut max_area = -1.0f64;
-            let mut max_index = bucket_start;
+            let mut max_index = None;
+            let mut nan_index = None;
 
             let a_x = times[a_index];
             let a_y = values[a_index];
 
             for j in bucket_start..bucket_end {
+                if values[j].is_nan() {
+                    nan_index.get_or_insert(j);
+                    continue;
+                }
                 // Calculate triangle area
                 let area =
                     ((a_x - avg_x) * (values[j] - a_y) - (a_x - times[j]) * (avg_y - a_y)).abs();
 
-                if area > max_area {
+                if area > max_area || max_index.is_none() {
                     max_area = area;
-                    max_index = j;
+                    max_index = Some(j);
                 }
             }
 
-            result.push([times[max_index], values[max_index]]);
-            a_index = max_index;
+            match (max_index, nan_index) {
+                (Some(m), None) => result.push([times[m], values[m]]),
+                (Some(m), Some(gap)) => {
+                    // The value and the break, in time order
+                    if gap < m {
+                        result.push([times[gap], f64::NAN]);
+                        result.push([times[m], values[m]]);
+                    } else {
+                        result.push([times[m], values[m]]);
+                        result.push([times[gap], f64::NAN]);
+                    }
+                }
+                (None, Some(gap)) => result.push([times[gap], f64::NAN]),
+                // An empty bucket (not reached while n > target_points), as before
+                (None, None) => result.push([times[bucket_start], values[bucket_start]]),
+            }
+            if let Some(m) = max_index {
+                a_index = m;
+            }
         }
 
         // Always include last point
         result.push([times[n - 1], values[n - 1]]);
 
         result
+    }
+}
+
+/// Push one bucket of the anchored chart downsampler: its minimum and maximum in time order.
+/// `NaN` (no value) is never a minimum or maximum; a bucket holding one also gets one `NaN`
+/// point in time order, so the line breaks there instead of joining across the gap. For a
+/// bucket with no `NaN` the points are the same as before `NaN` handling was added.
+fn push_bucket_min_max(points: &mut Vec<[f64; 2]>, times: &[f64], data: &[f64]) {
+    let mut min_i: Option<usize> = None;
+    let mut max_i: Option<usize> = None;
+    let mut gap: Option<usize> = None;
+    for (i, &v) in data.iter().enumerate() {
+        if v.is_nan() {
+            gap.get_or_insert(i);
+            continue;
+        }
+        if min_i.is_none_or(|m| v < data[m]) {
+            min_i = Some(i);
+        }
+        if max_i.is_none_or(|m| v > data[m]) {
+            max_i = Some(i);
+        }
+    }
+    let mut picked: Vec<usize> = Vec::with_capacity(3);
+    if let (Some(lo), Some(hi)) = (min_i, max_i) {
+        picked.push(lo.min(hi));
+        if lo != hi {
+            picked.push(lo.max(hi));
+        }
+    }
+    if let Some(g) = gap {
+        let at = picked.partition_point(|&i| i < g);
+        picked.insert(at, g);
+    }
+    for i in picked {
+        points.push([times[i], data[i]]);
     }
 }
 
@@ -1180,7 +1315,7 @@ fn grid_color_with_opacity(base: egui::Color32, alpha: u8) -> egui::Color32 {
 
 /// Run `add` with the plot canvas set to `plot_bg` (egui_plot paints its background with
 /// `extreme_bg_color`, which the theme sets to `bg_field` for text inputs).
-fn with_plot_bg<R>(
+pub(super) fn with_plot_bg<R>(
     ui: &mut egui::Ui,
     plot_bg: egui::Color32,
     add: impl FnOnce(&mut egui::Ui) -> R,
@@ -1195,6 +1330,8 @@ fn with_plot_bg<R>(
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+
+    use eframe::egui;
 
     use crate::app::UltraLogApp;
     use crate::parsers::aim::AimChannel;
@@ -1238,6 +1375,285 @@ mod tests {
         app
     }
 
+    /// Run one frame of the chart with pointer `events`, Shift held when `shift`.
+    fn frame(
+        app: &mut UltraLogApp,
+        ctx: &egui::Context,
+        shift: bool,
+        events: Vec<egui::Event>,
+    ) -> egui::Rect {
+        let modifiers = egui::Modifiers {
+            shift,
+            ..Default::default()
+        };
+        let mut all = vec![egui::Event::ModifiersChanged(modifiers)];
+        all.extend(events);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1000.0, 600.0),
+            )),
+            events: all,
+            ..Default::default()
+        };
+        let mut rect = egui::Rect::NOTHING;
+        let mut out = ctx.run_ui(input, |ui| {
+            rect = ui.available_rect_before_wrap();
+            app.render_chart(ui);
+        });
+        out.textures_delta.clear();
+        rect
+    }
+
+    fn press(x: f32, y: f32, pressed: bool, shift: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos: egui::pos2(x, y),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers {
+                shift,
+                ..Default::default()
+            },
+        }
+    }
+
+    fn drag(app: &mut UltraLogApp, ctx: &egui::Context, shift: bool, from: f32, to: f32) {
+        let y = 200.0;
+        let moved = |x: f32| egui::Event::PointerMoved(egui::pos2(x, y));
+        frame(app, ctx, shift, vec![moved(from)]);
+        frame(app, ctx, shift, vec![press(from, y, true, shift)]);
+        for k in 1..=4 {
+            let x = from + (to - from) * k as f32 / 4.0;
+            frame(app, ctx, shift, vec![moved(x)]);
+        }
+        frame(app, ctx, shift, vec![press(to, y, false, shift)]);
+        frame(app, ctx, shift, vec![]);
+    }
+
+    #[test]
+    fn shift_drag_selects_a_range_and_leaves_the_view_alone() {
+        for (stacked, tracking) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut app = comparing_app();
+            app.tabs[0].stacked_mode = stacked;
+            app.cursor_tracking = tracking;
+            app.set_cursor_time(Some(3.0));
+            let ctx = egui::Context::default();
+            app.sync_theme(&ctx);
+            app.sync_fonts(&ctx);
+            for _ in 0..3 {
+                frame(&mut app, &ctx, false, vec![]);
+            }
+            // The first hover clamps the tracking window to the log length
+            let hover = egui::Event::PointerMoved(egui::pos2(500.0, 200.0));
+            frame(&mut app, &ctx, false, vec![hover]);
+            frame(&mut app, &ctx, false, vec![]);
+            let before = app.chart_last_x_bounds[&0];
+
+            // Right to left works too: the ends are put in order.
+            drag(&mut app, &ctx, true, 700.0, 300.0);
+            let (a, b) = app.stats_range().expect("a range is selected");
+            assert!(a < b && a > before.0 && b < before.1, "{a} {b} {before:?}");
+            let width = (b - a) / (before.1 - before.0);
+            assert!(
+                (0.35..0.45).contains(&width),
+                "stacked {stacked}, tracking {tracking}: {width}"
+            );
+            assert!(app.range_drag.is_none());
+            assert_eq!(app.chart_last_x_bounds[&0], before, "the view moved");
+            assert!(!app.get_chart_interacted());
+            assert_eq!(app.get_cursor_time(), Some(3.0));
+
+            // Plain click: the cursor moves, the range stays. Shift+click: the reverse.
+            frame(
+                &mut app,
+                &ctx,
+                false,
+                vec![press(500.0, 200.0, true, false)],
+            );
+            frame(
+                &mut app,
+                &ctx,
+                false,
+                vec![press(500.0, 200.0, false, false)],
+            );
+            let cursor = app.get_cursor_time();
+            assert_ne!(cursor, Some(3.0));
+            assert_eq!(app.stats_range(), Some((a, b)));
+            frame(&mut app, &ctx, true, vec![]);
+            frame(&mut app, &ctx, true, vec![press(600.0, 200.0, true, true)]);
+            frame(&mut app, &ctx, true, vec![press(600.0, 200.0, false, true)]);
+            assert_eq!(app.stats_range(), None);
+            assert_eq!(app.get_cursor_time(), cursor);
+        }
+    }
+
+    #[test]
+    fn closing_the_tab_mid_drag_selects_nothing_on_the_next_tab() {
+        let mut app = comparing_app();
+        app.tabs.push(Tab::new(1, "b.csv".to_string()));
+        app.update_tab_time_range(1);
+        let ctx = egui::Context::default();
+        app.sync_theme(&ctx);
+        app.sync_fonts(&ctx);
+        let moved = |x: f32| egui::Event::PointerMoved(egui::pos2(x, 200.0));
+        frame(&mut app, &ctx, true, vec![moved(300.0)]);
+        frame(&mut app, &ctx, true, vec![moved(300.0)]);
+        frame(&mut app, &ctx, true, vec![press(300.0, 200.0, true, true)]);
+        frame(&mut app, &ctx, true, vec![moved(400.0)]);
+        assert!(app.range_drag.is_some());
+        app.close_tab(0);
+        frame(&mut app, &ctx, true, vec![moved(500.0)]);
+        frame(&mut app, &ctx, true, vec![press(500.0, 200.0, false, true)]);
+        frame(&mut app, &ctx, false, vec![]);
+        assert!(app.range_drag.is_none());
+        assert_eq!(app.stats_range(), None);
+    }
+
+    fn click(pos: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_click_on_a_flag_moves_the_cursor_to_its_marker() {
+        for compare in [false, true] {
+            let mut app = comparing_app();
+            if !compare {
+                app.set_compare_file(0, None);
+            }
+            // Record 10 of log A or of log B, which starts 0.3 s later
+            let file_index = usize::from(compare);
+            if compare {
+                app.set_b_offset(0, 0.3);
+            }
+            let f = &app.files[file_index];
+            let marker = crate::markers::Marker::new(f, 10, None, "knock").unwrap();
+            let time = f.log.times[10] + app.tabs[0].time_offset(file_index);
+            app.add_markers(file_index, vec![marker]);
+
+            let ctx = egui::Context::default();
+            app.sync_theme(&ctx);
+            app.sync_fonts(&ctx);
+            app.cursor_tracking = false;
+            let rect = frame(&mut app, &ctx, false, vec![]);
+            frame(&mut app, &ctx, false, vec![]);
+            let (t0, t1) = app.chart_last_x_bounds[&0];
+            // The plot's frame is the chart rect less the axis, so search along the flag row
+            let mut hits = 0;
+            for dx in 0..40 {
+                let x = rect.left()
+                    + ((time - t0) / (t1 - t0)) as f32 * rect.width()
+                    + (dx - 20) as f32 * 2.0;
+                let pos = egui::pos2(x, rect.top() + 12.0);
+                app.set_cursor_time(Some(0.0));
+                app.set_cursor_record(Some(0));
+                frame(&mut app, &ctx, false, vec![egui::Event::PointerMoved(pos)]);
+                frame(&mut app, &ctx, false, vec![click(pos, true)]);
+                frame(&mut app, &ctx, false, vec![click(pos, false)]);
+                if app
+                    .get_cursor_time()
+                    .is_some_and(|c| (c - time).abs() < 1e-9)
+                {
+                    hits += 1;
+                }
+            }
+            // A click on the plot beside it gives its own time, not exactly this one
+            assert!(
+                hits >= 3,
+                "compare {compare}: {hits} clicks reached the flag"
+            );
+        }
+    }
+
+    #[test]
+    fn find_steps_through_the_places_and_wraps() {
+        let mut app = UltraLogApp::default();
+        // Over 1 from 2.0 to 3.0 s and from 6.0 to 7.0 s
+        let pulse = |t: f64| f64::from((1.95..3.05).contains(&t) || (5.95..7.05).contains(&t));
+        app.files.push(file("a.csv", 10, pulse));
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        app.active_tab = Some(0);
+        app.update_tab_time_range(0);
+        app.add_channel(0, 0);
+        app.set_cursor_time(Some(0.0));
+        app.set_cursor_record(Some(0));
+        app.tabs[0].find.formula = "Boost > 0.5".to_string();
+        let record = |app: &UltraLogApp| app.get_cursor_record().unwrap();
+        for (forward, want) in [(true, 20), (true, 60), (true, 20), (false, 60), (false, 20)] {
+            app.find_step(forward);
+            assert_eq!(record(&app), want);
+            assert_eq!(app.get_jump_to_time(), Some(want as f64 * 0.1));
+        }
+        // It draws in both modes
+        let ctx = egui::Context::default();
+        app.sync_theme(&ctx);
+        app.sync_fonts(&ctx);
+        for stacked in [false, true] {
+            app.tabs[0].stacked_mode = stacked;
+            frame(&mut app, &ctx, false, vec![]);
+        }
+        // A new search stays on a place the cursor is already in; nothing found does not move it
+        app.set_cursor_time(Some(6.5));
+        app.set_cursor_record(Some(65));
+        app.tabs[0].find.result = None;
+        app.find_step(true);
+        assert_eq!(record(&app), 65);
+        app.tabs[0].find.formula = "Boost > 5".to_string();
+        app.tabs[0].find.result = None;
+        app.find_step(true);
+        assert_eq!(record(&app), 65);
+        assert_eq!(app.tabs[0].find.places(), []);
+        app.tabs[0].find.formula = "Nope > 5".to_string();
+        app.tabs[0].find.result = None;
+        app.find_step(true);
+        assert!(matches!(app.tabs[0].find.result, Some(Err(_))));
+    }
+
+    #[test]
+    fn zoom_to_range_shows_the_range_and_stays() {
+        let mut app = comparing_app();
+        let ctx = egui::Context::default();
+        app.sync_theme(&ctx);
+        app.sync_fonts(&ctx);
+        frame(&mut app, &ctx, false, vec![]);
+        app.cursor_tracking = false;
+        app.zoom_to_range = Some((4.0, 6.0));
+        for _ in 0..4 {
+            frame(&mut app, &ctx, false, vec![]);
+        }
+        let (a, b) = app.chart_last_x_bounds[&0];
+        assert!((a - 4.0).abs() < 1e-6 && (b - 6.0).abs() < 1e-6, "{a} {b}");
+    }
+
+    #[test]
+    fn range_statistics_follow_each_logs_own_time() {
+        let mut app = comparing_app();
+        app.set_stats_range(Some((4.0, 2.0)));
+        assert_eq!(app.stats_range(), Some((2.0, 4.0)));
+        let [a, b] = [0, 1].map(|i| app.tabs[0].selected_channels[i].clone());
+        let mean = |app: &mut UltraLogApp, s, r| app.channel_range_stats(s, r).0.map(|s| s.mean);
+        assert!((mean(&mut app, &a, (2.0, 4.0)).unwrap() - 1.5 * 3.0 / 20.0).abs() < 1e-9);
+        // Log B moved 1 s later: tab time 2..4 is its own 1..3.
+        app.set_b_offset(0, 1.0);
+        assert!((mean(&mut app, &b, (2.0, 4.0)).unwrap() - 1.8 * 2.0 / 20.0).abs() < 1e-9);
+        // Before log B starts there is nothing to show, and no 0.
+        app.set_b_offset(0, 10.0);
+        assert_eq!(mean(&mut app, &b, (2.0, 4.0)), None);
+        assert!(app.channel_range_stats(&a, (2.0, 4.0)).0.is_some());
+
+        // The range is cut to the data when log B leaves, and dropped when nothing is left.
+        app.set_stats_range(Some((15.0, 28.0)));
+        app.set_compare_file(0, None);
+        assert_eq!(app.stats_range(), Some((15.0, 20.0)));
+        app.tabs[0].stats_range = Some((25.0, 28.0));
+        app.update_tab_time_range(0);
+        assert_eq!(app.stats_range(), None);
+    }
+
     #[test]
     fn a_pair_shares_one_y_range() {
         let mut app = comparing_app();
@@ -1246,8 +1662,12 @@ mod tests {
         assert_eq!(app.pair_y_range(&b), Some((0.0, 1.8)));
 
         // A's peak sits below B's on the shared scale.
-        let pa = app.channel_plot_points(&a, 0, None).unwrap();
-        let pb = app.channel_plot_points(&b, 0, None).unwrap();
+        let pa = app.plot_points(std::slice::from_ref(&a), 0, None, false)[0]
+            .clone()
+            .unwrap();
+        let pb = app.plot_points(std::slice::from_ref(&b), 0, None, false)[0]
+            .clone()
+            .unwrap();
         let top = |p: &[[f64; 2]]| p.iter().map(|q| q[1]).fold(f64::MIN, f64::max);
         assert!((top(&pa) - 1.5 / 1.8).abs() < 1e-9);
         assert!((top(&pb) - 1.0).abs() < 1e-9);
@@ -1258,12 +1678,17 @@ mod tests {
         let mut app = comparing_app();
         let b = app.tabs[0].selected_channels[1].clone();
         let viewport = Some((0.0, 20.0));
-        let before = app.channel_plot_points(&b, 0, viewport).unwrap();
+        let points = |app: &mut UltraLogApp| {
+            app.plot_points(std::slice::from_ref(&b), 0, viewport, false)[0]
+                .clone()
+                .unwrap()
+        };
+        let before = points(&mut app);
 
         // 0.01 s is far below the bucket width over a 20 s view, so the cache key may not
         // change; the points must move anyway.
-        app.set_compare_offset(0, 0.01);
-        let after = app.channel_plot_points(&b, 0, viewport).unwrap();
+        app.set_b_offset(0, 0.01);
+        let after = points(&mut app);
         assert_eq!(before.len(), after.len());
         for (p, q) in before.iter().zip(&after) {
             assert!((q[0] - p[0] - 0.01).abs() < 1e-9);
@@ -1274,7 +1699,7 @@ mod tests {
     #[test]
     fn hover_rows_read_the_pointer_time_not_the_cursor() {
         let mut app = comparing_app();
-        app.set_compare_offset(0, -5.0);
+        app.set_b_offset(0, -5.0);
         app.tabs[0].cursor_time = Some(10.0);
         let channels = app.tabs[0].selected_channels.clone();
         // The cursor legend stays at 10 s; the pointer at 4 s reads A at 4 s and B at 9 s.
@@ -1291,7 +1716,7 @@ mod tests {
     #[test]
     fn legend_values_come_from_each_logs_own_record() {
         let mut app = comparing_app();
-        app.set_compare_offset(0, -5.0);
+        app.set_b_offset(0, -5.0);
         app.tabs[0].cursor_time = Some(10.0);
         let channels = app.tabs[0].selected_channels.clone();
         let rows = app.series_rows(&channels);
@@ -1303,9 +1728,165 @@ mod tests {
 
         // Past B's end (file time 20 + 5 = 25 > 20): no B value.
         app.tabs[0].cursor_time = Some(19.0);
-        app.set_compare_offset(0, -5.0);
+        app.set_b_offset(0, -5.0);
         let rows = app.series_rows(&channels);
         assert!(rows[0].value.is_some());
         assert_eq!(rows[1].value, None);
+    }
+
+    /// LTTB as it was before NaN handling, kept to pin that finite input is unchanged.
+    fn lttb_before_nan(times: &[f64], values: &[f64], target_points: usize) -> Vec<[f64; 2]> {
+        let n = times.len();
+        if n <= target_points || target_points < 3 {
+            return times.iter().zip(values).map(|(t, v)| [*t, *v]).collect();
+        }
+        let mut result = vec![[times[0], values[0]]];
+        let bucket_size = (n - 2) as f64 / (target_points - 2) as f64;
+        let mut a_index = 0usize;
+        for i in 0..(target_points - 2) {
+            let bucket_start = ((i as f64 + 1.0) * bucket_size).floor() as usize + 1;
+            let bucket_end = ((((i + 2) as f64) * bucket_size).floor() as usize + 1).min(n - 1);
+            let next_start = bucket_end;
+            let next_end = ((((i + 3) as f64) * bucket_size).floor() as usize + 1).min(n);
+            let (avg_x, avg_y) = if next_start < next_end {
+                let count = (next_end - next_start) as f64;
+                let sx: f64 = times[next_start..next_end].iter().sum();
+                let sy: f64 = values[next_start..next_end].iter().sum();
+                (sx / count, sy / count)
+            } else {
+                (times[n - 1], values[n - 1])
+            };
+            let mut max_area = -1.0f64;
+            let mut max_index = bucket_start;
+            let (a_x, a_y) = (times[a_index], values[a_index]);
+            for j in bucket_start..bucket_end {
+                let area =
+                    ((a_x - avg_x) * (values[j] - a_y) - (a_x - times[j]) * (avg_y - a_y)).abs();
+                if area > max_area {
+                    max_area = area;
+                    max_index = j;
+                }
+            }
+            result.push([times[max_index], values[max_index]]);
+            a_index = max_index;
+        }
+        result.push([times[n - 1], values[n - 1]]);
+        result
+    }
+
+    /// A noisy finite series (xorshift), with repeats and a flat stretch.
+    fn noisy(n: usize) -> (Vec<f64>, Vec<f64>) {
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let times: Vec<f64> = (0..n).map(|i| i as f64 * 0.01).collect();
+        let values = (0..n)
+            .map(|i| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                if (4000..4500).contains(&i) {
+                    2.0
+                } else {
+                    (i as f64 * 0.003).sin() * 50.0 + (state % 1000) as f64 / 100.0
+                }
+            })
+            .collect();
+        (times, values)
+    }
+
+    #[test]
+    fn lttb_is_unchanged_for_finite_input() {
+        let (times, values) = noisy(30_000);
+        for target in [3, 100, 2000, 29_999] {
+            let new = UltraLogApp::downsample_lttb(&times, &values, target);
+            let old = lttb_before_nan(&times, &values, target);
+            let bits = |v: &[[f64; 2]]| {
+                v.iter()
+                    .map(|p| (p[0].to_bits(), p[1].to_bits()))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(bits(&new), bits(&old), "target {target}");
+        }
+    }
+
+    #[test]
+    fn lttb_keeps_a_break_where_values_are_nan() {
+        let (times, mut values) = noisy(10_000);
+        for v in &mut values[3000..6000] {
+            *v = f64::NAN;
+        }
+        let points = UltraLogApp::downsample_lttb(&times, &values, 500);
+        // The gap is in the output as NaN, and no finite point is taken from inside it
+        assert!(points.iter().any(|p| p[1].is_nan()));
+        for p in &points {
+            let i = (p[0] / 0.01).round() as usize;
+            if (3000..6000).contains(&i) {
+                assert!(p[1].is_nan(), "a value at {i} inside the gap");
+            } else {
+                assert!(p[1].is_finite(), "NaN at {i} outside the gap");
+            }
+        }
+        // Points stay in time order, and the values either side still show their peaks
+        assert!(points.windows(2).all(|w| w[0][0] <= w[1][0]));
+        let finite_max = points
+            .iter()
+            .filter(|p| p[1].is_finite())
+            .map(|p| p[1])
+            .fold(f64::NEG_INFINITY, f64::max);
+        assert!(finite_max > 45.0);
+    }
+
+    #[test]
+    fn bucket_min_max_skips_nan_and_marks_the_break() {
+        let mut points = Vec::new();
+        super::push_bucket_min_max(
+            &mut points,
+            &[0.0, 1.0, 2.0, 3.0],
+            &[f64::NAN, 5.0, 1.0, 3.0],
+        );
+        assert_eq!(points.len(), 3);
+        assert!(points[0][1].is_nan() && points[0][0] == 0.0);
+        assert_eq!(&points[1..], &[[1.0, 5.0], [2.0, 1.0]]);
+
+        // All NaN: one break point
+        let mut points = Vec::new();
+        super::push_bucket_min_max(&mut points, &[0.0, 1.0], &[f64::NAN, f64::NAN]);
+        assert_eq!(points.len(), 1);
+        assert!(points[0][1].is_nan());
+
+        // Finite: first minimum, first maximum, in time order, as before
+        let mut points = Vec::new();
+        super::push_bucket_min_max(&mut points, &[0.0, 1.0, 2.0, 3.0], &[2.0, 9.0, 1.0, 9.0]);
+        assert_eq!(points, vec![[1.0, 9.0], [2.0, 1.0]]);
+        let mut points = Vec::new();
+        super::push_bucket_min_max(&mut points, &[0.0, 1.0], &[4.0, 4.0]);
+        assert_eq!(points, vec![[0.0, 4.0]]);
+    }
+
+    #[test]
+    fn a_nan_value_shows_no_number_in_the_legend() {
+        let mut app = UltraLogApp::default();
+        app.files.push(file("a.csv", 20, |t| {
+            if (5.0..10.0).contains(&t) {
+                f64::NAN
+            } else {
+                t
+            }
+        }));
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        app.active_tab = Some(0);
+        app.update_tab_time_range(0);
+        app.add_channel(0, 0);
+        let channels = app.tabs[0].selected_channels.clone();
+        assert_eq!(app.series_rows_at(&channels, Some(7.0))[0].value, None);
+        assert!(app.series_rows_at(&channels, Some(12.0))[0].value.is_some());
+    }
+
+    #[test]
+    fn a_nan_value_stays_nan_on_the_plot_scale() {
+        let scale = crate::same_scale::Scale::own((1.0, 1.0));
+        let prefs = crate::units::UnitPreferences::default();
+        // Even a constant channel's NaN is not put at mid-height
+        assert!(scale.place(&prefs, f64::NAN).is_nan());
+        assert_eq!(scale.place(&prefs, 1.0), 0.5);
     }
 }

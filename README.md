@@ -6,7 +6,7 @@ A high-performance, cross-platform ECU log viewer written in Rust.
 
 ![CI](https://github.com/ClassicMiniDIY/UltraLog/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)
-![Version](https://img.shields.io/badge/version-3.7.2-green.svg)
+![Version](https://img.shields.io/badge/version-4.0.0-green.svg)
 
 ---
 
@@ -46,6 +46,9 @@ UltraLog is an **independent, open-source** desktop application designed for aut
 - **Multi-channel overlay** - Plot up to 10 data channels simultaneously on a single chart
 - **Normalized display** - All channels scaled 0-1 for easy comparison regardless of original units
 - **Min/Max legend** - Peak values displayed for each channel at a glance
+- **Find by condition** - Type a formula such as `RPM > 4000 && TPS > 80` (`Ctrl/Cmd + F`) and step through the places where it is true with Enter or `Ctrl/Cmd + G`; they are marked on the chart
+- **Markers and notes** - Press `M` to mark the cursor position or the selected range with a note; markers come back when you open the log again, show in PDF and PNG exports, and can be exported for someone else
+- **Range statistics** - `Shift`+drag on the chart (or **Range stats** beside the record counter) and the channel cards show Min, Mean, Max and Change for that range; zoom to it or copy the numbers as a table, `Shift`+click to clear
 - **Real-time cursor values** - Legend shows live values at cursor position with proper units
 - **Values at the pointer** - Move the mouse over the chart for a line and a box with every channel's value at that point, without clicking (turn it off in Settings → Display)
 - **High-performance rendering** - LTTB (Largest Triangle Three Buckets) algorithm reduces millions of points to 2,000 while preserving visual fidelity
@@ -63,7 +66,8 @@ UltraLog is an **independent, open-source** desktop application designed for aut
 - **Drag and drop** - Simply drop files onto the window to load them
 - **Per-tab state** - Each tab maintains its own channel selections and view settings
 - **Duplicate detection** - Prevents loading the same file twice
-- **Log compare** - Overlay a second log in the same tab: channels pair by name, log B is dashed in the same colour on a shared scale, with a time offset and **Align at cursor** to line up two pulls
+- **Frequency view** - Select a range and click **Frequency** to see the spectrum of a channel: boost hunting, idle oscillation or closed-loop cycling show as peaks with their frequency and period
+- **Log compare** - Overlay up to two more logs in the same tab: channels group by name, log B is dashed and log C dotted in the same colour on a shared scale, with a time offset and **Align at cursor** per log to line up the pulls
 
 ### Unit Conversion
 Configurable units for 8 measurement categories:
@@ -106,6 +110,12 @@ Configurable units for 8 measurement categories:
   - **Acceleration Enrichment Table** - tip-in lean/rich excursion depth, duration and a suggested starting correction, binned by RPM × throttle rate, with lambda-delay compensation from a table generated in the same session
   - **Fuel Correction Table** - the fuel change per cell that would have put measured lambda on target, from steady-state samples only, with the ECU's own fuel trims folded in. Paste your fuel table to bin on its own breakpoints and copy back a corrected table in the same layout; cells with a lean-out risk (large corrections, high injector duty, low fuel pressure) keep their value
   - Auto-suggested channel roles, per-cell sample counts and confidence, multi-log accumulation, event inspector with jump-to-time, CSV export and tab-separated clipboard copy
+- **Pulls (virtual dyno)** - Finds the full-throttle pulls in every open log and draws up to 8 of them over RPM, with any channel (boost, AFR, timing) below. Enter the car's weight for estimated wheel power and torque. Gears are measured from the log, or typed or worked out from the gearbox when the log has no speed. Cars are saved. Exports to PDF, PNG and CSV
+- **Health report** - Every log is checked when it opens: lean under load, injector duty, fuel pressure, knock, coolant, battery voltage, trigger errors, lost sensor readings and ECU warning lamps. The file card shows how many things to check, and the report steps through the places. It also lists the checks that could not run, and why
+- **Knock Map** - Knock events over RPM × load (⌘9): knocks counted and the worst timing taken out per cell. Reads a knock counter, a retard channel or both, and every cylinder of a per-cylinder set. Events while the engine starts or stops are left out
+- **Starter views** - The empty chart offers ready-made stacked plots for the channels a log has (Overview, Fuel, Boost, Ignition and knock, Temperatures and pressures, Track). **Same scale** puts a value and its target, such as lambda and its target, on one range
+- **Lap timing** - A start/finish line on the Track Map, lap and sector times, the best and theoretical best lap, the time gained or lost against a reference lap as a channel, and two laps overlaid over distance. Saved tracks keep the line and splits for the next session
+- **Tune tables** - TunerStudio writes the tune the ECU ran into MLG logs (Speeduino, rusEFI, MegaSquirt). Histogram, Fuel Correction and Knock Map take their table from it with **From tune**, without a paste. **File → Open tune…** (or drop an `.msq`) attaches another tune
 - **Analysis Tools** - Built-in signal processing and statistics:
   - **Filters** - Moving average, Kalman filter, and other signal processing tools
   - **Statistics** - Min/max, percentiles, standard deviation calculations
@@ -414,17 +424,17 @@ UltraLog automatically detects the ECU format based on file contents:
 - Click and drag to pan the view
 - Double-click to reset zoom
 
-### Comparing Two Logs
+### Comparing Logs
 
-Overlay a second log on the current tab, for example the same pull before and after a tune change:
+Overlay one or two more logs on the current tab, for example the same pull before and after two tune changes:
 
-1. Load both logs and open the tab of the first one (log **A**)
-2. In the Channels panel, choose the second log under **Compare** (or **File → Compare with…**). **Open file…** loads a log that is not open yet
-3. Pick channels as usual. Each channel brings its match from log **B** along, paired by name (with field normalization on, `Engine Speed` pairs with `RPM`). Log B is drawn dashed in the same colour, and a pair shares one scale so the higher peak looks higher
-4. Use the **Log A | Log B** switch to add a channel that only log B has. A card marked "not in B" has no match
-5. Line the logs up with **Log B offset** (drag, type, or −1 / −0.1 / +0.1 / +1 s), or with **Align at cursor**: put the cursor on an event in log A, click **Align at cursor**, then click the same event in log B. Esc cancels
+1. Load the logs and open the tab of the first one (log **A**)
+2. In the Channels panel, use **Add log to compare…** under **Compare** (or **File → Compare with…**). **Open file…** loads a log that is not open yet. The first log added is **B**, the second **C**; a log keeps its letter until you remove it
+3. Pick channels as usual. Each channel brings its match from every compared log along, grouped by name (with field normalization on, `Engine Speed` groups with `RPM`). Log B is drawn dashed and log C dotted in the same colour, and a group shares one scale so the higher peak looks higher
+4. Use the **Log A | B | C** switch to add a channel that only another log has. A card marked "not in B" or "not in B, C" has no match there
+5. Line each log up with its own offset (drag, type, or −1 / −0.1 / +0.1 / +1 s), or with **Align at cursor**: put the cursor on an event in log A, click that log's **Align at cursor**, then click the same event in that log. Esc cancels
 
-The legend, the direct labels and the channel cards tag every series **A** or **B**. Legend values come from each log at the cursor and stay blank where a log has no data. Exports draw log B dashed, tag the legend and name both files and the offset.
+The legend, the direct labels and the channel cards tag every series **A**, **B** or **C**. Legend values come from each log at the cursor and stay blank where a log has no data. Exports draw each log in its own stroke, tag the legend and give one line per log with its file and offset.
 
 ### Timeline and Playback
 
@@ -500,6 +510,16 @@ written as 0. `if` is reserved: quote a channel named `If` (`"If"`).
 
 **Math functions:** `sin`, `cos`, `tan`, `sqrt`, `abs`, `max`, `min`, `exp`, `ln`, `log10`, `floor`, `ceil`, `round`
 
+**Time windows:** `smooth(x, 0.5)` is the mean of `x` over a centred window of 0.5 seconds;
+`rate(x, 0.5)` is its change per second over the same window. The window is a number, in seconds.
+
+**Wheel power (hp, estimated):** `accel_hp(speed, kg, seconds)` accelerates the car,
+`aero_hp(speed, cd, m2)` works against air drag and `roll_hp(speed, kg, crr)` against rolling
+resistance; `lb(x)` converts pounds to kg. A speed channel is read in the log's own unit (km/h, mph,
+m/s, knots, ft/s), also inside `smooth`, `abs`, `min` and `max`. Math with `*`, `/` or `^` on a speed
+is read as km/h: on a log in another unit, convert in the same formula (`(A + B) / 2 * 1.609344`) or
+you get an error. A channel with no speed unit is an error too. Wind, road grade and the inertia of wheels and engine are ignored.
+
 **Channel references:**
 - Simple names: `RPM`, `TPS`, `MAP`
 - Names with spaces (use quotes): `"Manifold Pressure"`, `"Coolant Temp"`
@@ -529,8 +549,11 @@ AFR at high rpm and wide throttle, 0 elsewhere
 sqrt(TPS * MAP / 100)
 Complex calculation
 
-(Boost@-0.5s - Boost) / 0.5
+rate(Boost, 0.5)
 Boost rate of change (kPa/second)
+
+accel_hp(Speed, 720, 0.5) + aero_hp(Speed, 0.48, 1.4) + roll_hp(Speed, 720, 0.015)
+Estimated wheel power; put in your own mass, drag and rolling resistance
 ```
 
 **Using Computed Channels:**
@@ -651,6 +674,11 @@ The Analysis Tools panel provides built-in signal processing and statistical ana
 | Open file  | `Ctrl/Cmd + O` |
 | Close tab  | `Ctrl/Cmd + W` |
 | Export     | `Ctrl/Cmd + E` |
+| Find by condition | `Ctrl/Cmd + F` |
+| Next / previous place | `Ctrl/Cmd + G` / `Ctrl/Cmd + Shift + G` |
+| Range statistics | `Shift` + drag on the chart |
+| Add a marker | `M` |
+| Switch tool | `Ctrl/Cmd + 1` to `Ctrl/Cmd + 8` |
 | Play/Pause | `Space`        |
 | Stop       | `Escape`       |
 

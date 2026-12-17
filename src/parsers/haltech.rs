@@ -10,7 +10,7 @@ static TIMESTAMP_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\d{1,2}:\d{2}:\d{2}").expect("Invalid timestamp regex"));
 
 use super::par_lines;
-use super::types::{Channel, ColumnStore, Log, Meta, Parseable};
+use super::types::{Channel, ColumnStore, Filled, Log, Meta, Parseable};
 use crate::analysis::tables::events::is_invalid_sample;
 
 /// Haltech channel types - comprehensive list from actual log files
@@ -359,6 +359,17 @@ impl Parseable for Haltech {
                 continue;
             }
 
+            // A later `Log :` line starts another recording. It goes through the data lines to
+            // keep its place between the rows.
+            if !data_lines.is_empty()
+                && line
+                    .strip_prefix("Log")
+                    .is_some_and(|rest| rest.trim_start().starts_with(':'))
+            {
+                data_lines.push(line);
+                continue;
+            }
+
             // Not in data section yet - parse metadata and channel definitions
             if data_lines.is_empty()
                 && let Some(captures) = kv_regex.captures(line)
@@ -422,11 +433,16 @@ impl Parseable for Haltech {
         // binary-search this vector and require sorted order.
         let mut prev_raw = f64::NEG_INFINITY;
         let mut day_offset = 0.0_f64;
+        // Per channel, the first record of the running "no reading" stretch
+        let mut no_reading: Vec<Option<usize>> = vec![None; channel_count];
 
         par_lines::parse_lines(
             &data_lines,
             channel_count + 1,
             |line, out: &mut Vec<Option<f64>>| {
+                if line.starts_with("Log") {
+                    return Some(NEW_RECORDING);
+                }
                 let mut parts = line.split(',');
                 let timestamp_secs = Self::parse_timestamp(parts.next()?.trim())?;
                 let start = out.len();
@@ -439,7 +455,8 @@ impl Parseable for Haltech {
                         // gave a -31,568,009 AFR minimum), so treat it like a
                         // blank field and let the last known value fill it.
                         if is_invalid_sample(raw_value) {
-                            return None;
+                            // Text such as "NaN" is a blank; only the sentinel says "no reading"
+                            return raw_value.is_finite().then_some(NO_READING);
                         }
                         Some(match channels.get(idx) {
                             Some(Channel::Haltech(ch)) => ch.r#type.convert_value(raw_value),
@@ -450,6 +467,15 @@ impl Parseable for Haltech {
                 (out.len() > start).then_some(timestamp_secs)
             },
             |timestamp, values| {
+                if timestamp == NEW_RECORDING {
+                    for (channel, slot) in no_reading.iter_mut().enumerate() {
+                        keep_filled(&mut store, &times, channel, slot.take());
+                    }
+                    if !times.is_empty() {
+                        store.start_recording();
+                    }
+                    return;
+                }
                 let first = *first_timestamp.get_or_insert(timestamp);
                 if timestamp + 1.0 < prev_raw {
                     day_offset += 86_400.0;
@@ -458,10 +484,20 @@ impl Parseable for Haltech {
 
                 // Fill every field, so a later row sees this row's values even
                 // when this row is too short to keep.
+                let kept = channel_count == 0 || values.len() >= channel_count;
                 row.clear();
                 for (idx, value) in values.iter().enumerate() {
                     row.push(match *value {
+                        Some(v) if v.is_nan() => {
+                            if kept && let Some(slot) = no_reading.get_mut(idx) {
+                                slot.get_or_insert(times.len());
+                            }
+                            last_values.get(idx).copied().unwrap_or(0.0)
+                        }
                         Some(v) => {
+                            if let Some(slot) = no_reading.get_mut(idx) {
+                                keep_filled(&mut store, &times, idx, slot.take());
+                            }
                             if let Some(slot) = last_values.get_mut(idx) {
                                 *slot = v;
                             }
@@ -472,12 +508,15 @@ impl Parseable for Haltech {
                 }
 
                 // Data integrity: drop a row with fewer values than channels.
-                if channel_count == 0 || values.len() >= channel_count {
+                if kept {
                     times.push(timestamp + day_offset - first);
                     store.push_row(&row);
                 }
             },
         );
+        for (channel, slot) in no_reading.into_iter().enumerate() {
+            keep_filled(&mut store, &times, channel, slot);
+        }
         store.finish();
 
         tracing::info!(
@@ -492,6 +531,29 @@ impl Parseable for Haltech {
             times,
             columns: store,
         })
+    }
+}
+
+/// What the row parser returns for a field with NSP's "no reading" code. No channel converts to it.
+const NO_READING: f64 = f64::NAN;
+/// The timestamp of a line that starts another recording.
+const NEW_RECORDING: f64 = f64::NEG_INFINITY;
+/// Shorter "no reading" stretches are not kept: one log has the code on 99 % of the wideband
+/// rows, between slow readings.
+const MIN_FILLED_S: f64 = 1.0;
+
+/// Keep the "no reading" stretch that started at `first` and ends with the last pushed record.
+fn keep_filled(store: &mut ColumnStore, times: &[f64], channel: usize, first: Option<usize>) {
+    if let Some(first) = first
+        && let Some(last) = times.len().checked_sub(1)
+        && first <= last
+        && times[last] - times[first] >= MIN_FILLED_S
+    {
+        store.add_filled(Filled {
+            channel,
+            first,
+            last,
+        });
     }
 }
 
@@ -670,5 +732,32 @@ Log : 20250718 02:15:46
         assert!(!Haltech::is_data_row("Channel : RPM"));
         assert!(!Haltech::is_data_row("ID : 384"));
         assert!(!Haltech::is_data_row("%DataLog%"));
+    }
+
+    #[test]
+    fn test_recordings_and_filled_readings() {
+        let sentinel = "-2147483617";
+        let mut csv = String::from(
+            "%DataLog%\nDataLogVersion : 1.1\n\nChannel : RPM\nID : 1\nType : EngineSpeed\n\n\
+             Channel : Lambda\nID : 2\nType : AFR\n\nLog Source : 20\nLog : 1\n",
+        );
+        // Blank cells do not end the stretch; the join does
+        for (i, cell) in ["900", sentinel, "", sentinel, sentinel].iter().enumerate() {
+            csv += &format!("10:00:0{i}.000,1000,{cell}\n");
+        }
+        csv += &format!("Log : 2\n10:01:00.000,1000,{sentinel}\n10:01:02.000,1000,{sentinel}\n");
+        csv += &format!("10:01:03.000,1000,950\n10:01:03.500,1000,{sentinel}\n");
+        let log = Haltech.parse(&csv).unwrap();
+        assert_eq!(log.columns.recordings(), [0..5, 5..9]);
+        let filled: Vec<_> = log
+            .columns
+            .filled()
+            .iter()
+            .map(|f| (f.channel, f.first, f.last))
+            .collect();
+        // The last stretch is one record long
+        assert_eq!(filled, [(1, 1, 4), (1, 5, 6)]);
+        let lambda = log.channel(1).unwrap();
+        assert!(lambda[..7].iter().all(|v| *v == lambda[0]));
     }
 }
