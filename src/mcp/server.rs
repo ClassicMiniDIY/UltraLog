@@ -985,6 +985,25 @@ impl UltraLogMcpServer {
     }
 
     #[tool(
+        description = "Get the laps of a log with GPS: lap and sector times, the best lap, the theoretical best (sum of the best sectors), out and in laps, and laps with a stop. Laps are timed where the car crosses a start/finish line. When the line was placed automatically (line = auto) it is the first place the car comes back to, which may not be the circuit's real start/finish line; say so. The user can move the line and the sector splits on the Track Map. Lap delta, lap distance and lap number are channels (Lap delta, Lap distance, Lap number) once the user turns on the delta in the Laps window."
+    )]
+    async fn get_laps(
+        &self,
+        Parameters(req): Parameters<FileIdRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::GetLaps {
+                file_id: req.file_id,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Laps(l))) => Self::json_result(&l),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
         description = "Find the full-throttle pulls in a log: time, RPM range, gear and, when the user has chosen a car for the log in the Pulls tool, the estimated peak power and torque at the wheels. Power is worked out from the car's weight and acceleration, so it is an estimate, and it is not valid for a log from a dyno."
     )]
     async fn find_pulls(

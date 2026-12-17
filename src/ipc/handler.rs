@@ -48,6 +48,11 @@ impl UltraLogApp {
                 Err(e) => IpcResponse::error(e),
             },
 
+            IpcCommand::GetLaps { file_id } => match self.file_index(&file_id) {
+                Ok(idx) => IpcResponse::ok_with_data(ResponseData::Laps(self.laps_info(idx))),
+                Err(e) => IpcResponse::error(e),
+            },
+
             IpcCommand::GetPullCurve { file_id, pull } => {
                 let curve = self
                     .file_index(&file_id)
@@ -719,7 +724,16 @@ impl UltraLogApp {
         // Remove from active file's computed channels
         if let Some(tab_idx) = self.active_tab {
             let file_idx = self.tabs[tab_idx].file_index;
-            if let Some(computed) = self.file_computed_channels.get_mut(&file_idx)
+            // A lap channel: the three go together, as *Hide delta* takes them away
+            let lap = self.file_computed_channels.get(&file_idx).is_some_and(|c| {
+                c.iter().any(|c| {
+                    c.name().eq_ignore_ascii_case(name)
+                        && matches!(c.source, crate::computed::ComputedSource::Lap(_))
+                })
+            });
+            if lap {
+                self.set_lap_channels(file_idx, false);
+            } else if let Some(computed) = self.file_computed_channels.get_mut(&file_idx)
                 && let Some(pos) = computed
                     .iter()
                     .position(|c| c.name().eq_ignore_ascii_case(name))

@@ -244,6 +244,8 @@ pub struct UltraLogApp {
     pub(crate) histogram_templates: crate::histogram_templates::HistogramTemplateLibrary,
     /// The Pulls tool: saved cars, pulls per log, what is ticked
     pub(crate) pulls: crate::ui::pulls::PullsState,
+    /// Lap timing per log, saved tracks and the Laps window (lap delta design, D9)
+    pub(crate) laps: crate::ui::laps::LapsState,
     /// The Health tool: limits, channel picks per log
     pub(crate) health: crate::ui::health::HealthState,
     /// Starter views of the open logs (`crate::starter_views`)
@@ -375,6 +377,7 @@ impl Default for UltraLogApp {
             confirm_delete_layout: None,
             histogram_templates: Default::default(),
             pulls: Default::default(),
+            laps: Default::default(),
             health: Default::default(),
             starter: Default::default(),
             power_unit: Default::default(),
@@ -435,6 +438,7 @@ impl UltraLogApp {
             markers_dir: UserSettings::get_config_dir().map(|d| d.join("markers")),
             histogram_templates: crate::histogram_templates::HistogramTemplateLibrary::load(),
             pulls: crate::ui::pulls::PullsState::load(),
+            laps: crate::ui::laps::LapsState::load(),
             health: crate::ui::health::HealthState::new(
                 user_settings.health_auto,
                 user_settings.health_limits,
@@ -1269,6 +1273,8 @@ impl UltraLogApp {
         let load_id = file.load_id;
 
         self.refresh_time_dependent_computed_channels(file_index);
+        // Lap times and the delta are times: worked out again, the line kept
+        self.laps_times_changed(file_index);
         self.analysis_results.remove(&file_index);
         for acc in self.table_generator.accumulators.values_mut() {
             acc.remove_log(load_id);
@@ -1673,6 +1679,7 @@ impl UltraLogApp {
 
             let removed = self.files.remove(index);
             self.pulls.forget(removed.load_id);
+            self.laps.forget(removed.load_id);
             self.health.forget(removed.load_id);
             self.starter.forget(removed.load_id);
             for tab_idx in 0..self.tabs.len() {
@@ -3428,6 +3435,7 @@ impl eframe::App for UltraLogApp {
         self.render_about_window(ctx);
         self.render_formula_editor(ctx);
         self.render_analysis_panel(ctx);
+        self.render_laps_window(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

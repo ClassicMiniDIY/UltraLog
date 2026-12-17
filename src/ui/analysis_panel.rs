@@ -735,6 +735,7 @@ impl UltraLogApp {
 
         let mut computed = ComputedChannel::from_template(template);
         computed.cached_data = Some(result.values.clone());
+        computed.source = crate::computed::ComputedSource::Analysis;
 
         // Add to file's computed channels
         let computed_channels = self.file_computed_channels.entry(file_idx).or_default();

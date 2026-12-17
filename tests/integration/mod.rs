@@ -13,6 +13,7 @@ pub mod formula_conditional_tests;
 pub mod fuel_correction_tests;
 pub mod health_tests;
 pub mod knock_map_tests;
+pub mod lap_timing_tests;
 pub mod pasted_table_tests;
 pub mod starter_views_tests;
 pub mod tune_tests;

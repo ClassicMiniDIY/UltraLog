@@ -1056,6 +1056,12 @@ pub struct TrackCache {
     pub color_signature: Option<ColorSignature>,
     /// Effective min/max values used by `color_cache` and its legend.
     pub color_range: Option<(f64, f64)>,
+    /// The local projection's anchor (latitude, longitude) and metres per degree (latitude,
+    /// longitude), and the Mercator centre at zoom 0: what any position (the lap lines) needs
+    /// to be drawn.
+    pub anchor: (f64, f64),
+    pub m_per_deg: (f64, f64),
+    pub mercator_center: (f64, f64),
 }
 
 /// Identity tuple for a `color_cache` so we can detect staleness without
@@ -1100,6 +1106,10 @@ pub struct TrackMapState {
     /// useful when the tile colours fight the data overlay (e.g. green map
     /// vs viridis polyline).
     pub tile_grayscale: bool,
+    /// The lap line being dragged: 0 the start/finish line, 1.. a split
+    pub line_drag: Option<usize>,
+    /// Where the lap lines' handles were drawn last frame, for a drag to start on
+    pub line_handles: Vec<(usize, eframe::egui::Pos2)>,
 }
 
 impl Default for TrackMapState {
@@ -1119,6 +1129,8 @@ impl Default for TrackMapState {
             tile_provider: TileProviderId::default(),
             tile_opacity: 1.0,
             tile_grayscale: false,
+            line_drag: None,
+            line_handles: Vec::new(),
         }
     }
 }

@@ -1,0 +1,1070 @@
+//! Lap timing in the app: the start/finish line, splits and laps of each log, the lap channels,
+//! saved tracks and the Laps window. The pure core is `crate::lap_timing`. Design:
+//! `docs/plans/2026-12-16-lap-delta-and-sectors.md` (D5, D7-D10).
+//!
+//! - State is per log, keyed by `load_id` (D9), never by file index or tab.
+//! - The lap channels are computed channels with `ComputedSource::Lap`. They are re-made in place
+//!   (same index) and every channel-indexed cache is cleared then (D5); remove + add would drop
+//!   them from their plots.
+//! - Saved tracks (`tracks.json`) are offered when a log's path fits one, never applied silently.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use eframe::egui;
+use rust_i18n::t;
+use serde::{Deserialize, Serialize};
+
+use crate::app::UltraLogApp;
+use crate::computed::{ComputedChannel, ComputedChannelTemplate, ComputedSource, LapChannel};
+use crate::ipc::commands::{LapRow, LapsInfo};
+use crate::json_library::{JsonLibrary, LibraryItem};
+use crate::lap_timing::{self, Gate, Lap, LapKind, LapTable, RefPath, Track};
+use crate::parsers::types::{Channel, ComputedChannelInfo};
+use crate::state::SelectedChannel;
+use crate::ui::components::{self, Kind, icon};
+
+/// A track saved by the user: its line, splits and path (D10).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SavedTrack {
+    pub name: String,
+    pub line: Gate,
+    #[serde(default)]
+    pub splits: Vec<Gate>,
+    /// The reference lap's path, one point per 10 m, (latitude, longitude)
+    #[serde(default)]
+    pub path: Vec<(f64, f64)>,
+}
+
+impl LibraryItem for SavedTrack {
+    const FILE_NAME: &'static str = "tracks.json";
+    const LIST_KEY: &'static str = "tracks";
+    const CURRENT_VERSION: u32 = 1;
+    const WHAT: &'static str = "tracks";
+
+    fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+pub type TrackLibrary = JsonLibrary<SavedTrack>;
+
+/// The lap the delta is measured against.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Reference {
+    /// The best lap of the log
+    #[default]
+    Best,
+    /// A full lap of the log, by number
+    Lap(usize),
+    /// A full lap of another log (log B of a compare tab), by its `load_id` and lap number
+    Other { load_id: u64, number: usize },
+}
+
+/// The laps of one log.
+#[derive(Clone, Debug, Default)]
+pub struct LogLaps {
+    /// `None`: no GPS, or fewer than two fixes
+    pub track: Option<Arc<Track>>,
+    pub gate: Option<Gate>,
+    /// The line was placed by UltraLog, not by the user or a saved track
+    pub gate_auto: bool,
+    pub splits: Vec<Gate>,
+    /// Sectors asked for (1 to 10)
+    pub sectors: usize,
+    pub table: LapTable,
+    pub reference: Reference,
+    /// The saved track in use
+    pub saved_track: Option<String>,
+    /// A saved track that fits this log, not applied yet
+    pub offer: Option<String>,
+    /// Laps the logger itself counted, when the log has a lap number channel
+    pub logger_laps: Option<usize>,
+}
+
+/// Lap timing state of the app.
+#[derive(Debug, Default)]
+pub struct LapsState {
+    pub logs: HashMap<u64, LogLaps>,
+    pub tracks: TrackLibrary,
+    /// The Laps window is open
+    pub open: bool,
+    /// Name typed for *Save track*
+    pub save_name: String,
+}
+
+pub const MAX_SECTORS: usize = 10;
+const DEFAULT_SECTORS: usize = 3;
+
+impl LapsState {
+    /// With the saved tracks.
+    pub fn load() -> Self {
+        Self {
+            tracks: TrackLibrary::load(),
+            ..Self::default()
+        }
+    }
+
+    /// Drop a log's laps (file closed, or its time axis changed).
+    pub fn forget(&mut self, load_id: u64) {
+        self.logs.remove(&load_id);
+    }
+}
+
+/// The fixes of a file's GPS channels, in `frame` (or its own).
+fn gps_track(
+    app: &UltraLogApp,
+    file_idx: usize,
+    frame: Option<lap_timing::Frame>,
+) -> Option<Track> {
+    let file = app.files.get(file_idx)?;
+    let (lat_i, lon_i) = crate::ui::widgets::track_map::find_gps_channels(&file.log.channels)?;
+    let mut lats = app.get_channel_data_ref(file_idx, lat_i).to_vec();
+    let mut lons = app.get_channel_data_ref(file_idx, lon_i).to_vec();
+    let times = file.log.get_times_as_f64();
+    let spec = crate::laps::GpsCoordSpec::detect(&lats, &lons);
+    spec.normalize_in_place(&mut lats, &mut lons);
+    crate::laps::sanitize_gps_track(&mut lats, &mut lons, times);
+    let segments = crate::analysis::health::cut_at_gaps(times, &file.log.columns.recordings()).0;
+    Track::new(&lats, &lons, times, &segments, frame)
+}
+
+/// Laps counted by the logger itself: distinct positive values of a lap number channel
+/// (RaceChrono `lap_number`).
+fn logger_lap_count(app: &UltraLogApp, file_idx: usize) -> Option<usize> {
+    let file = app.files.get(file_idx)?;
+    let i = file.log.channels.iter().position(|c| {
+        let n = c.name().to_lowercase();
+        n == "lap_number" || n == "lap number" || n == "lap"
+    })?;
+    let mut seen: Vec<i64> = file
+        .log
+        .channel(i)?
+        .iter()
+        .filter(|v| v.is_finite() && **v > 0.0)
+        .map(|v| v.round() as i64)
+        .collect();
+    seen.sort_unstable();
+    seen.dedup();
+    Some(seen.len())
+}
+
+/// The best lap or full lap `number` of a table, as a path.
+fn path_of(track: &Track, table: &LapTable, which: Option<usize>) -> Option<RefPath> {
+    let lap = match which {
+        None => &table.laps[table.best?],
+        Some(n) => table.lap(n)?,
+    };
+    RefPath::from_lap(track, lap)
+}
+
+impl UltraLogApp {
+    fn file_of_load(&self, load_id: u64) -> Option<usize> {
+        self.files.iter().position(|f| f.load_id == load_id)
+    }
+
+    /// The laps of a file, worked out on first use: a saved track that fits is offered, and the
+    /// line is placed automatically (D2).
+    pub(crate) fn ensure_laps(&mut self, file_idx: usize) -> Option<&LogLaps> {
+        let load_id = self.files.get(file_idx)?.load_id;
+        if !self.laps.logs.contains_key(&load_id) {
+            let track = gps_track(self, file_idx, None).map(Arc::new);
+            let mut log = LogLaps {
+                sectors: DEFAULT_SECTORS,
+                logger_laps: logger_lap_count(self, file_idx),
+                ..LogLaps::default()
+            };
+            if let Some(track) = &track {
+                log.offer = self
+                    .laps
+                    .tracks
+                    .items
+                    .iter()
+                    .map(|t| (t, lap_timing::path_match(track, &t.path)))
+                    .filter(|(_, share)| *share >= lap_timing::MATCH_SHARE)
+                    .max_by(|a, b| a.1.total_cmp(&b.1))
+                    .map(|(t, _)| t.name.clone());
+                log.gate = lap_timing::auto_gate(track);
+                log.gate_auto = log.gate.is_some();
+            }
+            log.track = track;
+            self.laps.logs.insert(load_id, log);
+            self.recompute_laps(file_idx, true);
+        }
+        self.laps.logs.get(&load_id)
+    }
+
+    /// The laps of a file if they were worked out, without working them out.
+    pub(crate) fn laps_of(&self, file_idx: usize) -> Option<&LogLaps> {
+        self.laps.logs.get(&self.files.get(file_idx)?.load_id)
+    }
+
+    fn laps_mut(&mut self, file_idx: usize) -> Option<&mut LogLaps> {
+        let load_id = self.files.get(file_idx)?.load_id;
+        self.laps.logs.get_mut(&load_id)
+    }
+
+    /// Lap table again after the line, the splits or the reference changed. `resplit` cuts the
+    /// best lap into `sectors` equal sectors first. The lap channels are re-made in place.
+    pub(crate) fn recompute_laps(&mut self, file_idx: usize, resplit: bool) {
+        let Some(log) = self.laps_mut(file_idx) else {
+            return;
+        };
+        match (log.track.clone(), log.gate) {
+            (Some(track), Some(gate)) => {
+                if resplit {
+                    let plain = lap_timing::laps(&track, &gate, &[]);
+                    log.splits = path_of(&track, &plain, None)
+                        .map(|r| r.even_splits(&track.frame, log.sectors))
+                        .unwrap_or_default();
+                }
+                log.table = lap_timing::laps(&track, &gate, &log.splits);
+            }
+            _ => log.table = LapTable::default(),
+        }
+        if let Reference::Lap(n) = log.reference
+            && log.table.lap(n).is_none()
+        {
+            log.reference = Reference::Best;
+        }
+        self.refresh_lap_channels(file_idx);
+    }
+
+    /// The reference lap's path in the frame of the file's own track.
+    fn reference_path(&self, file_idx: usize) -> Option<RefPath> {
+        let log = self.laps_of(file_idx)?;
+        let track = log.track.as_ref()?;
+        match log.reference {
+            Reference::Best => path_of(track, &log.table, None),
+            Reference::Lap(n) => path_of(track, &log.table, Some(n)),
+            Reference::Other { load_id, number } => {
+                // Log B on log A's frame and line (D8), so the two meet by place
+                let other = self.file_of_load(load_id)?;
+                let b = gps_track(self, other, Some(track.frame))?;
+                let table = lap_timing::laps(&b, &log.gate?, &log.splits);
+                path_of(&b, &table, Some(number))
+            }
+        }
+    }
+
+    /// The full laps of log B of a tab whose log A is `file_idx`, on log A's line: (load_id,
+    /// lap numbers and times).
+    pub(crate) fn other_log_laps(&self, file_idx: usize) -> Option<(u64, Vec<(usize, f64)>)> {
+        let other = self
+            .tabs
+            .iter()
+            .find(|t| t.file_index == file_idx)
+            .and_then(|t| t.compare_file())?;
+        let log = self.laps_of(file_idx)?;
+        let track = log.track.as_ref()?;
+        let b = gps_track(self, other, Some(track.frame))?;
+        let table = lap_timing::laps(&b, &log.gate?, &log.splits);
+        Some((
+            self.files[other].load_id,
+            table.full_laps().map(|l| (l.number, l.time_s)).collect(),
+        ))
+    }
+
+    /// Whether the file has its lap channels.
+    pub(crate) fn lap_channels_shown(&self, file_idx: usize) -> bool {
+        self.file_computed_channels
+            .get(&file_idx)
+            .is_some_and(|c| c.iter().any(|c| matches!(c.source, ComputedSource::Lap(_))))
+    }
+
+    /// Re-make the file's lap channels, when it has them.
+    pub(crate) fn refresh_lap_channels(&mut self, file_idx: usize) {
+        if self.lap_channels_shown(file_idx) {
+            self.write_lap_channels(file_idx);
+        }
+    }
+
+    /// Write the three lap channels of a file, in place when they exist, and clear every
+    /// channel-indexed cache. Returns the channel index of `Lap delta`.
+    fn write_lap_channels(&mut self, file_idx: usize) -> Option<usize> {
+        let file = self.files.get(file_idx)?;
+        let times = file.log.get_times_as_f64();
+        let base = file.log.channels.len();
+        let cols = match self.laps_of(file_idx) {
+            Some(LogLaps {
+                track: Some(track),
+                table,
+                ..
+            }) => {
+                let reference = self.reference_path(file_idx);
+                lap_timing::lap_columns(times, track, table, reference.as_ref())
+            }
+            _ => lap_timing::LapColumns {
+                delta: vec![f64::NAN; times.len()],
+                distance: vec![f64::NAN; times.len()],
+                number: vec![f64::NAN; times.len()],
+            },
+        };
+        let list = self.file_computed_channels.entry(file_idx).or_default();
+        let mut delta_at = None;
+        for kind in LapChannel::ALL {
+            let data = match kind {
+                LapChannel::Delta => cols.delta.clone(),
+                LapChannel::Distance => cols.distance.clone(),
+                LapChannel::Number => cols.number.clone(),
+            };
+            let at = match list
+                .iter()
+                .position(|c| c.source == ComputedSource::Lap(kind))
+            {
+                Some(i) => {
+                    list[i].cached_data = Some(data);
+                    i
+                }
+                None => {
+                    let mut c = ComputedChannel::from_template(ComputedChannelTemplate::new(
+                        kind.name().to_string(),
+                        kind.placeholder().to_string(),
+                        kind.unit().to_string(),
+                        String::new(),
+                    ));
+                    c.cached_data = Some(data);
+                    c.source = ComputedSource::Lap(kind);
+                    list.push(c);
+                    list.len() - 1
+                }
+            };
+            if kind == LapChannel::Delta {
+                delta_at = Some(base + at);
+            }
+        }
+        self.downsample_cache.clear();
+        self.range_stats_cache.clear();
+        self.minmax_cache.clear();
+        self.scatter_histogram_cache.clear();
+        self.histogram_grid_cache.clear();
+        delta_at
+    }
+
+    /// Add the lap channels to a file and `Lap delta` to the active tab when it shows the file;
+    /// or take all three away.
+    pub(crate) fn set_lap_channels(&mut self, file_idx: usize, show: bool) {
+        if show {
+            let Some(channel_index) = self.write_lap_channels(file_idx) else {
+                return;
+            };
+            let Some(tab_idx) = self.active_tab else {
+                return;
+            };
+            let tab = &self.tabs[tab_idx];
+            if tab.file_index != file_idx
+                || tab
+                    .selected_channels
+                    .iter()
+                    .any(|c| c.file_index == file_idx && c.channel_index == channel_index)
+                || tab.total_channel_units() >= crate::state::MAX_CHANNELS
+            {
+                return;
+            }
+            let color_index = crate::state::next_color_index(&tab.selected_channels);
+            let kind = LapChannel::Delta;
+            self.tabs[tab_idx].selected_channels.push(SelectedChannel {
+                file_index: file_idx,
+                channel_index,
+                channel: Channel::Computed(ComputedChannelInfo {
+                    name: kind.name().to_string(),
+                    formula: kind.placeholder().to_string(),
+                    unit: kind.unit().to_string(),
+                }),
+                color_index,
+            });
+        } else {
+            while let Some(i) = self.file_computed_channels.get(&file_idx).and_then(|list| {
+                list.iter()
+                    .rposition(|c| matches!(c.source, ComputedSource::Lap(_)))
+            }) {
+                self.remove_file_computed_channel(file_idx, i);
+            }
+        }
+    }
+
+    /// Remove computed channel `computed_idx` of a file everywhere: from every tab's selection
+    /// (later computed channels of the file shift down one), from scatter plots and histograms,
+    /// and from the caches.
+    pub(crate) fn remove_file_computed_channel(&mut self, file_idx: usize, computed_idx: usize) {
+        let Some(list) = self.file_computed_channels.get_mut(&file_idx) else {
+            return;
+        };
+        if computed_idx >= list.len() {
+            return;
+        }
+        list.remove(computed_idx);
+        let removed = self.files[file_idx].log.channels.len() + computed_idx;
+        for tab in &mut self.tabs {
+            for i in (0..tab.selected_channels.len()).rev() {
+                let c = &tab.selected_channels[i];
+                if c.file_index != file_idx {
+                    continue;
+                }
+                if c.channel_index == removed {
+                    tab.remove_selected_channel(i);
+                } else if c.channel_index > removed {
+                    tab.selected_channels[i].channel_index -= 1;
+                }
+            }
+        }
+        self.remap_selections_after_computed_removed(file_idx, computed_idx);
+        self.downsample_cache.clear();
+        self.range_stats_cache.clear();
+        self.minmax_cache.clear();
+        self.scatter_histogram_cache.clear();
+        self.histogram_grid_cache.clear();
+    }
+
+    /// A file's time axis changed (assumed-time-unit switch): work its laps out again, keeping
+    /// the line, the splits and the reference, and re-make its lap channels.
+    pub(crate) fn laps_times_changed(&mut self, file_idx: usize) {
+        let Some(load_id) = self.files.get(file_idx).map(|f| f.load_id) else {
+            return;
+        };
+        let Some(old) = self.laps.logs.remove(&load_id) else {
+            self.refresh_lap_channels(file_idx);
+            return;
+        };
+        let log = LogLaps {
+            track: gps_track(self, file_idx, None).map(Arc::new),
+            ..old
+        };
+        self.laps.logs.insert(load_id, log);
+        self.recompute_laps(file_idx, false);
+    }
+
+    /// Set the start/finish line by hand, or put it back where UltraLog places it (`None`).
+    pub(crate) fn set_lap_gate(&mut self, file_idx: usize, gate: Option<Gate>) {
+        let Some(log) = self.laps_mut(file_idx) else {
+            return;
+        };
+        match gate {
+            Some(g) => {
+                log.gate = Some(g);
+                log.gate_auto = false;
+            }
+            None => {
+                log.gate = log.track.as_deref().and_then(lap_timing::auto_gate);
+                log.gate_auto = log.gate.is_some();
+                log.saved_track = None;
+            }
+        }
+        self.recompute_laps(file_idx, gate.is_none());
+    }
+
+    /// Move split `i` (dragged on the map).
+    pub(crate) fn set_lap_split(&mut self, file_idx: usize, i: usize, gate: Gate) {
+        let Some(log) = self.laps_mut(file_idx) else {
+            return;
+        };
+        if let Some(s) = log.splits.get_mut(i) {
+            *s = gate;
+            self.recompute_laps(file_idx, false);
+        }
+    }
+
+    pub(crate) fn set_lap_sectors(&mut self, file_idx: usize, n: usize) {
+        let Some(log) = self.laps_mut(file_idx) else {
+            return;
+        };
+        log.sectors = n.clamp(1, MAX_SECTORS);
+        self.recompute_laps(file_idx, true);
+    }
+
+    pub(crate) fn set_lap_reference(&mut self, file_idx: usize, reference: Reference) {
+        let Some(log) = self.laps_mut(file_idx) else {
+            return;
+        };
+        log.reference = reference;
+        self.refresh_lap_channels(file_idx);
+    }
+
+    /// Use a saved track's line and splits for a file.
+    pub(crate) fn use_saved_track(&mut self, file_idx: usize, name: &str) {
+        let Some(saved) = self.laps.tracks.find(name).cloned() else {
+            return;
+        };
+        let Some(log) = self.laps_mut(file_idx) else {
+            return;
+        };
+        log.gate = Some(saved.line);
+        log.gate_auto = false;
+        log.splits = saved.splits.clone();
+        log.sectors = saved.splits.len() + 1;
+        log.saved_track = Some(saved.name.clone());
+        log.offer = None;
+        self.recompute_laps(file_idx, false);
+    }
+
+    /// Save the file's line, splits and the best lap's path as a track.
+    pub(crate) fn save_track(&mut self, file_idx: usize, name: &str) {
+        let name = name.trim();
+        if name.is_empty() {
+            return;
+        }
+        let Some(log) = self.laps_of(file_idx) else {
+            return;
+        };
+        let (Some(track), Some(line)) = (log.track.as_ref(), log.gate) else {
+            return;
+        };
+        let path = path_of(track, &log.table, None)
+            .map(|r| r.thinned(&track.frame, lap_timing::PATH_STEP_M))
+            .unwrap_or_default();
+        let saved = SavedTrack {
+            name: name.to_string(),
+            line,
+            splits: log.splits.clone(),
+            path,
+        };
+        self.laps.tracks.refresh();
+        self.laps.tracks.upsert(saved);
+        match self.laps.tracks.save() {
+            Ok(()) => {
+                if let Some(log) = self.laps_mut(file_idx) {
+                    log.saved_track = Some(name.to_string());
+                    log.offer = None;
+                }
+                self.show_toast_success(&t!("laps.track_saved", name = name));
+            }
+            Err(e) => self.show_toast_error(&t!("laps.track_save_failed", error = e)),
+        }
+    }
+
+    /// The Laps window, for the active tab's log.
+    pub(crate) fn render_laps_window(&mut self, ctx: &egui::Context) {
+        if !self.laps.open {
+            return;
+        }
+        let Some(file_idx) = self.active_tab.map(|t| self.tabs[t].file_index) else {
+            return;
+        };
+        self.ensure_laps(file_idx);
+        let mut open = true;
+        let response = components::window(t!("laps.title"))
+            .id(egui::Id::unique("ultralog_laps_window"))
+            .open(&mut open)
+            .default_width(560.0)
+            .resizable(true)
+            .show(ctx, |ui| self.laps_window_body(ui, file_idx));
+        components::finish_window(ctx, response.as_ref().map(|r| &r.response), &mut open);
+        self.laps.open = open;
+    }
+
+    fn laps_window_body(&mut self, ui: &mut egui::Ui, file_idx: usize) {
+        let Some(log) = self.laps_of(file_idx).cloned() else {
+            return;
+        };
+        if log.track.is_none() {
+            ui.label(t!("laps.no_gps"));
+            return;
+        }
+        if log.gate.is_none() {
+            ui.label(t!("laps.no_line"));
+            ui.label(egui::RichText::new(t!("laps.no_line_hint")).weak());
+            return;
+        }
+
+        // Where the line comes from
+        ui.horizontal_wrapped(|ui| {
+            if let Some(name) = &log.saved_track {
+                ui.label(format!("{} {}", icon::FLAG, t!("laps.track", name = name)));
+            } else if log.gate_auto {
+                ui.label(
+                    egui::RichText::new(format!("{} {}", icon::INFO, t!("laps.line_auto"))).weak(),
+                );
+            } else {
+                ui.label(format!("{} {}", icon::FLAG, t!("laps.line_moved")));
+            }
+            if !log.gate_auto
+                && components::button_sm(
+                    ui,
+                    Kind::Ghost,
+                    Some(icon::ARROWS_CLOCKWISE),
+                    t!("laps.place_again"),
+                )
+                .clicked()
+            {
+                self.set_lap_gate(file_idx, None);
+            }
+        });
+        if let Some(name) = &log.offer {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(t!("laps.offer", name = name));
+                if components::button_sm(
+                    ui,
+                    Kind::Secondary,
+                    Some(icon::FLAG),
+                    t!("laps.use_track", name = name),
+                )
+                .clicked()
+                {
+                    self.use_saved_track(file_idx, name);
+                }
+            });
+        }
+
+        ui.horizontal_wrapped(|ui| {
+            ui.label(t!("laps.sectors"));
+            let mut n = log.sectors;
+            if ui
+                .add(egui::DragValue::new(&mut n).range(1..=MAX_SECTORS))
+                .changed()
+                && n != log.sectors
+            {
+                self.set_lap_sectors(file_idx, n);
+            }
+            ui.separator();
+            ui.label(t!("laps.reference"));
+            self.reference_combo(ui, file_idx, &log);
+            ui.separator();
+            let shown = self.lap_channels_shown(file_idx);
+            let label = if shown {
+                t!("laps.hide_delta")
+            } else {
+                t!("laps.show_delta")
+            };
+            if components::button_sm(ui, Kind::Secondary, Some(icon::TIMER), label)
+                .on_hover_text(t!("laps.delta_hint"))
+                .clicked()
+            {
+                self.set_lap_channels(file_idx, !shown);
+            }
+        });
+
+        ui.horizontal_wrapped(|ui| {
+            let mut name = std::mem::take(&mut self.laps.save_name);
+            if name.is_empty()
+                && let Some(n) = &log.saved_track
+            {
+                name = n.clone();
+            }
+            ui.add(
+                egui::TextEdit::singleline(&mut name)
+                    .hint_text(t!("laps.track_name"))
+                    .desired_width(180.0),
+            );
+            let ready = !name.trim().is_empty();
+            if ui
+                .add_enabled(ready, egui::Button::new(t!("laps.save_track")))
+                .on_hover_text(t!("laps.save_track_hint"))
+                .clicked()
+            {
+                self.save_track(file_idx, &name);
+            }
+            self.laps.save_name = name;
+        });
+
+        if let Some(n) = log.logger_laps {
+            let ours = log.table.full_laps().count();
+            if n != ours {
+                ui.label(
+                    egui::RichText::new(t!("laps.logger_count", logger = n, ours = ours)).weak(),
+                );
+            }
+        }
+        ui.separator();
+        self.lap_table(ui, file_idx, &log);
+    }
+
+    fn reference_combo(&mut self, ui: &mut egui::Ui, file_idx: usize, log: &LogLaps) {
+        let other = self.other_log_laps(file_idx);
+        let text = |r: Reference| match r {
+            Reference::Best => t!("laps.ref_best").to_string(),
+            Reference::Lap(n) => t!("laps.lap_n", n = n).to_string(),
+            Reference::Other { number, .. } => t!("laps.ref_other", n = number).to_string(),
+        };
+        let mut chosen = None;
+        egui::ComboBox::from_id_salt(("laps_reference", file_idx))
+            .selected_text(text(log.reference))
+            .show_ui(ui, |ui| {
+                let mut pick = |ui: &mut egui::Ui, r: Reference, label: String| {
+                    if ui.selectable_label(log.reference == r, label).clicked() {
+                        chosen = Some(r);
+                    }
+                };
+                pick(ui, Reference::Best, text(Reference::Best));
+                for lap in log.table.full_laps() {
+                    let r = Reference::Lap(lap.number);
+                    pick(
+                        ui,
+                        r,
+                        format!("{} · {}", text(r), crate::laps::fmt_mmssms(lap.time_s)),
+                    );
+                }
+                if let Some((load_id, laps)) = &other {
+                    for (number, time) in laps {
+                        let r = Reference::Other {
+                            load_id: *load_id,
+                            number: *number,
+                        };
+                        pick(
+                            ui,
+                            r,
+                            format!("{} · {}", text(r), crate::laps::fmt_mmssms(*time)),
+                        );
+                    }
+                }
+            });
+        if let Some(r) = chosen {
+            self.set_lap_reference(file_idx, r);
+        }
+    }
+
+    fn lap_table(&mut self, ui: &mut egui::Ui, file_idx: usize, log: &LogLaps) {
+        let table = &log.table;
+        let n_sectors = log.splits.len() + 1;
+        let best_time = table.best.map(|b| table.laps[b].time_s);
+        let mut pick: Option<usize> = None;
+        egui::ScrollArea::both().max_height(360.0).show(ui, |ui| {
+            egui::Grid::new(("laps_table", file_idx))
+                .striped(true)
+                .spacing([12.0, 4.0])
+                .show(ui, |ui| {
+                    ui.strong(t!("laps.col_lap"));
+                    ui.strong(t!("laps.col_time"));
+                    ui.strong(t!("laps.col_gap"));
+                    if n_sectors > 1 {
+                        for s in 1..=n_sectors {
+                            ui.strong(t!("laps.col_sector", n = s));
+                        }
+                    }
+                    ui.strong("");
+                    ui.end_row();
+
+                    for (i, lap) in table.laps.iter().enumerate() {
+                        let name = match lap.kind {
+                            LapKind::Out => t!("laps.out_lap").to_string(),
+                            LapKind::In => t!("laps.in_lap").to_string(),
+                            LapKind::Full => lap.number.to_string(),
+                        };
+                        if lap.kind == LapKind::Full {
+                            if ui
+                                .link(name)
+                                .on_hover_text(t!("laps.show_on_map"))
+                                .clicked()
+                            {
+                                pick = Some(lap.number);
+                            }
+                        } else {
+                            ui.label(egui::RichText::new(name).weak());
+                        }
+                        let time = crate::laps::fmt_mmssms(lap.time_s);
+                        if lap.kind == LapKind::Full {
+                            ui.monospace(time);
+                        } else {
+                            ui.label(egui::RichText::new(time).monospace().weak());
+                        }
+                        match (lap.kind, best_time) {
+                            (LapKind::Full, Some(b)) => {
+                                ui.monospace(format!("{:+.3}", lap.time_s - b));
+                            }
+                            _ => {
+                                ui.label("");
+                            }
+                        }
+                        if n_sectors > 1 {
+                            for s in 0..n_sectors {
+                                sector_cell(
+                                    ui,
+                                    lap,
+                                    s,
+                                    table.best_sectors.get(s) == Some(&Some(i)),
+                                );
+                            }
+                        }
+                        let mut notes = Vec::new();
+                        if Some(i) == table.best {
+                            notes.push(format!("{} {}", icon::STAR, t!("laps.best")));
+                        }
+                        if lap.stopped && lap.kind == LapKind::Full {
+                            notes.push(format!("{} {}", icon::STOP, t!("laps.stopped")));
+                        }
+                        if log.reference == Reference::Lap(lap.number) && lap.kind == LapKind::Full
+                        {
+                            notes.push(t!("laps.reference_mark").to_string());
+                        }
+                        ui.label(notes.join("  "));
+                        ui.end_row();
+                    }
+
+                    if let Some(theory) = table.theoretical {
+                        ui.label(egui::RichText::new(t!("laps.theoretical")).weak());
+                        ui.monospace(crate::laps::fmt_mmssms(theory));
+                        match best_time {
+                            Some(b) => ui.monospace(format!("{:+.3}", theory - b)),
+                            None => ui.label(""),
+                        };
+                        ui.end_row();
+                    }
+                });
+        });
+        if n_sectors > 1 {
+            ui.label(
+                egui::RichText::new(format!("{} {}", icon::STAR, t!("laps.best_sector_legend")))
+                    .weak(),
+            );
+        }
+        if let Some(number) = pick {
+            self.show_lap_on_map(file_idx, number);
+        }
+    }
+
+    /// Select a lap in the Track Map of the tab showing the file, and put the cursor at its start.
+    fn show_lap_on_map(&mut self, file_idx: usize, number: usize) {
+        let Some(log) = self.laps_of(file_idx) else {
+            return;
+        };
+        let full: Vec<&Lap> = log.table.full_laps().collect();
+        let Some(pos) = full.iter().position(|l| l.number == number) else {
+            return;
+        };
+        let (record, time) = (full[pos].start_record, full[pos].start_t);
+        if let Some(tab_idx) = self.active_tab
+            && self.tabs[tab_idx].file_index == file_idx
+        {
+            let tab = &mut self.tabs[tab_idx];
+            tab.data_panel_state.track_map.selected_lap = Some(pos);
+            tab.cursor_record = Some(record);
+            tab.cursor_time = Some(time);
+            self.is_playing = false;
+        }
+    }
+}
+
+fn sector_cell(ui: &mut egui::Ui, lap: &Lap, s: usize, best: bool) {
+    match lap.sectors.get(s).copied().flatten() {
+        Some(time) if best => {
+            ui.label(egui::RichText::new(format!("{} {time:.3}", icon::STAR)).monospace());
+        }
+        Some(time) => {
+            ui.monospace(format!("{time:.3}"));
+        }
+        None => {
+            ui.label("–");
+        }
+    }
+}
+
+impl UltraLogApp {
+    pub(crate) fn laps_info(&mut self, file_idx: usize) -> LapsInfo {
+        let mut notes = Vec::new();
+        let Some(log) = self.ensure_laps(file_idx).cloned() else {
+            return LapsInfo {
+                line: "none".into(),
+                laps: Vec::new(),
+                best_lap: None,
+                theoretical_best_s: None,
+                logger_laps: None,
+                notes,
+            };
+        };
+        if log.track.is_none() {
+            notes.push("The log has no GPS latitude and longitude channels.".into());
+        } else if log.gate.is_none() {
+            notes.push(
+                "No start/finish line: the car never comes back to the same place in the same \
+                 direction (a road drive, a single pull or an out-and-back course)."
+                    .into(),
+            );
+        }
+        if log.gate_auto {
+            notes.push(
+                "The line was placed automatically, at the first place the car comes back to; it \
+                 may not be the circuit's real start/finish line, so lap times start there."
+                    .into(),
+            );
+        }
+        let line = match (&log.saved_track, log.gate_auto, log.gate.is_some()) {
+            (Some(name), _, _) => name.clone(),
+            (None, true, _) => "auto".into(),
+            (None, false, true) => "user".into(),
+            _ => "none".into(),
+        };
+        LapsInfo {
+            line,
+            laps: log
+                .table
+                .laps
+                .iter()
+                .map(|l| LapRow {
+                    kind: match l.kind {
+                        LapKind::Out => "out",
+                        LapKind::Full => "full",
+                        LapKind::In => "in",
+                    }
+                    .into(),
+                    number: l.number,
+                    start_s: l.start_t,
+                    time_s: l.time_s,
+                    sectors_s: l.sectors.clone(),
+                    stopped: l.stopped,
+                })
+                .collect(),
+            best_lap: log.table.best.map(|b| log.table.laps[b].number),
+            theoretical_best_s: log.table.theoretical,
+            logger_laps: log.logger_laps,
+            notes,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lap_timing::tests::{circuit, start_gate};
+    use crate::parsers::generic::{GenericChannel, GenericMeta};
+    use crate::parsers::types::{EcuType, Log, Meta};
+    use crate::parsers::{ColumnStore, Value};
+    use crate::state::{LoadedFile, Tab};
+
+    /// A stadium circuit (GPS 10 Hz in 100 Hz) as a generic log whose time unit was assumed.
+    fn circuit_file(laps: usize, slow_lap: Option<i64>) -> LoadedFile {
+        let c = circuit(laps, 10.0, 100.0, slow_lap);
+        let channel = |name: &str| {
+            Channel::Generic(GenericChannel {
+                name: name.to_string(),
+                unit: String::new(),
+            })
+        };
+        let log = Log {
+            meta: Meta::Generic(GenericMeta {
+                time_unit_assumed: true,
+                ..Default::default()
+            }),
+            channels: vec![channel("Latitude"), channel("Longitude")],
+            columns: ColumnStore::from(
+                c.lats
+                    .iter()
+                    .zip(&c.lons)
+                    .map(|(la, lo)| vec![Value::Float(*la), Value::Float(*lo)])
+                    .collect::<Vec<_>>(),
+            ),
+            times: c.times,
+        };
+        LoadedFile::new("c.csv".into(), "c.csv".into(), EcuType::Generic, log)
+    }
+
+    fn app_with_circuit(laps: usize, slow_lap: Option<i64>) -> UltraLogApp {
+        let mut app = UltraLogApp::default();
+        app.files.push(circuit_file(laps, slow_lap));
+        app.tabs.push(Tab::new(0, "c.csv".to_string()));
+        app.active_tab = Some(0);
+        app
+    }
+
+    #[test]
+    fn laps_are_found_and_the_delta_is_made_in_place() {
+        let mut app = app_with_circuit(3, Some(2));
+        let log = app.ensure_laps(0).unwrap().clone();
+        assert!(log.gate_auto);
+        assert!(log.table.full_laps().count() >= 2);
+        assert_eq!(log.splits.len(), 2);
+
+        app.set_lap_channels(0, true);
+        let base = app.files[0].log.channels.len();
+        let delta_idx = app.tabs[0]
+            .selected_channels
+            .iter()
+            .find(|c| c.channel_index >= base)
+            .unwrap()
+            .channel_index;
+        let before = app.get_channel_data_ref(0, delta_idx).to_vec();
+        assert_eq!(before.len(), app.files[0].log.times.len());
+        assert!(before.iter().any(|v| v.is_finite()));
+        assert!(before.iter().any(|v| v.is_nan()));
+
+        // A new reference: same index, still selected, new values
+        let other = log
+            .table
+            .full_laps()
+            .map(|l| l.number)
+            .find(|n| Some(*n) != log.table.best.map(|b| log.table.laps[b].number))
+            .unwrap();
+        app.set_lap_reference(0, Reference::Lap(other));
+        let after = app.get_channel_data_ref(0, delta_idx).to_vec();
+        assert_eq!(app.file_computed_channels[&0].len(), 3);
+        assert!(
+            app.tabs[0]
+                .selected_channels
+                .iter()
+                .any(|c| c.channel_index == delta_idx)
+        );
+        assert_ne!(
+            before.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            after.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        );
+
+        // Hidden: all three gone, from the file and the tab
+        app.set_lap_channels(0, false);
+        assert!(app.file_computed_channels[&0].is_empty());
+        assert!(
+            app.tabs[0]
+                .selected_channels
+                .iter()
+                .all(|c| c.channel_index < base)
+        );
+    }
+
+    #[test]
+    fn a_time_unit_switch_keeps_the_line_and_fixes_the_delta() {
+        let mut app = app_with_circuit(2, None);
+        app.ensure_laps(0);
+        app.set_lap_gate(
+            0,
+            Some(start_gate(&crate::lap_timing::Frame::new(39.538, -122.331))),
+        );
+        let gate = app.laps_of(0).unwrap().gate;
+        let lap_s = app.laps_of(0).unwrap().table.lap(1).unwrap().time_s;
+        app.set_lap_channels(0, true);
+        // Read as milliseconds, every "lap" is 35 ms long: no laps and no stale delta
+        assert!(app.set_assumed_time_unit(0, crate::state::TimeUnit::Milliseconds));
+        let base = app.files[0].log.channels.len();
+        assert_eq!(app.laps_of(0).unwrap().gate, gate);
+        assert_eq!(app.laps_of(0).unwrap().table.full_laps().count(), 0);
+        assert!(app.get_channel_data_ref(0, base).iter().all(|v| v.is_nan()));
+        // Back to seconds: the same laps on the same line
+        assert!(app.set_assumed_time_unit(0, crate::state::TimeUnit::Seconds));
+        let log = app.laps_of(0).unwrap();
+        assert_eq!(log.gate, gate);
+        assert!((log.table.lap(1).unwrap().time_s - lap_s).abs() < 1e-6);
+        let delta = app.get_channel_data_ref(0, base);
+        assert!(delta.iter().any(|v| v.is_finite()));
+        assert!(
+            delta
+                .iter()
+                .filter(|v| v.is_finite())
+                .all(|v| v.abs() < 0.02)
+        );
+    }
+
+    #[test]
+    fn a_saved_track_is_offered_to_the_next_log_of_the_same_track() {
+        let mut app = app_with_circuit(2, None);
+        app.ensure_laps(0);
+        app.save_track(0, "Stadium");
+        assert_eq!(app.laps.tracks.items.len(), 1);
+        assert_eq!(
+            app.laps_of(0).unwrap().saved_track.as_deref(),
+            Some("Stadium")
+        );
+        app.files.push(circuit_file(3, None));
+        let offered = app.ensure_laps(1).unwrap().offer.clone();
+        assert_eq!(offered.as_deref(), Some("Stadium"));
+        app.use_saved_track(1, "Stadium");
+        let log = app.laps_of(1).unwrap();
+        assert_eq!(log.saved_track.as_deref(), Some("Stadium"));
+        assert!(log.table.full_laps().count() >= 2);
+    }
+
+    #[test]
+    fn mcp_laps_info_lists_laps_and_notes() {
+        let mut app = app_with_circuit(2, None);
+        let info = app.laps_info(0);
+        assert_eq!(info.line, "auto");
+        assert!(info.laps.iter().any(|l| l.kind == "full"));
+        assert!(!info.notes.is_empty());
+        assert!(info.best_lap.is_some());
+    }
+}

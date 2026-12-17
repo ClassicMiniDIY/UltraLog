@@ -77,6 +77,7 @@ impl DataWidget for TrackMapWidget {
         let file_idx = app.tabs[tab_idx].file_index;
 
         ensure_cache(app, tab_idx, file_idx, lat_idx, lon_idx);
+        sync_laps(app, tab_idx, file_idx);
 
         if app.tabs[tab_idx].data_panel_state.track_map.cache.is_none() {
             ui.weak(t!("track_map.no_gps"));
@@ -114,7 +115,7 @@ pub fn detect_gps_channels(app: &UltraLogApp) -> Option<(usize, usize)> {
     channels
 }
 
-fn find_gps_channels(channels: &[crate::parsers::Channel]) -> Option<(usize, usize)> {
+pub(crate) fn find_gps_channels(channels: &[crate::parsers::Channel]) -> Option<(usize, usize)> {
     let mut lat_idx = None;
     let mut lon_idx = None;
     for (i, ch) in channels.iter().enumerate() {
@@ -301,6 +302,9 @@ fn ensure_cache(
         color_cache: None,
         color_signature: None,
         color_range: None,
+        anchor,
+        m_per_deg: (m_per_deg_lat, m_per_deg_lon),
+        mercator_center,
     };
 
     let laps = detect_laps(&lat_data, &lon_data, times, GateParams::default());
@@ -323,6 +327,42 @@ fn ensure_cache(
     st.tiles_enabled = default_tiles_enabled;
     st.tile_opacity = default_tile_opacity;
     st.tile_grayscale = default_tile_grayscale;
+}
+
+/// The lap list from the start/finish line when the log has one (lap delta design, D1); else the
+/// circle gate's laps from `ensure_cache` stay.
+fn sync_laps(app: &mut UltraLogApp, tab_idx: usize, file_idx: usize) {
+    let Some(laps) = app
+        .ensure_laps(file_idx)
+        .filter(|l| l.gate.is_some())
+        .map(|l| {
+            l.table
+                .full_laps()
+                .enumerate()
+                .map(|(index, lap)| crate::laps::LapInfo {
+                    index,
+                    start_record: lap.start_record,
+                    end_record: lap.end_record,
+                    duration_s: lap.time_s,
+                })
+                .collect::<Vec<_>>()
+        })
+    else {
+        return;
+    };
+    let st = &mut app.tabs[tab_idx].data_panel_state.track_map;
+    let same = st.laps.len() == laps.len()
+        && st.laps.iter().zip(&laps).all(|(a, b)| {
+            a.start_record == b.start_record
+                && a.end_record == b.end_record
+                && a.duration_s.to_bits() == b.duration_s.to_bits()
+        });
+    if !same {
+        if st.selected_lap.is_some_and(|i| i >= laps.len()) {
+            st.selected_lap = None;
+        }
+        st.laps = laps;
+    }
 }
 
 fn build_render_samples(points: &[egui::Vec2]) -> (Vec<usize>, Vec<Option<u32>>) {
@@ -499,6 +539,19 @@ fn render_toolbar(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize) {
             ui.separator();
         }
 
+        if ui
+            .button(format!(
+                "{} {}",
+                crate::ui::components::icon::TIMER,
+                t!("laps.open")
+            ))
+            .on_hover_text(t!("laps.open_hint"))
+            .clicked()
+        {
+            app.laps.open = true;
+        }
+        ui.separator();
+
         if ui.button(t!("track_map.reset_view")).clicked() {
             st.view = Default::default();
         }
@@ -652,8 +705,22 @@ fn render_canvas(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize, file_
         egui::Sense::click_and_drag(),
     );
 
+    // A drag that starts on a lap line's handle moves the line; any other drag pans.
+    if response.drag_started()
+        && let Some(pointer) = response.interact_pointer_pos()
+    {
+        let st = &mut app.tabs[tab_idx].data_panel_state.track_map;
+        st.line_drag = st
+            .line_handles
+            .iter()
+            .filter(|(_, h)| h.distance(pointer) <= LINE_HANDLE_GRAB)
+            .min_by(|a, b| a.1.distance(pointer).total_cmp(&b.1.distance(pointer)))
+            .map(|(k, _)| *k);
+    }
+    let dragging_line = app.tabs[tab_idx].data_panel_state.track_map.line_drag;
+
     // Apply pan and zoom before projecting the bounded render set.
-    if response.dragged() {
+    if response.dragged() && dragging_line.is_none() {
         let delta = ui.input(|input| input.pointer.delta());
         app.tabs[tab_idx].data_panel_state.track_map.view.pan_px += delta;
     }
@@ -796,6 +863,19 @@ fn render_canvas(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize, file_
         }
     }
 
+    draw_lap_lines(
+        ui,
+        &response,
+        app,
+        tab_idx,
+        file_idx,
+        &map_painter,
+        &cache,
+        projection,
+        canvas_center,
+        pan,
+    );
+
     // Hidden while the cursor is outside log A's span (a compare tab's range can be wider),
     // instead of pinning the dot to the track's end.
     let tab = &app.tabs[tab_idx];
@@ -838,7 +918,7 @@ fn render_canvas(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize, file_
             // stopped; during playback hover only shows the tooltip so it
             // cannot fight the advancing cursor. Click-to-seek (above)
             // remains the way to jump while playing.
-            if !app.is_playing {
+            if !app.is_playing && dragging_line.is_none() {
                 app.tabs[tab_idx].cursor_time = Some(time);
                 app.tabs[tab_idx].cursor_record = Some(record);
             }
@@ -1083,6 +1163,173 @@ impl TrackProjection {
             }
         };
         Some(canvas_center + pan + offset)
+    }
+}
+
+impl TrackProjection {
+    /// Screen position of a latitude and longitude.
+    fn project_deg(
+        self,
+        cache: &TrackCache,
+        lat: f64,
+        lon: f64,
+        canvas_center: egui::Pos2,
+        pan: egui::Vec2,
+    ) -> Option<egui::Pos2> {
+        if !(lat.is_finite() && lon.is_finite()) {
+            return None;
+        }
+        let offset = match self {
+            Self::Local { scale, bbox_center } => {
+                let x = (longitude_delta_degrees(cache.anchor.1, lon) * cache.m_per_deg.1) as f32;
+                let y = ((lat - cache.anchor.0) * cache.m_per_deg.0) as f32;
+                egui::vec2((x - bbox_center.x) * scale, -(y - bbox_center.y) * scale)
+            }
+            Self::Mercator { scale } => {
+                let lon = cache.anchor.1 + longitude_delta_degrees(cache.anchor.1, lon);
+                let (x, y) = crate::tiles::lonlat_to_pixel(lon, lat, 0);
+                egui::vec2(
+                    (x - cache.mercator_center.0) as f32,
+                    (y - cache.mercator_center.1) as f32,
+                ) * scale
+            }
+        };
+        Some(canvas_center + pan + offset)
+    }
+
+    /// Latitude and longitude at a screen position.
+    fn unproject(
+        self,
+        cache: &TrackCache,
+        pos: egui::Pos2,
+        canvas_center: egui::Pos2,
+        pan: egui::Vec2,
+    ) -> (f64, f64) {
+        let offset = pos - canvas_center - pan;
+        match self {
+            Self::Local { scale, bbox_center } => {
+                let x = (offset.x / scale + bbox_center.x) as f64;
+                let y = (-offset.y / scale + bbox_center.y) as f64;
+                (
+                    cache.anchor.0 + y / cache.m_per_deg.0,
+                    cache.anchor.1 + x / cache.m_per_deg.1,
+                )
+            }
+            Self::Mercator { scale } => {
+                let x = (offset.x / scale) as f64 + cache.mercator_center.0;
+                let y = (offset.y / scale) as f64 + cache.mercator_center.1;
+                let lon = x / 256.0 * 360.0 - 180.0;
+                let lat = (PI * (1.0 - 2.0 * y / 256.0)).sinh().atan().to_degrees();
+                (lat, lon)
+            }
+        }
+    }
+}
+
+/// How close to a lap line's handle (px) a drag must start to move the line.
+const LINE_HANDLE_GRAB: f32 = 10.0;
+
+/// The start/finish line and the splits on the map, with a handle on each; a dragged line follows
+/// the pointer and, when let go, is placed square to the track at the nearest point.
+#[allow(clippy::too_many_arguments)]
+fn draw_lap_lines(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    app: &mut UltraLogApp,
+    tab_idx: usize,
+    file_idx: usize,
+    painter: &egui::Painter,
+    cache: &TrackCache,
+    projection: TrackProjection,
+    canvas_center: egui::Pos2,
+    pan: egui::Vec2,
+) {
+    let Some(log) = app.laps_of(file_idx) else {
+        return;
+    };
+    let (Some(track), Some(gate)) = (log.track.clone(), log.gate) else {
+        app.tabs[tab_idx]
+            .data_panel_state
+            .track_map
+            .line_handles
+            .clear();
+        return;
+    };
+    let frame = track.frame;
+    let mut lines: Vec<(usize, crate::lap_timing::Gate)> = vec![(0, gate)];
+    lines.extend(log.splits.iter().enumerate().map(|(i, g)| (i + 1, *g)));
+    let st = &app.tabs[tab_idx].data_panel_state.track_map;
+    let dragging = st.line_drag;
+    let pointer = response.interact_pointer_pos();
+    let t = app.tokens;
+    let mut handles = Vec::with_capacity(lines.len());
+    for (k, mut g) in lines.iter().copied() {
+        if dragging == Some(k)
+            && let Some(p) = pointer
+        {
+            let (lat, lon) = projection.unproject(cache, p, canvas_center, pan);
+            g.lat = lat;
+            g.lon = lon;
+        }
+        let (a, b) = g.ends(&frame);
+        let (a, b) = (frame.to_deg(a), frame.to_deg(b));
+        let to_screen =
+            |(lat, lon): (f64, f64)| projection.project_deg(cache, lat, lon, canvas_center, pan);
+        let (Some(a), Some(b), Some(c)) = (to_screen(a), to_screen(b), to_screen((g.lat, g.lon)))
+        else {
+            continue;
+        };
+        let (color, width) = if k == 0 { (t.ink, 3.0) } else { (t.cyan, 2.0) };
+        painter.line_segment([a, b], egui::Stroke::new(width + 2.0, t.bg_void));
+        painter.line_segment([a, b], egui::Stroke::new(width, color));
+        painter.circle(c, 5.0, color, egui::Stroke::new(2.0, t.bg_void));
+        let label = if k == 0 {
+            crate::ui::components::icon::FLAG.to_string()
+        } else {
+            k.to_string()
+        };
+        painter.text(
+            c + egui::vec2(8.0, -8.0),
+            egui::Align2::LEFT_BOTTOM,
+            label,
+            egui::TextStyle::Small.resolve(ui.style()),
+            color,
+        );
+        handles.push((k, c));
+    }
+    app.tabs[tab_idx].data_panel_state.track_map.line_handles = handles;
+
+    if let Some(k) = dragging {
+        let hovering = response.hovered() || response.dragged();
+        if hovering {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
+        if response.drag_stopped() {
+            app.tabs[tab_idx].data_panel_state.track_map.line_drag = None;
+            if let Some(p) = pointer {
+                let (lat, lon) = projection.unproject(cache, p, canvas_center, pan);
+                let width = lines
+                    .iter()
+                    .find(|l| l.0 == k)
+                    .map_or(crate::lap_timing::DEFAULT_WIDTH_M, |l| l.1.width_m);
+                if let Some(g) = track.gate_near(frame.to_m(lat, lon), width) {
+                    if k == 0 {
+                        app.set_lap_gate(file_idx, Some(g));
+                    } else {
+                        app.set_lap_split(file_idx, k - 1, g);
+                    }
+                }
+            }
+        }
+    } else if let Some(hover) = response.hover_pos()
+        && app.tabs[tab_idx]
+            .data_panel_state
+            .track_map
+            .line_handles
+            .iter()
+            .any(|(_, h)| h.distance(hover) <= LINE_HANDLE_GRAB)
+    {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
     }
 }
 

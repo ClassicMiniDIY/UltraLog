@@ -157,6 +157,9 @@ pub enum IpcCommand {
     /// What the health checks found in a file
     GetHealthReport { file_id: String },
 
+    /// Laps and sector times of a file on its start/finish line
+    GetLaps { file_id: String },
+
     /// The power curve of one pull, numbered from 1
     GetPullCurve { file_id: String, pull: usize },
 
@@ -263,6 +266,9 @@ pub enum ResponseData {
 
     /// The health report of a file
     Health(HealthInfo),
+
+    /// Laps of a file
+    Laps(LapsInfo),
 
     /// The power curve of one pull
     PullCurve(PullCurveInfo),
@@ -953,4 +959,30 @@ mod tests {
         assert_eq!(resolve_max_points(Some(usize::MAX)), MAX_POINTS_LIMIT);
         assert_eq!(resolve_max_points(Some(MAX_POINTS_LIMIT)), MAX_POINTS_LIMIT);
     }
+}
+
+/// The laps of a log for MCP `get_laps`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LapsInfo {
+    /// Where the line comes from: `auto`, `user`, a saved track's name, or `none`
+    pub line: String,
+    pub laps: Vec<LapRow>,
+    pub best_lap: Option<usize>,
+    pub theoretical_best_s: Option<f64>,
+    /// Laps the logger itself counted, when the log has a lap number channel
+    pub logger_laps: Option<usize>,
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LapRow {
+    /// `out`, `full` or `in`
+    pub kind: String,
+    /// 1, 2, ... for full laps; 0 for out and in laps
+    pub number: usize,
+    pub start_s: f64,
+    pub time_s: f64,
+    pub sectors_s: Vec<Option<f64>>,
+    /// The car stopped during the lap; never the best lap
+    pub stopped: bool,
 }

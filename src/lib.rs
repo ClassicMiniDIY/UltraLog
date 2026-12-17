@@ -43,6 +43,7 @@ pub mod histogram_templates;
 pub mod i18n;
 pub mod ipc;
 pub mod json_library;
+pub mod lap_timing;
 pub mod laps;
 pub mod layouts;
 pub mod markers;
