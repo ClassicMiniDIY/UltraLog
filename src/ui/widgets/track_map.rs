@@ -358,7 +358,14 @@ fn sync_laps(app: &mut UltraLogApp, tab_idx: usize, file_idx: usize) {
                 && a.duration_s.to_bits() == b.duration_s.to_bits()
         });
     if !same {
-        if st.selected_lap.is_some_and(|i| i >= laps.len()) {
+        // A lap index may now mean another lap
+        if st.laps.len() != laps.len()
+            || st
+                .laps
+                .iter()
+                .zip(&laps)
+                .any(|(a, b)| a.start_record != b.start_record)
+        {
             st.selected_lap = None;
         }
         st.laps = laps;
@@ -706,8 +713,15 @@ fn render_canvas(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize, file_
     );
 
     // A drag that starts on a lap line's handle moves the line; any other drag pans.
+    // A drag that ended unseen (the panel hidden, the line gone) must not keep hover-scrub off
+    if !ui.input(|i| i.pointer.primary_down()) && !response.drag_stopped() {
+        app.tabs[tab_idx].data_panel_state.track_map.line_drag = None;
+    }
+    // Where the button went down: egui starts a drag only past its threshold
     if response.drag_started()
-        && let Some(pointer) = response.interact_pointer_pos()
+        && let Some(pointer) = ui
+            .input(|i| i.pointer.press_origin())
+            .or(response.interact_pointer_pos())
     {
         let st = &mut app.tabs[tab_idx].data_panel_state.track_map;
         st.line_drag = st
@@ -1248,11 +1262,9 @@ fn draw_lap_lines(
         return;
     };
     let (Some(track), Some(gate)) = (log.track.clone(), log.gate) else {
-        app.tabs[tab_idx]
-            .data_panel_state
-            .track_map
-            .line_handles
-            .clear();
+        let st = &mut app.tabs[tab_idx].data_panel_state.track_map;
+        st.line_handles.clear();
+        st.line_drag = None;
         return;
     };
     let frame = track.frame;

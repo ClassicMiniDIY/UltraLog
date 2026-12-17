@@ -1680,6 +1680,7 @@ impl UltraLogApp {
             let removed = self.files.remove(index);
             self.pulls.forget(removed.load_id);
             self.laps.forget(removed.load_id);
+            self.refresh_logs_referencing(removed.load_id);
             self.health.forget(removed.load_id);
             self.starter.forget(removed.load_id);
             for tab_idx in 0..self.tabs.len() {
@@ -2884,6 +2885,16 @@ impl UltraLogApp {
     pub fn remove_computed_channel(&mut self, index: usize) {
         if let Some(tab_idx) = self.active_tab {
             let file_idx = self.tabs[tab_idx].file_index;
+            // A lap channel: the three go together, as *Hide delta* takes them away
+            if self
+                .file_computed_channels
+                .get(&file_idx)
+                .and_then(|c| c.get(index))
+                .is_some_and(|c| matches!(c.source, crate::computed::ComputedSource::Lap(_)))
+            {
+                self.set_lap_channels(file_idx, false);
+                return;
+            }
             if let Some(channels) = self.file_computed_channels.get_mut(&file_idx)
                 && index < channels.len()
             {

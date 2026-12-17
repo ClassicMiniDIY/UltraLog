@@ -104,7 +104,8 @@ src/
 ├── starter_views.rs   # Starter views: ready-made stacked plots found from a log's channel roles
 ├── csv_export.rs      # CSV writer for the Log Viewer's channel export (CsvRange, quoting, formula guard)
 ├── colormap.rs        # Colour-map entry point: theme Sequential / Diverging maps (no rainbow LUTs)
-├── laps.rs            # GPS coordinate-format normalization, track sanitization, lap detection
+├── laps.rs            # GPS coordinate-format normalization, track sanitization, circle-gate lap fallback
+├── lap_timing.rs      # Laps on a start/finish line: fixes, crossings, sectors, auto line, delta, path match
 ├── layouts.rs         # Saved plot layouts (issue #124): PlotLayoutLibrary in plot_layouts.json
 ├── histogram_templates.rs # Saved histogram templates (issue #154): capture/apply, histogram_templates.json
 ├── json_library.rs    # JsonLibrary<T>: the safe JSON file behind plot layouts and histogram templates
@@ -219,6 +220,7 @@ src/
     │   └── codegen.rs                # tokens.json -> tokens.rs generator (cargo run --example gen_theme)
     ├── tool_switcher.rs              # Switch between the nine tools (ActiveTool::ALL)
     ├── tune.rs                       # From tune menu, Open tune / drop / attach, file card line
+    ├── laps.rs                       # Lap state per log, lap channels, saved tracks, Laps window, MCP laps
     ├── scatter_plot.rs               # XY scatter plot: hits or a Z channel (mean/min/max) per cell, ZScale
     ├── histogram.rs                  # 2D histogram/heatmap view for channel distributions
     ├── export.rs                     # Builds the ExportSheet per tool; file export and Copy image
@@ -1377,6 +1379,48 @@ The ninth tool (`ActiveTool::KnockMap`, Cmd+9) and the fourth table generator
 - `KnockRetard` vetoes `long term`: Haltech's `Knock Control Bank 1 Long Term Trim` is the learned
   trim, not the knock the ECU reacts to now.
 
+### Lap Timing Contract (src/lap_timing.rs, src/ui/laps.rs)
+
+Laps on a start/finish line, sector times and the delta to a reference lap. Design:
+`docs/plans/2026-12-16-lap-delta-and-sectors.md` (D1-D10). No fixture has a real track session
+(the AiM parser does not read GPS), so the core is pinned on synthetic circuits with known times.
+
+- **Fixes, not samples.** A fix is the first record of each new position; crossings, distance and
+  the delta use fixes only. Nothing crosses a recording join or a time gap: the track's runs are
+  `health::cut_at_gaps` segments, and a lap never spans two runs.
+- **A crossing counts** in the line's direction, at most 60° off its normal (the other leg of a
+  figure eight), 20 s and 300 m after the last one of the run. Its time is a cubic Hermite in the
+  speeds of the two fixes (from neighbouring fixes, not a speed channel, whose unit is not
+  trusted), limited to keep the curve monotone. Measured: within 10 ms at 10 Hz, 0.1 s at 1 Hz.
+- **The automatic line** goes where the car first comes back, moving over 20 km/h, in the same
+  direction (45°), 20 s and 300 m later (segment grid, linear in the fixes). It is refused when no
+  lap is a circuit lap: every lap stopped (a queue) or driven out and back (`doubles_back`, a hill
+  climb's return road). The circle gate (`laps::detect_laps`) stays only as the Track Map's lap
+  list when there is no line. The line is not the real start/finish line, and the UI and MCP say so.
+- **Delta by place, not distance.** A fix is projected onto the reference lap's segments, forward
+  only within 150 m; over 30 m off the path the delta is `NaN` until it is back within 15 m, found
+  by a whole-path search in the same direction. At the closing line it is exactly the lap time
+  difference.
+- **Lap channels are `ComputedSource::Lap`** (`Lap delta`, `Lap distance`, `Lap number`; fixed
+  English names, plot layouts and MCP find them by name). They are **re-made in place** (same
+  index) and every channel-indexed cache is cleared then; never remove and add them, which would
+  drop them from their plots. They are `NaN` outside full laps, which the chart, stats, bins and
+  exports skip (the NaN commit before this feature). Formulas, Find and filters do not see them
+  (they bind only the log's own channels). *Hide delta* and MCP `delete_computed_channel` remove all
+  three through `remove_file_computed_channel`, which also fixes every tab's selection.
+- **State per log, keyed by `load_id`** (`LapsState::logs`): line, splits, sectors, table,
+  reference. File removal forgets it; the time-unit switch (`laps_times_changed`) rebuilds the
+  track and laps but keeps the line, splits and reference, and re-makes the lap channels.
+- **Log B as reference** is projected into log A's frame on log A's line (D8), so the offset of
+  log B does not matter. Its laps are worked out only while the reference list is open.
+- **Saved tracks** (`tracks.json`, `JsonLibrary<SavedTrack>`, list key `tracks`, version 1): name,
+  line, splits, the best lap's path every 10 m. A log is offered a track when 80 % of its fixes are
+  within 20 m of the path, never by the line alone (layouts share a line). Never applied silently;
+  moving a line changes the log at once and the saved track only on *Save track*.
+- **Map lines**: drawn from degrees through `TrackProjection::project_deg` (both local and
+  Mercator), dragged by their handle (a drag elsewhere pans), and placed on release square to the
+  track at the nearest point (`Track::gate_near`).
+
 ### Tune File Contract (src/tune.rs, src/ui/tune.rs)
 
 A TunerStudio tune gives the table tools their table without a paste. Design:
@@ -1784,6 +1828,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Find by Condition** - Step through the places where a formula is true, marked on the plots
 - **Pulls (virtual dyno)** - Full-throttle pulls of every open log over RPM, estimated wheel power and torque, saved cars, also in MCP (`find_pulls`, `get_pull_curve`; see the Pulls Contract)
 - **Health Report** - Checks every log when it opens and lists places worth a look, also in MCP (`get_health_report`; see the Health Report Contract)
+- **Lap timing** - A start/finish line on the Track Map (placed automatically, draggable), lap and sector times, best and theoretical best, the delta to a reference lap as channels, saved tracks, MCP `get_laps` (see the Lap Timing Contract)
 - **Tune tables** - The tune TunerStudio writes into an MLG log, or an `.msq` opened with File → Open tune…, gives Histogram, Fuel Correction and Knock Map their table without a paste (see the Tune File Contract)
 - **Markers** - Points and ranges with a note, saved per log, also in PDF/PNG exports and MCP (`list_markers`, `add_marker`, `delete_marker`)
 - **Initial Zoom** - Charts start zoomed to first 60 seconds for better initial view

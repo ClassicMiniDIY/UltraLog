@@ -218,13 +218,19 @@ impl UltraLogApp {
                         .map(|r| r.even_splits(&track.frame, log.sectors))
                         .unwrap_or_default();
                 }
+                // A moved line or split must not leave a split searched for out of order
+                log.splits = lap_timing::order_splits(&track, &gate, &log.splits);
                 log.table = lap_timing::laps(&track, &gate, &log.splits);
             }
             _ => log.table = LapTable::default(),
         }
-        if let Reference::Lap(n) = log.reference
-            && log.table.lap(n).is_none()
-        {
+        let reference = log.reference;
+        let gone = match reference {
+            Reference::Lap(n) => log.table.lap(n).is_none(),
+            Reference::Other { load_id, .. } => self.file_of_load(load_id).is_none(),
+            Reference::Best => false,
+        };
+        if gone && let Some(log) = self.laps_mut(file_idx) {
             log.reference = Reference::Best;
         }
         self.refresh_lap_channels(file_idx);
@@ -250,10 +256,10 @@ impl UltraLogApp {
     /// The full laps of log B of a tab whose log A is `file_idx`, on log A's line: (load_id,
     /// lap numbers and times).
     pub(crate) fn other_log_laps(&self, file_idx: usize) -> Option<(u64, Vec<(usize, f64)>)> {
-        let other = self
-            .tabs
-            .iter()
-            .find(|t| t.file_index == file_idx)
+        let active = self.active_tab.map(|t| &self.tabs[t]);
+        let other = active
+            .filter(|t| t.file_index == file_idx)
+            .or_else(|| self.tabs.iter().find(|t| t.file_index == file_idx))
             .and_then(|t| t.compare_file())?;
         let log = self.laps_of(file_idx)?;
         let track = log.track.as_ref()?;
@@ -363,7 +369,21 @@ impl UltraLogApp {
             }
             let color_index = crate::state::next_color_index(&tab.selected_channels);
             let kind = LapChannel::Delta;
-            self.tabs[tab_idx].selected_channels.push(SelectedChannel {
+            let tab = &self.tabs[tab_idx];
+            // The plot it is drawn in: the first with room when stacked, else the default one
+            let plot = if tab.stacked_mode {
+                tab.plot_areas
+                    .iter()
+                    .position(|p| tab.plot_has_capacity(p.id))
+            } else {
+                (!tab.plot_areas.is_empty()).then_some(0)
+            };
+            if tab.stacked_mode && plot.is_none() {
+                self.show_toast_warning("All plots are full. Create a new plot area.");
+                return;
+            }
+            let tab = &mut self.tabs[tab_idx];
+            tab.selected_channels.push(SelectedChannel {
                 file_index: file_idx,
                 channel_index,
                 channel: Channel::Computed(ComputedChannelInfo {
@@ -373,6 +393,10 @@ impl UltraLogApp {
                 }),
                 color_index,
             });
+            let new_idx = tab.selected_channels.len() - 1;
+            if let Some(area) = plot.and_then(|p| tab.plot_areas.get_mut(p)) {
+                area.channel_indices.push(new_idx);
+            }
         } else {
             while let Some(i) = self.file_computed_channels.get(&file_idx).and_then(|list| {
                 list.iter()
@@ -426,12 +450,39 @@ impl UltraLogApp {
             self.refresh_lap_channels(file_idx);
             return;
         };
-        let log = LogLaps {
+        let mut log = LogLaps {
             track: gps_track(self, file_idx, None).map(Arc::new),
             ..old
         };
+        // A line UltraLog placed (or could not place) on the old times is placed again: a wrong
+        // unit guess at load can leave a log with no line
+        let replace = log.gate_auto || log.gate.is_none();
+        if replace {
+            log.gate = log.track.as_deref().and_then(lap_timing::auto_gate);
+            log.gate_auto = log.gate.is_some();
+        }
         self.laps.logs.insert(load_id, log);
-        self.recompute_laps(file_idx, false);
+        self.recompute_laps(file_idx, replace);
+        self.refresh_logs_referencing(load_id);
+    }
+
+    /// Re-make the lap channels of every log whose reference lap is in log `load_id` (its times
+    /// changed or it was closed; a closed log's reference falls back to the best lap).
+    pub(crate) fn refresh_logs_referencing(&mut self, load_id: u64) {
+        let users: Vec<u64> = self
+            .laps
+            .logs
+            .iter()
+            .filter(
+                |(_, l)| matches!(l.reference, Reference::Other { load_id: b, .. } if b == load_id),
+            )
+            .map(|(id, _)| *id)
+            .collect();
+        for id in users {
+            if let Some(file_idx) = self.file_of_load(id) {
+                self.recompute_laps(file_idx, false);
+            }
+        }
     }
 
     /// Set the start/finish line by hand, or put it back where UltraLog places it (`None`).
@@ -443,6 +494,11 @@ impl UltraLogApp {
             Some(g) => {
                 log.gate = Some(g);
                 log.gate_auto = false;
+                if let Some(name) = log.saved_track.take()
+                    && self.laps.save_name.is_empty()
+                {
+                    self.laps.save_name = name;
+                }
             }
             None => {
                 log.gate = log.track.as_deref().and_then(lap_timing::auto_gate);
@@ -453,6 +509,22 @@ impl UltraLogApp {
         self.recompute_laps(file_idx, gate.is_none());
     }
 
+    /// Put the start/finish line at the cursor's position, square to the track there.
+    pub(crate) fn set_lap_gate_at_cursor(&mut self, file_idx: usize) {
+        let record = self
+            .active_tab
+            .filter(|&t| self.tabs[t].file_index == file_idx)
+            .and_then(|t| self.tabs[t].cursor_record);
+        let gate = record.and_then(|r| {
+            let track = self.laps_of(file_idx)?.track.clone()?;
+            track.gate_at_record(r, lap_timing::DEFAULT_WIDTH_M)
+        });
+        match gate {
+            Some(g) => self.set_lap_gate(file_idx, Some(g)),
+            None => self.show_toast_warning(&t!("laps.no_cursor")),
+        }
+    }
+
     /// Move split `i` (dragged on the map).
     pub(crate) fn set_lap_split(&mut self, file_idx: usize, i: usize, gate: Gate) {
         let Some(log) = self.laps_mut(file_idx) else {
@@ -460,6 +532,11 @@ impl UltraLogApp {
         };
         if let Some(s) = log.splits.get_mut(i) {
             *s = gate;
+            if let Some(name) = log.saved_track.take()
+                && self.laps.save_name.is_empty()
+            {
+                self.laps.save_name = name;
+            }
             self.recompute_laps(file_idx, false);
         }
     }
@@ -563,6 +640,17 @@ impl UltraLogApp {
         if log.gate.is_none() {
             ui.label(t!("laps.no_line"));
             ui.label(egui::RichText::new(t!("laps.no_line_hint")).weak());
+            if components::button_sm(
+                ui,
+                Kind::Secondary,
+                Some(icon::FLAG),
+                t!("laps.line_at_cursor"),
+            )
+            .on_hover_text(t!("laps.line_at_cursor_hint"))
+            .clicked()
+            {
+                self.set_lap_gate_at_cursor(file_idx);
+            }
             return;
         }
 
@@ -576,6 +664,12 @@ impl UltraLogApp {
                 );
             } else {
                 ui.label(format!("{} {}", icon::FLAG, t!("laps.line_moved")));
+            }
+            if components::button_sm(ui, Kind::Ghost, Some(icon::FLAG), t!("laps.line_at_cursor"))
+                .on_hover_text(t!("laps.line_at_cursor_hint"))
+                .clicked()
+            {
+                self.set_lap_gate_at_cursor(file_idx);
             }
             if !log.gate_auto
                 && components::button_sm(
@@ -669,7 +763,6 @@ impl UltraLogApp {
     }
 
     fn reference_combo(&mut self, ui: &mut egui::Ui, file_idx: usize, log: &LogLaps) {
-        let other = self.other_log_laps(file_idx);
         let text = |r: Reference| match r {
             Reference::Best => t!("laps.ref_best").to_string(),
             Reference::Lap(n) => t!("laps.lap_n", n = n).to_string(),
@@ -679,6 +772,8 @@ impl UltraLogApp {
         egui::ComboBox::from_id_salt(("laps_reference", file_idx))
             .selected_text(text(log.reference))
             .show_ui(ui, |ui| {
+                // Log B's laps are worked out only while the list is open
+                let other = self.other_log_laps(file_idx);
                 let mut pick = |ui: &mut egui::Ui, r: Reference, label: String| {
                     if ui.selectable_label(log.reference == r, label).clicked() {
                         chosen = Some(r);
@@ -962,7 +1057,16 @@ mod tests {
         assert!(log.table.full_laps().count() >= 2);
         assert_eq!(log.splits.len(), 2);
 
+        app.tabs[0].stacked_mode = true;
         app.set_lap_channels(0, true);
+        // Drawn in a plot, not only listed as a card
+        let shown = app.tabs[0].selected_channels.len() - 1;
+        assert!(
+            app.tabs[0]
+                .plot_areas
+                .iter()
+                .any(|p| p.channel_indices.contains(&shown))
+        );
         let base = app.files[0].log.channels.len();
         let delta_idx = app.tabs[0]
             .selected_channels

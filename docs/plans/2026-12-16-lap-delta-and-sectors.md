@@ -1,7 +1,20 @@
 # Lap delta and sectors
 
-Status: design, waiting for Cole. For 4.0.0 (roadmap item 10). Revised after a skeptical review
-(2026-12-16).
+Status: approved by Cole with the recommended answers to Q1-Q6, and built (2026-12-16) in
+`src/lap_timing.rs` and `src/ui/laps.rs`. Q2 (lap overlay over distance) is the next step. Q1 (a
+real session) is still open: do not release without one.
+
+Differences from the design as built:
+
+- D1: the Hermite speeds come from the neighbouring fixes, not a GPS speed channel (its unit is
+  not trusted, and every log has fixes).
+- D2: a point-to-point course is told apart by its laps, not by where runs end: the line is refused
+  when every lap is stopped (a queue at the start) or driven out and back on one road
+  (`doubles_back`); up to five places are tried.
+- D5: `ComputedSource::{Formula, Analysis, Lap}`. MCP `list_computed_channels` lists the library
+  only, which never holds lap channels, so it needed no change.
+- MLG fixture: 18 full laps on the line, each within 0.05 s of 35 s (the generator adds ±0.5 m of
+  noise per record), not 10 ms.
 
 ## Problem
 

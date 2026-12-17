@@ -985,3 +985,6 @@ laps:
   theoretical: "Theoretical best"
   best_sector_legend: "best sector"
   show_on_map: "Show this lap on the Track Map"
+  line_at_cursor: "Line at cursor"
+  line_at_cursor_hint: "Put the start/finish line where the car is at the cursor, square to the track"
+  no_cursor: "Put the cursor on the track first"

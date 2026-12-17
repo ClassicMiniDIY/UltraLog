@@ -255,6 +255,16 @@ impl Track {
         self.runs.iter().map(Vec::len).sum()
     }
 
+    /// A line at the car's position at `record` (the last fix at or before it), square to its
+    /// direction of travel there.
+    pub fn gate_at_record(&self, record: usize, width_m: f64) -> Option<Gate> {
+        // The last run that starts at or before the record
+        let run = self.runs.iter().rev().find(|r| r[0].record <= record)?;
+        let i = run.partition_point(|f| f.record <= record) - 1;
+        let (a, b) = (run[i.saturating_sub(1)], run[(i + 1).min(run.len() - 1)]);
+        Gate::at(&self.frame, run[i].p, sub(b.p, a.p), width_m)
+    }
+
     /// The line UltraLog would put at the point of the track nearest `p`, square to the track
     /// there. Used when the user drags a line.
     pub fn gate_near(&self, p: P, width_m: f64) -> Option<Gate> {
@@ -544,6 +554,31 @@ pub fn laps(track: &Track, gate: &Gate, splits: &[Gate]) -> LapTable {
             .sum::<Option<f64>>();
     }
     table
+}
+
+/// The splits in the order a lap crosses them after the line, so moving the line or a split never
+/// leaves a split searched for before the one it follows. A split no lap crosses goes last.
+pub fn order_splits(track: &Track, gate: &Gate, splits: &[Gate]) -> Vec<Gate> {
+    let plain = laps(track, gate, &[]);
+    let Some(lap) = plain
+        .best
+        .map(|b| &plain.laps[b])
+        .or_else(|| plain.full_laps().next())
+    else {
+        return splits.to_vec();
+    };
+    let mut keyed: Vec<(f64, Gate)> = splits
+        .iter()
+        .map(|s| {
+            let t = crossings(track, s)
+                .into_iter()
+                .find(|c| c.run == lap.run && c.t > lap.start_t && c.t < lap.end_t)
+                .map_or(f64::INFINITY, |c| c.t);
+            (t, *s)
+        })
+        .collect();
+    keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
+    keyed.into_iter().map(|(_, s)| s).collect()
 }
 
 /// Whether much of a lap is driven twice in opposite directions (out and back on one road, as
@@ -1371,6 +1406,53 @@ pub(crate) mod tests {
         // The same shape 5 km north does not match
         let far: Vec<(f64, f64)> = path.iter().map(|&(la, lo)| (la + 0.045, lo)).collect();
         assert!(path_match(&track, &far) < 0.01);
+    }
+
+    #[test]
+    fn splits_are_put_in_lap_order_after_the_line_moves() {
+        let c = circuit(3, 10.0, 100.0, None);
+        let track = track_of(&c);
+        let gate = start_gate(&c.frame);
+        let first = laps(&track, &gate, &[]);
+        let reference = RefPath::from_lap(&track, &first.laps[first.best.unwrap()]).unwrap();
+        let splits = reference.even_splits(&track.frame, 3);
+        // The line moved to the middle of the back straight: split 2 now comes first
+        let moved = Gate::at(
+            &c.frame,
+            position(length() / 2.0),
+            [-1.0, 0.0],
+            DEFAULT_WIDTH_M,
+        )
+        .unwrap();
+        let unordered = laps(&track, &moved, &splits);
+        assert!(
+            unordered
+                .full_laps()
+                .all(|l| l.sectors.iter().any(Option::is_none))
+        );
+        let ordered = laps(&track, &moved, &order_splits(&track, &moved, &splits));
+        assert!(ordered.full_laps().count() >= 2);
+        assert!(
+            ordered
+                .full_laps()
+                .all(|l| l.sectors.iter().all(Option::is_some))
+        );
+        assert!(ordered.theoretical.is_some());
+    }
+
+    #[test]
+    fn a_line_at_a_record_is_square_to_the_track_there() {
+        let c = circuit(2, 10.0, 100.0, None);
+        let track = track_of(&c);
+        let r = c.times.iter().position(|&t| t > c.truth[1] + 2.0).unwrap();
+        let gate = track.gate_at_record(r, DEFAULT_WIDTH_M).unwrap();
+        // On the start straight, heading east
+        assert!(
+            (gate.heading_deg - 90.0).abs() < 1.0,
+            "{}",
+            gate.heading_deg
+        );
+        assert_eq!(laps(&track, &gate, &[]).full_laps().count(), 2);
     }
 
     #[test]
