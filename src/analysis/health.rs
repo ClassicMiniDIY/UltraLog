@@ -282,6 +282,23 @@ pub enum Reason {
     FormatHasNoMarks,
 }
 
+impl Reason {
+    /// A stable id, for MCP.
+    pub fn id(&self) -> &'static str {
+        match self {
+            Self::NoChannel(_) => "no_channel",
+            Self::Constant(_) => "constant",
+            Self::Implausible(_) => "implausible",
+            Self::LambdaStill(_) => "lambda_still",
+            Self::NeverRunning => "never_running",
+            Self::NeverUnderLoad => "never_under_load",
+            Self::LeanBurn => "lean_burn",
+            Self::OffsetTooLarge => "offset_too_large",
+            Self::FormatHasNoMarks => "format_has_no_marks",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Report {
     /// Checks first, notes after them.

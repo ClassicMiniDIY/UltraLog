@@ -1,6 +1,7 @@
 //! The Health tool: what the checks of [`crate::analysis::health`] found in a log, which checks
 //! found nothing, and which could not run.
 
+use crate::i18n::MCP_LOCALE;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -88,7 +89,11 @@ pub(crate) fn check_loaded(
 }
 
 fn title(kind: Kind) -> String {
-    t!(format!("health.found.{}", kind.id())).to_string()
+    title_in(kind, &rust_i18n::locale())
+}
+
+fn title_in(kind: Kind, locale: &str) -> String {
+    t!(format!("health.found.{}", kind.id()), locale = locale).to_string()
 }
 
 fn check_name(check: Check) -> String {
@@ -96,18 +101,51 @@ fn check_name(check: Check) -> String {
 }
 
 fn reason_text(reason: &Reason) -> String {
+    reason_text_in(reason, &rust_i18n::locale())
+}
+
+/// The text of a reason in one language; MCP asks for English (P1).
+fn reason_text_in(reason: &Reason, locale: &str) -> String {
     match reason {
-        Reason::NoChannel(role) => t!("health.reason.no_channel", what = role.label()),
-        Reason::Constant(c) => t!("health.reason.constant", channel = c),
-        Reason::Implausible(c) => t!("health.reason.implausible", channel = c),
-        Reason::LambdaStill(c) => t!("health.reason.still", channel = c),
-        Reason::NeverRunning => t!("health.reason.never_running"),
-        Reason::NeverUnderLoad => t!("health.reason.never_under_load"),
-        Reason::LeanBurn => t!("health.reason.lean_burn"),
-        Reason::OffsetTooLarge => t!("health.reason.offset"),
-        Reason::FormatHasNoMarks => t!("health.reason.no_marks"),
+        Reason::NoChannel(role) => {
+            t!(
+                "health.reason.no_channel",
+                locale = locale,
+                what = role.label()
+            )
+        }
+        Reason::Constant(c) => t!("health.reason.constant", locale = locale, channel = c),
+        Reason::Implausible(c) => t!("health.reason.implausible", locale = locale, channel = c),
+        Reason::LambdaStill(c) => t!("health.reason.still", locale = locale, channel = c),
+        Reason::NeverRunning => t!("health.reason.never_running", locale = locale),
+        Reason::NeverUnderLoad => t!("health.reason.never_under_load", locale = locale),
+        Reason::LeanBurn => t!("health.reason.lean_burn", locale = locale),
+        Reason::OffsetTooLarge => t!("health.reason.offset", locale = locale),
+        Reason::FormatHasNoMarks => t!("health.reason.no_marks", locale = locale),
     }
     .to_string()
+}
+
+/// The unit a finding's value is stored in, its decimals, and whether the display unit can
+/// differ. Health works in °C, λ, %, V and degrees whatever the display units are.
+fn stored_unit(kind: Kind) -> Option<(&'static str, usize, bool)> {
+    Some(match kind {
+        Kind::LeanOfTarget | Kind::Duty | Kind::FuelPressureLow => ("%", 0, false),
+        Kind::Lean => ("λ", 2, true),
+        Kind::KnockRetard => ("°", 1, false),
+        Kind::CoolantHot | Kind::CoolantWarm => ("°C", 0, true),
+        Kind::BatteryLow | Kind::BatteryLowish | Kind::BatteryHigh => ("V", 1, false),
+        Kind::NoReading | Kind::NoReadingAtStart | Kind::Gaps | Kind::LambdaOffScale => {
+            ("s", 1, false)
+        }
+        Kind::KnockCounted
+        | Kind::TriggerErrors
+        | Kind::TriggerErrorsCranking
+        | Kind::Recordings => ("", 0, false),
+        // Readings per second
+        Kind::LambdaSlow => ("Hz", 1, false),
+        Kind::LampOn | Kind::TimeUnitAssumed | Kind::LambdaStill => return None,
+    })
 }
 
 /// The checks that could not run, with the checks of one reason together.
@@ -132,26 +170,22 @@ fn nothing_found(report: &Report) -> Vec<Check> {
 impl UltraLogApp {
     /// A value of a finding in the user's units.
     fn health_value(&self, kind: Kind, value: f64) -> Option<(f64, String, usize)> {
-        let converted = |unit: &'static str, decimals| {
-            let (v, u) = self.unit_preferences.convert_value(value, unit);
-            (v, u.to_string(), decimals)
-        };
-        Some(match kind {
-            Kind::LeanOfTarget | Kind::Duty | Kind::FuelPressureLow => (value, "%".into(), 0),
-            Kind::Lean => converted("λ", 2),
-            Kind::KnockRetard => (value, "°".into(), 1),
-            Kind::CoolantHot | Kind::CoolantWarm => converted("°C", 0),
-            Kind::BatteryLow | Kind::BatteryLowish | Kind::BatteryHigh => (value, "V".into(), 1),
-            Kind::NoReading | Kind::NoReadingAtStart | Kind::Gaps | Kind::LambdaOffScale => {
-                (value, "s".into(), 1)
-            }
-            Kind::KnockCounted
-            | Kind::TriggerErrors
-            | Kind::TriggerErrorsCranking
-            | Kind::Recordings => (value, String::new(), 0),
-            Kind::LambdaSlow => (value, t!("health.per_second").into(), 1),
-            Kind::LampOn | Kind::TimeUnitAssumed | Kind::LambdaStill => return None,
-        })
+        let (unit, decimals, convert) = stored_unit(kind)?;
+        if kind == Kind::LambdaSlow {
+            return Some((value, t!("health.per_second").into(), decimals));
+        }
+        if !convert {
+            return Some((value, unit.to_string(), decimals));
+        }
+        let (v, u) = self.unit_preferences.convert_value(value, unit);
+        Some((v, u.to_string(), decimals))
+    }
+
+    /// The unit the screen shows for a finding, when it is not the stored one.
+    fn health_display_unit(&self, kind: Kind) -> Option<String> {
+        let (unit, _, convert) = stored_unit(kind)?;
+        let shown = self.unit_preferences.convert_value(1.0, unit).1;
+        (convert && shown != unit).then(|| shown.to_string())
     }
 
     fn health_number(&self, kind: Kind, value: f64) -> Option<String> {
@@ -161,20 +195,7 @@ impl UltraLogApp {
 
     /// The limit a finding went over.
     fn health_limit(&self, kind: Kind) -> Option<f64> {
-        let l = &self.health.limits;
-        Some(match kind {
-            Kind::LeanOfTarget => l.lean_pct,
-            Kind::Lean => health::LEAN_WITHOUT_TARGET,
-            Kind::Duty => l.duty_pct,
-            Kind::FuelPressureLow => l.fuel_pressure_pct,
-            Kind::KnockRetard => l.knock_deg,
-            Kind::CoolantHot => l.coolant_c,
-            Kind::CoolantWarm => l.coolant_c - health::COOLANT_WARM,
-            Kind::BatteryLow => l.battery_low_v,
-            Kind::BatteryLowish => l.battery_low_v + health::BATTERY_LOWISH,
-            Kind::BatteryHigh => l.battery_high_v,
-            _ => return None,
-        })
+        limit_of(&self.health.limits, kind)
     }
 
     /// The figures of a finding in one line.
@@ -406,30 +427,73 @@ impl UltraLogApp {
         Some(lines.join("\n"))
     }
 
-    pub(crate) fn health_info(&mut self, file_index: usize) -> crate::ipc::commands::HealthInfo {
+    /// The report for MCP: English text, values in the stored units (P1, Q5, Q6).
+    /// The report for MCP. With `limits` the checks run again with those limits over the app's
+    /// own, and the result is not kept (R1): the screen keeps its report.
+    pub(crate) fn health_info(
+        &mut self,
+        file_index: usize,
+        limits: Option<&crate::ipc::commands::HealthLimitsParam>,
+    ) -> Result<crate::ipc::commands::HealthInfo, String> {
         use crate::ipc::commands::{HealthFinding, HealthInfo, HealthNotRun, HealthPlace};
-        self.health_report(file_index);
+        let mut used = self.health.limits;
+        let own;
+        let report = if let Some(p) = limits {
+            for (field, value, range) in [
+                (&mut used.lean_pct, p.lean_pct, 0.0..=100.0),
+                (&mut used.duty_pct, p.duty_pct, 0.0..=100.0),
+                (
+                    &mut used.fuel_pressure_pct,
+                    p.fuel_pressure_pct,
+                    0.0..=100.0,
+                ),
+                (&mut used.knock_deg, p.knock_deg, 0.0..=30.0),
+                (&mut used.coolant_c, p.coolant_c, 50.0..=150.0),
+                (&mut used.battery_low_v, p.battery_low_v, 5.0..=20.0),
+                (&mut used.battery_high_v, p.battery_high_v, 5.0..=20.0),
+            ] {
+                if let Some(v) = value {
+                    if !range.contains(&v) {
+                        return Err(format!(
+                            "A limit of {v} is outside {} to {}",
+                            range.start(),
+                            range.end()
+                        ));
+                    }
+                    *field = v;
+                }
+            }
+            if used.battery_low_v >= used.battery_high_v {
+                return Err("battery_low_v must be below battery_high_v".to_string());
+            }
+            let setup = self.health_setup(file_index);
+            own = health::run(
+                &self.files[file_index],
+                &setup,
+                &used,
+                &self.custom_normalizations,
+            );
+            &own
+        } else {
+            self.health_report(file_index);
+            own = self.files[file_index].health.clone().unwrap_or_default();
+            &own
+        };
         let file = &self.files[file_index];
-        let empty = Report::default();
-        let report = file.health.as_ref().unwrap_or(&empty);
-        let shown = |kind, v| self.health_value(kind, v);
-        HealthInfo {
+        let stored = |kind| stored_unit(kind).map(|u| u.0);
+        Ok(HealthInfo {
             findings: report
                 .findings
                 .iter()
                 .map(|f| HealthFinding {
                     id: f.kind.id().to_string(),
-                    title: title(f.kind),
+                    title: title_in(f.kind, MCP_LOCALE),
                     note_only: f.kind.is_note(),
                     channel: f.channel.clone(),
-                    worst: shown(f.kind, f.worst).map(|v| v.0),
-                    limit: self
-                        .health_limit(f.kind)
-                        .and_then(|l| shown(f.kind, l))
-                        .map(|v| v.0),
-                    unit: shown(f.kind, f.worst)
-                        .map(|v| v.1)
-                        .filter(|u| !u.is_empty()),
+                    worst: stored(f.kind).map(|_| f.worst),
+                    limit: stored(f.kind).and(limit_of(&used, f.kind)),
+                    unit: stored(f.kind).filter(|u| !u.is_empty()).map(str::to_string),
+                    display_unit: self.health_display_unit(f.kind),
                     total_seconds: f.total_s,
                     total_places: f.places.len(),
                     places: f
@@ -440,7 +504,7 @@ impl UltraLogApp {
                         .map(|(p, v)| HealthPlace {
                             start_time: file.log.times[p.first],
                             end_time: file.log.times[p.last],
-                            worst: shown(f.kind, *v).map(|v| v.0),
+                            worst: stored(f.kind).map(|_| *v),
                         })
                         .collect(),
                 })
@@ -454,10 +518,11 @@ impl UltraLogApp {
                 .iter()
                 .map(|(c, r)| HealthNotRun {
                     check: c.id().to_string(),
-                    reason: reason_text(r),
+                    reason_id: r.id().to_string(),
+                    reason: reason_text_in(r, MCP_LOCALE),
                 })
                 .collect(),
-        }
+        })
     }
 
     // ---- Central view --------------------------------------------------------------------------
@@ -785,6 +850,23 @@ impl UltraLogApp {
     }
 }
 
+/// The limit a finding went over, under these limits.
+fn limit_of(l: &Limits, kind: Kind) -> Option<f64> {
+    Some(match kind {
+        Kind::LeanOfTarget => l.lean_pct,
+        Kind::Lean => health::LEAN_WITHOUT_TARGET,
+        Kind::Duty => l.duty_pct,
+        Kind::FuelPressureLow => l.fuel_pressure_pct,
+        Kind::KnockRetard => l.knock_deg,
+        Kind::CoolantHot => l.coolant_c,
+        Kind::CoolantWarm => l.coolant_c - health::COOLANT_WARM,
+        Kind::BatteryLow => l.battery_low_v,
+        Kind::BatteryLowish => l.battery_low_v + health::BATTERY_LOWISH,
+        Kind::BatteryHigh => l.battery_high_v,
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -869,7 +951,7 @@ mod tests {
     #[test]
     fn text_and_mcp_say_what_did_not_run() {
         let mut app = app();
-        let info = app.health_info(0);
+        let info = app.health_info(0, None).unwrap();
         assert_eq!(info.findings[0].id, "battery_low");
         assert_eq!(
             (info.findings[0].worst, info.findings[0].limit),
@@ -881,6 +963,40 @@ mod tests {
         for part in ["11.5 V", "12.0 V", "Lambda / AFR", "Places: 2"] {
             assert!(text.contains(part), "{part}: {text}");
         }
+    }
+
+    /// MCP gets English text with ids, and values in the units health works in (P1, Q5, Q6).
+    #[test]
+    fn mcp_is_english_with_ids_and_stored_units() {
+        let mut app = app();
+        app.unit_preferences.temperature = crate::units::TemperatureUnit::Fahrenheit;
+        let info = app.health_info(0, None).unwrap();
+        let f = &info.findings[0];
+        assert_eq!(f.title, title_in(Kind::BatteryLow, "en"));
+        assert_ne!(
+            title_in(Kind::BatteryLow, "de"),
+            title_in(Kind::BatteryLow, "en")
+        );
+        assert_eq!(
+            (f.unit.as_deref(), f.display_unit.as_deref()),
+            (Some("V"), None)
+        );
+        for not_run in &info.could_not_run {
+            assert!(!not_run.reason_id.is_empty());
+        }
+        let lambda = info
+            .could_not_run
+            .iter()
+            .find(|n| n.reason_id == "no_channel")
+            .expect("a check without its channel");
+        assert!(lambda.reason.is_ascii() || lambda.reason.contains('/'));
+        // Coolant stays in °C for MCP while the screen shows °F
+        assert_eq!(stored_unit(Kind::CoolantHot).map(|u| u.0), Some("°C"));
+        assert_eq!(
+            app.health_display_unit(Kind::CoolantHot).as_deref(),
+            Some("°F")
+        );
+        assert_eq!(stored_unit(Kind::LambdaSlow).map(|u| u.0), Some("Hz"));
     }
 
     /// Every text the tool can ask for exists, also the ones with a name put together.

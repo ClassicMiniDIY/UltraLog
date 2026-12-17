@@ -6,7 +6,7 @@ A high-performance, cross-platform ECU log viewer written in Rust.
 
 ![CI](https://github.com/ClassicMiniDIY/UltraLog/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)
-![Version](https://img.shields.io/badge/version-4.0.0-green.svg)
+![Version](https://img.shields.io/badge/version-4.1.0-green.svg)
 
 ---
 
@@ -104,7 +104,7 @@ Configurable units for 8 measurement categories:
 ### Additional Tools
 - **Scatter Plot** - XY scatter visualization for channel correlation analysis
 - **Histogram** - 2D heatmap visualization with configurable grid sizes for analyzing channel distributions, coloured with the theme's colour-blind safe maps
-- **MCP Server** - Built-in Model Context Protocol server lets Claude Desktop (or any MCP client) control UltraLog — load files, select channels, get stats, create computed channels, and run analysis via `http://localhost:52453/mcp`
+- **MCP Server** - Built-in Model Context Protocol server lets Claude Desktop (or any MCP client) read your logs and drive UltraLog — load files, select channels, run every analysis (table generators, histogram, spectrum, pulls, health, laps), set up cars, tracks and markers, and compare logs — via `http://localhost:52453/mcp`. Setup and the tool list: wiki *Claude and MCP*
 - **Table Generators** - Mine logged events into tuning tables. Each is a tool tab beside Histogram (⌘4 / ⌘5 / ⌘6), with setup in the Tool Properties panel and CSV, clipboard, PNG and PDF export:
   - **Lambda Delay Table** - time from injector pulse-width steps to the wideband response, binned by RPM × load, for closed-loop O2 delay tables (ms, engine cycles or ignition events)
   - **Acceleration Enrichment Table** - tip-in lean/rich excursion depth, duration and a suggested starting correction, binned by RPM × throttle rate, with lambda-delay compensation from a table generated in the same session
@@ -760,7 +760,7 @@ UltraLog/
 │   │   ├── handler.rs     # Command handler implementation
 │   │   └── server.rs      # TCP server for MCP bridge
 │   ├── mcp/               # Model Context Protocol server
-│   │   ├── server.rs      # MCP HTTP server (23 tools)
+│   │   ├── server.rs      # MCP HTTP server (58 tools)
 │   │   └── client.rs      # GUI client for IPC
 │   └── ui/                # User interface components
 │       ├── activity_bar.rs        # VS Code-style activity bar

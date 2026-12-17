@@ -150,6 +150,9 @@ src/
 │   ├── mod.rs          # IPC module exports, DEFAULT_IPC_PORT
 │   ├── commands.rs     # IpcCommand/IpcResponse wire types shared with mcp/client.rs
 │   ├── handler.rs      # UltraLogApp command handlers (executes commands from the MCP server)
+│   ├── tables.rs       # MCP run_table_generator and get_histogram (on the GUI's own paths)
+│   ├── views.rs        # MCP view tools: starter views, Same scale, compare_logs, tool, spectrum
+│   ├── setup.rs        # MCP setup glue: markers, health picks (cars, pulls, laps live in ui/)
 │   └── server.rs       # TCP IPC server — background thread, wakes the GUI via a repaint callback
 ├── mcp/
 │   ├── mod.rs          # MCP module exports, DEFAULT_MCP_PORT
@@ -528,19 +531,50 @@ low cells are never interpolated and export blank.
   are flagged ⚠ in the UI. New built-in normalization entries back this: injector on-time names →
   `Pulse Width`, and `TPS DOT` / `Throttle Position Derivative` / `TPS Delta` → `TPS Rate`.
 
-Not yet implemented from the design: MCP tools for the generators, per-ECU mapping presets on
-disk (mapping and accumulators are session-only), the windowed cross-correlation mode, and the
-wiki page.
+**MCP `run_table_generator` (4.1.0, `src/ipc/tables.rs`)** runs on the GUI's own path:
+`mapping_for` (suggestion + `fc::prefer_channels`), `run_generator` (filter, run, tune warning,
+`log_id`) and `fc::pasted_axes`; a change to *Run* goes in those, never in a copy. It starts from
+the GUI's configured generator (`generator_for`, a clone) and builds its own accumulator, so the
+GUI's tables change only with `show` (`show_table_run`). Grids go out one measure per response as
+row-major column arrays; reject and role ids are the variant names in snake case.
+
+Not yet implemented from the design: per-ECU mapping presets on disk (mapping and accumulators
+are session-only), the windowed cross-correlation mode, and the wiki page.
 
 ### IPC + MCP System (src/ipc/, src/mcp/)
 
 UltraLog embeds an MCP (Model Context Protocol) HTTP server so Claude Desktop can drive the running GUI — select channels, add computed channels, and query log data.
 
-- **`mcp/server.rs`** - The MCP server itself (`rmcp` + `axum`), served over HTTP at `http://localhost:52385/mcp` (`DEFAULT_MCP_PORT`). This is what Claude Desktop connects to.
+- **`mcp/server.rs`** - The MCP server itself (`rmcp` + `axum`), served over HTTP at `http://localhost:52453/mcp` (`DEFAULT_MCP_PORT`). This is what Claude Desktop connects to.
 - **`mcp/client.rs`** - A TCP client the MCP server uses internally to talk to the GUI's IPC server. Each command opens a fresh TCP connection (no persistent/stale connections).
 - **`ipc/server.rs`** - A TCP server (`DEFAULT_IPC_PORT` = 52384) that runs in a background thread inside the GUI process and receives commands from `mcp/client.rs`.
 - **`ipc/commands.rs`** - The shared `IpcCommand`/`IpcResponse` wire types.
 - **`ipc/handler.rs`** - `UltraLogApp` methods that execute each `IpcCommand` against live app state.
+- **`ipc/tables.rs`, `ipc/views.rs`, `ipc/setup.rs`** - the 4.1.0 tools. A handler that needs a
+  tool's private state lives beside the GUI code as a `*_info` method (`pulls_info`,
+  `set_lap_line_info`, `lap_overlay_info`, ...).
+
+**MCP tool contract (4.1.0, 58 tools; design `docs/plans/2026-12-17-mcp-parity.md`, user page
+wiki *Claude-and-MCP*):**
+
+- **One implementation.** A tool calls the function the GUI calls (`run_generator`,
+  `histogram_bins_for`, `spectrum_for`, `mark_places`, `save_track_as`, `change_pull_setup`,
+  `apply_starter_view_to`, ...). When a GUI function mixes the work with toasts or screen state,
+  split it so both call the same core; never copy an analysis into `src/ipc/`.
+- **Read tools change nothing** (`get_*`, `find_*`, `list_*`, `run_*` without `show`): no cursor,
+  selection, tool switch, ticked pull, toast or GUI cache write. `find_pulls` scans without the
+  default tick (`settle_new_pulls` is the view's), `get_lap_overlay` does not touch
+  `LapsState::overlay`, `get_health_report` with `limits` does not store its report.
+- **Setup tools check every input before they change anything**, so a refused call changes
+  nothing (tests assert it), save through the GUI's change functions, never replace a saved item
+  of the same name without `replace: true`, and delete only with `confirm: true`.
+- **View tools act on the file's own tab** (`front_tab`), never on whichever tab is active.
+- **No MCP tool writes a file the user names** (no export to a path) and none changes
+  `UserSettings`: `eframe::App::save` writes those fields on every auto-save.
+- Each new tool gets a handler test through `UltraLogApp::default()` on `exampleLogs/` and, when
+  its response can grow, an `assert_response_fits` test.
+- `load_file_description_names_every_supported_format` and the server tests check descriptions;
+  the wiki page lists every tool, so a new tool goes there too.
 
 **Load-bearing contract:** the IPC server wakes the GUI via a repaint callback (`request_repaint()`), not a polling timer — see `IpcServer::start_with_repaint` in `src/ipc/server.rs` and its wiring in `UltraLogApp::new`. Incoming commands are drained in `UltraLogApp::process_ipc_commands`, which caps processing at **10 commands per frame** to avoid blocking the UI thread; if more are queued, it requests another repaint to continue next frame.
 
@@ -567,6 +601,14 @@ Two defenses keep that from recurring, and both must stay in place:
    compactly (never `to_string_pretty`: one array element per line roughly doubles the
    payload for no benefit) and refuses anything over `MAX_RESPONSE_BYTES` (512 KiB) with
    an error naming `max_points` and the time range. An honest error beats silence.
+
+**Language and units (4.1.0, `docs/plans/2026-12-17-mcp-parity.md` P1):** MCP text is English
+(`i18n::MCP_LOCALE`, passed as `t!(key, locale = MCP_LOCALE)`; never switch the process locale
+around a handler, it is global and the loader thread writes text too), with a stable id beside every
+reason. Values are in the log's own units, the stored units (health: °C, λ, %, V, degrees) or SI for
+derived quantities (power W, torque N·m), with the unit named; `display_unit` says what the screen
+shows when it differs. A capped list is `Capped<T>` (`items`, `total`, `truncated`); a new tool's
+largest response gets an `assert_response_fits` test.
 
 **Corollary:** anything needing exact aggregates must read the *full* series, not a
 downsampled response. `UltraLogApp::channel_series` is that accessor, and
@@ -1110,7 +1152,9 @@ file) and `Tab::list_file` (the A | B | C list switch). Designs: `docs/plans/202
 - **Exports** use the tab range, slice each log in its own time and shift it, stroke it by
   `SeriesModel::log`, tag the legend with the letter and add one meta line per log (file and
   offset).
-- **MCP/IPC:** no compare commands. `get_cursor_values` reads every file through `record_at`.
+- **MCP/IPC:** `compare_logs` (4.1.0, `src/ipc/views.rs`) adds, removes and offsets a compared log
+  through `add_compare_file` / `remove_compare_file` / `set_compare_offset` on the file's own tab;
+  `get_state` lists each tab's compared logs. `get_cursor_values` reads every file through `record_at`.
   `deselect_all_channels` keeps the compared logs. Tests written for two logs use the
   `cfg(test)` helpers `Tab::compare_file`, `Tab::partner`, `set_b_offset` and `start_b_alignment`.
 
@@ -1141,6 +1185,8 @@ only. The result is stored as record numbers and **must be dropped when the form
 changes** (`set_assumed_time_unit` does). Steps compare record numbers, not times, because some
 logs (Emerald) repeat timestamps. A new search may stay where the cursor is; a step always moves.
 The marks are joined below one pixel (`visible_spans`), so a noisy condition stays cheap to draw.
+MCP `find_places` (4.1.0) runs the same `evaluate_filter` + `find::places` on any time range of a
+file and never touches `Tab::find`.
 
 ### Markers Contract (src/markers.rs, src/ui/markers.rs)
 
@@ -1165,6 +1211,8 @@ Named points and ranges on a log, kept for the next time it opens. Design:
   saved text, not always the text from before the edit.
 - The note field takes the focus **after** it is drawn, or the M that added the marker is typed into it.
 - `UltraLogApp::default()` has no `markers_dir`, so tests never touch the user's markers.
+- MCP `edit_marker` is refused while the GUI has that marker's note open (`marker_note_open`):
+  the draft would overwrite it. *Mark all* and MCP `mark_places` share `mark_places`.
 - Log B's markers show at `t + offset_s` with a `B` tag. *Add marker* always writes to log A.
 
 ### Starter Views and Same Scale Contract (src/starter_views.rs, src/same_scale.rs)
@@ -1226,6 +1274,14 @@ power. Design and differences: `docs/plans/2026-12-15-pull-finder-virtual-dyno.m
 - **Files:** cars in `vehicles.json`; the choices for a log in `pulls/<content id>.json`, found like
   markers but a separate file, because marker files are shared. `UltraLogApp::default()` has no
   `dir`, so tests never touch the user's files.
+- **A scan ticks nothing.** `find_all_pulls` only scans; `settle_new_pulls` (called by the Pulls
+  view and its Tool Properties, never by MCP) shows a log's load problem and ticks the default pull
+  the first time the view draws that log (`LogPulls::unseen`). An MCP read must not change the
+  screen.
+- **MCP setup (4.1.0):** `save_vehicle`, `delete_vehicle` and `set_pull_setup` go through
+  `change_vehicles` / `change_pull_setup`, check every input before changing anything, and take a
+  pull by number only at call time (stored as `GearPick` by record). Limits are the GUI's
+  `number` ranges; change one and change both.
 - **The export chart** uses `ChartModel::axes` (labelled value axis, X is not time) and `lower`. With
   both `None` the Log Viewer's sheet is drawn as before.
 
@@ -1253,6 +1309,9 @@ The eighth tool (`ActiveTool::Health`, Cmd+8): checks that run on the loading th
   real logs. `tests/integration/health_tests.rs` pins the real ones and the false ones.
 - Picks per log are in `{config_dir}/health/<content id>.json`; `UltraLogApp::default()` has no `dir`.
 - Call `refresh_health` after anything that changes a log's times or channels in place.
+- MCP `get_health_report` takes `limits` and runs `health::run` with them without storing the
+  report: `self.health.limits` is saved to `settings.json`, so no MCP setter may change it.
+  `set_health_picks` goes through `change_health_setup`.
 
 ### Plot Layout Contract (issue #124)
 
@@ -1355,7 +1414,9 @@ into ECU software, so it is parsed strictly. Design: `docs/plans/2026-12-12-fuel
   when it plainly improves coverage, so RPM rows (load across the top) never get one, and it is
   re-suggested on *Swap axes* and on a new Y channel.
 - **One binning path.** `UltraLogApp::histogram_bins` (axes from `histogram_axes`, filters,
-  custom ranges) feeds the view's cache, both clipboard copies and the export sheet. On
+  custom ranges) feeds the view's cache, both clipboard copies and the export sheet. It calls
+  `histogram_bins_for(file, config, keep)`, which MCP `get_histogram` also calls with a temporary
+  config; there an invalid formula is an error, in the view it filters nothing. On
   breakpoint axes the pasted table needs no resampling, and *Copy result* writes the pasted
   layout with a cell without log data (or under the minimum-hits filter) keeping its pasted
   value. The comparison view shows the same result the copy writes. A cell without log data, or
@@ -1433,6 +1494,11 @@ Laps on a start/finish line, sector times and the delta to a reference lap. Desi
   not log B and not computed channels. The traces are cached on load_id, channel, lap numbers and
   the laps' start and end times; anything else that changes a log channel's values in place must
   clear `LapsState::overlay`. A click puts the cursor on the first lap's record at that distance.
+- **MCP (4.1.0):** `set_lap_line`, `set_lap_sectors`, `set_reference_lap`, `show_lap_delta`,
+  `save_track` and `get_lap_overlay` call the GUI's own setters (`set_lap_gate`, `set_lap_split`,
+  `save_track_as`, ...). `get_lap_overlay` calls `lap_trace` itself and never writes
+  `LapsState::overlay`. MCP `save_track` refuses a log with no full lap, where the GUI keeps the
+  path already saved under the name.
 - **Map lines**: drawn from degrees through `TrackProjection::project_deg` (both local and
   Mercator), dragged by their handle (a drag elsewhere pans), and placed on release square to the
   track at the nearest point (`Track::gate_near`).
@@ -1461,7 +1527,9 @@ channel over the selected range. Design: `docs/plans/2026-12-16-frequency-view.m
 - **Cache:** one spectrum, keyed on load_id, file, channel, the range in the file's own time
   (offset folded in) and the unit. Channel indices shift, so `SpectrumState::clear` is called
   beside **every** `downsample_cache.clear()`. A new clear site must call both.
-- Not in exports or MCP; *Copy* gives every bin at the unpadded spacing (1/T) as TSV. The window's channel pick is indices too and is dropped by `clear`.
+- Not in exports. MCP `get_spectrum` (4.1.0) calls the same `spectrum_for` in file time and the
+  log's own unit, with `Refusal::id`; a channel not one value per record is refused there and in
+  the window. *Copy* gives every bin at the unpadded spacing (1/T) as TSV. The window's channel pick is indices too and is dropped by `clear`.
 
 ### Tune File Contract (src/tune.rs, src/ui/tune.rs)
 
@@ -1494,7 +1562,9 @@ A TunerStudio tune gives the table tools their table without a paste. Design:
   `stoichRatioPrimary` says (12.5 in `rusefilog.mlg` would read its boost targets as λ 1.15).
 - **A tune file starts with XML** (`looks_like_tune`). Never test for `<msq` alone: an MLG log
   with 42 fields or fewer has its embedded `<msq>` inside the first 4 KB.
-- **Read only, session only.** Nothing writes a tune; nothing saves which one was opened.
+- **Read only, session only.** Nothing writes a tune; nothing saves which one was opened. MCP
+  `attach_tune` goes through `attach_tune_from`, the same read and checks as File → Open tune;
+  `get_tune` / `get_tune_table` read `LoadedFile::tune()`.
   Closing the log drops it. A histogram template never names a tune table.
 - **A dropped `.msq` never reaches the log loader**: `is_tune_file` (first 4 KB) splits it off in
   `handle_dropped_files`, so it fires no `file_load_failed`. Dropped with a log it waits in
@@ -1851,7 +1921,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Analysis Algorithms** - AFR/Lambda drift and zone detection, derived metrics (VE, injector duty cycle), signal filters, and descriptive statistics (`src/analysis/`)
 - **Table Generators** - Lambda delay, acceleration enrichment and fuel correction tuning tables mined from one or more logs, each a top-level tool beside Histogram, with auto-suggested channel roles, confidence-tiered cells, an event inspector, and CSV/clipboard/PNG/PDF export (`src/analysis/tables/`, `src/ui/table_generator.rs`, `src/ui/table_export.rs`)
 - **GPS Track Map** - Right-side data panel with a track map: lap detection, channel-colored polyline (theme Sequential / Diverging map with editable range, 3px with a bg_void casing), hover-scrub/click-seek cursor sync, and opt-in Esri/OSM tile backgrounds (`src/ui/widgets/track_map.rs`, `src/tiles.rs`, `src/laps.rs`). GPS coordinate encodings are auto-detected and normalized to decimal degrees (`GpsCoordSpec` in `src/laps.rs`): NMEA `DDMM.mmmm`, milli/micro/1e-7-scaled integer degrees, and 0-360 longitude. Detection is conservative - values already in valid degree ranges are never transformed, and radians are deliberately not detected (ambiguous with genuine near-equator degree tracks).
-- **Claude Desktop / MCP Integration** - Embedded MCP server (`src/mcp/`) lets Claude control the running app over `http://localhost:52385/mcp` — select channels, add computed channels, query log data
+- **Claude Desktop / MCP Integration** - Embedded MCP server (`src/mcp/`) lets Claude control the running app over `http://localhost:52453/mcp` — select channels, add computed channels, query log data
 - **Unit Preferences** - Users can select display units for temperature, pressure, speed, distance, fuel economy, volume, flow rate, and acceleration
 - **Field Normalization** - Maps ECU-specific channel names to standardized names for cross-ECU comparison
 - **Scatter Plot Tool** - XY scatter plot for analyzing channel correlations; colour each cell by hit count or by the mean, min or max of a third channel (e.g. AFR over RPM × MAP, issue #114), also settable through MCP `show_scatter_plot` (`z_channel`, `z_stat`)

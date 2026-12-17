@@ -117,6 +117,19 @@ pub(crate) struct OtherLogLaps {
 }
 
 pub const MAX_SECTORS: usize = 10;
+/// How far from the driven track an MCP lat/lon for a line or split may be.
+const MAX_POINT_OFF_TRACK_M: f64 = 50.0;
+
+/// Why a track was not saved.
+#[derive(Debug)]
+pub(crate) enum SaveTrackError {
+    NoName,
+    /// A track has this name and `replace` was not given
+    Exists,
+    NoLine,
+    NoLap,
+    Save(String),
+}
 const DEFAULT_SECTORS: usize = 3;
 
 impl LapsState {
@@ -655,27 +668,48 @@ impl UltraLogApp {
         self.recompute_laps(file_idx, false);
     }
 
-    /// Save the file's line, splits and the best lap's path as a track.
+    /// Save the file's line, splits and the best lap's path as a track (*Save track*).
     pub(crate) fn save_track(&mut self, file_idx: usize, name: &str) {
+        match self.save_track_as(file_idx, name, true, false) {
+            Ok(_) => self.show_toast_success(&t!("laps.track_saved", name = name.trim())),
+            Err(SaveTrackError::NoLap) => self.show_toast_warning(&t!("laps.no_lap_to_save")),
+            Err(SaveTrackError::Save(e)) => {
+                self.show_toast_error(&t!("laps.track_save_failed", error = e))
+            }
+            Err(_) => {}
+        }
+    }
+
+    /// Save a track, for *Save track* and MCP `save_track`. `replace` allows a name in use;
+    /// `need_lap` refuses when the log has no full lap, where the GUI keeps the path already
+    /// saved under the name. Returns whether a track was replaced.
+    pub(crate) fn save_track_as(
+        &mut self,
+        file_idx: usize,
+        name: &str,
+        replace: bool,
+        need_lap: bool,
+    ) -> Result<bool, SaveTrackError> {
         let name = name.trim();
         if name.is_empty() {
-            return;
+            return Err(SaveTrackError::NoName);
         }
-        let Some(log) = self.laps_of(file_idx) else {
-            return;
-        };
+        self.laps.tracks.refresh();
+        let exists = self.laps.tracks.find(name).is_some();
+        if exists && !replace {
+            return Err(SaveTrackError::Exists);
+        }
+        let log = self.laps_of(file_idx).ok_or(SaveTrackError::NoLine)?;
         let (Some(track), Some(line)) = (log.track.as_ref(), log.gate) else {
-            return;
+            return Err(SaveTrackError::NoLine);
         };
         // No counting lap: keep the path saved under this name, never overwrite it with nothing
         let path = match path_of(track, &log.table, None) {
             Some(r) => r.thinned(&track.frame, lap_timing::PATH_STEP_M),
+            None if need_lap => return Err(SaveTrackError::NoLap),
             None => match self.laps.tracks.items.iter().find(|t| t.name == name) {
                 Some(t) if t.path.len() >= 2 => t.path.clone(),
-                _ => {
-                    self.show_toast_warning(&t!("laps.no_lap_to_save"));
-                    return;
-                }
+                _ => return Err(SaveTrackError::NoLap),
             },
         };
         let saved = SavedTrack {
@@ -684,18 +718,203 @@ impl UltraLogApp {
             splits: log.splits.clone(),
             path,
         };
-        self.laps.tracks.refresh();
         self.laps.tracks.upsert(saved);
-        match self.laps.tracks.save() {
-            Ok(()) => {
-                if let Some(log) = self.laps_mut(file_idx) {
-                    log.saved_track = Some(name.to_string());
-                    log.offer = None;
-                }
-                self.show_toast_success(&t!("laps.track_saved", name = name));
-            }
-            Err(e) => self.show_toast_error(&t!("laps.track_save_failed", error = e)),
+        self.laps.tracks.save().map_err(SaveTrackError::Save)?;
+        if let Some(log) = self.laps_mut(file_idx) {
+            log.saved_track = Some(name.to_string());
+            log.offer = None;
         }
+        Ok(exists)
+    }
+
+    // ---- MCP setup (P3) ------------------------------------------------------------------------
+
+    /// A point of the log's track: latitude and longitude, or a time. The line goes square to
+    /// the track at the nearest point.
+    fn gate_from(
+        &mut self,
+        file_idx: usize,
+        lat: Option<f64>,
+        lon: Option<f64>,
+        time: Option<f64>,
+    ) -> Result<Gate, String> {
+        let log = self.ensure_laps(file_idx).ok_or("The file is not loaded")?;
+        let track = log
+            .track
+            .clone()
+            .ok_or("The log has no GPS latitude and longitude channels")?;
+        let gate = match (lat, lon, time) {
+            (Some(lat), Some(lon), None) => {
+                if !((-90.0..=90.0).contains(&lat) && (-180.0..=360.0).contains(&lon)) {
+                    return Err("lat or lon is not a position in degrees".to_string());
+                }
+                let p = track.frame.to_m(lat, lon);
+                let gate = track.gate_near(p, lap_timing::DEFAULT_WIDTH_M);
+                // The nearest point of a track far away is not where the caller meant
+                if let Some(g) = gate {
+                    let at = track.frame.to_m(g.lat, g.lon);
+                    let off = (at[0] - p[0]).hypot(at[1] - p[1]);
+                    if off > MAX_POINT_OFF_TRACK_M {
+                        return Err(format!(
+                            "The point is {off:.0} m from the track (at most \
+                             {MAX_POINT_OFF_TRACK_M:.0} m)"
+                        ));
+                    }
+                }
+                gate
+            }
+            (None, None, Some(t)) => {
+                let times = self.files[file_idx].log.get_times_as_f64();
+                let record =
+                    crate::state::record_at(times, t).ok_or("The time is outside the log")?;
+                track.gate_at_record(record, lap_timing::DEFAULT_WIDTH_M)
+            }
+            _ => return Err("Give lat and lon, or time".to_string()),
+        };
+        gate.ok_or_else(|| "No line fits there: the track has no movement near it".to_string())
+    }
+
+    pub(crate) fn set_lap_line_info(
+        &mut self,
+        p: &crate::ipc::commands::LapLineParams,
+    ) -> Result<LapsInfo, String> {
+        let file_idx = self.file_index(&p.file_id)?;
+        let point = p.lat.is_some() || p.lon.is_some() || p.time.is_some();
+        match (point, p.auto, &p.track) {
+            (true, false, None) => {
+                let gate = self.gate_from(file_idx, p.lat, p.lon, p.time)?;
+                self.set_lap_gate(file_idx, Some(gate));
+            }
+            (false, true, None) => {
+                self.ensure_laps(file_idx);
+                self.set_lap_gate(file_idx, None);
+            }
+            (false, false, Some(name)) => {
+                self.ensure_laps(file_idx);
+                self.laps.tracks.refresh();
+                if self.laps.tracks.find(name).is_none() {
+                    let names = self.laps.tracks.names();
+                    return Err(format!("No saved track {name}. Saved tracks: {names:?}"));
+                }
+                self.use_saved_track(file_idx, name);
+            }
+            _ => return Err("Give one of: lat and lon, time, auto: true, or track".to_string()),
+        }
+        Ok(self.laps_info(file_idx))
+    }
+
+    pub(crate) fn set_lap_sectors_info(
+        &mut self,
+        p: &crate::ipc::commands::LapSectorsParams,
+    ) -> Result<LapsInfo, String> {
+        let file_idx = self.file_index(&p.file_id)?;
+        let log = self.ensure_laps(file_idx).ok_or("The file is not loaded")?;
+        if log.gate.is_none() {
+            return Err("The log has no start/finish line. Call set_lap_line".to_string());
+        }
+        let splits = log.splits.len();
+        match (p.sectors, p.split) {
+            (Some(n), None) => {
+                if !(1..=MAX_SECTORS).contains(&n) {
+                    return Err(format!("sectors must be 1 to {MAX_SECTORS}"));
+                }
+                self.set_lap_sectors(file_idx, n);
+            }
+            (None, Some(i)) => {
+                if i >= splits {
+                    return Err(format!("No split {i}: the log has {splits} (from 0)"));
+                }
+                let gate = self.gate_from(file_idx, p.lat, p.lon, p.time)?;
+                self.set_lap_split(file_idx, i, gate);
+            }
+            _ => return Err("Give sectors, or split with lat and lon or time".to_string()),
+        }
+        Ok(self.laps_info(file_idx))
+    }
+
+    pub(crate) fn set_reference_lap_info(
+        &mut self,
+        file_id: &str,
+        lap: Option<usize>,
+        compare_file_id: Option<&str>,
+    ) -> Result<LapsInfo, String> {
+        let file_idx = self.file_index(file_id)?;
+        let log = self
+            .ensure_laps(file_idx)
+            .ok_or("The file is not loaded")?
+            .clone();
+        let reference = match (lap, compare_file_id) {
+            (None, None) => Reference::Best,
+            (Some(n), None) => {
+                if log.table.lap(n).is_none() {
+                    return Err(format!(
+                        "Lap {n} is not a full lap of the log. Call get_laps"
+                    ));
+                }
+                Reference::Lap(n)
+            }
+            (Some(n), Some(other)) => {
+                let other = self.file_index(other)?;
+                let load_id = self.files[other].load_id;
+                // The compared logs' laps on this log's line (R15)
+                self.front_tab(file_id)?;
+                let laps = self.other_log_laps(file_idx);
+                let found = laps.iter().find(|o| o.load_id == load_id).ok_or(
+                    "That log is not compared in this log's tab, or has no lap on its line. \
+                     Call compare_logs first",
+                )?;
+                if !found.laps.iter().any(|(num, _)| *num == n) {
+                    let nums: Vec<usize> = found.laps.iter().map(|l| l.0).collect();
+                    return Err(format!("That log has no full lap {n}. Its laps: {nums:?}"));
+                }
+                Reference::Other { load_id, number: n }
+            }
+            (None, Some(_)) => return Err("Give the lap number of the compared log".to_string()),
+        };
+        self.set_lap_reference(file_idx, reference);
+        Ok(self.laps_info(file_idx))
+    }
+
+    pub(crate) fn show_lap_delta_info(
+        &mut self,
+        file_id: &str,
+        show: bool,
+    ) -> Result<LapsInfo, String> {
+        let file_idx = self.file_index(file_id)?;
+        let log = self.ensure_laps(file_idx).ok_or("The file is not loaded")?;
+        if show && log.table.best.is_none() {
+            return Err("The log has no full lap to measure the delta against".to_string());
+        }
+        self.front_tab(file_id)?;
+        self.set_lap_channels(file_idx, show);
+        Ok(self.laps_info(file_idx))
+    }
+
+    pub(crate) fn save_track_info(
+        &mut self,
+        file_id: &str,
+        name: &str,
+        replace: bool,
+    ) -> Result<crate::ipc::commands::TrackSavedInfo, String> {
+        let file_idx = self.file_index(file_id)?;
+        self.ensure_laps(file_idx);
+        let replaced = self
+            .save_track_as(file_idx, name, replace, true)
+            .map_err(|e| match e {
+                SaveTrackError::NoName => "A track needs a name".to_string(),
+                SaveTrackError::Exists => {
+                    format!("A track named {} exists. Pass replace: true", name.trim())
+                }
+                SaveTrackError::NoLine => "The log has no start/finish line".to_string(),
+                SaveTrackError::NoLap => "The log has no full lap to save the path of".to_string(),
+                SaveTrackError::Save(e) => format!("The track was not saved: {e}"),
+            })?;
+        let splits = self.laps_of(file_idx).map_or(0, |l| l.splits.len());
+        Ok(crate::ipc::commands::TrackSavedInfo {
+            name: name.trim().to_string(),
+            replaced,
+            splits,
+        })
     }
 
     /// The Laps window, for the active tab's log.

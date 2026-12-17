@@ -2,6 +2,7 @@
 //! power. The finding and the power formula are in [`crate::analysis::pulls`], saved cars in
 //! [`crate::vehicles`].
 
+use crate::i18n::MCP_LOCALE;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -57,6 +58,11 @@ struct LogPulls {
     pending: bool,
     mapping: ChannelMapping,
     found: Found,
+    /// Scanned but not yet drawn in the Pulls view: the view ticks its default pull and shows
+    /// the load problem then, so a scan from MCP changes nothing on the screen (P5).
+    unseen: bool,
+    /// A problem reading the saved choices, kept for the view and for MCP.
+    load_warning: Option<String>,
 }
 
 impl LogPulls {
@@ -309,14 +315,29 @@ impl UltraLogApp {
                     pending: false,
                     mapping: ChannelMapping::default(),
                     found: Found::default(),
+                    unseen: true,
+                    load_warning: warning,
                 },
             );
             self.rescan_pulls(file_index);
-            if let Some(details) = warning {
-                self.show_toast_warning(&t!("pulls.load_problem", details = details));
+        }
+    }
+
+    /// The Pulls view draws logs it has not drawn before: their load problems are shown, and
+    /// with nothing ticked the longest pull of the first such log is ticked, so there is
+    /// something to look at.
+    pub(crate) fn settle_new_pulls(&mut self) {
+        self.find_all_pulls();
+        for file_index in 0..self.files.len() {
+            let load_id = self.files[file_index].load_id;
+            let Some(log) = self.pulls.logs.get_mut(&load_id) else {
+                continue;
+            };
+            if !std::mem::take(&mut log.unseen) {
+                continue;
             }
-            // Something to look at: the longest pull of the first log
-            let longest = self.pulls.logs[&load_id]
+            let warning = log.load_warning.clone();
+            let longest = log
                 .found
                 .pulls
                 .iter()
@@ -325,8 +346,12 @@ impl UltraLogApp {
                 .max_by(|a, b| {
                     let gain = |p: &Pull| p.rpm_to - p.rpm_from;
                     gain(a.1).total_cmp(&gain(b.1))
-                });
-            if let (true, Some((i, _))) = (self.pulls.ticked.is_empty(), longest) {
+                })
+                .map(|(i, _)| i);
+            if let Some(details) = warning {
+                self.show_toast_warning(&t!("pulls.load_problem", details = details));
+            }
+            if let (true, Some(i)) = (self.pulls.ticked.is_empty(), longest) {
                 self.pulls.tick(load_id, i, true);
             }
         }
@@ -647,6 +672,7 @@ impl UltraLogApp {
             });
             return;
         }
+        self.settle_new_pulls();
         let views = self.pull_views();
         let crank = self.pulls_at_crank(&views);
 
@@ -666,7 +692,11 @@ impl UltraLogApp {
         let has_power = !powered.is_empty();
         let has_channel = ticked.iter().any(|v| !v.channel.is_empty());
         if !has_power {
-            let why = ticked[0].curve.as_ref().err().map(|e| no_power(*e));
+            let why = ticked[0]
+                .curve
+                .as_ref()
+                .err()
+                .map(|e| no_power(*e, &rust_i18n::locale()));
             components::notice(ui, Status::Info, "", &why.unwrap_or_default());
         }
         let left = (ui.available_height() - 52.0).max(160.0);
@@ -825,7 +855,7 @@ impl UltraLogApp {
                                             }
                                         };
                                         components::status_badge(ui, status, &word)
-                                            .on_hover_text(no_power(*e));
+                                            .on_hover_text(no_power(*e, &rust_i18n::locale()));
                                         ui.label("");
                                     }
                                 }
@@ -1280,7 +1310,9 @@ impl UltraLogApp {
         if rpm.0 >= rpm.1 {
             let why = ticked.first().and_then(|v| v.curve.as_ref().err());
             return Err(why
-                .map_or(t!("pulls.tick_hint").into(), |e| no_power(*e))
+                .map_or(t!("pulls.tick_hint").into(), |e| {
+                    no_power(*e, &rust_i18n::locale())
+                })
                 .into());
         }
         let chart = |title: String, lines: Vec<(&PullView, Vec<ExtraLine>)>, power: bool| {
@@ -1322,7 +1354,7 @@ impl UltraLogApp {
         // The sheet has room for three lines. The logs are in the legend when there are several.
         let mut meta = Vec::new();
         if has_power {
-            let mut notes = self.pull_notes(&powered);
+            let mut notes = self.pull_notes(&powered, &rust_i18n::locale());
             let smoothing = notes.pop();
             let rest = notes.split_off(notes.len().min(1));
             meta.extend(notes);
@@ -1342,7 +1374,7 @@ impl UltraLogApp {
     }
 
     /// What the power figures depend on, for an export: one line per car, then the smoothing.
-    fn pull_notes(&self, powered: &[&PullView]) -> Vec<String> {
+    fn pull_notes(&self, powered: &[&PullView], locale: &str) -> Vec<String> {
         let mut notes = Vec::new();
         for v in powered {
             let Some(p) = v.physics else { continue };
@@ -1359,11 +1391,14 @@ impl UltraLogApp {
             }
         }
         let smoothing = match self.pulls.smoothing {
-            Smoothing::Less => t!("pulls.less"),
-            Smoothing::Normal => t!("pulls.normal"),
-            Smoothing::More => t!("pulls.more"),
+            Smoothing::Less => t!("pulls.less", locale = locale),
+            Smoothing::Normal => t!("pulls.normal", locale = locale),
+            Smoothing::More => t!("pulls.more", locale = locale),
         };
-        notes.push(format!("{}: {smoothing}", t!("pulls.smoothing")));
+        notes.push(format!(
+            "{}: {smoothing}",
+            t!("pulls.smoothing", locale = locale)
+        ));
         notes
     }
 
@@ -1453,27 +1488,36 @@ impl UltraLogApp {
         Some(out)
     }
 
+    /// The pulls of a log for MCP: English text, power in W and torque in N·m (P1, Q5, Q6).
     pub(crate) fn pulls_info(&mut self, file_index: usize) -> crate::ipc::commands::PullsInfo {
         use crate::ipc::commands::{PullInfo, PullPeak, PullsInfo};
         let views = self.pull_views();
-        let found = self.files.get(file_index).and_then(|f| {
-            let found = &self.pulls.logs.get(&f.load_id)?.found;
-            Some((found.threshold, found.never_full))
-        });
-        let peak = |p: CurvePoint, torque: bool| PullPeak {
-            value: if torque {
-                self.power_unit.from_newton_metres(p.torque())
+        let log = self
+            .files
+            .get(file_index)
+            .and_then(|f| self.pulls.logs.get(&f.load_id));
+        let found = log.map(|l| (l.found.threshold, l.found.never_full));
+        let unit = self.power_unit;
+        let peak = |p: CurvePoint, torque: bool| {
+            let (value, si, display_value, display_unit) = if torque {
+                let nm = p.torque();
+                (
+                    nm,
+                    "N\u{00B7}m",
+                    unit.from_newton_metres(nm),
+                    unit.torque_symbol(),
+                )
             } else {
-                self.power_unit.from_watts(p.watts)
-            },
-            unit: if torque {
-                self.power_unit.torque_symbol()
-            } else {
-                self.power_unit.power_symbol()
+                (p.watts, "W", unit.from_watts(p.watts), unit.power_symbol())
+            };
+            PullPeak {
+                value,
+                unit: si.to_string(),
+                display_value,
+                display_unit: display_unit.to_string(),
+                rpm: p.rpm,
+                at_end_of_pull: p.edge,
             }
-            .to_string(),
-            rpm: p.rpm,
-            at_end_of_pull: p.edge,
         };
         PullsInfo {
             pulls: views
@@ -1481,6 +1525,7 @@ impl UltraLogApp {
                 .filter(|v| v.file_index == file_index)
                 .map(|v| {
                     let peaks = v.curve.as_ref().ok().and_then(|c| pulls::peaks(c));
+                    let why = v.curve.as_ref().err().copied();
                     PullInfo {
                         number: v.index + 1,
                         start_time: v.pull.start,
@@ -1489,7 +1534,8 @@ impl UltraLogApp {
                         rpm_to: v.pull.rpm_to,
                         gear: v.gear.clone(),
                         kmh_per_1000_rpm: v.kmh_per_1000,
-                        no_power: v.curve.as_ref().err().map(|e| no_power(*e)),
+                        no_power_id: why.map(|w| no_power_id(w).to_string()),
+                        no_power: why.map(|w| no_power(w, MCP_LOCALE)),
                         peak_power: peaks.map(|p| peak(p.0, false)),
                         peak_torque: peaks.map(|p| peak(p.1, true)),
                     }
@@ -1498,6 +1544,7 @@ impl UltraLogApp {
             full_throttle: found.and_then(|f| f.0),
             highest_throttle: found.and_then(|f| f.1),
             car: self.car_name(file_index),
+            load_problem: log.and_then(|l| l.load_warning.clone()),
         }
     }
 
@@ -1511,30 +1558,395 @@ impl UltraLogApp {
             .iter()
             .find(|v| v.file_index == file_index && v.index + 1 == number)
             .ok_or_else(|| format!("The log has no pull {number}. Call find_pulls first"))?;
-        let curve = v.curve.as_ref().map_err(|e| no_power(*e))?;
+        let curve = v.curve.as_ref().map_err(|e| no_power(*e, MCP_LOCALE))?;
         let mut notes = vec![
             "Estimated at the wheels, from the car's weight and acceleration".to_string(),
-            t!("pulls.validity").to_string(),
+            t!("pulls.validity", locale = MCP_LOCALE).to_string(),
         ];
         if v.physics.is_some_and(|p| p.cda_m2 <= 0.0) {
-            notes.push(t!("pulls.no_drag").to_string());
+            notes.push(t!("pulls.no_drag", locale = MCP_LOCALE).to_string());
         }
-        notes.extend(self.pull_notes(&[v]));
+        notes.extend(self.pull_notes(&[v], MCP_LOCALE));
+        let unit = self.power_unit;
         Ok(crate::ipc::commands::PullCurveInfo {
             number,
             rpm: curve.iter().map(|p| p.rpm).collect(),
-            wheel_power: curve
-                .iter()
-                .map(|p| self.power_unit.from_watts(p.watts))
-                .collect(),
-            power_unit: self.power_unit.power_symbol().to_string(),
-            torque: curve
-                .iter()
-                .map(|p| self.power_unit.from_newton_metres(p.torque()))
-                .collect(),
-            torque_unit: self.power_unit.torque_symbol().to_string(),
+            wheel_power: curve.iter().map(|p| p.watts).collect(),
+            power_unit: "W".to_string(),
+            torque: curve.iter().map(|p| p.torque()).collect(),
+            torque_unit: "N\u{00B7}m".to_string(),
+            display_power_unit: unit.power_symbol().to_string(),
+            display_power_per_watt: unit.from_watts(1.0),
+            display_torque_unit: unit.torque_symbol().to_string(),
+            display_torque_per_newton_metre: unit.from_newton_metres(1.0),
             notes,
         })
+    }
+
+    // ---- MCP setup (P3) ------------------------------------------------------------------------
+
+    pub(crate) fn vehicles_info(&mut self) -> Vec<crate::ipc::commands::VehicleInfo> {
+        if !self.pulls.vehicles_pending {
+            self.pulls.vehicles.refresh();
+        }
+        self.pulls.vehicles.items.iter().map(vehicle_info).collect()
+    }
+
+    /// A car by id, else by name.
+    fn vehicle_id(&self, key: &str) -> Option<String> {
+        let cars = &self.pulls.vehicles.items;
+        cars.iter()
+            .find(|c| c.id == key)
+            .or_else(|| cars.iter().find(|c| c.name == key))
+            .map(|c| c.id.clone())
+    }
+
+    pub(crate) fn save_vehicle_info(
+        &mut self,
+        p: &crate::ipc::commands::SaveVehicleParams,
+    ) -> Result<crate::ipc::commands::VehicleInfo, String> {
+        let name = p.name.trim().to_string();
+        if name.is_empty() {
+            return Err("A car needs a name".to_string());
+        }
+        let check = |what: &str, v: Option<f64>, lo: f64, hi: f64| -> Result<(), String> {
+            match v {
+                Some(v) if !(v.is_finite() && (lo..=hi).contains(&v)) => {
+                    Err(format!("{what} {v} is outside {lo} to {hi}"))
+                }
+                _ => Ok(()),
+            }
+        };
+        check("mass_kg", p.mass_kg, 0.0, 60_000.0)?;
+        check("cda_m2", p.cda_m2, 0.0, 20.0)?;
+        check("crr", p.crr, 0.0, 0.2)?;
+        check("inertia", p.inertia, 0.0, 5.0)?;
+        check("loss_pct", p.loss_pct, 0.0, 50.0)?;
+        let mut gears: Vec<(Option<String>, f64)> = Vec::new();
+        for (i, g) in p.gears.iter().flatten().enumerate() {
+            let kmh = match (
+                g.kmh_per_1000,
+                g.gear_ratio,
+                g.final_drive,
+                g.tyre_circumference_mm,
+            ) {
+                (Some(k), None, None, None) => k,
+                (None, Some(r), Some(f), Some(c)) => {
+                    check("gear_ratio", Some(r), 0.1, 20.0)?;
+                    check("final_drive", Some(f), 0.1, 20.0)?;
+                    check("tyre_circumference_mm", Some(c), 500.0, 5000.0)?;
+                    crate::vehicles::kmh_per_1000_from_gearing(r, f, c)
+                }
+                _ => {
+                    return Err(format!(
+                        "Gear {}: give kmh_per_1000, or gear_ratio, final_drive and \
+                         tyre_circumference_mm",
+                        i + 1
+                    ));
+                }
+            };
+            check("kmh_per_1000", Some(kmh), 0.5, 200.0)?;
+            gears.push((g.name.clone().filter(|n| !n.trim().is_empty()), kmh));
+        }
+        if !self.pulls.vehicles_pending {
+            self.pulls.vehicles.refresh();
+        }
+        let cars = &self.pulls.vehicles.items;
+        let by_name = cars.iter().find(|c| c.name == name).map(|c| c.id.clone());
+        let target = match &p.id {
+            Some(id) => {
+                if !cars.iter().any(|c| c.id == *id) {
+                    return Err(format!("No car with id {id}. Call list_vehicles"));
+                }
+                if by_name.as_ref().is_some_and(|other| other != id) {
+                    return Err(format!("Another car is named {name}"));
+                }
+                Some(id.clone())
+            }
+            None if by_name.is_some() && !p.replace => {
+                return Err(format!(
+                    "A car named {name} exists. Pass its id, or replace: true to change it"
+                ));
+            }
+            None => by_name,
+        };
+        let mut car = match &target {
+            Some(id) => cars.iter().find(|c| c.id == *id).cloned().expect("found"),
+            None => Vehicle::new(name.clone()),
+        };
+        car.name = name;
+        car.mass_kg = p.mass_kg.unwrap_or(car.mass_kg);
+        car.cda_m2 = p.cda_m2.unwrap_or(car.cda_m2);
+        car.crr = p.crr.unwrap_or(car.crr);
+        car.inertia = p.inertia.unwrap_or(car.inertia);
+        car.loss_pct = p.loss_pct.unwrap_or(car.loss_pct);
+        if p.gears.is_some() {
+            let old = std::mem::take(&mut car.gears);
+            for (name, kmh) in gears {
+                match name.and_then(|n| old.iter().find(|g| g.name == n.trim()).cloned()) {
+                    // Same name: same id, so the pulls set to it stay set
+                    Some(mut g) => {
+                        g.kmh_per_1000 = kmh;
+                        car.gears.push(g);
+                    }
+                    None => {
+                        car.add_gear(kmh);
+                        if let Some(n) = p
+                            .gears
+                            .iter()
+                            .flatten()
+                            .nth(car.gears.len() - 1)
+                            .and_then(|g| g.name.clone())
+                            .filter(|n| !n.trim().is_empty())
+                        {
+                            car.gears.last_mut().expect("added").name = n.trim().to_string();
+                        }
+                    }
+                }
+            }
+        }
+        let mut names: Vec<&str> = car.gears.iter().map(|g| g.name.as_str()).collect();
+        names.sort_unstable();
+        if let Some(w) = names.windows(2).find(|w| w[0] == w[1]) {
+            return Err(format!(
+                "Two gears are named {}: give each its own name",
+                w[0]
+            ));
+        }
+        let info = vehicle_info(&car);
+        self.change_vehicles(|cars| match cars.iter_mut().find(|c| c.id == car.id) {
+            Some(c) => *c = car,
+            None => cars.push(car),
+        });
+        Ok(info)
+    }
+
+    pub(crate) fn delete_vehicle_info(
+        &mut self,
+        key: &str,
+        confirm: bool,
+    ) -> Result<crate::ipc::commands::VehicleDeletedInfo, String> {
+        if !self.pulls.vehicles_pending {
+            self.pulls.vehicles.refresh();
+        }
+        let id = self
+            .vehicle_id(key)
+            .ok_or_else(|| format!("No car {key}. Call list_vehicles"))?;
+        if !confirm {
+            return Err("Deleting a car cannot be undone: pass confirm: true".to_string());
+        }
+        let name = self
+            .pulls
+            .vehicles
+            .items
+            .iter()
+            .find(|c| c.id == id)
+            .map(|c| c.name.clone())
+            .unwrap_or_default();
+        // The logs whose settings name the car: the saved ones, and the open ones not saved yet
+        let mut logs: Vec<String> = Vec::new();
+        if let Some(Ok(dir)) = self.pulls.dir.as_ref().map(std::fs::read_dir) {
+            for entry in dir.flatten() {
+                // Only the settings files, read without `load_from`: that copies an unreadable
+                // file to a `.bak`, and a read for a list must write nothing
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                    continue;
+                }
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let Ok(file) = PullSetupFile::parse(&text) else {
+                    continue;
+                };
+                if let Some(s) = file.items.first()
+                    && s.vehicle.as_deref() == Some(id.as_str())
+                {
+                    logs.push(s.name.clone());
+                }
+            }
+        }
+        for f in &self.files {
+            if let Some(l) = self.pulls.logs.get(&f.load_id)
+                && l.setup().vehicle.as_deref() == Some(id.as_str())
+                && !logs.contains(&f.name)
+            {
+                logs.push(f.name.clone());
+            }
+        }
+        logs.sort();
+        self.change_vehicles(|cars| cars.retain(|c| c.id != id));
+        Ok(crate::ipc::commands::VehicleDeletedInfo {
+            deleted: name,
+            logs,
+        })
+    }
+
+    /// Change what was chosen for a log's pulls, through `change_pull_setup` (R8). Every input is
+    /// checked first, so a refused call changes nothing.
+    pub(crate) fn set_pull_setup_info(
+        &mut self,
+        p: &crate::ipc::commands::PullSetupParams,
+    ) -> Result<crate::ipc::commands::PullsInfo, String> {
+        let file_index = self.file_index(&p.file_id)?;
+        self.find_all_pulls();
+        if !self.pulls.vehicles_pending {
+            self.pulls.vehicles.refresh();
+        }
+        let vehicle = match p.vehicle.as_deref().map(str::trim) {
+            None => None,
+            Some("") => Some(None),
+            Some(key) => {
+                Some(Some(self.vehicle_id(key).ok_or_else(|| {
+                    format!("No car {key}. Call list_vehicles")
+                })?))
+            }
+        };
+        let speed = match p.speed_unit.as_deref() {
+            None => None,
+            Some("kmh" | "km/h") => Some(Some(1.0 / 3.6)),
+            Some("mph") => Some(Some(0.44704)),
+            Some("auto") => Some(None),
+            Some(u) => return Err(format!("Unknown speed unit {u}: use kmh, mph or auto")),
+        };
+        let names: Vec<String> = self.files[file_index]
+            .log
+            .channels
+            .iter()
+            .map(|c| c.name())
+            .collect();
+        let mut channels = Vec::new();
+        for (role, name) in p.channels.iter().flatten() {
+            let r = ROLES
+                .into_iter()
+                .find(|r| crate::ipc::tables::role_id(*r) == *role)
+                .ok_or_else(|| {
+                    let ids: Vec<String> =
+                        ROLES.into_iter().map(crate::ipc::tables::role_id).collect();
+                    format!("Unknown role {role}. Roles: {ids:?}")
+                })?;
+            let name = if name.trim().is_empty() {
+                String::new()
+            } else {
+                names
+                    .iter()
+                    .find(|n| n.eq_ignore_ascii_case(name.trim()))
+                    .cloned()
+                    .ok_or_else(|| format!("The log has no channel {name}"))?
+            };
+            channels.push((r, name));
+        }
+        if p.full_throttle.is_some() && p.full_throttle_auto {
+            return Err("Give full_throttle or full_throttle_auto, not both".to_string());
+        }
+        if let Some(v) = p.full_throttle
+            && !(0.0..=1000.0).contains(&v)
+        {
+            return Err(format!("full_throttle {v} is outside 0 to 1000"));
+        }
+        let weather = match (&p.weather, p.clear_weather) {
+            (Some(_), true) => return Err("Give weather or clear_weather, not both".to_string()),
+            (Some(w), false) => {
+                for (what, v, lo, hi) in [
+                    ("pressure_kpa", w.pressure_kpa, 50.0, 110.0),
+                    ("temperature_c", w.temperature_c, -40.0, 60.0),
+                    ("humidity_pct", w.humidity_pct, 0.0, 100.0),
+                ] {
+                    if !(lo..=hi).contains(&v) {
+                        return Err(format!("{what} {v} is outside {lo} to {hi}"));
+                    }
+                }
+                Some(Some(pulls::Weather {
+                    pressure_kpa: w.pressure_kpa,
+                    temperature_c: w.temperature_c,
+                    humidity_pct: w.humidity_pct,
+                }))
+            }
+            (None, true) => Some(None),
+            (None, false) => None,
+        };
+        let smoothing = match p.smoothing.as_deref() {
+            None => None,
+            Some("less") => Some(Smoothing::Less),
+            Some("normal") => Some(Smoothing::Normal),
+            Some("more") => Some(Smoothing::More),
+            Some(s) => return Err(format!("Unknown smoothing {s}: use less, normal or more")),
+        };
+        // Gears: a pull number now, stored by record (pulls renumber on a rescan)
+        let mut picks: Vec<(std::ops::RangeInclusive<usize>, usize, Option<String>)> = Vec::new();
+        if let Some(gears) = &p.gears {
+            let setup = self.pull_setup(file_index);
+            let car_id = match &vehicle {
+                Some(v) => v.clone(),
+                None => setup.vehicle.clone(),
+            };
+            let car = car_id
+                .as_ref()
+                .and_then(|id| self.pulls.vehicles.items.iter().find(|c| c.id == *id))
+                .cloned();
+            let views = self.pull_views();
+            for g in gears {
+                let v = views
+                    .iter()
+                    .find(|v| v.file_index == file_index && v.index + 1 == g.pull)
+                    .ok_or_else(|| format!("The log has no pull {}. Call find_pulls", g.pull))?;
+                let gear = if g.gear.trim().is_empty() {
+                    None
+                } else {
+                    let car = car.as_ref().ok_or("Choose a car with gears first")?;
+                    let found = car
+                        .gears
+                        .iter()
+                        .find(|x| x.id == g.gear)
+                        .or_else(|| car.gears.iter().find(|x| x.name == g.gear.trim()))
+                        .ok_or_else(|| format!("The car has no gear {}", g.gear))?;
+                    Some(found.id.clone())
+                };
+                picks.push((
+                    v.pull.first..=v.pull.last,
+                    v.pull.first.midpoint(v.pull.last),
+                    gear,
+                ));
+            }
+        }
+        let rescan = !channels.is_empty()
+            || speed.is_some()
+            || p.full_throttle.is_some()
+            || p.full_throttle_auto;
+        let (full, auto) = (p.full_throttle, p.full_throttle_auto);
+        let sae = p.sae;
+        self.change_pull_setup(file_index, rescan, |s| {
+            if let Some(v) = vehicle {
+                s.vehicle = v;
+            }
+            if let Some(u) = speed {
+                s.speed_unit_mps = u;
+            }
+            s.channels.extend(channels);
+            if full.is_some() {
+                s.full_throttle = full;
+            }
+            if auto {
+                s.full_throttle = None;
+            }
+            if let Some(w) = weather {
+                s.weather = w;
+            }
+            if let Some(on) = sae {
+                s.sae = on;
+            }
+            if s.weather.is_none() {
+                s.sae = false;
+            }
+            for (range, record, gear) in picks {
+                s.gears.retain(|g| !range.contains(&g.record));
+                s.gears.extend(gear.map(|gear| GearPick { record, gear }));
+            }
+        });
+        if let Some(sm) = smoothing {
+            self.pulls.smoothing = sm;
+        }
+        Ok(self.pulls_info(file_index))
     }
 
     // ---- Tool Properties ---------------------------------------------------------------------
@@ -1556,7 +1968,7 @@ impl UltraLogApp {
             );
             return;
         };
-        self.find_all_pulls();
+        self.settle_new_pulls();
         ui.label(
             egui::RichText::new(t!(
                 "table_gen.setup_header",
@@ -1573,6 +1985,11 @@ impl UltraLogApp {
                 self.render_pull_weather(ui, file_index);
                 self.render_pull_channels(ui, file_index);
             });
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pull_setup_of(&self, file_index: usize) -> PullSetup {
+        self.pull_setup(file_index)
     }
 
     fn pull_setup(&self, file_index: usize) -> PullSetup {
@@ -2126,14 +2543,24 @@ fn differs(a: &PullView, b: &PullView) -> bool {
 }
 
 /// Why a pull has no power, as a sentence.
-fn no_power(why: NoPower) -> String {
+fn no_power(why: NoPower, locale: &str) -> String {
     match why {
-        NoPower::TooShort => t!("pulls.too_short_hint"),
-        NoPower::Slip => t!("pulls.slip_hint"),
-        NoPower::NoRatio => t!("pulls.needs_gear_hint"),
-        NoPower::NoMass => t!("pulls.needs_car_hint"),
+        NoPower::TooShort => t!("pulls.too_short_hint", locale = locale),
+        NoPower::Slip => t!("pulls.slip_hint", locale = locale),
+        NoPower::NoRatio => t!("pulls.needs_gear_hint", locale = locale),
+        NoPower::NoMass => t!("pulls.needs_car_hint", locale = locale),
     }
     .to_string()
+}
+
+/// A stable id of why a pull has no power, for MCP.
+fn no_power_id(why: NoPower) -> &'static str {
+    match why {
+        NoPower::TooShort => "too_short",
+        NoPower::Slip => "slip",
+        NoPower::NoRatio => "no_ratio",
+        NoPower::NoMass => "no_car",
+    }
 }
 
 /// Runs of a curve that are drawn solid or, near the ends of the pull, dashed. Neighbours share
@@ -2168,6 +2595,27 @@ fn thousands(v: f64) -> String {
         format!("{},{:03}", v / 1000, v % 1000)
     } else {
         v.to_string()
+    }
+}
+
+fn vehicle_info(c: &Vehicle) -> crate::ipc::commands::VehicleInfo {
+    crate::ipc::commands::VehicleInfo {
+        id: c.id.clone(),
+        name: c.name.clone(),
+        mass_kg: c.mass_kg,
+        cda_m2: c.cda_m2,
+        crr: c.crr,
+        inertia: c.inertia,
+        loss_pct: c.loss_pct,
+        gears: c
+            .gears
+            .iter()
+            .map(|g| crate::ipc::commands::GearInfo {
+                id: g.id.clone(),
+                name: g.name.clone(),
+                kmh_per_1000: g.kmh_per_1000,
+            })
+            .collect(),
     }
 }
 
@@ -2394,6 +2842,8 @@ mod tests {
         let mut app = app_with(&[RUSEFI]);
         with_car(&mut app, 900.0, &[]);
         app.pulls.channel = Some("MAP".into());
+        // The view ticks the default pull when it first draws the log
+        app.settle_new_pulls();
         let views = app.pull_views();
         let sheet = app.pulls_sheet().unwrap();
         assert!(
@@ -2468,6 +2918,44 @@ mod tests {
         let curve = app.pull_curve_info(0, 1).unwrap();
         assert_eq!(curve.rpm.len(), curve.wheel_power.len());
         assert!(curve.notes.iter().any(|n| n.contains("900 kg")));
+    }
+
+    /// A scan from MCP ticks nothing; the view ticks its default pull when it first draws the
+    /// log (P5).
+    #[test]
+    fn mcp_scan_ticks_nothing_and_the_view_still_ticks_later() {
+        let mut app = app_with(&[RUSEFI]);
+        let info = app.pulls_info(0);
+        assert_eq!(info.pulls.len(), 1);
+        assert!(app.pulls.ticked.is_empty());
+        app.settle_new_pulls();
+        assert_eq!(app.pulls.ticked.len(), 1);
+        // Only once: unticking stays unticked
+        let id = app.files[0].load_id;
+        app.pulls.tick(id, 0, false);
+        app.settle_new_pulls();
+        assert!(app.pulls.ticked.is_empty());
+    }
+
+    /// MCP power is in W and torque in N·m whatever the display unit is (Q6), with ids (Q5).
+    #[test]
+    fn mcp_pulls_are_si_with_display_units_beside() {
+        let mut app = app_with(&[RUSEFI]);
+        app.power_unit = crate::units::PowerUnit::Hp;
+        let info = app.pulls_info(0);
+        assert_eq!(info.pulls[0].no_power_id.as_deref(), Some("no_car"));
+        with_car(&mut app, 900.0, &[]);
+        let info = app.pulls_info(0);
+        let peak = info.pulls[0].peak_power.as_ref().expect("a peak");
+        assert_eq!(
+            (peak.unit.as_str(), peak.display_unit.as_str()),
+            ("W", "hp")
+        );
+        assert!((peak.display_value - peak.value / 745.699_872).abs() < 1e-9);
+        let curve = app.pull_curve_info(0, 1).unwrap();
+        assert_eq!(curve.power_unit, "W");
+        assert_eq!(curve.torque_unit, "N\u{00B7}m");
+        assert!((curve.display_power_per_watt - 1.0 / 745.699_872).abs() < 1e-12);
     }
 
     #[test]

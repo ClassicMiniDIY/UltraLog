@@ -6,6 +6,9 @@
 pub mod commands;
 pub mod handler;
 pub mod server;
+mod setup;
+pub(crate) mod tables;
+mod views;
 
 pub use commands::{ChannelInfo, ChannelStats, FileInfo, IpcCommand, IpcResponse};
 pub use server::IpcServer;
