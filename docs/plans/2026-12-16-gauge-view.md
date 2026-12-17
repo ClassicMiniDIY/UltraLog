@@ -1,5 +1,7 @@
 # Gauge view
 
+**Dropped by Cole (2026-12-16): not built, not planned.** Kept as a record of the design.
+
 Status: questions answered by Cole (2026-12-16), all as recommended: Q1 a panel widget off by
 default, Q2 the selected channels, Q3 dial and bar, Q4 zones from the Health limits only, Q5 log
 A's needle with the other logs as text. Revised after a skeptical review the same day. For 4.0.0 (roadmap item 12). A short design: it adds one data-panel widget and changes no
