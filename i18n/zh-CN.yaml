@@ -15,6 +15,7 @@ menu:
   histogram: "直方图"
   lambda_delay: "Lambda 延迟"
   accel_enrich: "加速加浓"
+  fuel_correction: "燃油修正"
   side_panel: "侧边栏"
   files: "文件"
   channels: "通道"
@@ -241,6 +242,9 @@ update:
   update_error: "更新错误"
   close: "关闭"
   update_saved: "更新已保存到临时文件夹。"
+  winget_installed: "UltraLog 通过 winget 安装。请关闭 UltraLog，然后在终端中运行以下命令："
+  copy_command: "复制命令"
+  command_copied: "命令已复制"
 
 # 提示消息 (src/app.rs)
 toast:
@@ -673,6 +677,34 @@ analysis:
   remove_result_tooltip: "移除结果"
   add_to_chart_result: "作为通道添加到图表"
 
+fuel:
+  table: "燃油表"
+  paste: "粘贴燃油表"
+  paste_hint: "从 ECU 软件复制燃油（VE）表（包括轴），然后点击。修正将按其断点进行分组。"
+  clear: "清除"
+  no_table: "未粘贴表格：修正使用等距分组。粘贴燃油表即可按其断点分组，并获得修正后的副本。"
+  pasted_size: "已粘贴 %{cols} × %{rows} 表格"
+  load_across_top: "负荷在顶部（转速在侧边）"
+  load_unit: "负荷轴单位"
+  axes_from_table: "粘贴表格的轴：%{x} RPM × %{y} 负荷"
+  bad_axes: "无法使用粘贴表格的轴"
+  clipboard_empty: "剪贴板中没有文本"
+  paste_failed: "无法读取表格"
+  pasted: "已粘贴燃油表（%{cols} × %{rows}）。运行以按其断点分组"
+  pasted_with_map: "已粘贴燃油表（%{cols} × %{rows}）。其负荷轴与日志的压力基准似乎不同。正在使用：%{map}。请在表格下方检查"
+  copy_correction: "复制修正"
+  copy_correction_hint: "以倍率（1.05 = 多 5% 燃油）形式复制修正，位于表格断点上，负荷最高的在前。"
+  copy_corrected: "复制修正后的表格"
+  copy_corrected_hint: "以原布局复制已应用修正的粘贴表格。低置信度、空白和标记的单元格保留原值。"
+  copy_corrected_needs_table: "请先粘贴燃油表"
+  apply_fraction: "应用"
+  apply_fraction_hint: "要应用的修正比例：修正后 = 表格 ×（1 + 应用 × 修正）。低于 100% 时将分步收敛。"
+  include_flagged: "包含标记的单元格"
+  include_flagged_hint: "同时修正因贫油风险而标记的单元格。默认关闭：请先检查原因。"
+  flagged_cells: "%{n} 个单元格已标记：在修正后的副本中保留其表格值"
+  flag_kept: "除非包含标记的单元格，否则此单元格在修正后的副本中保留其表格值。"
+  corrected_copied: "已复制修正后的表格：%{changed} 个单元格已更改，%{flagged} 个已标记，%{low} 个低置信度单元格已保留"
+
 # 工具切换器 (src/ui/tool_switcher.rs)
 # Table generators (src/ui/table_generator.rs, src/ui/tools_panel.rs)
 table_gen:
@@ -834,6 +866,7 @@ tools:
   histogram: "直方图"
   lambda_delay: "Lambda 延迟"
   accel_enrich: "加速加浓"
+  fuel_correction: "燃油修正"
   pulls: "加速段"
   health: "健康"
   knock_map: "爆震图"
@@ -906,6 +939,20 @@ compare:
   align_pick_rest: "按 Esc 取消。"
   align_cancel: "取消"
 
+filter:
+  expression: "公式过滤器"
+  expression_hint: "仅保留公式为真（非 0）的采样。与范围过滤器结合使用。请使用计算通道的公式语法，例如 RPM > 2000 && TPS < 80"
+  formula_hint: "例如 abs(TPS - TPS@-0.2s) < 2"
+  presets: "预设"
+  no_presets: "没有预设与此日志中的通道匹配"
+  preset_steady_throttle: "节气门稳定"
+  preset_no_fuel_cut: "非断油中"
+  preset_engine_warm: "发动机已暖机（高于 70 °C）"
+  preset_closed_loop: "闭环已激活"
+  preset_open_loop: "开环"
+  blocked: "公式过滤器：%{error}。请修正或关闭过滤器后再运行。"
+  mixed: "此表格现在混用了公式过滤器：本日志使用 %{filter}，表格中较早的日志使用了另一个。请清除表格，以便用单一过滤器重新开始。"
+
 tune:
   from_tune: "来自调校文件"
   from_tune_hint: "使用 TunerStudio 调校文件中的表格：本日志中的，或通过 文件 → 打开调校… 打开的"
@@ -925,6 +972,7 @@ tune:
   attached: "已将调校关联到 %{log}"
   open_log_first: "请先打开日志，再打开其调校"
   open_failed: "无法读取调校文件"
+  bad_axes: "无法使用调校表格的轴。"
 
 laps:
   title: "圈速"
@@ -951,6 +999,7 @@ laps:
   save_track: "保存赛道"
   save_track_hint: "保存起终点线和分段，以便下次在此赛道上的会话时自动提供"
   track_saved: "赛道 %{name} 已保存"
+  no_lap_to_save: "没有完整的圈可用于保存赛道路径。请先驶过起终线完成一整圈。"
   track_save_failed: "无法保存赛道：%{error}"
   logger_count: "记录仪统计了 %{logger} 圈；UltraLog 在此线上统计为 %{ours} 圈。"
   col_lap: "圈"

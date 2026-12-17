@@ -38,6 +38,7 @@ impl UltraLogApp {
                             && ui.button(t!("normalization.reset_defaults")).clicked()
                         {
                             self.health.stale = true;
+                            self.pulls.stale = true;
                             self.custom_normalizations.clear();
                             self.norm_editor_extend_source.clear();
                             self.norm_editor_selected_target = None;
@@ -96,6 +97,7 @@ impl UltraLogApp {
                         && let Some(target) = &self.norm_editor_selected_target
                     {
                         self.health.stale = true;
+                        self.pulls.stale = true;
                         self.custom_normalizations.insert(
                             self.norm_editor_extend_source.to_lowercase(),
                             target.clone(),
@@ -135,6 +137,7 @@ impl UltraLogApp {
                         && !self.norm_editor_custom_target.is_empty()
                     {
                         self.health.stale = true;
+                        self.pulls.stale = true;
                         self.custom_normalizations.insert(
                             self.norm_editor_custom_source.to_lowercase(),
                             self.norm_editor_custom_target.clone(),
@@ -201,6 +204,7 @@ impl UltraLogApp {
 
                     if let Some(key) = to_remove {
                         self.health.stale = true;
+                        self.pulls.stale = true;
                         self.custom_normalizations.remove(&key);
                     }
                 }

@@ -972,6 +972,7 @@ tune:
   attached: "Tune attached to %{log}"
   open_log_first: "Open a log first, then its tune"
   open_failed: "Could not read the tune"
+  bad_axes: "The tune table's axes cannot be used."
 laps:
   title: "Laps"
   open: "Laps…"
@@ -997,6 +998,7 @@ laps:
   save_track: "Save track"
   save_track_hint: "Save the line and splits, so the next session on this track is offered them"
   track_saved: "Track %{name} saved"
+  no_lap_to_save: "No full lap to save the track's path from. Drive a full lap over the line first."
   track_save_failed: "Could not save the track: %{error}"
   logger_count: "The logger counted %{logger} laps; UltraLog counts %{ours} on this line."
   col_lap: "Lap"

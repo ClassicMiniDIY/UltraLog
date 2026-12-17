@@ -690,7 +690,14 @@ impl UltraLogApp {
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| "Unknown".to_string());
 
-        let content_id = crate::markers::content_id(&path)
+        // An Emerald log opened through its .lg2 holds only the channel list there: two drives
+        // with the same setup would share one id. The data is in the .lg1.
+        let id_path = if ecu_type == EcuType::Emerald {
+            path.with_extension("lg1")
+        } else {
+            path.clone()
+        };
+        let content_id = crate::markers::content_id(&id_path)
             .inspect_err(|e| tracing::warn!("No content id, markers are not kept: {e}"))
             .ok();
         let mut file = LoadedFile::new(path, name, ecu_type, log);
@@ -2127,7 +2134,15 @@ impl UltraLogApp {
         channel_index: usize,
         plot_idx: Option<usize>,
     ) {
-        let channel = self.files[file_index].log.channels[channel_index].clone();
+        // Log channels only: a computed channel has its own path
+        let Some(channel) = self.files[file_index]
+            .log
+            .channels
+            .get(channel_index)
+            .cloned()
+        else {
+            return;
+        };
         let role = self.tabs[tab_idx].role_of_file(file_index);
         let mate = if self.tabs[tab_idx].is_comparing() {
             self.group_without(tab_idx, role, &channel.name())
@@ -3334,7 +3349,7 @@ impl UltraLogApp {
                 return;
             }
 
-            // ⌘1..7 - Switch tool modes (same order as ActiveTool::ALL)
+            // ⌘1..9 - Switch tool modes (same order as ActiveTool::ALL)
             if cmd && !shift {
                 const KEYS: [egui::Key; 9] = [
                     egui::Key::Num1,

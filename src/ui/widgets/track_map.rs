@@ -317,6 +317,7 @@ fn ensure_cache(
     let default_tile_grayscale = app.tile_grayscale;
     let st = &mut app.tabs[tab_idx].data_panel_state.track_map;
     st.cache = Some(cache);
+    st.circle_laps = laps.clone();
     st.laps = laps;
     st.view = Default::default();
     st.color_channel = None;
@@ -330,9 +331,9 @@ fn ensure_cache(
 }
 
 /// The lap list from the start/finish line when the log has one (lap delta design, D1); else the
-/// circle gate's laps from `ensure_cache` stay.
+/// circle gate's laps from `ensure_cache`.
 fn sync_laps(app: &mut UltraLogApp, tab_idx: usize, file_idx: usize) {
-    let Some(laps) = app
+    let laps = app
         .ensure_laps(file_idx)
         .filter(|l| l.gate.is_some())
         .map(|l| {
@@ -346,11 +347,11 @@ fn sync_laps(app: &mut UltraLogApp, tab_idx: usize, file_idx: usize) {
                     duration_s: lap.time_s,
                 })
                 .collect::<Vec<_>>()
-        })
-    else {
-        return;
-    };
+        });
     let st = &mut app.tabs[tab_idx].data_panel_state.track_map;
+    // No line (none placed, or Place again found none): the circle gate's laps, not the old
+    // line's
+    let laps = laps.unwrap_or_else(|| st.circle_laps.clone());
     let same = st.laps.len() == laps.len()
         && st.laps.iter().zip(&laps).all(|(a, b)| {
             a.start_record == b.start_record

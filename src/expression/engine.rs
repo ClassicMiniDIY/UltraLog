@@ -629,6 +629,7 @@ fn speed_to_mps(
 ) -> Result<f64, String> {
     let (mut vars, mut constants) = (Vec::new(), Vec::new());
     let changes_unit = scan_speed_arg(arg, series, &mut vars, &mut constants);
+    let speed_slots = vars.clone();
     let mut speed: Option<f64> = None;
     let mut unknown = None;
     for slot in vars {
@@ -649,11 +650,10 @@ fn speed_to_mps(
     }
     let factor = speed.unwrap_or(KMH) / KMH;
     let near = |a: f64| (a - 1.0).abs() < 0.01;
-    if near(factor)
-        || constants
-            .iter()
-            .any(|c| near(c / factor) || near(c * factor))
-    {
+    // The conversion must go the right way: run the argument with the speed at 1 and 2 of its
+    // own unit and require a step of `factor` km/h. A constant of about the factor is not
+    // enough: `Speed / 1.609344` on an mph log has one and is 2.6 times too low.
+    if near(factor) || near(probe_scale(arg, series, var_names.len(), &speed_slots) / factor) {
         return Ok(KMH);
     }
     Err(format!(
@@ -661,6 +661,32 @@ fn speed_to_mps(
          speed by {} to convert it",
         (factor * 1e6).round() / 1e6
     ))
+}
+
+/// The step of `arg` when every speed slot goes from 1 to 2 (other variables 0). Series calls
+/// are read as their argument (`smooth` keeps the unit; a `rate` changes it and fails the test).
+fn probe_scale(arg: &[Instr], series: &[SeriesCall], slots: usize, speed: &[usize]) -> f64 {
+    let at = |x: f64| {
+        let mut vars = vec![0.0; slots];
+        for &s in speed {
+            if let Some(v) = vars.get_mut(s) {
+                *v = x;
+            }
+        }
+        let mut stack = Vec::new();
+        // Inner calls come first in `series`, so one pass in order sees every argument
+        let mut values = Vec::with_capacity(series.len());
+        for call in series {
+            let v = run(&call.arg, &vars, &values, &mut stack);
+            values.push(if call.func == SeriesFunc::Rate {
+                f64::NAN
+            } else {
+                v
+            });
+        }
+        run(arg, &vars, &values, &mut stack)
+    };
+    at(2.0) - at(1.0)
 }
 
 fn add_series(

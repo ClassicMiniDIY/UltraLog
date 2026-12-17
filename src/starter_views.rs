@@ -206,11 +206,13 @@ fn constant(values: &[f64]) -> bool {
 /// MAP in kPa absolute. A log whose MAP is mostly below -5 kPa at its 5th percentile is gauge
 /// (Haltech) and gets one atmosphere added. `None` for a unit that is not a pressure.
 fn absolute_kpa(values: &[f64], unit: &str) -> Option<Vec<f64>> {
+    // The units the Health report reads too (`health::absolute_kpa`), so the two agree
     let factor = match unit.trim().to_lowercase().as_str() {
         "kpa" | "" => 1.0,
-        "psi" | "psig" | "psia" => 6.894_757,
         "bar" => 100.0,
-        "mbar" => 0.1,
+        "mbar" | "hpa" => 0.1,
+        u if u.contains("psi") => 6.894_757,
+        u if u.contains("inhg") => 3.386_389,
         _ => return None,
     };
     let kpa: Vec<f64> = values.iter().map(|v| v * factor).collect();
@@ -511,5 +513,7 @@ mod tests {
         );
         assert!((absolute_kpa(&[10.0, 14.7, 20.0], "psi").unwrap()[1] - 101.35).abs() < 0.1);
         assert!(absolute_kpa(&[1.0], "V").is_none());
+        assert!((absolute_kpa(&[1013.0], "hPa").unwrap()[0] - 101.3).abs() < 0.01);
+        assert!((absolute_kpa(&[29.92], "inHg").unwrap()[0] - 101.32).abs() < 0.1);
     }
 }

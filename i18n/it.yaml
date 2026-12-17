@@ -15,6 +15,7 @@ menu:
   histogram: "Istogramma"
   lambda_delay: "Ritardo Lambda"
   accel_enrich: "Arricchimento Accelerazione"
+  fuel_correction: "Correzione carburante"
   side_panel: "Pannello Laterale"
   files: "File"
   channels: "Canali"
@@ -264,6 +265,9 @@ update:
   update_error: "Errore di Aggiornamento"
   close: "Chiudi"
   update_saved: "Aggiornamento salvato nella cartella temporanea."
+  winget_installed: "UltraLog è stato installato con winget. Chiudi UltraLog, poi esegui questo in un terminale:"
+  copy_command: "Copia comando"
+  command_copied: "Comando copiato"
 
 # Toast messages (src/app.rs)
 toast:
@@ -696,6 +700,34 @@ analysis:
   remove_result_tooltip: "Rimuovi risultato"
   add_to_chart_result: "Aggiungi al grafico come canale"
 
+fuel:
+  table: "Tabella carburante"
+  paste: "Incolla tabella carburante"
+  paste_hint: "Copia la tabella del carburante (VE) dal software della centralina, assi inclusi, poi clicca. La correzione è suddivisa sui suoi breakpoint."
+  clear: "Cancella"
+  no_table: "Nessuna tabella incollata: la correzione usa intervalli uniformi. Incolla la tabella del carburante per suddividere sui suoi breakpoint e ottenere una copia corretta."
+  pasted_size: "Tabella %{cols} × %{rows} incollata"
+  load_across_top: "Carico in alto (giri in verticale)"
+  load_unit: "Unità dell'asse di carico"
+  axes_from_table: "Assi dalla tabella incollata: %{x} giri × %{y} carico"
+  bad_axes: "Gli assi della tabella incollata non possono essere usati"
+  clipboard_empty: "Gli appunti non contengono testo"
+  paste_failed: "Impossibile leggere la tabella"
+  pasted: "Tabella carburante incollata (%{cols} × %{rows}). Avvia per suddividere sui suoi breakpoint"
+  pasted_with_map: "Tabella carburante incollata (%{cols} × %{rows}). Il suo asse di carico e il log sembrano usare riferimenti di pressione diversi. In uso: %{map}. Controllalo sotto la tabella"
+  copy_correction: "Copia correzione"
+  copy_correction_hint: "Copia la correzione come moltiplicatori (1,05 = 5 % di carburante in più) sui breakpoint della tabella, dal carico più alto."
+  copy_corrected: "Copia tabella corretta"
+  copy_corrected_hint: "Copia la tabella incollata con la correzione applicata, nel suo layout. Le celle basse, vuote e segnalate mantengono il loro valore."
+  copy_corrected_needs_table: "Incolla prima la tabella del carburante"
+  apply_fraction: "Applica"
+  apply_fraction_hint: "Parte della correzione da applicare: corretta = tabella × (1 + applica × correzione). Sotto il 100 % converge a passi."
+  include_flagged: "Includi celle segnalate"
+  include_flagged_hint: "Corregge anche le celle segnalate per rischio di miscela magra. Disattivato di default: controlla prima il motivo."
+  flagged_cells: "%{n} cella/e segnalata/e: mantengono il valore della tabella nella copia corretta"
+  flag_kept: "Questa cella mantiene il valore della tabella nella copia corretta, a meno che non siano incluse le celle segnalate."
+  corrected_copied: "Tabella corretta copiata: %{changed} cella/e modificata/e, %{flagged} segnalata/e e %{low} cella/e a bassa affidabilità mantenuta/e"
+
 # Table generators (src/ui/table_generator.rs, src/ui/tools_panel.rs)
 table_gen:
   section_title: "Generatori di Tabelle"
@@ -856,6 +888,7 @@ tools:
   histogram: "Istogramma"
   lambda_delay: "Ritardo Lambda"
   accel_enrich: "Arricchimento Accelerazione"
+  fuel_correction: "Correzione carburante"
   pulls: "Tiri"
   health: "Salute"
   knock_map: "Mappa detonazione"
@@ -905,6 +938,20 @@ track_map:
   tooltip.time: "Tempo"
   tooltip.position: "Posizione"
 
+filter:
+  expression: "Filtro a formula"
+  expression_hint: "Mantieni solo i campioni in cui la formula è vera (diversa da 0). Combinato con i filtri di intervallo. Usa la sintassi delle formule dei canali calcolati, ad es. RPM > 2000 && TPS < 80"
+  formula_hint: "ad es. abs(TPS - TPS@-0.2s) < 2"
+  presets: "Preset"
+  no_presets: "Nessun preset corrisponde ai canali di questo log"
+  preset_steady_throttle: "Acceleratore stabile"
+  preset_no_fuel_cut: "Non in taglio carburante"
+  preset_engine_warm: "Motore caldo (sopra 70 °C)"
+  preset_closed_loop: "Anello chiuso attivo"
+  preset_open_loop: "Anello aperto"
+  blocked: "Filtro a formula: %{error}. Correggi o disattiva il filtro per eseguire."
+  mixed: "Questa tabella ora mescola filtri a formula: questo log ha usato %{filter}, un log precedente nella tabella ne ha usato un altro. Svuota la tabella per ricominciare con un solo filtro."
+
 tune:
   from_tune: "Dalla calibrazione"
   from_tune_hint: "Usa una tabella dalla calibrazione TunerStudio: quella di questo log o una aperta con File → Apri calibrazione…"
@@ -924,6 +971,7 @@ tune:
   attached: "Calibrazione collegata a %{log}"
   open_log_first: "Apri prima un log, poi la sua calibrazione"
   open_failed: "Impossibile leggere la calibrazione"
+  bad_axes: "Gli assi della tabella del tune non possono essere usati."
 
 laps:
   title: "Giri"
@@ -950,6 +998,7 @@ laps:
   save_track: "Salva tracciato"
   save_track_hint: "Salva linea e settori, così la prossima sessione su questo tracciato li propone"
   track_saved: "Tracciato %{name} salvato"
+  no_lap_to_save: "Nessun giro completo da cui salvare il percorso della pista. Percorri prima un giro completo sulla linea."
   track_save_failed: "Impossibile salvare il tracciato: %{error}"
   logger_count: "Il logger ha contato %{logger} giri; UltraLog ne conta %{ours} su questa linea."
   col_lap: "Giro"

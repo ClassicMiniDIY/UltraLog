@@ -1095,6 +1095,8 @@ pub struct TrackMapState {
     pub gps_channels: std::cell::Cell<Option<GpsChannelCache>>,
     pub cache: Option<TrackCache>,
     pub laps: Vec<LapInfo>,
+    /// The circle gate's laps from the cache build, shown again when the log has no line.
+    pub circle_laps: Vec<LapInfo>,
     /// `None` means show all laps.
     pub selected_lap: Option<usize>,
     pub tiles_enabled: bool,
@@ -1124,6 +1126,7 @@ impl Default for TrackMapState {
             gps_channels: std::cell::Cell::new(None),
             cache: None,
             laps: Vec::new(),
+            circle_laps: Vec::new(),
             selected_lap: None,
             tiles_enabled: false,
             tile_provider: TileProviderId::default(),
@@ -1504,6 +1507,17 @@ impl Tab {
         for channel in &mut self.selected_channels {
             shift(&mut channel.file_index);
         }
+        // The scatter plots name their file too; a stale one bins another file's channels
+        for plot in [
+            &mut self.scatter_plot_state.left,
+            &mut self.scatter_plot_state.right,
+        ] {
+            match plot.file_index {
+                Some(f) if f == index => plot.file_index = None,
+                Some(ref mut f) => shift(f),
+                None => {}
+            }
+        }
     }
 }
 
@@ -1829,6 +1843,16 @@ mod tests {
         assert_eq!(tab.plot_areas[0].channel_indices, vec![0]);
         assert_eq!(tab.plot_areas[1].channel_indices, vec![1]);
         assert_eq!(tab.data_panel_state.track_map.color_channel, None);
+    }
+
+    #[test]
+    fn remap_after_file_removed_shifts_the_scatter_file() {
+        let mut tab = Tab::new(2, "c".to_string());
+        assert_eq!(tab.scatter_plot_state.left.file_index, Some(2));
+        tab.remap_after_file_removed(0);
+        assert_eq!(tab.file_index, 1);
+        assert_eq!(tab.scatter_plot_state.left.file_index, Some(1));
+        assert_eq!(tab.scatter_plot_state.right.file_index, Some(1));
     }
 
     #[test]

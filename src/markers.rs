@@ -168,7 +168,11 @@ pub fn fit_to_other_log(items: &[Marker], file: &LoadedFile) -> Vec<Marker> {
         .iter()
         .filter_map(|m| {
             let first = at(m.time)?;
-            Marker::new(file, first, m.end_time.and_then(at), &m.text)
+            // Keep the id, so importing the same file twice replaces instead of doubling
+            Marker::new(file, first, m.end_time.and_then(at), &m.text).map(|mut new| {
+                new.id = m.id.clone();
+                new
+            })
         })
         .collect()
 }

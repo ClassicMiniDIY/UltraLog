@@ -596,8 +596,9 @@ impl UltraLogApp {
                     .iter()
                     .position(|c| c.name().eq_ignore_ascii_case(channel_name))
                 {
-                    let channel_idx = file.log.channels.len() + comp_idx;
-                    self.add_channel(file_idx, channel_idx);
+                    // The active tab is this file's (above). A computed channel is not in
+                    // `log.channels`, so it goes through its own path
+                    self.add_computed_channel_to_chart(comp_idx);
                     IpcResponse::ok()
                 } else {
                     IpcResponse::error(format!("Channel not found: {}", channel_name))
@@ -959,6 +960,16 @@ impl UltraLogApp {
 
         if a.len() != b.len() || a.is_empty() {
             return IpcResponse::error("Channels have different lengths or are empty");
+        }
+        // Lap channels are NaN outside full laps: correlate the records where both have a value
+        let (a, b): (Vec<f64>, Vec<f64>) = a
+            .iter()
+            .zip(&b)
+            .filter(|(x, y)| x.is_finite() && y.is_finite())
+            .map(|(x, y)| (*x, *y))
+            .unzip();
+        if a.len() < 2 {
+            return IpcResponse::error("Fewer than 2 records have a value in both channels");
         }
 
         let coefficient = self.compute_correlation(&a, &b);

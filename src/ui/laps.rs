@@ -252,7 +252,8 @@ impl UltraLogApp {
         let reference = log.reference;
         let gone = match reference {
             Reference::Lap(n) => log.table.lap(n).is_none(),
-            Reference::Other { load_id, .. } => self.file_of_load(load_id).is_none(),
+            // Gone with its log, or its lap gone from the moved line
+            Reference::Other { .. } => self.reference_path(file_idx).is_none(),
             Reference::Best => false,
         };
         if gone && let Some(log) = self.laps_mut(file_idx) {
@@ -666,9 +667,17 @@ impl UltraLogApp {
         let (Some(track), Some(line)) = (log.track.as_ref(), log.gate) else {
             return;
         };
-        let path = path_of(track, &log.table, None)
-            .map(|r| r.thinned(&track.frame, lap_timing::PATH_STEP_M))
-            .unwrap_or_default();
+        // No counting lap: keep the path saved under this name, never overwrite it with nothing
+        let path = match path_of(track, &log.table, None) {
+            Some(r) => r.thinned(&track.frame, lap_timing::PATH_STEP_M),
+            None => match self.laps.tracks.items.iter().find(|t| t.name == name) {
+                Some(t) if t.path.len() >= 2 => t.path.clone(),
+                _ => {
+                    self.show_toast_warning(&t!("laps.no_lap_to_save"));
+                    return;
+                }
+            },
+        };
         let saved = SavedTrack {
             name: name.to_string(),
             line,

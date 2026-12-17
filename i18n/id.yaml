@@ -15,6 +15,7 @@ menu:
   histogram: "Histogram"
   lambda_delay: "Tunda Lambda"
   accel_enrich: "Pengayaan Akselerasi"
+  fuel_correction: "Koreksi Bahan Bakar"
   side_panel: "Panel Samping"
   files: "Berkas"
   channels: "Kanal"
@@ -264,6 +265,9 @@ update:
   update_error: "Error Pembaruan"
   close: "Tutup"
   update_saved: "Pembaruan disimpan ke folder sementara Anda."
+  winget_installed: "UltraLog dipasang dengan winget. Tutup UltraLog, lalu jalankan ini di terminal:"
+  copy_command: "Salin perintah"
+  command_copied: "Perintah disalin"
 
 # Toast messages (src/app.rs)
 toast:
@@ -696,6 +700,34 @@ analysis:
   remove_result_tooltip: "Hapus hasil"
   add_to_chart_result: "Tambahkan ke grafik sebagai kanal"
 
+fuel:
+  table: "Tabel bahan bakar"
+  paste: "Tempel tabel bahan bakar"
+  paste_hint: "Salin tabel bahan bakar (VE) dari perangkat lunak ECU Anda, termasuk sumbunya, lalu klik. Koreksi dikelompokkan pada breakpoint-nya."
+  clear: "Hapus"
+  no_table: "Tidak ada tabel yang ditempel: koreksi memakai bin berjarak sama. Tempel tabel bahan bakar untuk membagi bin pada breakpoint-nya dan mendapatkan salinan yang sudah dikoreksi."
+  pasted_size: "Tabel %{cols} × %{rows} ditempel"
+  load_across_top: "Beban di atas (RPM di samping)"
+  load_unit: "Satuan sumbu beban"
+  axes_from_table: "Sumbu dari tabel yang ditempel: %{x} RPM × %{y} beban"
+  bad_axes: "Sumbu tabel yang ditempel tidak dapat digunakan"
+  clipboard_empty: "Papan klip tidak berisi teks"
+  paste_failed: "Tabel tidak dapat dibaca"
+  pasted: "Tabel bahan bakar ditempel (%{cols} × %{rows}). Jalankan untuk membagi bin pada breakpoint-nya"
+  pasted_with_map: "Tabel bahan bakar ditempel (%{cols} × %{rows}). Sumbu beban dan log tampaknya memakai acuan tekanan yang berbeda. Digunakan: %{map}. Periksa di bawah tabel"
+  copy_correction: "Salin koreksi"
+  copy_correction_hint: "Salin koreksi sebagai pengali (1.05 = bahan bakar 5 % lebih banyak) pada breakpoint tabel, beban tertinggi lebih dulu."
+  copy_corrected: "Salin tabel terkoreksi"
+  copy_corrected_hint: "Salin tabel yang ditempel dengan koreksi diterapkan, dalam tata letaknya sendiri. Sel rendah, kosong, dan bertanda mempertahankan nilainya."
+  copy_corrected_needs_table: "Tempel tabel bahan bakar terlebih dahulu"
+  apply_fraction: "Terapkan"
+  apply_fraction_hint: "Bagian koreksi yang diterapkan: terkoreksi = tabel × (1 + terapkan × koreksi). Kurang dari 100 % konvergen bertahap."
+  include_flagged: "Sertakan sel bertanda"
+  include_flagged_hint: "Koreksi juga sel yang ditandai risiko lean-out. Nonaktif secara default: periksa alasannya dulu."
+  flagged_cells: "%{n} sel ditandai: mereka mempertahankan nilai tabel di salinan terkoreksi"
+  flag_kept: "Sel ini mempertahankan nilai tabelnya di salinan terkoreksi kecuali sel bertanda disertakan."
+  corrected_copied: "Tabel terkoreksi disalin: %{changed} sel berubah, %{flagged} ditandai, dan %{low} sel berkeyakinan rendah dipertahankan"
+
 # Table generators (src/ui/table_generator.rs, src/ui/tools_panel.rs)
 table_gen:
   section_title: "Pembuat Tabel"
@@ -856,6 +888,7 @@ tools:
   histogram: "Histogram"
   lambda_delay: "Tunda Lambda"
   accel_enrich: "Pengayaan Akselerasi"
+  fuel_correction: "Koreksi Bahan Bakar"
   pulls: "Pull"
   health: "Kesehatan"
   knock_map: "Peta Knock"
@@ -905,6 +938,20 @@ track_map:
   tooltip.time: "Waktu"
   tooltip.position: "Posisi"
 
+filter:
+  expression: "Filter rumus"
+  expression_hint: "Simpan hanya sampel yang rumusnya benar (bukan 0). Digabung dengan filter rentang. Gunakan sintaks rumus channel terhitung, mis. RPM > 2000 && TPS < 80"
+  formula_hint: "mis. abs(TPS - TPS@-0.2s) < 2"
+  presets: "Preset"
+  no_presets: "Tidak ada preset yang cocok dengan channel di log ini"
+  preset_steady_throttle: "Throttle stabil"
+  preset_no_fuel_cut: "Tidak dalam fuel cut"
+  preset_engine_warm: "Mesin panas (di atas 70 °C)"
+  preset_closed_loop: "Closed loop aktif"
+  preset_open_loop: "Open loop"
+  blocked: "Filter rumus: %{error}. Perbaiki atau matikan filter untuk menjalankan."
+  mixed: "Tabel ini sekarang mencampur filter rumus: log ini memakai %{filter}, log sebelumnya di tabel memakai yang lain. Kosongkan tabel untuk mulai lagi dengan satu filter."
+
 tune:
   from_tune: "Dari tune"
   from_tune_hint: "Gunakan tabel dari tune TunerStudio: yang ada di log ini, atau yang dibuka lewat File → Buka tune…"
@@ -924,6 +971,7 @@ tune:
   attached: "Tune terpasang ke %{log}"
   open_log_first: "Buka log dulu, lalu tune-nya"
   open_failed: "Tune tidak bisa dibaca"
+  bad_axes: "Sumbu tabel tune tidak dapat digunakan."
 
 laps:
   title: "Lap"
@@ -950,6 +998,7 @@ laps:
   save_track: "Simpan sirkuit"
   save_track_hint: "Simpan garis dan split, agar sesi berikutnya di sirkuit ini mendapatkannya"
   track_saved: "Sirkuit %{name} disimpan"
+  no_lap_to_save: "Tidak ada lap penuh untuk menyimpan jalur trek. Berkendaralah satu lap penuh melewati garis terlebih dahulu."
   track_save_failed: "Sirkuit tidak dapat disimpan: %{error}"
   logger_count: "Logger menghitung %{logger} lap; UltraLog menghitung %{ours} pada garis ini."
   col_lap: "Lap"

@@ -110,6 +110,8 @@ pub struct PullsState {
     ticked: Vec<Ticked>,
     smoothing: Smoothing,
     at: At,
+    /// A custom normalization changed: map every scanned log again.
+    pub(crate) stale: bool,
     /// The channel on the lower plot.
     channel: Option<String>,
     /// The picker that is searched, and its text.
@@ -128,8 +130,16 @@ pub struct PullsState {
 impl PullsState {
     /// With the saved cars.
     pub fn load() -> Self {
+        let mut vehicles = VehicleLibrary::load();
+        // Ids made up on load change on every read: put them on disk now, or the next refresh
+        // makes new ones and the first edit (and any car chosen before it) is lost
+        if VehicleLibrary::default_path().is_some_and(|p| crate::vehicles::ids_missing(&p))
+            && let Err(e) = vehicles.save()
+        {
+            tracing::warn!("Could not save the ids of the cars: {e}");
+        }
         Self {
-            vehicles: VehicleLibrary::load(),
+            vehicles,
             dir: crate::settings::UserSettings::get_config_dir().map(|d| d.join("pulls")),
             ..Self::default()
         }
@@ -322,6 +332,13 @@ impl UltraLogApp {
         }
     }
 
+    /// Map the channels of every scanned log again, after a custom normalization changed.
+    pub(crate) fn rescan_all_pulls(&mut self) {
+        for i in 0..self.files.len() {
+            self.rescan_pulls(i);
+        }
+    }
+
     /// Map the channels and find the pulls of one log again.
     fn rescan_pulls(&mut self, file_index: usize) {
         let file = &self.files[file_index];
@@ -421,6 +438,9 @@ impl UltraLogApp {
         }
         if self.pulls.vehicles_pending {
             self.save_vehicles();
+        }
+        if std::mem::take(&mut self.pulls.stale) {
+            self.rescan_all_pulls();
         }
         for i in 0..self.files.len() {
             let log = self.pulls.logs.get(&self.files[i].load_id);

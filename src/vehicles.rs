@@ -116,6 +116,31 @@ impl LibraryItem for Vehicle {
 
 pub type VehicleLibrary = JsonLibrary<Vehicle>;
 
+/// True when the cars file at `path` has a car or a gear without an `id` (a file written by
+/// hand): [`new_id`] fills those in on every read.
+pub fn ids_missing(path: &std::path::Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{FEFF}'))
+    else {
+        return false;
+    };
+    let no_id = |v: &serde_json::Value| v.get("id").is_none();
+    value
+        .get(<Vehicle as LibraryItem>::LIST_KEY)
+        .and_then(|v| v.as_array())
+        .is_some_and(|cars| {
+            cars.iter().any(|car| {
+                no_id(car)
+                    || car
+                        .get("gears")
+                        .and_then(|g| g.as_array())
+                        .is_some_and(|g| g.iter().any(no_id))
+            })
+        })
+}
+
 /// A gear picked by hand for one pull. The pull is the one that holds `record`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GearPick {

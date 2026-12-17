@@ -633,7 +633,7 @@ impl UltraLogApp {
     }
 
     /// Add a computed channel to the chart
-    fn add_computed_channel_to_chart(&mut self, computed_idx: usize) {
+    pub(crate) fn add_computed_channel_to_chart(&mut self, computed_idx: usize) {
         let Some(tab_idx) = self.active_tab else {
             return;
         };

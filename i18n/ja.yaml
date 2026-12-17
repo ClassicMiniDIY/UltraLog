@@ -15,6 +15,7 @@ menu:
   histogram: "ヒストグラム"
   lambda_delay: "ラムダ遅延"
   accel_enrich: "加速増量"
+  fuel_correction: "燃料補正"
   side_panel: "サイドパネル"
   files: "ファイル"
   channels: "チャンネル"
@@ -264,6 +265,9 @@ update:
   update_error: "アップデートエラー"
   close: "閉じる"
   update_saved: "アップデートは一時フォルダに保存されました。"
+  winget_installed: "UltraLogはwingetでインストールされています。UltraLogを終了してから、ターミナルで次を実行してください:"
+  copy_command: "コマンドをコピー"
+  command_copied: "コマンドをコピーしました"
 
 # Toast messages (src/app.rs)
 toast:
@@ -696,6 +700,34 @@ analysis:
   remove_result_tooltip: "結果を削除"
   add_to_chart_result: "チャンネルとしてチャートに追加"
 
+fuel:
+  table: "燃料テーブル"
+  paste: "燃料テーブルを貼り付け"
+  paste_hint: "ECUソフトウェアから燃料（VE）テーブルを軸を含めてコピーし、クリックしてください。補正はそのブレークポイントで区切られます。"
+  clear: "クリア"
+  no_table: "テーブルが貼り付けられていません: 補正は等間隔の区分を使います。燃料テーブルを貼り付けると、そのブレークポイントで区分し、補正済みのコピーが得られます。"
+  pasted_size: "%{cols} × %{rows} のテーブルを貼り付けました"
+  load_across_top: "負荷を上方向に（回転数を縦方向に）"
+  load_unit: "負荷軸の単位"
+  axes_from_table: "貼り付けたテーブルの軸: %{x} RPM × %{y} 負荷"
+  bad_axes: "貼り付けたテーブルの軸は使用できません"
+  clipboard_empty: "クリップボードにテキストがありません"
+  paste_failed: "テーブルを読み取れませんでした"
+  pasted: "燃料テーブルを貼り付けました（%{cols} × %{rows}）。実行するとそのブレークポイントで区分します"
+  pasted_with_map: "燃料テーブルを貼り付けました（%{cols} × %{rows}）。負荷軸とログの圧力基準が異なるようです。使用: %{map}。テーブルの下で確認してください"
+  copy_correction: "補正をコピー"
+  copy_correction_hint: "補正を倍率（1.05 = 燃料を5%増）としてテーブルのブレークポイントにコピーします。負荷の高い順です。"
+  copy_corrected: "補正済みテーブルをコピー"
+  copy_corrected_hint: "補正を適用した貼り付けテーブルを、元のレイアウトのままコピーします。低信頼・空・フラグ付きのセルは元の値を保持します。"
+  copy_corrected_needs_table: "先に燃料テーブルを貼り付けてください"
+  apply_fraction: "適用"
+  apply_fraction_hint: "適用する補正の割合: 補正後 = テーブル × (1 + 適用 × 補正)。100%未満は段階的に収束します。"
+  include_flagged: "フラグ付きセルを含める"
+  include_flagged_hint: "リーンアウトの危険でフラグが付いたセルも補正します。初期設定はオフです。先に理由を確認してください。"
+  flagged_cells: "%{n} 個のセルにフラグ: 補正済みコピーでは元のテーブル値を保持します"
+  flag_kept: "フラグ付きセルを含めない限り、このセルは補正済みコピーでテーブル値を保持します。"
+  corrected_copied: "補正済みテーブルをコピーしました: %{changed} 個変更、%{flagged} 個フラグ、%{low} 個の低信頼セルを保持"
+
 # Table generators (src/ui/table_generator.rs, src/ui/tools_panel.rs)
 table_gen:
   section_title: "テーブルジェネレータ"
@@ -856,6 +888,7 @@ tools:
   histogram: "ヒストグラム"
   lambda_delay: "ラムダ遅延"
   accel_enrich: "加速増量"
+  fuel_correction: "燃料補正"
   pulls: "プル"
   health: "ヘルス"
   knock_map: "ノックマップ"
@@ -905,6 +938,20 @@ track_map:
   tooltip.time: "時間"
   tooltip.position: "位置"
 
+filter:
+  expression: "数式フィルター"
+  expression_hint: "数式が真（0以外）のサンプルだけを残します。範囲フィルターと組み合わせられます。計算チャンネルと同じ数式構文を使用してください。例: RPM > 2000 && TPS < 80"
+  formula_hint: "例: abs(TPS - TPS@-0.2s) < 2"
+  presets: "プリセット"
+  no_presets: "このログのチャンネルに一致するプリセットはありません"
+  preset_steady_throttle: "スロットル一定"
+  preset_no_fuel_cut: "燃料カット中でない"
+  preset_engine_warm: "エンジン暖機済み（70 °C超）"
+  preset_closed_loop: "クローズドループ作動中"
+  preset_open_loop: "オープンループ"
+  blocked: "数式フィルター: %{error}。実行するにはフィルターを修正するか無効にしてください。"
+  mixed: "このテーブルには数式フィルターが混在しています: このログは %{filter} を使用し、テーブル内の以前のログは別のフィルターを使用しました。1つのフィルターで始め直すにはテーブルをクリアしてください。"
+
 tune:
   from_tune: "チューンから"
   from_tune_hint: "TunerStudioのチューンにあるテーブルを使用します。このログのもの、または「ファイル → チューンを開く…」で開いたものです"
@@ -924,6 +971,7 @@ tune:
   attached: "%{log}にチューンを関連付けました"
   open_log_first: "先にログを開いてから、そのチューンを開いてください"
   open_failed: "チューンを読み込めませんでした"
+  bad_axes: "チューンテーブルの軸は使用できません。"
 
 laps:
   title: "ラップ"
@@ -950,6 +998,7 @@ laps:
   save_track: "コースを保存"
   save_track_hint: "ラインとスプリットを保存し、次回このコースを走行したときに提案されるようにします"
   track_saved: "コース %{name} を保存しました"
+  no_lap_to_save: "トラックの経路を保存できる完全なラップがありません。まずゴールラインを通って1周走ってください。"
   track_save_failed: "コースを保存できませんでした: %{error}"
   logger_count: "ロガーは %{logger} ラップと数えました。UltraLog はこのラインで %{ours} ラップと数えています。"
   col_lap: "ラップ"

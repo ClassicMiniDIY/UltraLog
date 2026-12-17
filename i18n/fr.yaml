@@ -15,6 +15,7 @@ menu:
   histogram: "Histogramme"
   lambda_delay: "Délai Lambda"
   accel_enrich: "Enrichissement d'Accélération"
+  fuel_correction: "Correction carburant"
   side_panel: "Panneau lateral"
   files: "Fichiers"
   channels: "Canaux"
@@ -264,6 +265,9 @@ update:
   update_error: "Erreur de mise a jour"
   close: "Fermer"
   update_saved: "Mise a jour enregistree dans votre dossier temporaire."
+  winget_installed: "UltraLog a été installé avec winget. Fermez UltraLog, puis exécutez ceci dans un terminal :"
+  copy_command: "Copier la commande"
+  command_copied: "Commande copiée"
 
 # Toast messages (src/app.rs)
 toast:
@@ -696,6 +700,34 @@ analysis:
   remove_result_tooltip: "Supprimer le resultat"
   add_to_chart_result: "Ajouter au graphique comme canal"
 
+fuel:
+  table: "Table carburant"
+  paste: "Coller la table carburant"
+  paste_hint: "Copiez la table carburant (VE) de votre logiciel ECU, axes compris, puis cliquez. La correction est répartie sur ses points de rupture."
+  clear: "Effacer"
+  no_table: "Aucune table collée : la correction utilise des intervalles réguliers. Collez la table carburant pour répartir sur ses points de rupture et obtenir une copie corrigée."
+  pasted_size: "Table de %{cols} × %{rows} collée"
+  load_across_top: "Charge en haut (régime RPM sur le côté)"
+  load_unit: "Unité de l'axe de charge"
+  axes_from_table: "Axes de la table collée : %{x} RPM × %{y} charge"
+  bad_axes: "Les axes de la table collée ne peuvent pas être utilisés"
+  clipboard_empty: "Le presse-papiers ne contient pas de texte"
+  paste_failed: "Impossible de lire la table"
+  pasted: "Table carburant collée (%{cols} × %{rows}). Lancez le calcul pour répartir sur ses points de rupture"
+  pasted_with_map: "Table carburant collée (%{cols} × %{rows}). Son axe de charge et le journal semblent utiliser des références de pression différentes. Utilisation : %{map}. Vérifiez sous la table"
+  copy_correction: "Copier la correction"
+  copy_correction_hint: "Copie la correction sous forme de multiplicateurs (1,05 = 5 % de carburant en plus) aux points de rupture de la table, charge la plus haute en premier."
+  copy_corrected: "Copier la table corrigée"
+  copy_corrected_hint: "Copie la table collée avec la correction appliquée, dans sa propre mise en page. Les cellules faibles, vides et signalées gardent leur valeur."
+  copy_corrected_needs_table: "Collez d'abord la table carburant"
+  apply_fraction: "Appliquer"
+  apply_fraction_hint: "Part de la correction à appliquer : corrigé = table × (1 + appliquer × correction). En dessous de 100 %, la convergence se fait par étapes."
+  include_flagged: "Inclure les cellules signalées"
+  include_flagged_hint: "Corrige aussi les cellules signalées pour risque de mélange pauvre. Désactivé par défaut : vérifiez d'abord la raison."
+  flagged_cells: "%{n} cellule(s) signalée(s) : elles gardent leur valeur de table dans la copie corrigée"
+  flag_kept: "Cette cellule garde sa valeur de table dans la copie corrigée, sauf si les cellules signalées sont incluses."
+  corrected_copied: "Table corrigée copiée : %{changed} cellule(s) modifiée(s), %{flagged} signalée(s) et %{low} cellule(s) à faible confiance conservée(s)"
+
 # Table generators (src/ui/table_generator.rs, src/ui/tools_panel.rs)
 table_gen:
   section_title: "Générateurs de Tableau"
@@ -856,6 +888,7 @@ tools:
   histogram: "Histogramme"
   lambda_delay: "Délai Lambda"
   accel_enrich: "Enrichissement d'Accélération"
+  fuel_correction: "Correction carburant"
   pulls: "Passages"
   health: "Santé"
   knock_map: "Carte de cliquetis"
@@ -905,6 +938,20 @@ track_map:
   tooltip.time: "Temps"
   tooltip.position: "Position"
 
+filter:
+  expression: "Filtre par formule"
+  expression_hint: "Ne garder que les échantillons où la formule est vraie (non 0). Combiné aux filtres de plage. Utilisez la syntaxe de formule des canaux calculés, p. ex. RPM > 2000 && TPS < 80"
+  formula_hint: "p. ex. abs(TPS - TPS@-0.2s) < 2"
+  presets: "Préréglages"
+  no_presets: "Aucun préréglage ne correspond aux canaux de ce journal"
+  preset_steady_throttle: "Papillon stable"
+  preset_no_fuel_cut: "Hors coupure d'injection"
+  preset_engine_warm: "Moteur chaud (au-dessus de 70 °C)"
+  preset_closed_loop: "Boucle fermée active"
+  preset_open_loop: "Boucle ouverte"
+  blocked: "Filtre par formule : %{error}. Corrigez ou désactivez le filtre pour lancer."
+  mixed: "Cette table mélange maintenant des filtres par formule : ce journal a utilisé %{filter}, un journal précédent de la table a utilisé un autre. Effacez la table pour recommencer avec un seul filtre."
+
 tune:
   from_tune: "Depuis la calibration"
   from_tune_hint: "Utiliser une table de la calibration TunerStudio : celle de ce journal, ou une ouverte via Fichier → Ouvrir une calibration…"
@@ -924,6 +971,7 @@ tune:
   attached: "Calibration rattachée à %{log}"
   open_log_first: "Ouvrez d'abord un journal, puis sa calibration"
   open_failed: "Impossible de lire la calibration"
+  bad_axes: "Les axes de la table de calibration ne peuvent pas être utilisés."
 
 laps:
   title: "Tours"
@@ -950,6 +998,7 @@ laps:
   save_track: "Enregistrer le circuit"
   save_track_hint: "Enregistre la ligne et les secteurs pour que la prochaine session sur ce circuit les propose"
   track_saved: "Circuit %{name} enregistré"
+  no_lap_to_save: "Aucun tour complet pour enregistrer le tracé de la piste. Roulez d'abord un tour complet en passant la ligne."
   track_save_failed: "Impossible d'enregistrer le circuit : %{error}"
   logger_count: "L'enregistreur a compté %{logger} tours ; UltraLog en compte %{ours} sur cette ligne."
   col_lap: "Tour"

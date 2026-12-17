@@ -103,6 +103,10 @@ impl UltraLogApp {
         let reference = RefPath::from_lap(&track, &against)?;
         let times = self.files[file_idx].log.get_times_as_f64();
         let values = self.get_channel_data_ref(file_idx, channel);
+        // A ragged column is not one value per record: reading it by record is misaligned
+        if values.len() != times.len() {
+            return None;
+        }
         let traces = Arc::new((
             lap_timing::lap_trace(times, values, &track, &lap, &reference),
             lap_timing::lap_trace(times, values, &track, &against, &reference),

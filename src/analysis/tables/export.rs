@@ -229,7 +229,12 @@ pub fn to_csv(
         ));
     }
     out.push_str(&value_grid(&grid, &measure, opts, delay_table, ","));
-    out.push_str("# Sample counts\n");
+    // A sum or maximum counts events, not samples
+    out.push_str(if by_events {
+        "# Events\n"
+    } else {
+        "# Sample counts\n"
+    });
     out.push_str(&aux_grid(&grid, ",", |c| c.count.to_string()));
     if by_events {
         return out;

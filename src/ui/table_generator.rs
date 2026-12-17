@@ -485,7 +485,7 @@ impl UltraLogApp {
                 let label = table.label();
                 self.show_toast_success(&t!("tune.used", table = label));
             }
-            Err(e) => self.show_toast_error(&format!("{}: {e}", t!("fuel.bad_axes"))),
+            Err(e) => self.show_toast_error(&format!("{}: {e}", t!("tune.bad_axes"))),
         }
     }
 

@@ -1078,7 +1078,14 @@ mod window_function_tests {
             assert!((hp / want - 1.0).abs() < 1e-3, "{speed}: {hp} vs {want}");
         }
         // Math that may change it: refused, with the factor to use
-        for speed in ["(Speed + Speed) / 2", "Speed * 2", "smooth(Speed, 1) * 2"] {
+        for speed in [
+            "(Speed + Speed) / 2",
+            "Speed * 2",
+            "smooth(Speed, 1) * 2",
+            // The factor, but the wrong way round
+            "Speed / 1.609344",
+            "Speed * 0.621371",
+        ] {
             let e = got(&format!("roll_hp({speed}, 700, 0.015)")).unwrap_err();
             assert!(e.contains("1.609344"), "{speed}: {e}");
         }

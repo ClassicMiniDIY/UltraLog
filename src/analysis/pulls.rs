@@ -508,6 +508,10 @@ pub fn power_curve(
     physics: &Physics,
     smoothing: Smoothing,
 ) -> Result<Vec<CurvePoint>, NoPower> {
+    // A hand-edited cars file can hold a gear of 0 km/h per 1000: inertia / ratio² is infinite
+    if !(ratio.is_finite() && ratio > 0.0) {
+        return Err(NoPower::NoRatio);
+    }
     let rpm = despike(&mask_invalid(
         &ch.rpm[pull.first..=pull.last],
         Some((0.0, 30_000.0)),

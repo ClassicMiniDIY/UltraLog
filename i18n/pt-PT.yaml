@@ -15,6 +15,7 @@ menu:
   histogram: "Histograma"
   lambda_delay: "Atraso Lambda"
   accel_enrich: "Enriquecimento de Aceleração"
+  fuel_correction: "Correção de combustível"
   side_panel: "Painel Lateral"
   files: "Ficheiros"
   channels: "Canais"
@@ -264,6 +265,9 @@ update:
   update_error: "Erro de Atualização"
   close: "Fechar"
   update_saved: "Atualização guardada na pasta temporária."
+  winget_installed: "O UltraLog foi instalado com o winget. Feche o UltraLog e depois execute isto num terminal:"
+  copy_command: "Copiar comando"
+  command_copied: "Comando copiado"
 
 # Toast messages (src/app.rs)
 toast:
@@ -696,6 +700,34 @@ analysis:
   remove_result_tooltip: "Remover resultado"
   add_to_chart_result: "Adicionar ao gráfico como canal"
 
+fuel:
+  table: "Tabela de combustível"
+  paste: "Colar tabela de combustível"
+  paste_hint: "Copie a tabela de combustível (VE) do software da ECU, com os eixos, e depois clique. A correção é agrupada nos pontos de quebra dela."
+  clear: "Limpar"
+  no_table: "Nenhuma tabela colada: a correção usa intervalos iguais. Cole a tabela de combustível para agrupar nos pontos de quebra dela e obter uma cópia corrigida."
+  pasted_size: "Tabela de %{cols} × %{rows} colada"
+  load_across_top: "Carga no topo (RPM na lateral)"
+  load_unit: "Unidade do eixo de carga"
+  axes_from_table: "Eixos da tabela colada: %{x} RPM × %{y} carga"
+  bad_axes: "Não é possível usar os eixos da tabela colada"
+  clipboard_empty: "A área de transferência não tem texto"
+  paste_failed: "Não foi possível ler a tabela"
+  pasted: "Tabela de combustível colada (%{cols} × %{rows}). Execute para agrupar nos pontos de quebra dela"
+  pasted_with_map: "Tabela de combustível colada (%{cols} × %{rows}). O eixo de carga e o registo parecem usar referências de pressão diferentes. A usar: %{map}. Verifique abaixo da tabela"
+  copy_correction: "Copiar correção"
+  copy_correction_hint: "Copie a correção como multiplicadores (1,05 = 5 % a mais de combustível) nos pontos de quebra da tabela, da maior carga para a menor."
+  copy_corrected: "Copiar tabela corrigida"
+  copy_corrected_hint: "Copie a tabela colada com a correção aplicada, no layout dela. As células baixas, vazias e marcadas mantêm o valor."
+  copy_corrected_needs_table: "Cole primeiro a tabela de combustível"
+  apply_fraction: "Aplicar"
+  apply_fraction_hint: "Parte da correção a aplicar: corrigido = tabela × (1 + aplicar × correção). Abaixo de 100 % converge em passos."
+  include_flagged: "Incluir células marcadas"
+  include_flagged_hint: "Corrige também as células marcadas por risco de mistura pobre. Desligado por defeito: verifique primeiro o motivo."
+  flagged_cells: "%{n} célula(s) marcada(s): mantêm o valor da tabela na cópia corrigida"
+  flag_kept: "Esta célula mantém o valor da tabela na cópia corrigida, a menos que as células marcadas sejam incluídas."
+  corrected_copied: "Tabela corrigida copiada: %{changed} célula(s) alterada(s), %{flagged} marcada(s) e %{low} célula(s) de baixa confiança mantida(s)"
+
 # Table generators (src/ui/table_generator.rs, src/ui/tools_panel.rs)
 table_gen:
   section_title: "Geradores de Tabela"
@@ -856,6 +888,7 @@ tools:
   histogram: "Histograma"
   lambda_delay: "Atraso Lambda"
   accel_enrich: "Enriquecimento de Aceleração"
+  fuel_correction: "Correção de combustível"
   pulls: "Pulls"
   health: "Saúde"
   knock_map: "Mapa de detonação"
@@ -905,6 +938,20 @@ track_map:
   tooltip.time: "Tempo"
   tooltip.position: "Posição"
 
+filter:
+  expression: "Filtro de fórmula"
+  expression_hint: "Mantém apenas as amostras em que a fórmula é verdadeira (diferente de 0). Combinado com os filtros de intervalo. Use a sintaxe de fórmula dos canais calculados, p. ex. RPM > 2000 && TPS < 80"
+  formula_hint: "p. ex. abs(TPS - TPS@-0.2s) < 2"
+  presets: "Predefinições"
+  no_presets: "Nenhuma predefinição corresponde aos canais deste registo"
+  preset_steady_throttle: "Acelerador estável"
+  preset_no_fuel_cut: "Fora do corte de combustível"
+  preset_engine_warm: "Motor aquecido (acima de 70 °C)"
+  preset_closed_loop: "Malha fechada ativa"
+  preset_open_loop: "Malha aberta"
+  blocked: "Filtro de fórmula: %{error}. Corrija ou desative o filtro para executar."
+  mixed: "Esta tabela passou a misturar filtros de fórmula: este registo usou %{filter}, um registo anterior da tabela usou outro. Limpe a tabela para recomeçar com um só filtro."
+
 tune:
   from_tune: "Da calibração"
   from_tune_hint: "Use uma tabela da calibração do TunerStudio: a deste registo ou uma aberta em Ficheiro → Abrir calibração…"
@@ -924,6 +971,7 @@ tune:
   attached: "Calibração associada a %{log}"
   open_log_first: "Abra primeiro um registo e depois a respetiva calibração"
   open_failed: "Não foi possível ler a calibração"
+  bad_axes: "Não é possível usar os eixos da tabela do tune."
 
 laps:
   title: "Voltas"
@@ -950,6 +998,7 @@ laps:
   save_track: "Guardar pista"
   save_track_hint: "Guarda a linha e os sectores para que a próxima sessão nesta pista os proponha"
   track_saved: "Pista %{name} guardada"
+  no_lap_to_save: "Não há uma volta completa para guardar o trajeto da pista. Percorra primeiro uma volta completa sobre a linha."
   track_save_failed: "Não foi possível guardar a pista: %{error}"
   logger_count: "O registador contou %{logger} voltas; o UltraLog conta %{ours} nesta linha."
   col_lap: "Volta"
