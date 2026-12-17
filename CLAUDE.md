@@ -568,6 +568,14 @@ Two defenses keep that from recurring, and both must stay in place:
    payload for no benefit) and refuses anything over `MAX_RESPONSE_BYTES` (512 KiB) with
    an error naming `max_points` and the time range. An honest error beats silence.
 
+**Language and units (4.1.0, `docs/plans/2026-12-17-mcp-parity.md` P1):** MCP text is English
+(`i18n::MCP_LOCALE`, passed as `t!(key, locale = MCP_LOCALE)`; never switch the process locale
+around a handler, it is global and the loader thread writes text too), with a stable id beside every
+reason. Values are in the log's own units, the stored units (health: °C, λ, %, V, degrees) or SI for
+derived quantities (power W, torque N·m), with the unit named; `display_unit` says what the screen
+shows when it differs. A capped list is `Capped<T>` (`items`, `total`, `truncated`); a new tool's
+largest response gets an `assert_response_fits` test.
+
 **Corollary:** anything needing exact aggregates must read the *full* series, not a
 downsampled response. `UltraLogApp::channel_series` is that accessor, and
 `handle_get_channel_stats`, `handle_find_peaks` and `handle_correlate_channels` all go
@@ -1226,6 +1234,10 @@ power. Design and differences: `docs/plans/2026-12-15-pull-finder-virtual-dyno.m
 - **Files:** cars in `vehicles.json`; the choices for a log in `pulls/<content id>.json`, found like
   markers but a separate file, because marker files are shared. `UltraLogApp::default()` has no
   `dir`, so tests never touch the user's files.
+- **A scan ticks nothing.** `find_all_pulls` only scans; `settle_new_pulls` (called by the Pulls
+  view and its Tool Properties, never by MCP) shows a log's load problem and ticks the default pull
+  the first time the view draws that log (`LogPulls::unseen`). An MCP read must not change the
+  screen.
 - **The export chart** uses `ChartModel::axes` (labelled value axis, X is not time) and `lower`. With
   both `None` the Log Viewer's sheet is drawn as before.
 

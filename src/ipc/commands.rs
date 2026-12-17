@@ -33,6 +33,49 @@ pub fn resolve_max_points(requested: Option<usize>) -> usize {
         .clamp(1, MAX_POINTS_LIMIT)
 }
 
+/// A caller's cap for a list, clamped into `1..=max`.
+pub fn resolve_cap(requested: Option<usize>, default: usize, max: usize) -> usize {
+    requested.unwrap_or(default).clamp(1, max)
+}
+
+/// A list cut to a cap. `total` and `truncated` say what was cut: a bare cut list reads as
+/// complete, and a caller counting events would believe it (see `MAX_PEAKS`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Capped<T> {
+    pub items: Vec<T>,
+    pub total: usize,
+    pub truncated: bool,
+}
+
+impl<T> Capped<T> {
+    /// The first `cap` items, in the order given.
+    pub fn first(mut items: Vec<T>, cap: usize) -> Self {
+        let total = items.len();
+        items.truncate(cap);
+        Self {
+            items,
+            total,
+            truncated: total > cap,
+        }
+    }
+}
+
+/// The bytes a response takes on the wire, serialized as `json_result` does (compact).
+pub fn response_bytes<T: Serialize>(data: &T) -> usize {
+    serde_json::to_string(data).map_or(usize::MAX, |s| s.len())
+}
+
+/// For tests of a tool's largest response: it must pass the MCP byte guard.
+#[cfg(test)]
+pub(crate) fn assert_response_fits<T: Serialize>(what: &str, data: &T) {
+    let bytes = response_bytes(data);
+    let limit = crate::mcp::server::MAX_RESPONSE_BYTES;
+    assert!(
+        bytes <= limit,
+        "{what}: {bytes} bytes, over the {limit} byte guard"
+    );
+}
+
 /// Commands that can be sent from the MCP server to the GUI
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload")]
@@ -423,7 +466,10 @@ pub struct HealthFinding {
     /// The worst value of all places, in `unit`
     pub worst: Option<f64>,
     pub limit: Option<f64>,
+    /// The unit health works in (°C, λ, %, V, degrees, s, Hz), whatever the display units are
     pub unit: Option<String>,
+    /// The unit the screen shows instead, when it differs
+    pub display_unit: Option<String>,
     pub total_seconds: f64,
     pub total_places: usize,
     /// In time order; only the first ones when there are many
@@ -441,6 +487,9 @@ pub struct HealthPlace {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HealthNotRun {
     pub check: String,
+    /// A stable id of the reason
+    pub reason_id: String,
+    /// The reason in English
     pub reason: String,
 }
 
@@ -455,6 +504,8 @@ pub struct PullsInfo {
     pub highest_throttle: Option<f64>,
     /// The saved car chosen for this log. Without one there is no power
     pub car: Option<String>,
+    /// A problem reading the saved choices of this log
+    pub load_problem: Option<String>,
 }
 
 /// One full-throttle pull. Times are in the file's own time
@@ -469,7 +520,9 @@ pub struct PullInfo {
     /// A measured gear (A, B, ...) or a gear of the car
     pub gear: Option<String>,
     pub kmh_per_1000_rpm: Option<f64>,
-    /// Why the pull has no power
+    /// A stable id of why the pull has no power: too_short, slip, no_ratio, no_car
+    pub no_power_id: Option<String>,
+    /// Why the pull has no power, in English
     pub no_power: Option<String>,
     pub peak_power: Option<PullPeak>,
     pub peak_torque: Option<PullPeak>,
@@ -478,14 +531,18 @@ pub struct PullInfo {
 /// A peak at the wheels, estimated
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PullPeak {
+    /// In `unit`: W for power, N·m for torque
     pub value: f64,
     pub unit: String,
+    /// The same value in the unit the screen shows (hp or kW, lb·ft or N·m)
+    pub display_value: f64,
+    pub display_unit: String,
     pub rpm: f64,
     /// The peak is at the end of the pull, so the engine's own peak can be higher
     pub at_end_of_pull: bool,
 }
 
-/// Estimated power and torque at the wheels, in 50 RPM steps
+/// Estimated power (W) and torque (N·m) at the wheels, in 50 RPM steps
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PullCurveInfo {
     pub number: usize,
@@ -494,6 +551,12 @@ pub struct PullCurveInfo {
     pub power_unit: String,
     pub torque: Vec<f64>,
     pub torque_unit: String,
+    /// The power unit the screen shows, and its value of 1 W
+    pub display_power_unit: String,
+    pub display_power_per_watt: f64,
+    /// The torque unit the screen shows, and its value of 1 N·m
+    pub display_torque_unit: String,
+    pub display_torque_per_newton_metre: f64,
     /// What the figures depend on
     pub notes: Vec<String>,
 }
@@ -538,6 +601,98 @@ impl IpcResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capped_lists_say_what_was_cut() {
+        let c = Capped::first((0..10).collect::<Vec<_>>(), 3);
+        assert_eq!((c.items, c.total, c.truncated), (vec![0, 1, 2], 10, true));
+        let c = Capped::first(vec![1, 2], 3);
+        assert_eq!((c.items.len(), c.total, c.truncated), (2, 2, false));
+        assert_eq!(resolve_cap(None, 200, 500), 200);
+        assert_eq!(resolve_cap(Some(0), 200, 500), 1);
+        assert_eq!(resolve_cap(Some(9999), 200, 500), 500);
+    }
+
+    /// Step 1 timing (R12): Fuel Correction on the 224k-row Haltech log and the largest
+    /// spectrum the view accepts, run the way an MCP handler would on the GUI thread.
+    /// `cargo test --release --lib mcp_timing -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn mcp_timing() {
+        use crate::analysis::tables::{
+            GeneratorContext, GeneratorKind, channel_map::suggest_mapping, fuel_correction,
+        };
+        use std::time::Instant;
+        let path = "exampleLogs/haltech/2025-03-06_0937pm_Logs658to874.csv";
+        let crate::state::LoadResult::Success(file) =
+            crate::app::UltraLogApp::load_file_sync(std::path::PathBuf::from(path))
+        else {
+            panic!("{path} does not load");
+        };
+        let log = &file.log;
+        for kind in [
+            GeneratorKind::LambdaDelay,
+            GeneratorKind::AccelEnrich,
+            GeneratorKind::FuelCorrection,
+            GeneratorKind::KnockMap,
+        ] {
+            let generator = kind.create();
+            let start = Instant::now();
+            let mut mapping = suggest_mapping(log, &generator.roles(), None).mapping;
+            if kind == GeneratorKind::FuelCorrection {
+                fuel_correction::prefer_channels(log, &mut mapping);
+            }
+            let axes = generator.default_axes(log, &mapping);
+            let ctx = GeneratorContext {
+                delay_table: None,
+                keep: None,
+            };
+            let result = generator.analyze(log, "x", &mapping, &axes, &ctx);
+            println!(
+                "{:?}: {} records, {:.0} ms, {}",
+                kind,
+                log.record_count(),
+                start.elapsed().as_secs_f64() * 1000.0,
+                match &result {
+                    Ok((events, _)) => format!("{} events", events.len()),
+                    Err(e) => format!("error {e:?}"),
+                }
+            );
+        }
+        let n = crate::analysis::spectrum::MAX_POINTS - 1000;
+        let times: Vec<f64> = (0..n).map(|i| i as f64 * 0.001).collect();
+        let values: Vec<f64> = times
+            .iter()
+            .map(|t| (t * 2.0 * std::f64::consts::PI * 1.5).sin())
+            .collect();
+        let start = Instant::now();
+        let spectrum = crate::analysis::spectrum::spectrum(&times, &values, |v| v);
+        println!(
+            "spectrum: {n} samples, {:.0} ms, ok = {}",
+            start.elapsed().as_secs_f64() * 1000.0,
+            spectrum.is_ok()
+        );
+    }
+
+    /// The largest 4.0.0 responses on the biggest Haltech fixture pass the byte guard.
+    #[test]
+    fn health_and_pulls_responses_fit_the_guard() {
+        let mut app = crate::app::UltraLogApp::default();
+        let path = "exampleLogs/haltech/2025-03-06_0937pm_Logs658to874.csv";
+        let crate::state::LoadResult::Success(file) =
+            crate::app::UltraLogApp::load_file_sync(std::path::PathBuf::from(path))
+        else {
+            panic!("{path} does not load");
+        };
+        app.files.push(*file);
+        assert_response_fits("health", &app.health_info(0));
+        let pulls = app.pulls_info(0);
+        assert_response_fits("pulls", &pulls);
+        if !pulls.pulls.is_empty() {
+            // Without a car the curve is an error, which is small
+            let _ = app.pull_curve_info(0, 1);
+        }
+    }
 
     // ========================================================================
     // IPC Command Serialization Tests

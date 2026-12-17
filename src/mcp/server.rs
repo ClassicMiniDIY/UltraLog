@@ -966,7 +966,7 @@ impl UltraLogMcpServer {
     }
 
     #[tool(
-        description = "Get the health report of a log: places that are worth a look, such as lean running under load, high injector duty, low fuel pressure, knock, hot coolant, battery voltage, trigger errors, sensors without a reading and ECU warning lamps. Each finding has its worst value, its limit and its places in time. The findings are evidence from the log, not a verdict on the engine. Pass on the checks that could not run and why: they say nothing about the engine."
+        description = "Get the health report of a log: places that are worth a look, such as lean running under load, high injector duty, low fuel pressure, knock, hot coolant, battery voltage, trigger errors, sensors without a reading and ECU warning lamps. Each finding has its worst value, its limit and its places in time. The findings are evidence from the log, not a verdict on the engine. Pass on the checks that could not run and why: they say nothing about the engine. Values are in the units health works in (°C, λ, %, V, degrees, s, Hz), named in `unit`; `display_unit` is what the user's screen shows when it differs. Text is English; `id`, `check` and `reason_id` are stable."
     )]
     async fn get_health_report(
         &self,
@@ -1004,7 +1004,7 @@ impl UltraLogMcpServer {
     }
 
     #[tool(
-        description = "Find the full-throttle pulls in a log: time, RPM range, gear and, when the user has chosen a car for the log in the Pulls tool, the estimated peak power and torque at the wheels. Power is worked out from the car's weight and acceleration, so it is an estimate, and it is not valid for a log from a dyno."
+        description = "Find the full-throttle pulls in a log: time, RPM range, gear and, when the user has chosen a car for the log in the Pulls tool, the estimated peak power and torque at the wheels. Power is worked out from the car's weight and acceleration, so it is an estimate, and it is not valid for a log from a dyno. Peaks are in W and N·m (`value`, `unit`), with `display_value` and `display_unit` in the unit the user's screen shows (hp or kW). `no_power_id` says why a pull has no power: too_short, slip, no_ratio or no_car. Reading the pulls changes nothing in the app."
     )]
     async fn find_pulls(
         &self,
@@ -1023,7 +1023,7 @@ impl UltraLogMcpServer {
     }
 
     #[tool(
-        description = "Get the estimated wheel power and torque curve of one pull, in 50 RPM steps. Needs a car with a weight, chosen by the user in the Pulls tool. Pass on the notes with the figures."
+        description = "Get the estimated wheel power and torque curve of one pull, in 50 RPM steps, power in W and torque in N·m. Multiply by `display_power_per_watt` / `display_torque_per_newton_metre` for the unit the user's screen shows. Needs a car with a weight, chosen by the user in the Pulls tool. Pass on the notes with the figures."
     )]
     async fn get_pull_curve(
         &self,

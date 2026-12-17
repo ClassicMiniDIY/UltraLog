@@ -4,6 +4,10 @@
 
 use serde::{Deserialize, Serialize};
 
+/// The language of every text MCP returns, whatever the UI language is. A model reads it, and
+/// ids beside the text stay stable across versions.
+pub const MCP_LOCALE: &str = "en";
+
 /// Supported application languages
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Language {

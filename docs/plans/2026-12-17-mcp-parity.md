@@ -89,6 +89,10 @@ screen is lower value, but Q4 keeps five of them so Claude can show the user wha
   `run_table_generator` call by that measure; every analysis response carries
   `computation_time_ms`. If the measure is over a few seconds, the tool runs on a worker thread
   with the log behind an `Arc` and answers when done (decided after the measure).
+  **Measured (step 1, release build, `mcp_timing`):** on the 224k-row Haltech multi-log with
+  suggested mappings and default axes, Lambda Delay 103 ms (5,976 events), Accel Enrichment
+  60 ms, Fuel Correction 70 ms, Knock Map 16 ms; a 261,144-sample spectrum 30 ms. So the tools
+  stay on the GUI thread, and `run_table_generator` takes at most 8 files per call (under 1 s).
 - **Tests** for each handler through `UltraLogApp::default()` on fixtures in `exampleLogs/` (no
   user files touched).
 

@@ -2,6 +2,7 @@
 //! power. The finding and the power formula are in [`crate::analysis::pulls`], saved cars in
 //! [`crate::vehicles`].
 
+use crate::i18n::MCP_LOCALE;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -57,6 +58,11 @@ struct LogPulls {
     pending: bool,
     mapping: ChannelMapping,
     found: Found,
+    /// Scanned but not yet drawn in the Pulls view: the view ticks its default pull and shows
+    /// the load problem then, so a scan from MCP changes nothing on the screen (P5).
+    unseen: bool,
+    /// A problem reading the saved choices, kept for the view and for MCP.
+    load_warning: Option<String>,
 }
 
 impl LogPulls {
@@ -309,14 +315,29 @@ impl UltraLogApp {
                     pending: false,
                     mapping: ChannelMapping::default(),
                     found: Found::default(),
+                    unseen: true,
+                    load_warning: warning,
                 },
             );
             self.rescan_pulls(file_index);
-            if let Some(details) = warning {
-                self.show_toast_warning(&t!("pulls.load_problem", details = details));
+        }
+    }
+
+    /// The Pulls view draws logs it has not drawn before: their load problems are shown, and
+    /// with nothing ticked the longest pull of the first such log is ticked, so there is
+    /// something to look at.
+    pub(crate) fn settle_new_pulls(&mut self) {
+        self.find_all_pulls();
+        for file_index in 0..self.files.len() {
+            let load_id = self.files[file_index].load_id;
+            let Some(log) = self.pulls.logs.get_mut(&load_id) else {
+                continue;
+            };
+            if !std::mem::take(&mut log.unseen) {
+                continue;
             }
-            // Something to look at: the longest pull of the first log
-            let longest = self.pulls.logs[&load_id]
+            let warning = log.load_warning.clone();
+            let longest = log
                 .found
                 .pulls
                 .iter()
@@ -325,8 +346,12 @@ impl UltraLogApp {
                 .max_by(|a, b| {
                     let gain = |p: &Pull| p.rpm_to - p.rpm_from;
                     gain(a.1).total_cmp(&gain(b.1))
-                });
-            if let (true, Some((i, _))) = (self.pulls.ticked.is_empty(), longest) {
+                })
+                .map(|(i, _)| i);
+            if let Some(details) = warning {
+                self.show_toast_warning(&t!("pulls.load_problem", details = details));
+            }
+            if let (true, Some(i)) = (self.pulls.ticked.is_empty(), longest) {
                 self.pulls.tick(load_id, i, true);
             }
         }
@@ -647,6 +672,7 @@ impl UltraLogApp {
             });
             return;
         }
+        self.settle_new_pulls();
         let views = self.pull_views();
         let crank = self.pulls_at_crank(&views);
 
@@ -666,7 +692,11 @@ impl UltraLogApp {
         let has_power = !powered.is_empty();
         let has_channel = ticked.iter().any(|v| !v.channel.is_empty());
         if !has_power {
-            let why = ticked[0].curve.as_ref().err().map(|e| no_power(*e));
+            let why = ticked[0]
+                .curve
+                .as_ref()
+                .err()
+                .map(|e| no_power(*e, &rust_i18n::locale()));
             components::notice(ui, Status::Info, "", &why.unwrap_or_default());
         }
         let left = (ui.available_height() - 52.0).max(160.0);
@@ -825,7 +855,7 @@ impl UltraLogApp {
                                             }
                                         };
                                         components::status_badge(ui, status, &word)
-                                            .on_hover_text(no_power(*e));
+                                            .on_hover_text(no_power(*e, &rust_i18n::locale()));
                                         ui.label("");
                                     }
                                 }
@@ -1280,7 +1310,9 @@ impl UltraLogApp {
         if rpm.0 >= rpm.1 {
             let why = ticked.first().and_then(|v| v.curve.as_ref().err());
             return Err(why
-                .map_or(t!("pulls.tick_hint").into(), |e| no_power(*e))
+                .map_or(t!("pulls.tick_hint").into(), |e| {
+                    no_power(*e, &rust_i18n::locale())
+                })
                 .into());
         }
         let chart = |title: String, lines: Vec<(&PullView, Vec<ExtraLine>)>, power: bool| {
@@ -1322,7 +1354,7 @@ impl UltraLogApp {
         // The sheet has room for three lines. The logs are in the legend when there are several.
         let mut meta = Vec::new();
         if has_power {
-            let mut notes = self.pull_notes(&powered);
+            let mut notes = self.pull_notes(&powered, &rust_i18n::locale());
             let smoothing = notes.pop();
             let rest = notes.split_off(notes.len().min(1));
             meta.extend(notes);
@@ -1342,7 +1374,7 @@ impl UltraLogApp {
     }
 
     /// What the power figures depend on, for an export: one line per car, then the smoothing.
-    fn pull_notes(&self, powered: &[&PullView]) -> Vec<String> {
+    fn pull_notes(&self, powered: &[&PullView], locale: &str) -> Vec<String> {
         let mut notes = Vec::new();
         for v in powered {
             let Some(p) = v.physics else { continue };
@@ -1359,11 +1391,14 @@ impl UltraLogApp {
             }
         }
         let smoothing = match self.pulls.smoothing {
-            Smoothing::Less => t!("pulls.less"),
-            Smoothing::Normal => t!("pulls.normal"),
-            Smoothing::More => t!("pulls.more"),
+            Smoothing::Less => t!("pulls.less", locale = locale),
+            Smoothing::Normal => t!("pulls.normal", locale = locale),
+            Smoothing::More => t!("pulls.more", locale = locale),
         };
-        notes.push(format!("{}: {smoothing}", t!("pulls.smoothing")));
+        notes.push(format!(
+            "{}: {smoothing}",
+            t!("pulls.smoothing", locale = locale)
+        ));
         notes
     }
 
@@ -1453,27 +1488,36 @@ impl UltraLogApp {
         Some(out)
     }
 
+    /// The pulls of a log for MCP: English text, power in W and torque in N·m (P1, Q5, Q6).
     pub(crate) fn pulls_info(&mut self, file_index: usize) -> crate::ipc::commands::PullsInfo {
         use crate::ipc::commands::{PullInfo, PullPeak, PullsInfo};
         let views = self.pull_views();
-        let found = self.files.get(file_index).and_then(|f| {
-            let found = &self.pulls.logs.get(&f.load_id)?.found;
-            Some((found.threshold, found.never_full))
-        });
-        let peak = |p: CurvePoint, torque: bool| PullPeak {
-            value: if torque {
-                self.power_unit.from_newton_metres(p.torque())
+        let log = self
+            .files
+            .get(file_index)
+            .and_then(|f| self.pulls.logs.get(&f.load_id));
+        let found = log.map(|l| (l.found.threshold, l.found.never_full));
+        let unit = self.power_unit;
+        let peak = |p: CurvePoint, torque: bool| {
+            let (value, si, display_value, display_unit) = if torque {
+                let nm = p.torque();
+                (
+                    nm,
+                    "N\u{00B7}m",
+                    unit.from_newton_metres(nm),
+                    unit.torque_symbol(),
+                )
             } else {
-                self.power_unit.from_watts(p.watts)
-            },
-            unit: if torque {
-                self.power_unit.torque_symbol()
-            } else {
-                self.power_unit.power_symbol()
+                (p.watts, "W", unit.from_watts(p.watts), unit.power_symbol())
+            };
+            PullPeak {
+                value,
+                unit: si.to_string(),
+                display_value,
+                display_unit: display_unit.to_string(),
+                rpm: p.rpm,
+                at_end_of_pull: p.edge,
             }
-            .to_string(),
-            rpm: p.rpm,
-            at_end_of_pull: p.edge,
         };
         PullsInfo {
             pulls: views
@@ -1481,6 +1525,7 @@ impl UltraLogApp {
                 .filter(|v| v.file_index == file_index)
                 .map(|v| {
                     let peaks = v.curve.as_ref().ok().and_then(|c| pulls::peaks(c));
+                    let why = v.curve.as_ref().err().copied();
                     PullInfo {
                         number: v.index + 1,
                         start_time: v.pull.start,
@@ -1489,7 +1534,8 @@ impl UltraLogApp {
                         rpm_to: v.pull.rpm_to,
                         gear: v.gear.clone(),
                         kmh_per_1000_rpm: v.kmh_per_1000,
-                        no_power: v.curve.as_ref().err().map(|e| no_power(*e)),
+                        no_power_id: why.map(|w| no_power_id(w).to_string()),
+                        no_power: why.map(|w| no_power(w, MCP_LOCALE)),
                         peak_power: peaks.map(|p| peak(p.0, false)),
                         peak_torque: peaks.map(|p| peak(p.1, true)),
                     }
@@ -1498,6 +1544,7 @@ impl UltraLogApp {
             full_throttle: found.and_then(|f| f.0),
             highest_throttle: found.and_then(|f| f.1),
             car: self.car_name(file_index),
+            load_problem: log.and_then(|l| l.load_warning.clone()),
         }
     }
 
@@ -1511,28 +1558,27 @@ impl UltraLogApp {
             .iter()
             .find(|v| v.file_index == file_index && v.index + 1 == number)
             .ok_or_else(|| format!("The log has no pull {number}. Call find_pulls first"))?;
-        let curve = v.curve.as_ref().map_err(|e| no_power(*e))?;
+        let curve = v.curve.as_ref().map_err(|e| no_power(*e, MCP_LOCALE))?;
         let mut notes = vec![
             "Estimated at the wheels, from the car's weight and acceleration".to_string(),
-            t!("pulls.validity").to_string(),
+            t!("pulls.validity", locale = MCP_LOCALE).to_string(),
         ];
         if v.physics.is_some_and(|p| p.cda_m2 <= 0.0) {
-            notes.push(t!("pulls.no_drag").to_string());
+            notes.push(t!("pulls.no_drag", locale = MCP_LOCALE).to_string());
         }
-        notes.extend(self.pull_notes(&[v]));
+        notes.extend(self.pull_notes(&[v], MCP_LOCALE));
+        let unit = self.power_unit;
         Ok(crate::ipc::commands::PullCurveInfo {
             number,
             rpm: curve.iter().map(|p| p.rpm).collect(),
-            wheel_power: curve
-                .iter()
-                .map(|p| self.power_unit.from_watts(p.watts))
-                .collect(),
-            power_unit: self.power_unit.power_symbol().to_string(),
-            torque: curve
-                .iter()
-                .map(|p| self.power_unit.from_newton_metres(p.torque()))
-                .collect(),
-            torque_unit: self.power_unit.torque_symbol().to_string(),
+            wheel_power: curve.iter().map(|p| p.watts).collect(),
+            power_unit: "W".to_string(),
+            torque: curve.iter().map(|p| p.torque()).collect(),
+            torque_unit: "N\u{00B7}m".to_string(),
+            display_power_unit: unit.power_symbol().to_string(),
+            display_power_per_watt: unit.from_watts(1.0),
+            display_torque_unit: unit.torque_symbol().to_string(),
+            display_torque_per_newton_metre: unit.from_newton_metres(1.0),
             notes,
         })
     }
@@ -1556,7 +1602,7 @@ impl UltraLogApp {
             );
             return;
         };
-        self.find_all_pulls();
+        self.settle_new_pulls();
         ui.label(
             egui::RichText::new(t!(
                 "table_gen.setup_header",
@@ -2126,14 +2172,24 @@ fn differs(a: &PullView, b: &PullView) -> bool {
 }
 
 /// Why a pull has no power, as a sentence.
-fn no_power(why: NoPower) -> String {
+fn no_power(why: NoPower, locale: &str) -> String {
     match why {
-        NoPower::TooShort => t!("pulls.too_short_hint"),
-        NoPower::Slip => t!("pulls.slip_hint"),
-        NoPower::NoRatio => t!("pulls.needs_gear_hint"),
-        NoPower::NoMass => t!("pulls.needs_car_hint"),
+        NoPower::TooShort => t!("pulls.too_short_hint", locale = locale),
+        NoPower::Slip => t!("pulls.slip_hint", locale = locale),
+        NoPower::NoRatio => t!("pulls.needs_gear_hint", locale = locale),
+        NoPower::NoMass => t!("pulls.needs_car_hint", locale = locale),
     }
     .to_string()
+}
+
+/// A stable id of why a pull has no power, for MCP.
+fn no_power_id(why: NoPower) -> &'static str {
+    match why {
+        NoPower::TooShort => "too_short",
+        NoPower::Slip => "slip",
+        NoPower::NoRatio => "no_ratio",
+        NoPower::NoMass => "no_car",
+    }
 }
 
 /// Runs of a curve that are drawn solid or, near the ends of the pull, dashed. Neighbours share
@@ -2394,6 +2450,8 @@ mod tests {
         let mut app = app_with(&[RUSEFI]);
         with_car(&mut app, 900.0, &[]);
         app.pulls.channel = Some("MAP".into());
+        // The view ticks the default pull when it first draws the log
+        app.settle_new_pulls();
         let views = app.pull_views();
         let sheet = app.pulls_sheet().unwrap();
         assert!(
@@ -2468,6 +2526,44 @@ mod tests {
         let curve = app.pull_curve_info(0, 1).unwrap();
         assert_eq!(curve.rpm.len(), curve.wheel_power.len());
         assert!(curve.notes.iter().any(|n| n.contains("900 kg")));
+    }
+
+    /// A scan from MCP ticks nothing; the view ticks its default pull when it first draws the
+    /// log (P5).
+    #[test]
+    fn mcp_scan_ticks_nothing_and_the_view_still_ticks_later() {
+        let mut app = app_with(&[RUSEFI]);
+        let info = app.pulls_info(0);
+        assert_eq!(info.pulls.len(), 1);
+        assert!(app.pulls.ticked.is_empty());
+        app.settle_new_pulls();
+        assert_eq!(app.pulls.ticked.len(), 1);
+        // Only once: unticking stays unticked
+        let id = app.files[0].load_id;
+        app.pulls.tick(id, 0, false);
+        app.settle_new_pulls();
+        assert!(app.pulls.ticked.is_empty());
+    }
+
+    /// MCP power is in W and torque in N·m whatever the display unit is (Q6), with ids (Q5).
+    #[test]
+    fn mcp_pulls_are_si_with_display_units_beside() {
+        let mut app = app_with(&[RUSEFI]);
+        app.power_unit = crate::units::PowerUnit::Hp;
+        let info = app.pulls_info(0);
+        assert_eq!(info.pulls[0].no_power_id.as_deref(), Some("no_car"));
+        with_car(&mut app, 900.0, &[]);
+        let info = app.pulls_info(0);
+        let peak = info.pulls[0].peak_power.as_ref().expect("a peak");
+        assert_eq!(
+            (peak.unit.as_str(), peak.display_unit.as_str()),
+            ("W", "hp")
+        );
+        assert!((peak.display_value - peak.value / 745.699_872).abs() < 1e-9);
+        let curve = app.pull_curve_info(0, 1).unwrap();
+        assert_eq!(curve.power_unit, "W");
+        assert_eq!(curve.torque_unit, "N\u{00B7}m");
+        assert!((curve.display_power_per_watt - 1.0 / 745.699_872).abs() < 1e-12);
     }
 
     #[test]
