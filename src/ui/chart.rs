@@ -1528,7 +1528,7 @@ mod tests {
             // Record 10 of log A or of log B, which starts 0.3 s later
             let file_index = usize::from(compare);
             if compare {
-                app.set_compare_offset(0, 0.3);
+                app.set_b_offset(0, 0.3);
             }
             let f = &app.files[file_index];
             let marker = crate::markers::Marker::new(f, 10, None, "knock").unwrap();
@@ -1638,10 +1638,10 @@ mod tests {
         let mean = |app: &mut UltraLogApp, s, r| app.channel_range_stats(s, r).0.map(|s| s.mean);
         assert!((mean(&mut app, &a, (2.0, 4.0)).unwrap() - 1.5 * 3.0 / 20.0).abs() < 1e-9);
         // Log B moved 1 s later: tab time 2..4 is its own 1..3.
-        app.set_compare_offset(0, 1.0);
+        app.set_b_offset(0, 1.0);
         assert!((mean(&mut app, &b, (2.0, 4.0)).unwrap() - 1.8 * 2.0 / 20.0).abs() < 1e-9);
         // Before log B starts there is nothing to show, and no 0.
-        app.set_compare_offset(0, 10.0);
+        app.set_b_offset(0, 10.0);
         assert_eq!(mean(&mut app, &b, (2.0, 4.0)), None);
         assert!(app.channel_range_stats(&a, (2.0, 4.0)).0.is_some());
 
@@ -1687,7 +1687,7 @@ mod tests {
 
         // 0.01 s is far below the bucket width over a 20 s view, so the cache key may not
         // change; the points must move anyway.
-        app.set_compare_offset(0, 0.01);
+        app.set_b_offset(0, 0.01);
         let after = points(&mut app);
         assert_eq!(before.len(), after.len());
         for (p, q) in before.iter().zip(&after) {
@@ -1699,7 +1699,7 @@ mod tests {
     #[test]
     fn hover_rows_read_the_pointer_time_not_the_cursor() {
         let mut app = comparing_app();
-        app.set_compare_offset(0, -5.0);
+        app.set_b_offset(0, -5.0);
         app.tabs[0].cursor_time = Some(10.0);
         let channels = app.tabs[0].selected_channels.clone();
         // The cursor legend stays at 10 s; the pointer at 4 s reads A at 4 s and B at 9 s.
@@ -1716,7 +1716,7 @@ mod tests {
     #[test]
     fn legend_values_come_from_each_logs_own_record() {
         let mut app = comparing_app();
-        app.set_compare_offset(0, -5.0);
+        app.set_b_offset(0, -5.0);
         app.tabs[0].cursor_time = Some(10.0);
         let channels = app.tabs[0].selected_channels.clone();
         let rows = app.series_rows(&channels);
@@ -1728,7 +1728,7 @@ mod tests {
 
         // Past B's end (file time 20 + 5 = 25 > 20): no B value.
         app.tabs[0].cursor_time = Some(19.0);
-        app.set_compare_offset(0, -5.0);
+        app.set_b_offset(0, -5.0);
         let rows = app.series_rows(&channels);
         assert!(rows[0].value.is_some());
         assert_eq!(rows[1].value, None);

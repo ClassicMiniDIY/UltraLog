@@ -1229,8 +1229,13 @@ pub struct Tab {
     pub find: crate::find::FindState,
     /// Plot areas for stacked mode (ordered top to bottom)
     pub plot_areas: Vec<PlotArea>,
-    /// The second log this tab compares against (issue #98), if any.
-    pub compare: Option<CompareState>,
+    /// The other logs this tab compares against (issue #98; up to [`MAX_COMPARE_LOGS`], item 11
+    /// of the 4.0 roadmap), in the order they were added.
+    pub others: Vec<CompareLog>,
+    /// "Align at cursor" waiting for the click on a compared log's matching point.
+    pub align: Option<AlignPick>,
+    /// The channel list shows this compared file's channels (the A | B | C switch); `None` is A.
+    pub list_file: Option<usize>,
     /// Whether stacked plot mode is enabled
     pub stacked_mode: bool,
     /// Next available plot area ID (for unique identification)
@@ -1268,7 +1273,9 @@ impl Tab {
             stats_range: None,
             find: crate::find::FindState::default(),
             plot_areas: vec![default_plot],
-            compare: None,
+            others: Vec::new(),
+            align: None,
+            list_file: None,
             stacked_mode: false,
             next_plot_area_id: 1,
             single_same_scale: false,
@@ -1276,74 +1283,164 @@ impl Tab {
     }
 
     /// Whether channels from `file_index` may be selected in this tab: the tab's own file
-    /// (log A) or its comparison file (log B).
+    /// (log A) or one of the files it compares against.
     pub fn accepts_file(&self, file_index: usize) -> bool {
-        file_index == self.file_index || self.compare_file() == Some(file_index)
+        file_index == self.file_index || self.other(file_index).is_some()
     }
 
-    /// The comparison file (log B), if the tab compares two logs.
-    pub fn compare_file(&self) -> Option<usize> {
-        self.compare.as_ref().map(|c| c.file_index)
+    /// The first compared file (tests written for two logs).
+    #[cfg(test)]
+    pub(crate) fn compare_file(&self) -> Option<usize> {
+        self.compare_files().next()
     }
 
-    /// Seconds added to log B's times to place them on the tab's time axis (0 for log A).
-    pub fn time_offset(&self, file_index: usize) -> f64 {
-        match &self.compare {
-            Some(c) if c.file_index == file_index => c.offset_s,
-            _ => 0.0,
+    /// The first other member of a channel's group (tests written for two logs).
+    #[cfg(test)]
+    pub(crate) fn partner(&self, idx: usize) -> Option<usize> {
+        self.group_mates(idx).next()
+    }
+
+    /// Whether the tab compares logs.
+    pub fn is_comparing(&self) -> bool {
+        !self.others.is_empty()
+    }
+
+    /// The files the tab compares against, in the order they were added.
+    pub fn compare_files(&self) -> impl Iterator<Item = usize> + '_ {
+        self.others.iter().map(|o| o.file_index)
+    }
+
+    /// The compared log for `file_index`.
+    pub fn other(&self, file_index: usize) -> Option<&CompareLog> {
+        self.others.iter().find(|o| o.file_index == file_index)
+    }
+
+    pub fn other_mut(&mut self, file_index: usize) -> Option<&mut CompareLog> {
+        self.others.iter_mut().find(|o| o.file_index == file_index)
+    }
+
+    /// The compared file with `role`.
+    pub fn file_of_role(&self, role: LogRole) -> Option<usize> {
+        if role == LogRole::A {
+            return Some(self.file_index);
         }
+        self.others
+            .iter()
+            .find(|o| o.role == role)
+            .map(|o| o.file_index)
+    }
+
+    /// The letter a file takes in this tab: A for its own file and any file it does not compare.
+    pub fn role_of_file(&self, file_index: usize) -> LogRole {
+        self.other(file_index).map_or(LogRole::A, |o| o.role)
+    }
+
+    /// The letter the next compared log takes: the lowest free one (letters are kept while a
+    /// log is open, so removing B leaves C as C). `None` when the tab is full.
+    pub fn next_role(&self) -> Option<LogRole> {
+        [LogRole::B, LogRole::C]
+            .into_iter()
+            .find(|r| self.others.iter().all(|o| o.role != *r))
+            .filter(|_| self.others.len() < MAX_COMPARE_LOGS)
+    }
+
+    /// Seconds added to a compared log's times to place them on the tab's time axis (0 for
+    /// log A).
+    pub fn time_offset(&self, file_index: usize) -> f64 {
+        self.other(file_index).map_or(0.0, |o| o.offset_s)
     }
 
     /// Which log a selected channel comes from.
     pub fn log_role(&self, channel: &SelectedChannel) -> LogRole {
-        if self.compare_file() == Some(channel.file_index) {
-            LogRole::B
-        } else {
-            LogRole::A
-        }
+        self.role_of_file(channel.file_index)
     }
 
-    /// The other half of a compare pair: the channel of the other log with the same colour slot.
-    pub fn partner(&self, idx: usize) -> Option<usize> {
-        let channel = self.selected_channels.get(idx)?;
+    /// The other members of a channel's compare group: the channels of other logs with the
+    /// same colour slot (D5 with more than two logs).
+    pub fn group_mates(&self, idx: usize) -> impl Iterator<Item = usize> + '_ {
+        let channel = self.selected_channels.get(idx);
+        (0..self.selected_channels.len()).filter(move |&i| {
+            i != idx && channel.is_some_and(|c| self.is_mate(c, &self.selected_channels[i]))
+        })
+    }
+
+    /// [`Tab::group_mates`] for a channel given by value (the chart works on copies).
+    pub fn group_mates_of<'a>(
+        &'a self,
+        channel: &'a SelectedChannel,
+    ) -> impl Iterator<Item = &'a SelectedChannel> + 'a {
         self.selected_channels
             .iter()
-            .position(|other| self.is_partner(channel, other))
+            .filter(move |other| self.is_mate(channel, other))
     }
 
-    /// [`Tab::partner`] for a channel given by value (the chart works on copies).
-    pub fn partner_of(&self, channel: &SelectedChannel) -> Option<&SelectedChannel> {
-        self.selected_channels
-            .iter()
-            .find(|other| self.is_partner(channel, other))
+    /// The roles present in a channel's group, itself included.
+    pub fn group_roles(&self, idx: usize) -> Vec<LogRole> {
+        let mut roles: Vec<LogRole> = std::iter::once(idx)
+            .chain(self.group_mates(idx))
+            .filter_map(|i| self.selected_channels.get(i))
+            .map(|c| self.log_role(c))
+            .collect();
+        roles.sort_unstable();
+        roles.dedup();
+        roles
     }
 
-    fn is_partner(&self, a: &SelectedChannel, b: &SelectedChannel) -> bool {
-        self.compare.is_some()
+    fn is_mate(&self, a: &SelectedChannel, b: &SelectedChannel) -> bool {
+        self.is_comparing()
             && a.color_index == b.color_index
             && self.log_role(a) != self.log_role(b)
     }
 
-    /// How many units the channels at `indices` use against the channel caps: a pair counts as
-    /// one (rule R2 in `docs/plans/2026-10-25-log-compare.md`), so a B channel whose partner is
-    /// also in `indices` is free.
+    /// How many units the channels at `indices` use against the channel caps: a compare group
+    /// counts as one (rule R2), so units are the distinct colour slots while comparing.
     pub fn channel_units(&self, indices: &[usize]) -> usize {
-        indices
+        let channels = indices
             .iter()
-            .filter(|&&idx| {
-                let Some(channel) = self.selected_channels.get(idx) else {
-                    return false;
-                };
-                self.log_role(channel) == LogRole::A
-                    || self.partner(idx).is_none_or(|p| !indices.contains(&p))
-            })
-            .count()
+            .filter_map(|&i| self.selected_channels.get(i));
+        if !self.is_comparing() {
+            return channels.count();
+        }
+        let mut slots: Vec<usize> = channels.map(|c| c.color_index).collect();
+        slots.sort_unstable();
+        slots.dedup();
+        slots.len()
     }
 
     /// Units used by all selected channels.
     pub fn total_channel_units(&self) -> usize {
         let all: Vec<usize> = (0..self.selected_channels.len()).collect();
         self.channel_units(&all)
+    }
+
+    /// What counts against `MAX_TOTAL_CHANNELS`: units, but every series while three logs are
+    /// compared, so the most lines a tab draws stays what two logs allow.
+    pub fn total_cap_units(&self) -> usize {
+        if self.others.len() > 1 {
+            self.selected_channels.len()
+        } else {
+            self.total_channel_units()
+        }
+    }
+
+    /// Stop comparing against `file_index`: its channels leave the tab, and a pick or list
+    /// switch on it is reset.
+    pub fn remove_other(&mut self, file_index: usize) {
+        if self.other(file_index).is_none() {
+            return;
+        }
+        self.remove_channels_of_file(file_index);
+        self.others.retain(|o| o.file_index != file_index);
+        if self
+            .align
+            .as_ref()
+            .is_some_and(|a| a.file_index == file_index)
+        {
+            self.align = None;
+        }
+        if self.list_file == Some(file_index) {
+            self.list_file = None;
+        }
     }
 
     /// Whether the plot area with `plot_id` can take another unit.
@@ -1388,61 +1485,83 @@ impl Tab {
     /// Runs on every tab, whatever its own file, because log B can be any file.
     pub fn remap_after_file_removed(&mut self, index: usize) {
         self.remove_channels_of_file(index);
-        if self.compare_file() == Some(index) {
-            self.compare = None;
+        self.remove_other(index);
+        let shift = |f: &mut usize| {
+            if *f > index {
+                *f -= 1;
+            }
+        };
+        shift(&mut self.file_index);
+        for o in &mut self.others {
+            shift(&mut o.file_index);
         }
-        if self.file_index > index {
-            self.file_index -= 1;
+        if let Some(a) = self.align.as_mut() {
+            shift(&mut a.file_index);
         }
-        if let Some(compare) = self.compare.as_mut()
-            && compare.file_index > index
-        {
-            compare.file_index -= 1;
+        if let Some(f) = self.list_file.as_mut() {
+            shift(f);
         }
         for channel in &mut self.selected_channels {
-            if channel.file_index > index {
-                channel.file_index -= 1;
-            }
+            shift(&mut channel.file_index);
         }
     }
 }
 
-/// Which log a selected channel comes from while its tab compares two logs (issue #98).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The most logs a tab compares against besides its own (roadmap 4.0 item 11, Q1): three logs
+/// in all, one per stroke (solid, dashed, dotted).
+pub const MAX_COMPARE_LOGS: usize = 2;
+
+/// Which log a selected channel comes from while its tab compares logs (issue #98). A compared
+/// log keeps its letter while it is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LogRole {
     /// The tab's own file.
     A,
-    /// The comparison file.
+    /// The first compared file (dashed).
     B,
+    /// The second compared file (dotted).
+    C,
 }
 
-/// A tab's comparison log (issue #98, `docs/plans/2026-10-25-log-compare.md`). Tab time is log
-/// A's time; log B's sample at file time `t` sits at `t + offset_s`.
+impl LogRole {
+    pub fn letter(self) -> &'static str {
+        match self {
+            Self::A => "A",
+            Self::B => "B",
+            Self::C => "C",
+        }
+    }
+}
+
+/// A log a tab compares against (`docs/plans/2026-10-25-log-compare.md`,
+/// `docs/plans/2026-12-16-compare-more-logs.md`). Tab time is log A's time; this log's sample
+/// at file time `t` sits at `t + offset_s`.
 #[derive(Clone, Debug, PartialEq)]
-pub struct CompareState {
-    /// The comparison file (log B).
+pub struct CompareLog {
     pub file_index: usize,
-    /// Seconds added to log B's times to place them on the tab's time axis.
+    /// Seconds added to this log's times to place them on the tab's time axis.
     pub offset_s: f64,
-    /// True while "Align at cursor" waits for the click on log B's matching point.
-    pub picking_alignment: bool,
-    /// The cursor time when "Align at cursor" started: the log-A event B is lined up with. Kept
-    /// apart from the live cursor, which playback or track-map hover can move before the click.
-    pub align_target: Option<f64>,
-    /// The channel list shows log B's channels (the A | B switch).
-    pub list_b: bool,
+    /// B or C, kept while the log is open.
+    pub role: LogRole,
 }
 
-impl CompareState {
-    pub fn new(file_index: usize) -> Self {
+impl CompareLog {
+    pub fn new(file_index: usize, role: LogRole) -> Self {
         Self {
             file_index,
             offset_s: 0.0,
-            picking_alignment: false,
-            align_target: None,
-            list_b: false,
+            role,
         }
     }
+}
+
+/// "Align at cursor" waiting for the click on `file_index`'s matching point.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AlignPick {
+    pub file_index: usize,
+    /// The cursor time when the pick started: the log-A event the log is lined up with. Kept
+    /// apart from the live cursor, which playback or track-map hover can move before the click.
+    pub target: Option<f64>,
 }
 
 /// The record at file time `t`: the nearest sample, the same rule as the tab cursor record, the
@@ -1513,7 +1632,7 @@ static NEXT_TAB_ID: AtomicU64 = AtomicU64::new(1);
 #[cfg(test)]
 mod tests {
     use super::{
-        CompareState, LogRole, PlotArea, SelectedChannel, Tab, TrackMapState, arrow_step,
+        CompareLog, LogRole, PlotArea, SelectedChannel, Tab, TrackMapState, arrow_step,
         nearest_record, record_at, union_range,
     };
     use crate::parsers::Channel;
@@ -1535,7 +1654,7 @@ mod tests {
     /// B-only (slot 2).
     fn comparing_tab() -> Tab {
         let mut tab = Tab::new(0, "a".to_string());
-        tab.compare = Some(CompareState::new(1));
+        tab.others = vec![CompareLog::new(1, LogRole::B)];
         tab.selected_channels = vec![
             channel(0, 0, 0),
             channel(1, 0, 0),
@@ -1544,6 +1663,65 @@ mod tests {
         ];
         tab.plot_areas[0].channel_indices = vec![0, 1, 2, 3];
         tab
+    }
+
+    #[test]
+    fn letters_are_kept_and_reused_and_groups_count_once() {
+        let mut tab = Tab::new(0, "a".to_string());
+        assert_eq!(tab.next_role(), Some(LogRole::B));
+        tab.others.push(CompareLog::new(1, LogRole::B));
+        tab.others
+            .push(CompareLog::new(2, tab.next_role().unwrap()));
+        assert_eq!(tab.role_of_file(2), LogRole::C);
+        assert_eq!(tab.next_role(), None, "three logs at most");
+        // One group over three logs, and a C channel alone
+        tab.selected_channels = vec![
+            channel(0, 0, 0),
+            channel(1, 0, 0),
+            channel(2, 0, 0),
+            channel(2, 1, 1),
+        ];
+        assert_eq!(tab.group_mates(0).collect::<Vec<_>>(), vec![1, 2]);
+        assert_eq!(tab.group_roles(1), vec![LogRole::A, LogRole::B, LogRole::C]);
+        assert_eq!(tab.total_channel_units(), 2);
+        assert_eq!(
+            tab.total_cap_units(),
+            4,
+            "the total cap counts lines with three logs"
+        );
+        // Removing B keeps C's letter; the next log takes B again
+        tab.remove_other(1);
+        assert_eq!(tab.role_of_file(2), LogRole::C);
+        assert_eq!(tab.selected_channels.len(), 3);
+        assert_eq!(tab.next_role(), Some(LogRole::B));
+    }
+
+    #[test]
+    fn a_removed_file_before_between_or_after_the_compared_ones_keeps_them_right() {
+        let mut tab = Tab::new(1, "a".to_string());
+        tab.others = vec![
+            CompareLog::new(3, LogRole::B),
+            CompareLog::new(5, LogRole::C),
+        ];
+        tab.align = Some(super::AlignPick {
+            file_index: 5,
+            target: Some(1.0),
+        });
+        tab.list_file = Some(3);
+        tab.remap_after_file_removed(0);
+        assert_eq!(
+            (tab.file_index, tab.compare_files().collect::<Vec<_>>()),
+            (0, vec![2, 4])
+        );
+        assert_eq!(tab.align.as_ref().unwrap().file_index, 4);
+        assert_eq!(tab.list_file, Some(2));
+        tab.remap_after_file_removed(2);
+        assert_eq!(tab.compare_files().collect::<Vec<_>>(), vec![3]);
+        assert_eq!(tab.role_of_file(3), LogRole::C);
+        assert_eq!(tab.list_file, None, "the list switch leaves a closed log");
+        assert!(tab.align.is_some());
+        tab.remap_after_file_removed(3);
+        assert!(!tab.is_comparing() && tab.align.is_none());
     }
 
     #[test]
@@ -1600,7 +1778,7 @@ mod tests {
     #[test]
     fn log_roles_partners_and_offset() {
         let mut tab = comparing_tab();
-        tab.compare.as_mut().unwrap().offset_s = 1.5;
+        tab.others[0].offset_s = 1.5;
         assert_eq!(tab.log_role(&tab.selected_channels[0]), LogRole::A);
         assert_eq!(tab.log_role(&tab.selected_channels[1]), LogRole::B);
         assert_eq!(tab.partner(0), Some(1));
@@ -1622,7 +1800,7 @@ mod tests {
 
         // Ten pairs fill a plot; the eleventh unit does not fit.
         let mut full = Tab::new(0, "a".to_string());
-        full.compare = Some(CompareState::new(1));
+        full.others = vec![CompareLog::new(1, LogRole::B)];
         for slot in 0..10 {
             full.selected_channels.push(channel(0, slot, slot));
             full.selected_channels.push(channel(1, slot, slot));
@@ -1657,7 +1835,7 @@ mod tests {
     fn remap_after_file_removed_handles_b_below_and_above_a() {
         // B (file 0) below A (file 2); remove file 1, which neither uses.
         let mut tab = Tab::new(2, "a".to_string());
-        tab.compare = Some(CompareState::new(0));
+        tab.others = vec![CompareLog::new(0, LogRole::B)];
         tab.selected_channels = vec![channel(2, 0, 0), channel(0, 0, 0)];
         tab.plot_areas[0].channel_indices = vec![0, 1];
         tab.remap_after_file_removed(1);
@@ -1668,7 +1846,7 @@ mod tests {
 
         // B (file 3) above A (file 0); remove file 1: only B shifts.
         let mut tab = Tab::new(0, "a".to_string());
-        tab.compare = Some(CompareState::new(3));
+        tab.others = vec![CompareLog::new(3, LogRole::B)];
         tab.selected_channels = vec![channel(0, 0, 0), channel(3, 0, 0)];
         tab.plot_areas[0].channel_indices = vec![0, 1];
         tab.remap_after_file_removed(1);
@@ -1678,7 +1856,7 @@ mod tests {
 
         // Removing log B itself drops its channels and stops comparing.
         tab.remap_after_file_removed(2);
-        assert!(tab.compare.is_none());
+        assert!(tab.others.is_empty());
         assert_eq!(tab.selected_channels.len(), 1);
         assert_eq!(tab.plot_areas[0].channel_indices, vec![0]);
     }

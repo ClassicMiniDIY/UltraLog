@@ -1311,7 +1311,7 @@ mod tests {
         app.tabs.push(Tab::new(0, "a.csv".to_string()));
         app.active_tab = Some(0);
         app.choose_compare_file(0, Some(1));
-        app.set_compare_offset(0, 2.0);
+        app.set_b_offset(0, 2.0);
         app.handle_set_cursor(4.0);
 
         let value = |app: &UltraLogApp, file: &str| match app.handle_get_cursor_values(file) {

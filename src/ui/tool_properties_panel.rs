@@ -114,9 +114,9 @@ impl UltraLogApp {
 
             self.render_compare_row(ui, tab_idx);
 
-            // The list shows log A's channels, or log B's with the A | B switch on B.
-            let file_index = match &self.tabs[tab_idx].compare {
-                Some(c) if c.list_b && c.file_index < self.files.len() => c.file_index,
+            // The list shows log A's channels, or a compared log's with the A | B | C switch.
+            let file_index = match self.tabs[tab_idx].list_file {
+                Some(f) if self.tabs[tab_idx].other(f).is_some() && f < self.files.len() => f,
                 _ => tab_file,
             };
             let channel_count = self.files[file_index].log.channels.len();
@@ -281,72 +281,94 @@ impl UltraLogApp {
         }
     }
 
-    /// The Compare row (issue #98): choose log B (None, another loaded file, or Open file…),
-    /// and the A | B switch for the channel list while comparing.
+    /// The Compare row (issue #98, roadmap 4.0 item 11): one line per compared log (letter,
+    /// file, offset, Align at cursor, remove), *Add log…* while the tab has room, and the
+    /// A | B | C switch for the channel list.
     fn render_compare_row(&mut self, ui: &mut egui::Ui, tab_idx: usize) {
-        let tab_file = self.tabs[tab_idx].file_index;
-        let current = self.tabs[tab_idx].compare_file();
-        let others: Vec<(usize, String)> = self
+        let tab = &self.tabs[tab_idx];
+        let tab_file = tab.file_index;
+        let mut logs: Vec<(usize, crate::state::LogRole)> =
+            tab.others.iter().map(|o| (o.file_index, o.role)).collect();
+        logs.sort_by_key(|l| l.1);
+        let can_add = tab.next_role().is_some();
+        let addable: Vec<(usize, String)> = self
             .files
             .iter()
             .enumerate()
-            .filter(|(i, _)| *i != tab_file)
+            .filter(|(i, _)| *i != tab_file && tab.other(*i).is_none())
             .map(|(i, f)| (i, f.name.clone()))
             .collect();
 
         ui.label(egui::RichText::new(t!("compare.title")).heading().strong());
         ui.add_space(4.0);
 
-        let mut choice: Option<Option<usize>> = None;
-        let mut open_file = false;
-        let selected_text = current
-            .and_then(|i| self.files.get(i))
-            .map_or_else(|| t!("compare.none").to_string(), |f| f.name.clone());
-        egui::ComboBox::from_id_salt(("compare_file", self.tabs[tab_idx].id))
-            .selected_text(selected_text)
-            .width(ui.available_width() - space::SPACE_2)
-            .truncate()
-            .show_ui(ui, |ui| {
-                if ui
-                    .selectable_label(current.is_none(), t!("compare.none"))
-                    .clicked()
-                {
-                    choice = Some(None);
-                }
-                for (i, name) in &others {
-                    if ui.selectable_label(current == Some(*i), name).clicked() {
-                        choice = Some(Some(*i));
+        let mut remove = None;
+        for &(file, role) in &logs {
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(role.letter())
+                        .monospace()
+                        .strong()
+                        .color(self.tokens.ink),
+                );
+                let name = self.files.get(file).map_or("", |f| f.name.as_str());
+                ui.add(egui::Label::new(name).truncate())
+                    .on_hover_text(name);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if components::icon_button(ui, icon::X, t!("compare.remove_log")).clicked() {
+                        remove = Some(file);
                     }
-                }
-                ui.separator();
-                if ui
-                    .selectable_label(false, t!("compare.open_file"))
-                    .clicked()
-                {
-                    open_file = true;
-                }
+                });
             });
+            self.render_compare_offset(ui, tab_idx, file, role);
+            ui.add_space(6.0);
+        }
+        if let Some(file) = remove {
+            self.remove_compare_file(tab_idx, file);
+        }
 
-        if current.is_some() {
+        let mut add: Option<usize> = None;
+        let mut open_file = false;
+        if can_add {
+            egui::ComboBox::from_id_salt(("compare_add", self.tabs[tab_idx].id))
+                .selected_text(t!("compare.add_log"))
+                .width(ui.available_width() - space::SPACE_2)
+                .truncate()
+                .show_ui(ui, |ui| {
+                    for (i, name) in &addable {
+                        if ui.selectable_label(false, name).clicked() {
+                            add = Some(*i);
+                        }
+                    }
+                    if !addable.is_empty() {
+                        ui.separator();
+                    }
+                    if ui
+                        .selectable_label(false, t!("compare.open_file"))
+                        .clicked()
+                    {
+                        open_file = true;
+                    }
+                });
+        }
+
+        if !logs.is_empty() {
             ui.add_space(4.0);
-            let mut list_b = self.tabs[tab_idx]
-                .compare
-                .as_ref()
-                .is_some_and(|c| c.list_b);
-            let (a, b) = (t!("compare.log_a"), t!("compare.log_b"));
-            if components::segmented(ui, &mut list_b, &[(false, a.as_ref()), (true, b.as_ref())])
-                && let Some(compare) = self.tabs[tab_idx].compare.as_mut()
-            {
-                compare.list_b = list_b;
+            let mut list = self.tabs[tab_idx].list_file;
+            // Letters only, so A reads like B and C
+            let mut options: Vec<(Option<usize>, &str)> = vec![(None, "A")];
+            for (file, role) in &logs {
+                options.push((Some(*file), role.letter()));
+            }
+            if components::segmented(ui, &mut list, &options) {
+                self.tabs[tab_idx].list_file = list;
             }
             ui.label(
                 egui::RichText::new(t!("compare.hint"))
                     .small()
                     .color(self.tokens.ink_subtle),
             );
-            ui.add_space(6.0);
-            self.render_compare_offset(ui, tab_idx);
-        } else if others.is_empty() {
+        } else if addable.is_empty() {
             ui.label(
                 egui::RichText::new(t!("compare.no_other_files"))
                     .small()
@@ -354,87 +376,97 @@ impl UltraLogApp {
             );
         }
 
-        if let Some(file) = choice {
-            self.choose_compare_file(tab_idx, file);
+        if let Some(file) = add {
+            self.add_compare_log(tab_idx, file);
         }
         if open_file {
             self.pick_compare_file(tab_idx);
         }
     }
 
-    /// Log B's time offset (D3): a seconds field, nudge buttons, Reset, and Align at cursor.
-    fn render_compare_offset(&mut self, ui: &mut egui::Ui, tab_idx: usize) {
-        let Some(compare) = self.tabs[tab_idx].compare.as_ref() else {
+    /// A compared log's time offset (D3): a seconds field, nudge buttons, Reset, and Align at
+    /// cursor.
+    fn render_compare_offset(
+        &mut self,
+        ui: &mut egui::Ui,
+        tab_idx: usize,
+        file: usize,
+        role: crate::state::LogRole,
+    ) {
+        let tab = &self.tabs[tab_idx];
+        let Some(other) = tab.other(file) else {
             return;
         };
-        let mut offset = compare.offset_s;
-        let picking = compare.picking_alignment;
-        let has_cursor = self.tabs[tab_idx].cursor_time.is_some();
+        let stored = other.offset_s;
+        let mut offset = stored;
+        let picking = tab.align.as_ref().is_some_and(|a| a.file_index == file);
+        let has_cursor = tab.cursor_time.is_some();
 
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(t!("compare.offset")).text_style(egui::TextStyle::Body));
-            // Rounded to 3 decimals before it is stored, so a typed 4th decimal would not
-            // round-trip: number_field keeps the typed text intact (issue #152).
-            components::number_field(
-                ui,
-                egui::DragValue::new(&mut offset)
-                    .speed(0.01)
-                    .fixed_decimals(2)
-                    .suffix(" s"),
-            )
-            .on_hover_text(t!("compare.offset_hint"));
-        });
-        ui.horizontal(|ui| {
-            for (label, step) in [("−1", -1.0), ("−0.1", -0.1), ("+0.1", 0.1), ("+1", 1.0)] {
-                if components::button_sm(ui, Kind::Secondary, None, label).clicked() {
-                    offset += step;
+        ui.push_id(("compare_offset", role), |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(t!("compare.offset_of", log = role.letter()))
+                        .text_style(egui::TextStyle::Body),
+                );
+                // Rounded to 3 decimals before it is stored, so a typed 4th decimal would not
+                // round-trip: number_field keeps the typed text intact (issue #152).
+                components::number_field(
+                    ui,
+                    egui::DragValue::new(&mut offset)
+                        .speed(0.01)
+                        .fixed_decimals(2)
+                        .suffix(" s"),
+                )
+                .on_hover_text(t!("compare.offset_hint"));
+            });
+            ui.horizontal(|ui| {
+                for (label, step) in [("−1", -1.0), ("−0.1", -0.1), ("+0.1", 0.1), ("+1", 1.0)]
+                {
+                    if components::button_sm(ui, Kind::Secondary, None, label).clicked() {
+                        offset += step;
+                    }
+                }
+                if components::button_sm(ui, Kind::Ghost, None, t!("compare.reset")).clicked() {
+                    offset = 0.0;
+                }
+            });
+            // Round away float drift from the nudges (0.1 steps).
+            let offset = (offset * 1000.0).round() / 1000.0;
+            if offset != stored {
+                self.set_compare_offset(tab_idx, file, offset);
+            }
+
+            ui.add_space(4.0);
+            if picking {
+                components::notice(
+                    ui,
+                    components::Status::Info,
+                    &t!("compare.align_pick_of", log = role.letter()),
+                    &t!("compare.align_pick_rest"),
+                );
+                if components::button(ui, Kind::Ghost, Some(icon::X), t!("compare.align_cancel"))
+                    .clicked()
+                {
+                    self.cancel_alignment(tab_idx);
+                }
+            } else {
+                let response = ui
+                    .add_enabled_ui(has_cursor, |ui| {
+                        components::button(
+                            ui,
+                            Kind::Secondary,
+                            Some(icon::CROSSHAIR),
+                            t!("compare.align"),
+                        )
+                    })
+                    .inner
+                    .on_hover_text(t!("compare.align_hint_of", log = role.letter()))
+                    .on_disabled_hover_text(t!("compare.align_no_cursor"));
+                if response.clicked() {
+                    self.start_alignment(tab_idx, file);
                 }
             }
-            if components::button_sm(ui, Kind::Ghost, None, t!("compare.reset")).clicked() {
-                offset = 0.0;
-            }
         });
-        // Round away float drift from the nudges (0.1 steps).
-        let offset = (offset * 1000.0).round() / 1000.0;
-        if offset
-            != self.tabs[tab_idx]
-                .compare
-                .as_ref()
-                .map_or(0.0, |c| c.offset_s)
-        {
-            self.set_compare_offset(tab_idx, offset);
-        }
-
-        ui.add_space(4.0);
-        if picking {
-            components::notice(
-                ui,
-                components::Status::Info,
-                &t!("compare.align_pick"),
-                &t!("compare.align_pick_rest"),
-            );
-            if components::button(ui, Kind::Ghost, Some(icon::X), t!("compare.align_cancel"))
-                .clicked()
-            {
-                self.cancel_alignment(tab_idx);
-            }
-        } else {
-            let response = ui
-                .add_enabled_ui(has_cursor, |ui| {
-                    components::button(
-                        ui,
-                        Kind::Secondary,
-                        Some(icon::CROSSHAIR),
-                        t!("compare.align"),
-                    )
-                })
-                .inner
-                .on_hover_text(t!("compare.align_hint"))
-                .on_disabled_hover_text(t!("compare.align_no_cursor"));
-            if response.clicked() {
-                self.start_alignment(tab_idx);
-            }
-        }
     }
 
     /// The native file dialog for "Open file…" in the Compare row.

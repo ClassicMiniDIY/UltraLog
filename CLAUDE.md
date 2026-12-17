@@ -1060,50 +1060,57 @@ meta flag and add an arm there, or the user is never told.
   calls the same `set_assumed_time_unit` as the switch and refuses a file that states its unit.
 - Session-only: the choice is not persisted, and reloading the file guesses again.
 
-### Log Compare Contract (issue #98)
+### Log Compare Contract (issue #98, 4.0 item 11)
 
-A tab can overlay a second log: `Tab::compare: Option<CompareState>` names log **B** (the tab's own
-file is log **A**), log B's time offset, the Align-at-cursor pick flag and the A | B list switch.
-Design: `docs/plans/2026-10-25-log-compare.md` (decisions D1-D5, rules R1-R4). Session-only; not
-in `UserSettings`.
+A tab can overlay up to two more logs: `Tab::others: Vec<CompareLog>` (file, offset, `LogRole`
+B or C; the tab's own file is log **A**), `Tab::align` (the pending Align-at-cursor pick, with its
+file) and `Tab::list_file` (the A | B | C list switch). Designs: `docs/plans/2026-10-25-log-compare.md`
+(D1-D5, R1-R4) and `docs/plans/2026-12-16-compare-more-logs.md`. Session-only; not in `UserSettings`.
 
-- **One time axis.** Tab time is log A's time. Log B's sample at file time `t` is drawn at
-  `t + offset_s` (`Tab::time_offset`). Values at the cursor come from `UltraLogApp::record_at`
-  (nearest sample, the same rule as the cursor record and the track-map dot, and **`None` outside
-  that log's span**, R4) for every file, in the legend and in IPC `get_cursor_values`. The tab's
-  `cursor_record` is a record of log A only; arrow keys step it with `state::arrow_step`, which
-  enters log A from the near edge when the cursor is outside A's span. The track-map dot hides
-  outside A's span. Align at cursor stores the cursor time when it starts (`align_target`), and
-  a pick is cancelled on a tab or tool switch. `Tab::time_range` is the union of A and
-  shifted B (`update_tab_time_range`, which also clamps the cursor); call it after any compare or
-  offset change (`set_compare_file`, `set_compare_offset` do).
-- **Pairs are colour slots.** A pair is an A and a B channel with the same `color_index`
-  (`Tab::partner` / `partner_of`). `insert_channel` pairs by `pair_key` (normalized display name,
-  case-insensitive); computed channels are never paired (R3). A pair counts as **one** against
-  `MAX_CHANNELS` / `MAX_CHANNELS_PER_PLOT` / `MAX_TOTAL_CHANNELS` (`Tab::channel_units`,
-  `plot_has_capacity`, R2).
-- **A pair shares one y range** (R1): `UltraLogApp::pair_y_range` on screen and the same union
-  in `chart_sheet`. Otherwise every channel is scaled to its own 0..1 and two pulls with different
-  peaks look identical.
+- **Letters are stable.** `next_role` gives the lowest free letter; removing B keeps C as C, and
+  the next log added is B. `MAX_COMPARE_LOGS` (2) is the cap; an open over the cap toasts
+  (`compare.full`) and the file stays in its own tab. `pending_compare` keeps one request per
+  open, so a tab may wait for two files.
+- **One time axis.** Tab time is log A's time. A compared log's sample at file time `t` is drawn
+  at `t + offset_s` (`Tab::time_offset(file)`). Values at the cursor come from
+  `UltraLogApp::record_at` (nearest sample, **`None` outside that log's span**, R4) for every file.
+  The tab's `cursor_record` is a record of log A only; arrow keys step it with `state::arrow_step`.
+  Each log has its own offset and its own Align at cursor (`start_alignment(tab, file)`; the pick
+  stores the cursor time). A pick is cancelled on a tab or tool switch. `Tab::time_range` is the
+  union of A and every shifted log (`update_tab_time_range`, which also clamps the cursor); call
+  it after any compare or offset change (`set_compare_file`, `add_compare_file`,
+  `remove_compare_file`, `set_compare_offset` do).
+- **Groups are colour slots.** A group is the log channels with the same `color_index`, at most
+  one per log (`Tab::group_mates`, `group_roles`). `insert_channel` joins a channel to a group of
+  the same `pair_key` (normalized display name, case-insensitive) that has no member from its log
+  (`group_without`); a log-A channel then fills the group from every compared log (`fill_group`).
+  Computed channels are never grouped (R3). A group counts as **one** against `MAX_CHANNELS` /
+  `MAX_CHANNELS_PER_PLOT` (`Tab::channel_units`, `plot_has_capacity`, R2); with two compared logs
+  the total cap counts series (`total_cap_units`), because three lines per slot is the cost.
+- **A group shares one y range** (R1): `UltraLogApp::pair_y_range` on screen and the same union
+  in `export_scales`. Otherwise every channel is scaled to its own 0..1 and two pulls with
+  different peaks look identical.
+- **The stroke shows the log, the colour shows the channel**: `theme::compare_series(.., role)`,
+  A solid, B dashed, C dotted (`role_stroke`). Slots past the palette repeat colours without a
+  stroke change; the letter in the legend, direct labels and cards tells them apart.
 - **The downsample cache holds raw file-time points.** `compute_viewport_points` applies the
-  offset and the y scale to the copy it returns, so a nudge smaller than one LTTB bucket (or a new
-  pair range) shows at once. Never store shifted or normalized points in `downsample_cache`.
-- **Every file-index consumer must accept log B or refuse it on purpose.** The add guards use
-  `Tab::accepts_file`; the track map's "Color by" and `color_source` take log A only (B's values
-  do not line up with the track's records); scatter, histogram and table generators read log A.
-  A Min/Max jump on a B card goes through `cursor_for_file_sample`.
+  offset and the y scale to the copy it returns. Never store shifted or normalized points in
+  `downsample_cache`.
+- **Every file-index consumer must accept every compared log or refuse it on purpose.** The add
+  guards use `Tab::accepts_file`; the track map's "Color by" takes log A only; scatter, histogram
+  and table generators read log A. Health shows a report per log in letter order; markers and
+  the laps reference list cover every compared log (the laps of the others are cached on the
+  line, splits and the compared logs' load_ids, `LapsState::others_cache`).
 - **Removal is index-shifting, in every tab.** `remove_file` calls `Tab::remap_after_file_removed`
-  on **all** tabs (log B can be any file, before or after the tab's own), and every removal of a
-  selected channel goes through `Tab::remove_selected_channel`, which also shifts
-  `plot_areas.channel_indices` and the track-map colour slot. A stale index renders another file's
-  channel with no error (same class as the cache invalidation contract).
-- **Exports** use the tab range (`get_time_range`, not the app-wide `time_range`), slice log B in
-  its own time and shift it, dash it via `SeriesModel::log`, tag the legend `A · ` / `B · ` and add
-  a meta line with both files and the offset.
-- **MCP/IPC:** no compare commands. `get_cursor_values` reads the tab's own file at the cursor
-  record and any other file (log B included) through `record_at`, so log B gets its own record and
-  no values outside its span. `deselect_all_channels` keeps log B. `set_time_range` writes the
-  tab's range directly, so the next compare or offset change replaces it with the data range.
+  on **all** tabs (which calls `remove_other` for a closed compared log, and shifts `others`,
+  `align` and `list_file`), and every removal of a selected channel goes through
+  `Tab::remove_selected_channel`. A stale index renders another file's channel with no error.
+- **Exports** use the tab range, slice each log in its own time and shift it, stroke it by
+  `SeriesModel::log`, tag the legend with the letter and add one meta line per log (file and
+  offset).
+- **MCP/IPC:** no compare commands. `get_cursor_values` reads every file through `record_at`.
+  `deselect_all_channels` keeps the compared logs. Tests written for two logs use the
+  `cfg(test)` helpers `Tab::compare_file`, `Tab::partner`, `set_b_offset` and `start_b_alignment`.
 
 ### Range Statistics Contract (src/range_stats.rs, src/ui/range_stats.rs)
 
@@ -1689,7 +1696,7 @@ the tokens, and the CI colour gate keeps it that way.
 - **Series beyond the palette** change stroke, not colour: `theme::series` returns
   `SeriesStroke::Dashed` for the second lap and `Dotted` after (laps of 10, or of 8 when
   `color_blind_like` — Color blind mode, High contrast and exports). **One exception:** while a
-  tab compares two logs, `theme::compare_series` uses the stroke for the log (A solid, B dashed),
+  tab compares logs, `theme::compare_series` uses the stroke for the log (A solid, B dashed, C dotted),
   so slots past the palette repeat colours without a stroke change; the A/B tag in the legend,
   direct labels and cards tells them apart. Draw selected channels through
   `UltraLogApp::channel_style`, never `series_style`, so compare mode is respected.
@@ -1824,7 +1831,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Export Options** - Export the chart, scatter plots, histogram or a tuning table as PNG or PDF on the Paper or Graphite sheet, or copy it as an image for pasting; export the Log Viewer's selected channels as CSV (full log or visible range, legend names, display units)
 - **Histogram Templates** - Save the Histogram's axes, grid, Data Range and filters under a name and apply them to the next log (issue #154); the pasted table is not saved (see the Histogram Template Contract)
 - **Plot Layouts** - Save the Log Viewer's plot mode, plot areas, heights and channels under a name and apply them to any log (issue #124); channels match by name (see the Plot Layout Contract)
-- **Log Compare** - Overlay a second log in the same tab (issue #98): channels pair by name, log B is dashed in its pair's colour on a shared scale, with a time offset, Align at cursor, A/B tags and compare-aware exports (see the Log Compare Contract)
+- **Log Compare** - Overlay up to two more logs in the same tab (issue #98): channels group by name, log B dashed and log C dotted in the group's colour on a shared scale, an offset and Align at cursor per log, A/B/C tags and compare-aware exports (see the Log Compare Contract)
 - **Night Drive design system** - one dark theme with an Ultra intensity slider (Stealth · Night Drive · Ultra), Color blind mode (Okabe-Ito series, cividis and blue/orange maps) and High contrast; tokens generated from `design/tokens/tokens.json` (see the Theme Contract)
 - **About window** - Help → About UltraLog: version, licence, links, Check for Updates
 - **Playback** - Play through log data at 0.25x to 8x speed

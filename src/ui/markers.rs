@@ -631,13 +631,14 @@ impl UltraLogApp {
             end: Option<f32>,
             file_index: usize,
             marker: &'a Marker,
-            log_b: bool,
+            /// The compared log's letter; `None` for log A
+            log_b: Option<&'static str>,
             times: (f64, Option<f64>),
         }
         let Some(tab) = self.active_tab.and_then(|i| self.tabs.get(i)) else {
             return;
         };
-        let log_b = tab.compare.as_ref().map(|c| c.file_index);
+
         let frame = *transform.frame();
         let x_at = |time: f64| {
             transform
@@ -645,9 +646,14 @@ impl UltraLogApp {
                 .x
         };
         let mut flags = Vec::new();
-        for (file_index, is_b) in std::iter::once((tab.file_index, false))
-            .chain(log_b.filter(|b| *b != tab.file_index).map(|b| (b, true)))
-        {
+        let logs: Vec<(usize, Option<&'static str>)> = std::iter::once((tab.file_index, None))
+            .chain(
+                tab.others
+                    .iter()
+                    .map(|o| (o.file_index, Some(o.role.letter()))),
+            )
+            .collect();
+        for (file_index, is_b) in logs {
             let Some(file) = self.files.get(file_index) else {
                 continue;
             };
@@ -705,9 +711,9 @@ impl UltraLogApp {
             ));
 
             let text = match (f.log_b, f.marker.text.is_empty()) {
-                (true, true) => "B".to_string(),
-                (true, false) => format!("B · {}", f.marker.text),
-                (false, _) => f.marker.text.clone(),
+                (Some(l), true) => l.to_string(),
+                (Some(l), false) => format!("{l} · {}", f.marker.text),
+                (None, _) => f.marker.text.clone(),
             };
             let text_x = flag.right() + 3.0;
             // A flag at the same place does not take the room; the first text there is drawn

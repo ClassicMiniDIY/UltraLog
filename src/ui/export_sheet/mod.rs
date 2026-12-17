@@ -358,8 +358,11 @@ fn draw_sheet(c: &mut dyn Canvas, sheet: &Sheet, theme: ExportTheme, page: Rect,
         0.0
     };
     let legend_h = 24.0 + LEGEND_LINE * (legend_lines - 1) as f32 + markers_h;
+    // Meta lines past the third (one per compared log) push the body down, or they would
+    // be drawn over the plot.
+    let meta_extra = 12.0 * sheet.meta.len().saturating_sub(3) as f32;
     let body = Rect::from_min_max(
-        pos2(content.left(), title_base + 18.0),
+        pos2(content.left(), title_base + 18.0 + meta_extra),
         pos2(content.right(), content.bottom() - 18.0 - legend_h),
     );
     draw_body(c, &sheet.body, &t, body);
@@ -443,7 +446,7 @@ fn draw_body(c: &mut dyn Canvas, body: &Body, t: &Tokens, rect: Rect) {
 
 fn series_style(t: &Tokens, s: &SeriesModel) -> (Color32, Option<[f32; 2]>) {
     let (color, stroke) = match s.log {
-        Some(role) => theme::compare_series(t, s.color_index, true, role == LogRole::B),
+        Some(role) => theme::compare_series(t, s.color_index, true, role),
         None => theme::series(t, s.color_index, true),
     };
     let dash = match stroke {
@@ -671,8 +674,7 @@ fn legend_layout(chart: &ChartModel, width: f32) -> Vec<LegendEntry> {
     let (mut line, mut x) = (0, 0.0);
     for (series, s) in chart.series.iter().enumerate() {
         let name = match s.log {
-            Some(LogRole::A) => format!("A \u{00B7} {}", s.name),
-            Some(LogRole::B) => format!("B \u{00B7} {}", s.name),
+            Some(role) => format!("{} \u{00B7} {}", role.letter(), s.name),
             None => s.name.clone(),
         };
         let label = if s.unit.is_empty() {

@@ -475,18 +475,25 @@ impl UltraLogApp {
             });
             return;
         };
-        // Two compared logs have a report each
-        let compared = self
+        // Every compared log has a report of its own, in letter order
+        let compared: Vec<usize> = self
             .active_tab
             .and_then(|i| self.tabs.get(i))
             .filter(|tab| tab.file_index == file_index)
-            .and_then(|tab| tab.compare_file());
+            .map(|tab| {
+                let mut others: Vec<_> =
+                    tab.others.iter().map(|o| (o.role, o.file_index)).collect();
+                others.sort();
+                others.into_iter().map(|o| o.1).collect()
+            })
+            .unwrap_or_default();
         egui::ScrollArea::vertical()
             .id_salt("health_view")
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 self.render_health_report(ui, file_index);
-                if let Some(other) = compared.filter(|o| *o < self.files.len()) {
+                let count = self.files.len();
+                for other in compared.into_iter().filter(|o| *o < count) {
                     ui.add_space(space::SPACE_6);
                     self.render_health_report(ui, other);
                 }

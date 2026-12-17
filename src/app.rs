@@ -520,41 +520,41 @@ impl UltraLogApp {
         selected: &SelectedChannel,
     ) -> (egui::Color32, crate::ui::theme::SeriesStroke) {
         match self.active_tab.map(|idx| &self.tabs[idx]) {
-            Some(tab) if tab.compare.is_some() => crate::ui::theme::compare_series(
+            Some(tab) if tab.is_comparing() => crate::ui::theme::compare_series(
                 &self.tokens,
                 selected.color_index,
                 self.color_blind_mode || self.high_contrast,
-                tab.log_role(selected) == crate::state::LogRole::B,
+                tab.log_role(selected),
             ),
             _ => self.series_style(selected.color_index),
         }
     }
 
-    /// The A/B tag of a selected channel while the active tab compares two logs.
+    /// The log letter of a selected channel while the active tab compares logs.
     pub fn log_tag(&self, selected: &SelectedChannel) -> Option<&'static str> {
         let tab = &self.tabs[self.active_tab?];
-        tab.compare.as_ref()?;
-        Some(match tab.log_role(selected) {
-            crate::state::LogRole::A => "A",
-            crate::state::LogRole::B => "B",
-        })
+        tab.is_comparing().then(|| tab.log_role(selected).letter())
     }
 
-    /// The y range a channel is scaled to: its own min/max, or the union with its compare
-    /// partner's (rule R1), so a pair is drawn on one scale and a higher peak looks higher.
+    /// The y range a channel is scaled to: its own min/max, or the union over its compare
+    /// group (rule R1), so a group is drawn on one scale and a higher peak looks higher.
     pub fn pair_y_range(&mut self, selected: &SelectedChannel) -> Option<(f64, f64)> {
-        let own = self.get_channel_min_max(selected.file_index, selected.channel_index)?;
-        let partner = self
+        let mut range = self.get_channel_min_max(selected.file_index, selected.channel_index)?;
+        let mates: Vec<(usize, usize)> = self
             .active_tab
-            .and_then(|idx| self.tabs[idx].partner_of(selected))
-            .map(|p| (p.file_index, p.channel_index));
-        let Some((file, channel)) = partner else {
-            return Some(own);
-        };
-        Some(match self.get_channel_min_max(file, channel) {
-            Some((lo, hi)) => (own.0.min(lo), own.1.max(hi)),
-            None => own,
-        })
+            .map(|idx| {
+                self.tabs[idx]
+                    .group_mates_of(selected)
+                    .map(|p| (p.file_index, p.channel_index))
+                    .collect()
+            })
+            .unwrap_or_default();
+        for (file, channel) in mates {
+            if let Some((lo, hi)) = self.get_channel_min_max(file, channel) {
+                range = (range.0.min(lo), range.1.max(hi));
+            }
+        }
+        Some(range)
     }
 
     /// Get a scaled font size based on user's font scale preference
@@ -1209,10 +1209,11 @@ impl UltraLogApp {
         let Some(tab) = self.tabs.get(tab_idx) else {
             return;
         };
-        let a = self.file_time_range(tab.file_index);
-        let b = tab.compare_file().and_then(|f| self.file_time_range(f));
-        let offset = tab.compare.as_ref().map_or(0.0, |c| c.offset_s);
-        let range = crate::state::union_range(a, b, offset);
+        let mut range = self.file_time_range(tab.file_index);
+        for o in &tab.others {
+            range =
+                crate::state::union_range(range, self.file_time_range(o.file_index), o.offset_s);
+        }
         let a_file = tab.file_index;
 
         let tab = &mut self.tabs[tab_idx];
@@ -1298,7 +1299,7 @@ impl UltraLogApp {
         for tab_idx in 0..self.tabs.len() {
             let tab = &self.tabs[tab_idx];
             let is_a = tab.file_index == file_index;
-            if !is_a && tab.compare_file() != Some(file_index) {
+            if !tab.accepts_file(file_index) {
                 continue;
             }
             let tab = &mut self.tabs[tab_idx];
@@ -1308,12 +1309,21 @@ impl UltraLogApp {
             tab.stats_range = None;
             // The formula may depend on time (`@-0.2s`, `rate`): search again
             tab.find.result = None;
-            // The offset aligns two events, one in each log; no scale factor
-            // keeps that alignment, so it starts again at 0.
-            if let Some(compare) = tab.compare.as_mut() {
-                compare.offset_s = 0.0;
-                compare.align_target = None;
-                compare.picking_alignment = false;
+            // An offset aligns two events, one in each log; no scale factor keeps that
+            // alignment, so it starts again at 0: every offset when log A changed, else only
+            // the rescaled log's.
+            for o in &mut tab.others {
+                if is_a || o.file_index == file_index {
+                    o.offset_s = 0.0;
+                }
+            }
+            if is_a
+                || tab
+                    .align
+                    .as_ref()
+                    .is_some_and(|a| a.file_index == file_index)
+            {
+                tab.align = None;
             }
             if is_a {
                 // Lap durations and the jump filter of the cleaned track used the old times
@@ -1361,52 +1371,90 @@ impl UltraLogApp {
         }
     }
 
-    /// Start, change or stop comparing the tab with another file (log B). The old log B's
-    /// channels leave the tab first; the offset starts at 0.
-    /// Returns whether log B changed.
+    /// Make `file_index` the tab's only compared log (`None` stops comparing). The channels of
+    /// the logs it replaces leave the tab first; the offset starts at 0.
+    /// Returns whether the compared logs changed.
     pub fn set_compare_file(&mut self, tab_idx: usize, file_index: Option<usize>) -> bool {
-        let Some(tab) = self.tabs.get_mut(tab_idx) else {
+        let Some(tab) = self.tabs.get(tab_idx) else {
             return false;
         };
-        // The tab's own file or a file that does not exist cannot be log B: ignore the request.
         if file_index.is_some_and(|f| f == tab.file_index || f >= self.files.len()) {
             return false;
         }
-        if tab.compare_file() == file_index {
+        let current: Vec<usize> = tab.compare_files().collect();
+        if current == file_index.into_iter().collect::<Vec<_>>() {
             return false;
         }
-        if let Some(old) = tab.compare_file() {
-            tab.remove_channels_of_file(old);
+        let tab = &mut self.tabs[tab_idx];
+        for f in current {
+            if Some(f) != file_index {
+                tab.remove_other(f);
+            }
         }
-        tab.compare = file_index.map(crate::state::CompareState::new);
+        if let Some(f) = file_index
+            && tab.other(f).is_none()
+        {
+            tab.others
+                .push(crate::state::CompareLog::new(f, LogRole::B));
+        }
         self.update_tab_time_range(tab_idx);
         true
     }
 
-    /// Start "Align at cursor": the next chart click marks log B's point that matches the
-    /// cursor's event in log A. Needs a cursor and a log B.
-    pub fn start_alignment(&mut self, tab_idx: usize) {
+    /// Add `file_index` to the logs the tab compares against. Refused for the tab's own file,
+    /// a file already compared, or a full tab. Returns whether it was added.
+    pub fn add_compare_file(&mut self, tab_idx: usize, file_index: usize) -> bool {
+        if file_index >= self.files.len() {
+            return false;
+        }
+        let Some(tab) = self.tabs.get_mut(tab_idx) else {
+            return false;
+        };
+        if file_index == tab.file_index || tab.other(file_index).is_some() {
+            return false;
+        }
+        let Some(role) = tab.next_role() else {
+            return false;
+        };
+        tab.others
+            .push(crate::state::CompareLog::new(file_index, role));
+        self.update_tab_time_range(tab_idx);
+        true
+    }
+
+    /// Stop comparing the tab against `file_index`.
+    pub fn remove_compare_file(&mut self, tab_idx: usize, file_index: usize) {
+        if let Some(tab) = self.tabs.get_mut(tab_idx) {
+            tab.remove_other(file_index);
+            self.update_tab_time_range(tab_idx);
+        }
+    }
+
+    /// Start "Align at cursor" for compared log `file_index`: the next chart click marks its
+    /// point that matches the cursor's event in log A. Needs a cursor.
+    pub fn start_alignment(&mut self, tab_idx: usize, file_index: usize) {
         let Some(tab) = self.tabs.get_mut(tab_idx) else {
             return;
         };
         let Some(target) = tab.cursor_time else {
             return;
         };
-        let Some(compare) = tab.compare.as_mut() else {
+        if tab.other(file_index).is_none() {
             return;
-        };
-        compare.picking_alignment = true;
-        compare.align_target = Some(target);
+        }
+        tab.align = Some(crate::state::AlignPick {
+            file_index,
+            target: Some(target),
+        });
         // Playback would move the cursor away from the event before the second click.
         self.is_playing = false;
         self.last_frame_time = None;
     }
 
-    /// Leave "Align at cursor" without changing the offset.
+    /// Leave "Align at cursor" without changing an offset.
     pub fn cancel_alignment(&mut self, tab_idx: usize) {
-        if let Some(compare) = self.tabs.get_mut(tab_idx).and_then(|t| t.compare.as_mut()) {
-            compare.picking_alignment = false;
-            compare.align_target = None;
+        if let Some(tab) = self.tabs.get_mut(tab_idx) {
+            tab.align = None;
         }
     }
 
@@ -1416,49 +1464,66 @@ impl UltraLogApp {
         let active = self.active_tab;
         let on_chart = self.active_tool == ActiveTool::LogViewer;
         for (idx, tab) in self.tabs.iter_mut().enumerate() {
-            if let Some(compare) = tab.compare.as_mut()
-                && compare.picking_alignment
-                && (Some(idx) != active || !on_chart)
-            {
-                compare.picking_alignment = false;
-                compare.align_target = None;
+            if tab.align.is_some() && (Some(idx) != active || !on_chart) {
+                tab.align = None;
             }
         }
     }
 
-    /// Finish "Align at cursor" with the chart click at tab time `clicked`: the offset changes so
-    /// that log B's point under the click moves under the cursor.
+    /// Finish "Align at cursor" with the chart click at tab time `clicked`: the picked log's
+    /// offset changes so that its point under the click moves under the cursor.
     pub fn finish_alignment(&mut self, tab_idx: usize, clicked: f64) {
         let Some(tab) = self.tabs.get(tab_idx) else {
             return;
         };
-        let Some(compare) = tab.compare.as_ref() else {
+        let Some(pick) = tab.align.as_ref() else {
             return;
         };
-        let Some(target) = compare.align_target.or(tab.cursor_time) else {
+        let file = pick.file_index;
+        let Some(target) = pick.target.or(tab.cursor_time) else {
             return;
         };
-        let offset = compare.offset_s + (target - clicked);
+        let offset = tab.time_offset(file) + (target - clicked);
         self.cancel_alignment(tab_idx);
-        self.set_compare_offset(tab_idx, offset);
+        self.set_compare_offset(tab_idx, file, offset);
+    }
+
+    /// [`Self::set_compare_offset`] for the tab's first compared log (tests written for two
+    /// logs).
+    #[cfg(test)]
+    pub(crate) fn set_b_offset(&mut self, tab_idx: usize, offset_s: f64) {
+        if let Some(b) = self.tabs[tab_idx].compare_file() {
+            self.set_compare_offset(tab_idx, b, offset_s);
+        }
+    }
+
+    /// [`Self::start_alignment`] for the tab's first compared log.
+    #[cfg(test)]
+    pub(crate) fn start_b_alignment(&mut self, tab_idx: usize) {
+        if let Some(b) = self.tabs[tab_idx].compare_file() {
+            self.start_alignment(tab_idx, b);
+        }
     }
 
     /// Whether the active tab waits for the "Align at cursor" click.
     pub fn picking_alignment(&self) -> bool {
         self.active_tab
-            .and_then(|idx| self.tabs[idx].compare.as_ref())
-            .is_some_and(|c| c.picking_alignment)
+            .is_some_and(|idx| self.tabs[idx].align.is_some())
     }
 
-    /// Set log B's time offset for a tab and recompute its range.
-    pub fn set_compare_offset(&mut self, tab_idx: usize, offset_s: f64) {
-        let Some(compare) = self.tabs.get_mut(tab_idx).and_then(|t| t.compare.as_mut()) else {
-            return;
-        };
+    /// Set a compared log's time offset in a tab and recompute its range.
+    pub fn set_compare_offset(&mut self, tab_idx: usize, file_index: usize, offset_s: f64) {
         if !offset_s.is_finite() {
             return;
         }
-        compare.offset_s = offset_s;
+        let Some(other) = self
+            .tabs
+            .get_mut(tab_idx)
+            .and_then(|t| t.other_mut(file_index))
+        else {
+            return;
+        };
+        other.offset_s = offset_s;
         self.update_tab_time_range(tab_idx);
     }
 
@@ -1864,9 +1929,17 @@ impl UltraLogApp {
         name: String,
     ) -> bool {
         const MAX_PLOT_AREAS: usize = 10;
+        let adds: usize = if self.tabs[tab_idx].others.len() > 1 {
+            channels
+                .iter()
+                .map(|&c| self.lines_added(tab_idx, file_index, c))
+                .sum()
+        } else {
+            channels.len()
+        };
         let tab = &mut self.tabs[tab_idx];
         if tab.plot_areas.len() >= MAX_PLOT_AREAS
-            || tab.total_channel_units() + channels.len() > MAX_TOTAL_CHANNELS
+            || tab.total_cap_units() + adds > MAX_TOTAL_CHANNELS
         {
             return false;
         }
@@ -1992,11 +2065,12 @@ impl UltraLogApp {
             return;
         }
 
-        // A log-B channel joining an unpaired log-A channel costs nothing (R2).
+        // A channel that joins a compare group costs no plot unit (R2).
         let free = self.joins_a_pair(tab_idx, file_index, channel_index);
 
-        // Check total channel limit (a compare pair counts as one, R2)
-        if !free && tab.total_channel_units() >= MAX_TOTAL_CHANNELS {
+        // Check total channel limit (a compare group counts as one with one compared log, R2;
+        // every line counts with two)
+        if self.over_total_cap(tab_idx, file_index, channel_index, MAX_TOTAL_CHANNELS) {
             self.show_toast_warning(&format!(
                 "Maximum {} total channels reached",
                 MAX_TOTAL_CHANNELS
@@ -2036,8 +2110,9 @@ impl UltraLogApp {
     }
 
     /// Push a checked, not-yet-selected log channel into a tab, in plot area `plot_idx`. While
-    /// the tab compares two logs (D5): a log-B channel matching an unpaired log-A channel joins
-    /// it (same colour slot, same plot area), and a log-A channel brings its log-B match along.
+    /// the tab compares logs (D5): a channel whose name matches a selected channel of another
+    /// log, in a group with no member from this log, joins that group (same colour slot, same
+    /// plot area); a log-A channel brings the matches of every compared log along.
     fn insert_channel(
         &mut self,
         tab_idx: usize,
@@ -2046,9 +2121,9 @@ impl UltraLogApp {
         plot_idx: Option<usize>,
     ) {
         let channel = self.files[file_index].log.channels[channel_index].clone();
-        let is_b = self.tabs[tab_idx].compare_file() == Some(file_index);
-        let mate = if is_b {
-            self.unpaired_match(tab_idx, LogRole::A, &channel.name())
+        let role = self.tabs[tab_idx].role_of_file(file_index);
+        let mate = if self.tabs[tab_idx].is_comparing() {
+            self.group_without(tab_idx, role, &channel.name())
         } else {
             None
         };
@@ -2070,26 +2145,68 @@ impl UltraLogApp {
         if let Some(plot) = plot_idx.and_then(|i| tab.plot_areas.get_mut(i)) {
             plot.channel_indices.push(new_idx);
         }
-        if !is_b {
-            self.attach_partner(tab_idx, new_idx);
+        if role == LogRole::A {
+            self.fill_group(tab_idx, new_idx);
         }
 
         // Track channel selection for analytics
         analytics::track_channel_selected(self.tabs[tab_idx].selected_channels.len());
     }
 
-    /// Whether adding log channel `channel_index` of `file_index` completes a pair (a log-B
-    /// channel matching a selected, unpaired log-A channel): it then costs no channel unit.
+    /// Whether adding log channel `channel_index` of `file_index` joins an existing compare
+    /// group: it then costs no channel unit (R2).
     fn joins_a_pair(&self, tab_idx: usize, file_index: usize, channel_index: usize) -> bool {
-        self.tabs[tab_idx].compare_file() == Some(file_index)
+        let tab = &self.tabs[tab_idx];
+        tab.is_comparing()
             && self
                 .files
                 .get(file_index)
                 .and_then(|f| f.log.channels.get(channel_index))
                 .is_some_and(|c| {
-                    self.unpaired_match(tab_idx, LogRole::A, &c.name())
+                    self.group_without(tab_idx, tab.role_of_file(file_index), &c.name())
                         .is_some()
                 })
+    }
+
+    /// The lines a pick of log channel `channel_index` of `file_index` adds: itself, and for a
+    /// log-A channel the match of every compared log `fill_group` can bring along (an upper
+    /// bound: a match already selected is counted too).
+    fn lines_added(&self, tab_idx: usize, file_index: usize, channel_index: usize) -> usize {
+        let tab = &self.tabs[tab_idx];
+        if tab.role_of_file(file_index) != LogRole::A {
+            return 1;
+        }
+        let Some(name) = self
+            .files
+            .get(file_index)
+            .and_then(|f| f.log.channels.get(channel_index))
+            .map(|c| c.name())
+        else {
+            return 1;
+        };
+        1 + tab
+            .others
+            .iter()
+            .filter(|o| self.matching_channel(o.file_index, &name).is_some())
+            .count()
+    }
+
+    /// Whether picking a log channel would pass the total cap. With two compared logs every
+    /// line counts, joins included; otherwise a group is one unit and joining one is free (R2).
+    fn over_total_cap(
+        &self,
+        tab_idx: usize,
+        file_index: usize,
+        channel_index: usize,
+        cap: usize,
+    ) -> bool {
+        let tab = &self.tabs[tab_idx];
+        if tab.others.len() > 1 {
+            tab.total_cap_units() + self.lines_added(tab_idx, file_index, channel_index) > cap
+        } else {
+            !self.joins_a_pair(tab_idx, file_index, channel_index)
+                && tab.total_channel_units() >= cap
+        }
     }
 
     /// The name two logs' channels are matched on: the normalized display name (when field
@@ -2118,60 +2235,78 @@ impl UltraLogApp {
             .position(|c| self.pair_key(&c.name()) == key)
     }
 
-    /// A selected log channel of `role` in the tab, without a partner, that pairs with `name`.
-    fn unpaired_match(&self, tab_idx: usize, role: LogRole, name: &str) -> Option<usize> {
+    /// A selected log channel of another log than `role` that pairs with `name`, in a group with
+    /// no member from `role`: a channel of `role` with that name would join its group.
+    fn group_without(&self, tab_idx: usize, role: LogRole, name: &str) -> Option<usize> {
         let tab = &self.tabs[tab_idx];
         let key = self.pair_key(name);
         (0..tab.selected_channels.len()).find(|&i| {
             let c = &tab.selected_channels[i];
-            tab.log_role(c) == role
+            tab.log_role(c) != role
                 && !c.channel.is_computed()
-                && tab.partner(i).is_none()
                 && self.pair_key(&c.channel.name()) == key
+                && !tab.group_roles(i).contains(&role)
         })
     }
 
-    /// Give the log-A channel at `a_idx` its log-B partner: an unpaired selected B channel with
-    /// the same name takes A's colour slot, otherwise B's matching channel is added beside A.
-    /// No match leaves A alone (its card says "not in B").
-    fn attach_partner(&mut self, tab_idx: usize, a_idx: usize) {
+    /// Give the log channel at `idx` a member from every compared log its group lacks: a
+    /// selected channel of that log with the same name, alone in its group, takes the slot;
+    /// otherwise the log's matching channel is added beside it. No match leaves the group
+    /// without that log (its card says so).
+    fn fill_group(&mut self, tab_idx: usize, idx: usize) {
         let tab = &self.tabs[tab_idx];
-        let (Some(b_file), Some(a)) = (tab.compare_file(), tab.selected_channels.get(a_idx)) else {
+        let Some(first) = tab.selected_channels.get(idx) else {
             return;
         };
-        if a.channel.is_computed() || tab.partner(a_idx).is_some() {
+        if first.channel.is_computed() {
             return;
         }
-        let (name, color_index) = (a.channel.name(), a.color_index);
-        if let Some(b_idx) = self.unpaired_match(tab_idx, LogRole::B, &name) {
-            self.tabs[tab_idx].selected_channels[b_idx].color_index = color_index;
-            return;
-        }
-        let Some(b_channel) = self.matching_channel(b_file, &name) else {
-            return;
-        };
-        let tab = &mut self.tabs[tab_idx];
-        if tab
-            .selected_channels
-            .iter()
-            .any(|c| c.file_index == b_file && c.channel_index == b_channel)
-        {
-            return;
-        }
-        let plot_idx = plot_of(tab, a_idx);
-        tab.selected_channels.push(SelectedChannel {
-            file_index: b_file,
-            channel_index: b_channel,
-            channel: self.files[b_file].log.channels[b_channel].clone(),
-            color_index,
-        });
-        let new_idx = tab.selected_channels.len() - 1;
-        if let Some(plot) = plot_idx.and_then(|i| tab.plot_areas.get_mut(i)) {
-            plot.channel_indices.push(new_idx);
+        let (name, color_index) = (first.channel.name(), first.color_index);
+        let others: Vec<(usize, LogRole)> =
+            tab.others.iter().map(|o| (o.file_index, o.role)).collect();
+        for (file, role) in others {
+            let tab = &self.tabs[tab_idx];
+            if tab.group_roles(idx).contains(&role) {
+                continue;
+            }
+            let key = self.pair_key(&name);
+            let alone = (0..tab.selected_channels.len()).find(|&i| {
+                let c = &tab.selected_channels[i];
+                c.file_index == file
+                    && !c.channel.is_computed()
+                    && self.pair_key(&c.channel.name()) == key
+                    && tab.group_mates(i).next().is_none()
+            });
+            if let Some(i) = alone {
+                self.tabs[tab_idx].selected_channels[i].color_index = color_index;
+                continue;
+            }
+            let Some(channel) = self.matching_channel(file, &name) else {
+                continue;
+            };
+            let tab = &mut self.tabs[tab_idx];
+            if tab
+                .selected_channels
+                .iter()
+                .any(|c| c.file_index == file && c.channel_index == channel)
+            {
+                continue;
+            }
+            let plot_idx = plot_of(tab, idx);
+            tab.selected_channels.push(SelectedChannel {
+                file_index: file,
+                channel_index: channel,
+                channel: self.files[file].log.channels[channel].clone(),
+                color_index,
+            });
+            let new_idx = tab.selected_channels.len() - 1;
+            if let Some(plot) = plot_idx.and_then(|i| tab.plot_areas.get_mut(i)) {
+                plot.channel_indices.push(new_idx);
+            }
         }
     }
 
-    /// Pair every selected log-A channel that has no partner yet (after choosing log B).
+    /// Fill the group of every selected log-A channel (after a log is added).
     pub fn pair_selected_channels(&mut self, tab_idx: usize) {
         let count = self
             .tabs
@@ -2181,7 +2316,7 @@ impl UltraLogApp {
             if self.tabs[tab_idx].log_role(&self.tabs[tab_idx].selected_channels[a_idx])
                 == LogRole::A
             {
-                self.attach_partner(tab_idx, a_idx);
+                self.fill_group(tab_idx, a_idx);
             }
         }
     }
@@ -2191,7 +2326,7 @@ impl UltraLogApp {
     /// mode), so an unpaired line never looks like the other half of a pair.
     fn new_color_index(&self, tab_idx: usize) -> usize {
         let tab = &self.tabs[tab_idx];
-        if tab.compare.is_none() {
+        if !tab.is_comparing() {
             return crate::state::next_color_index(&tab.selected_channels);
         }
         let distinct = if self.color_blind_mode || self.high_contrast {
@@ -2210,39 +2345,56 @@ impl UltraLogApp {
             .unwrap_or_else(|| crate::state::next_color_index(&tab.selected_channels))
     }
 
-    /// Remove a selected channel and its compare partner from the active tab.
+    /// Remove a selected channel and its whole compare group from the active tab.
     pub fn remove_pair(&mut self, idx: usize) {
         let Some(tab_idx) = self.active_tab else {
             return;
         };
         let tab = &mut self.tabs[tab_idx];
-        let partner = tab.partner(idx);
         let mut doomed = vec![idx];
-        doomed.extend(partner);
+        doomed.extend(tab.group_mates(idx).collect::<Vec<_>>());
         doomed.sort_unstable_by(|a, b| b.cmp(a));
         for i in doomed {
             tab.remove_selected_channel(i);
         }
     }
 
-    /// Choose log B for a tab from the Compare row and pair the channels already selected.
-    /// Choosing the current log B again changes nothing, so a B half the user removed stays
-    /// removed.
+    /// Make `file_index` the tab's only compared log and pair the channels already selected.
+    /// Choosing the current log again changes nothing, so a half the user removed stays removed.
     pub fn choose_compare_file(&mut self, tab_idx: usize, file_index: Option<usize>) {
         if self.set_compare_file(tab_idx, file_index) && file_index.is_some() {
             self.pair_selected_channels(tab_idx);
         }
     }
 
-    /// "Open file…" in a tab's Compare row: a file already loaded becomes log B at once;
-    /// otherwise it loads, and becomes log B of that tab when it finishes.
+    /// Add a compared log from the Compare row and fill the groups of the channels already
+    /// selected. A full tab says so.
+    pub fn add_compare_log(&mut self, tab_idx: usize, file_index: usize) {
+        if self.add_compare_file(tab_idx, file_index) {
+            self.pair_selected_channels(tab_idx);
+        } else if self
+            .tabs
+            .get(tab_idx)
+            .is_some_and(|t| t.next_role().is_none())
+        {
+            self.show_toast_warning(&t!(
+                "compare.full",
+                max = crate::state::MAX_COMPARE_LOGS + 1
+            ));
+        }
+    }
+
+    /// "Open file…" in a tab's Compare row: a file already loaded is added at once; otherwise
+    /// it loads, and is added to that tab when it finishes.
     pub fn open_compare_file(&mut self, tab_idx: usize, path: PathBuf) {
         if let Some(file_index) = self.files.iter().position(|f| f.path == path) {
-            self.choose_compare_file(tab_idx, Some(file_index));
+            self.add_compare_log(tab_idx, file_index);
             return;
         }
         let tab_id = self.tabs[tab_idx].id;
-        self.pending_compare.retain(|(_, id)| *id != tab_id);
+        // One request per open, not per tab: a tab may wait for two files
+        self.pending_compare
+            .retain(|(p, id)| !(*id == tab_id && *p == path));
         self.pending_compare.push((path.clone(), tab_id));
         self.start_loading_file(path);
     }
@@ -2257,7 +2409,8 @@ impl UltraLogApp {
         };
         let (_, tab_id) = self.pending_compare.remove(pos);
         if let Some(tab_idx) = self.tabs.iter().position(|t| t.id == tab_id) {
-            self.choose_compare_file(tab_idx, Some(file_index));
+            // Over the cap the file stays in its own tab only, and the toast says so
+            self.add_compare_log(tab_idx, file_index);
             self.active_tab = Some(tab_idx);
             self.selected_file = Some(self.tabs[tab_idx].file_index);
         }
@@ -2300,17 +2453,18 @@ impl UltraLogApp {
             return; // Already in target plot
         }
 
-        // A compare pair moves as one unit (R2): moving one half moves its partner too, and
-        // joining a partner already in the target plot costs nothing.
-        let partner = tab.partner(channel_idx);
-        let joins_partner =
-            partner.is_some_and(|p| tab.plot_areas[target_idx].channel_indices.contains(&p));
+        // A compare group moves as one unit (R2): moving one member moves the group, and
+        // joining a member already in the target plot costs nothing.
+        let mates: Vec<usize> = tab.group_mates(channel_idx).collect();
+        let joins_partner = mates
+            .iter()
+            .any(|p| tab.plot_areas[target_idx].channel_indices.contains(p));
         if !joins_partner && !tab.plot_has_capacity(target_plot_id) {
             self.show_toast_warning("Target plot is full");
             return;
         }
 
-        let moving: Vec<usize> = std::iter::once(channel_idx).chain(partner).collect();
+        let moving: Vec<usize> = std::iter::once(channel_idx).chain(mates).collect();
         for plot in &mut tab.plot_areas {
             plot.channel_indices.retain(|idx| !moving.contains(idx));
         }
@@ -2558,7 +2712,11 @@ impl UltraLogApp {
                 }
                 if tab.channel_units(&tab.plot_areas[plot_idx].channel_indices)
                     >= MAX_CHANNELS_PER_PLOT
-                    || tab.total_channel_units() >= total_cap
+                    || if layout.stacked {
+                        self.over_total_cap(tab_idx, file_index, channel_index, total_cap)
+                    } else {
+                        tab.total_channel_units() >= total_cap
+                    }
                 {
                     report.over_capacity += 1;
                     continue;
@@ -4056,7 +4214,7 @@ mod tests {
         app.tabs.push(Tab::new(1, "b.csv".to_string()));
         app.active_tab = Some(0);
         assert!(app.set_compare_file(0, Some(1)));
-        app.set_compare_offset(0, 1500.0);
+        app.set_b_offset(0, 1500.0);
         app.tabs[1].data_panel_state.track_map.selected_lap = Some(0);
         let key = ScatterCacheKey {
             file: 1,
@@ -4070,7 +4228,7 @@ mod tests {
         assert!(app.set_assumed_time_unit(1, TimeUnit::Milliseconds));
 
         // Tab 0 compares with b: its offset no longer holds, and its range is A ∪ B again
-        let compare = app.tabs[0].compare.as_ref().unwrap();
+        let compare = &app.tabs[0].others[0];
         assert_eq!(compare.offset_s, 0.0);
         assert_eq!(app.tabs[0].time_range, Some((0.0, 2.0)));
         // Tab 1 shows b as log A: its laps were measured in the old unit
@@ -4198,7 +4356,7 @@ mod tests {
     fn compare_offset_moves_log_b_on_the_tab_axis() {
         let mut app = app_with_three_files();
         app.set_compare_file(0, Some(1));
-        app.set_compare_offset(0, -3.0);
+        app.set_b_offset(0, -3.0);
 
         assert_eq!(app.tabs[0].time_range, Some((-3.0, 10.0)));
         // Tab time 2.0 is file time 5.0 in log B.
@@ -4213,9 +4371,9 @@ mod tests {
     fn compare_offset_clamps_the_cursor() {
         let mut app = app_with_three_files();
         app.set_compare_file(0, Some(1));
-        app.set_compare_offset(0, 6.0); // range 0..14
+        app.set_b_offset(0, 6.0); // range 0..14
         app.tabs[0].cursor_time = Some(13.0);
-        app.set_compare_offset(0, 0.0); // range 0..10
+        app.set_b_offset(0, 0.0); // range 0..10
         assert_eq!(app.tabs[0].cursor_time, Some(10.0));
         assert_eq!(app.tabs[0].cursor_record, Some(100));
     }
@@ -4245,18 +4403,18 @@ mod tests {
         app.set_compare_file(0, Some(1));
         app.add_channel(0, 0);
         app.add_channel(1, 0);
-        app.set_compare_offset(0, 2.0);
+        app.set_b_offset(0, 2.0);
 
         app.set_compare_file(0, Some(2));
         assert_eq!(app.tabs[0].selected_channels.len(), 1);
-        assert_eq!(app.tabs[0].compare.as_ref().unwrap().offset_s, 0.0);
+        assert_eq!(app.tabs[0].others[0].offset_s, 0.0);
         assert_eq!(app.tabs[0].time_range, Some((0.0, 10.0)));
 
         // The tab's own file cannot be log B.
         app.set_compare_file(0, Some(0));
         assert_eq!(app.tabs[0].compare_file(), Some(2));
         app.set_compare_file(0, None);
-        assert!(app.tabs[0].compare.is_none());
+        assert!(app.tabs[0].others.is_empty());
     }
 
     #[test]
@@ -4356,6 +4514,118 @@ mod tests {
             .collect()
     }
 
+    fn three_log_app() -> UltraLogApp {
+        let mut app = pairing_app();
+        app.files
+            .push(file_with_channels("c.csv", &["RPM", "Boost", "Knock"]));
+        app
+    }
+
+    #[test]
+    fn an_a_channel_brings_its_match_from_every_compared_log() {
+        let mut app = three_log_app();
+        app.add_compare_log(0, 1);
+        app.add_compare_log(0, 2);
+        app.add_channel(0, 1); // Boost
+        let tab = &app.tabs[0];
+        assert_eq!(tab.selected_channels.len(), 3);
+        assert!(
+            tab.selected_channels
+                .iter()
+                .all(|c| c.color_index == tab.selected_channels[0].color_index)
+        );
+        assert_eq!(tab.total_channel_units(), 1);
+        // IAT is only in A: its card says which logs it is not in
+        app.add_channel(0, 2);
+        let tab = &app.tabs[0];
+        assert_eq!(tab.group_roles(3), vec![LogRole::A]);
+    }
+
+    #[test]
+    fn a_b_and_a_c_channel_group_without_a_and_share_one_range() {
+        let mut app = three_log_app();
+        app.add_compare_log(0, 1);
+        app.add_compare_log(0, 2);
+        app.add_channel(1, 1); // B Boost
+        app.add_channel(2, 1); // C Boost joins it
+        let tab = &app.tabs[0];
+        assert_eq!(tab.selected_channels.len(), 2);
+        assert_eq!(
+            tab.selected_channels[0].color_index,
+            tab.selected_channels[1].color_index
+        );
+        // A's Boost joins the same group, it does not add second copies
+        app.add_channel(0, 1);
+        let tab = &app.tabs[0];
+        assert_eq!(tab.selected_channels.len(), 3);
+        assert_eq!(tab.group_roles(2), vec![LogRole::A, LogRole::B, LogRole::C]);
+        let c = app.tabs[0].selected_channels[1].clone();
+        assert_eq!(app.pair_y_range(&c), Some((1.0, 1.0)));
+    }
+
+    #[test]
+    fn the_tab_range_covers_every_shifted_log_and_a_time_switch_resets_only_its_log() {
+        let mut app = three_log_app();
+        app.add_compare_log(0, 1);
+        app.add_compare_log(0, 2);
+        app.set_compare_offset(0, 1, -2.0);
+        app.set_compare_offset(0, 2, 3.0);
+        assert_eq!(app.tabs[0].time_range, Some((-2.0, 4.0)));
+        app.files[2].assumed_time_unit = Some(crate::state::TimeUnit::Seconds);
+        assert!(app.set_assumed_time_unit(2, crate::state::TimeUnit::Milliseconds));
+        assert_eq!(app.tabs[0].time_offset(1), -2.0, "log B keeps its offset");
+        assert_eq!(app.tabs[0].time_offset(2), 0.0);
+        // A fourth log is refused
+        app.files.push(file_with_channels("d.csv", &["RPM"]));
+        app.add_compare_log(0, 3);
+        assert_eq!(app.tabs[0].others.len(), 2);
+    }
+
+    #[test]
+    fn with_three_logs_the_total_cap_counts_every_line() {
+        let mut app = three_log_app();
+        app.add_compare_log(0, 1);
+        app.add_compare_log(0, 2);
+        app.tabs[0].stacked_mode = true;
+        // An A pick brings B and C: three lines
+        app.add_channel(0, 1);
+        assert_eq!(app.tabs[0].total_cap_units(), 3);
+        assert_eq!(app.lines_added(0, 0, 1), 3);
+        assert_eq!(app.lines_added(0, 1, 1), 1);
+        // A join is not free any more with two compared logs
+        assert!(app.over_total_cap(0, 2, 2, 3));
+        assert!(!app.over_total_cap(0, 2, 2, 4));
+        // An A pick that brings two matches needs room for all three
+        assert!(app.over_total_cap(0, 0, 0, 5));
+        assert!(!app.over_total_cap(0, 0, 0, 6));
+    }
+
+    #[test]
+    fn align_at_cursor_moves_only_the_picked_log() {
+        let mut app = three_log_app();
+        app.add_compare_log(0, 1);
+        app.add_compare_log(0, 2);
+        app.tabs[0].cursor_time = Some(0.5);
+        app.start_alignment(0, 2);
+        assert!(app.picking_alignment());
+        app.finish_alignment(0, 0.2);
+        assert_eq!(app.tabs[0].time_offset(1), 0.0);
+        assert!((app.tabs[0].time_offset(2) - 0.3).abs() < 1e-9);
+    }
+
+    #[test]
+    fn two_open_requests_from_one_tab_both_finish() {
+        let mut app = pairing_app();
+        let asking = app.tabs[0].id;
+        app.pending_compare.push((PathBuf::from("b.csv"), asking));
+        app.pending_compare.push((PathBuf::from("c.csv"), asking));
+        app.files.push(file_with_channels("c.csv", &["RPM"]));
+        app.finish_compare_request(1);
+        app.finish_compare_request(2);
+        assert_eq!(app.tabs[0].others.len(), 2);
+        assert!(app.pending_compare.is_empty());
+    }
+
     #[test]
     fn choosing_log_b_pairs_selected_channels_by_normalized_name() {
         let mut app = pairing_app();
@@ -4433,7 +4703,7 @@ mod tests {
     fn a_log_b_card_jump_lands_on_the_tab_axis() {
         let mut app = pairing_app();
         app.choose_compare_file(0, Some(1));
-        app.set_compare_offset(0, 0.5);
+        app.set_b_offset(0, 0.5);
         // B's sample 3 is at file time 0.3: tab time 0.8, log A record 8.
         let (t, r) = app.cursor_for_file_sample(1, 3, 0.3);
         assert!((t - 0.8).abs() < 1e-9);
@@ -4461,48 +4731,49 @@ mod tests {
         assert!(app.pending_compare.is_empty());
         assert_eq!(app.tabs[0].compare_file(), Some(2));
 
-        // A file already loaded becomes log B at once.
+        // A file already loaded is added at once, as log C (log B keeps its letter)
         app.open_compare_file(0, PathBuf::from("b.csv"));
-        assert_eq!(app.tabs[0].compare_file(), Some(1));
+        assert_eq!(app.tabs[0].role_of_file(2), LogRole::B);
+        assert_eq!(app.tabs[0].role_of_file(1), LogRole::C);
     }
 
     #[test]
     fn align_at_cursor_moves_log_bs_point_under_the_cursor() {
         let mut app = app_with_three_files();
         app.set_compare_file(0, Some(1));
-        app.set_compare_offset(0, 1.0);
+        app.set_b_offset(0, 1.0);
 
         // No cursor: nothing to align to.
         app.tabs[0].cursor_time = None;
-        app.start_alignment(0);
+        app.start_b_alignment(0);
         assert!(!app.picking_alignment());
 
         // Cursor on log A's event at 4.0; log B's matching event is drawn at 6.5.
         app.tabs[0].cursor_time = Some(4.0);
-        app.start_alignment(0);
+        app.start_b_alignment(0);
         assert!(app.picking_alignment());
         app.finish_alignment(0, 6.5);
         assert!(!app.picking_alignment());
         // B's event was at file time 5.5 (6.5 - 1.0); now 5.5 + offset == 4.0.
-        let offset = app.tabs[0].compare.as_ref().unwrap().offset_s;
+        let offset = app.tabs[0].others[0].offset_s;
         assert!((offset - (-1.5)).abs() < 1e-9);
         assert_eq!(app.tabs[0].time_range, Some((-1.5, 10.0)));
 
         // Cancel leaves the offset alone.
-        app.start_alignment(0);
+        app.start_b_alignment(0);
         app.cancel_alignment(0);
         assert!(!app.picking_alignment());
-        assert!((app.tabs[0].compare.as_ref().unwrap().offset_s + 1.5).abs() < 1e-9);
+        assert!((app.tabs[0].others[0].offset_s + 1.5).abs() < 1e-9);
     }
 
     #[test]
     fn a_non_finite_offset_is_ignored() {
         let mut app = app_with_three_files();
         app.set_compare_file(0, Some(1));
-        app.set_compare_offset(0, 2.0);
-        app.set_compare_offset(0, f64::NAN);
-        app.set_compare_offset(0, f64::INFINITY);
-        assert_eq!(app.tabs[0].compare.as_ref().unwrap().offset_s, 2.0);
+        app.set_b_offset(0, 2.0);
+        app.set_b_offset(0, f64::NAN);
+        app.set_b_offset(0, f64::INFINITY);
+        assert_eq!(app.tabs[0].others[0].offset_s, 2.0);
     }
 
     #[test]
@@ -4511,12 +4782,12 @@ mod tests {
         app.set_compare_file(0, Some(1));
         app.tabs[0].cursor_time = Some(4.0);
         app.is_playing = true;
-        app.start_alignment(0);
+        app.start_b_alignment(0);
         assert!(!app.is_playing, "starting a pick stops playback");
         // The live cursor moves (track-map hover) before the click on log B.
         app.tabs[0].cursor_time = Some(6.0);
         app.finish_alignment(0, 6.5);
-        let offset = app.tabs[0].compare.as_ref().unwrap().offset_s;
+        let offset = app.tabs[0].others[0].offset_s;
         assert!(
             (offset + 2.5).abs() < 1e-9,
             "lined up with 4.0, not 6.0: {offset}"
@@ -4528,16 +4799,16 @@ mod tests {
         let mut app = app_with_three_files();
         app.set_compare_file(0, Some(1));
         app.tabs[0].cursor_time = Some(4.0);
-        app.start_alignment(0);
+        app.start_b_alignment(0);
         app.set_active_tool(ActiveTool::ScatterPlot);
-        assert!(!app.tabs[0].compare.as_ref().unwrap().picking_alignment);
+        assert!(!app.tabs[0].align.is_some());
 
         app.set_active_tool(ActiveTool::LogViewer);
-        app.start_alignment(0);
+        app.start_b_alignment(0);
         app.tabs.push(Tab::new(2, "c.csv".to_string()));
         app.active_tab = Some(1);
         app.cancel_alignment_elsewhere();
-        assert!(!app.tabs[0].compare.as_ref().unwrap().picking_alignment);
+        assert!(!app.tabs[0].align.is_some());
     }
 
     #[test]

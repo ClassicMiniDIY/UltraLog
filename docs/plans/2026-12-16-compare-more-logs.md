@@ -1,8 +1,8 @@
 # Compare more than two logs
 
 Status: questions answered by Cole (2026-12-16): Q1 three logs, Q2 stroke per log, Q3 an
-offset per log against A, Q4 a pick adds the match from every log, Q5 no B switcher. Waiting for
-the go-ahead to build. For 4.0.0 (roadmap item 11). Builds on the two-log compare of
+offset per log against A, Q4 a pick adds the match from every log, Q5 no B switcher. Built on
+release/4.0.0 (2026-12-16). For 4.0.0 (roadmap item 11). Builds on the two-log compare of
 issue #98 (`docs/plans/2026-10-25-log-compare.md`, decisions D1-D5 and rules R1-R4). Revised after
 a skeptical review (2026-12-16): three logs instead of four, stable letters, the two-log sites
 that compile unchanged listed by name, Health, the menu and the pending-open flow added.

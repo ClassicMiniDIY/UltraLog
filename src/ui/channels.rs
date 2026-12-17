@@ -52,7 +52,8 @@ impl UltraLogApp {
             /// Log B's file name, shown under the name on B cards.
             source: Option<String>,
             /// A log-A card with no partner while comparing ("not in B").
-            not_in_b: bool,
+            /// Compared logs this channel's group has no member from ("not in B, C")
+            not_in: Vec<&'static str>,
             has_partner: bool,
         }
 
@@ -81,11 +82,21 @@ impl UltraLogApp {
         for (idx, selected) in selected_channels.iter().enumerate() {
             let (color32, series_stroke) = self.channel_style(selected);
             let tag = self.log_tag(selected);
-            let has_partner = tab.is_some_and(|t| t.partner(idx).is_some());
-            let source = (tag == Some("B"))
-                .then(|| self.files.get(selected.file_index).map(|f| f.name.clone()))
-                .flatten();
-            let not_in_b = tag == Some("A") && !has_partner && !selected.channel.is_computed();
+            let has_partner = tab.is_some_and(|t| t.group_mates(idx).next().is_some());
+            let source = tag
+                .filter(|t| *t != "A")
+                .and_then(|_| self.files.get(selected.file_index).map(|f| f.name.clone()));
+            let not_in: Vec<&'static str> = match tab {
+                Some(t) if tag == Some("A") && !selected.channel.is_computed() => {
+                    let have = t.group_roles(idx);
+                    t.others
+                        .iter()
+                        .filter(|o| !have.contains(&o.role))
+                        .map(|o| o.role.letter())
+                        .collect()
+                }
+                _ => Vec::new(),
+            };
             let mut card_unit = String::new();
 
             // Get display name
@@ -164,7 +175,7 @@ impl UltraLogApp {
                 file_index: selected.file_index,
                 tag,
                 source,
-                not_in_b,
+                not_in,
                 has_partner,
             });
         }
@@ -232,7 +243,7 @@ impl UltraLogApp {
                                         && components::icon_button(
                                             ui,
                                             icon::TRASH,
-                                            t!("compare.remove_pair"),
+                                            t!("compare.remove_group"),
                                         )
                                         .clicked()
                                     {
@@ -250,11 +261,14 @@ impl UltraLogApp {
                                             .text_style(fonts::text_style(style::DATA_SM))
                                             .color(t.ink_subtle),
                                     );
-                                } else if card.not_in_b {
+                                } else if !card.not_in.is_empty() {
                                     ui.label(
-                                        egui::RichText::new(t!("compare.not_in_b"))
-                                            .text_style(fonts::text_style(style::DATA_SM))
-                                            .color(t.ink_subtle),
+                                        egui::RichText::new(t!(
+                                            "compare.not_in",
+                                            logs = card.not_in.join(", ")
+                                        ))
+                                        .text_style(fonts::text_style(style::DATA_SM))
+                                        .color(t.ink_subtle),
                                     );
                                 }
 

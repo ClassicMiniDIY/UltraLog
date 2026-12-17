@@ -432,10 +432,15 @@ impl UltraLogApp {
         let tab = self.active_tab.map(|i| &self.tabs[i]);
         let range = |c: &SelectedChannel| {
             let own = finite_bounds(self.get_channel_data_ref(c.file_index, c.channel_index))?;
-            let partner = tab.and_then(|t| t.partner_of(c)).and_then(|p| {
-                finite_bounds(self.get_channel_data_ref(p.file_index, p.channel_index))
-            });
-            Some(partner.map_or(own, |(lo, hi)| (own.0.min(lo), own.1.max(hi))))
+            let mut range = own;
+            for p in tab.into_iter().flat_map(|t| t.group_mates_of(c)) {
+                if let Some((lo, hi)) =
+                    finite_bounds(self.get_channel_data_ref(p.file_index, p.channel_index))
+                {
+                    range = (range.0.min(lo), range.1.max(hi));
+                }
+            }
+            Some(range)
         };
         // Groups of channel indices that are one plot, with the plot's switch.
         let groups: Vec<(Vec<usize>, bool)> = match tab {
@@ -541,7 +546,7 @@ impl UltraLogApp {
                 unit,
                 color_index: selected.color_index,
                 log: tab
-                    .filter(|t| t.compare.is_some())
+                    .filter(|t| t.is_comparing())
                     .map(|t| t.log_role(selected)),
                 points,
                 extra: Vec::new(),
@@ -568,14 +573,20 @@ impl UltraLogApp {
                 file.log.channels.len()
             ),
         ];
-        // Both files and log B's offset, so the sheet says what is compared with what.
-        if let Some(compare) = tab.and_then(|t| t.compare.as_ref())
-            && let Some(b) = self.files.get(compare.file_index)
-        {
-            meta.push(format!(
-                "A {} \u{00B7} B {} \u{00B7} B offset {:+.2} s",
-                file.name, b.name, compare.offset_s
-            ));
+        // Every file and offset, one line per log, so the sheet says what is compared with
+        // what (long file names would not fit on one line).
+        if let Some(tab) = tab.filter(|t| t.is_comparing()) {
+            meta.push(format!("A {}", file.name));
+            for o in &tab.others {
+                if let Some(f) = self.files.get(o.file_index) {
+                    meta.push(format!(
+                        "{} {} \u{00B7} offset {:+.2} s",
+                        o.role.letter(),
+                        f.name,
+                        o.offset_s
+                    ));
+                }
+            }
         }
         Ok(Sheet {
             title: file.name.clone(),
@@ -596,11 +607,15 @@ impl UltraLogApp {
         let Some(tab) = self.active_tab.and_then(|i| self.tabs.get(i)) else {
             return Vec::new();
         };
-        let log_b = tab.compare.as_ref().map(|c| c.file_index);
         let mut out = Vec::new();
-        for (file_index, tag) in
-            std::iter::once((tab.file_index, "")).chain(log_b.map(|b| (b, "B \u{00B7} ")))
-        {
+        let logs: Vec<(usize, String)> = std::iter::once((tab.file_index, String::new()))
+            .chain(
+                tab.others
+                    .iter()
+                    .map(|o| (o.file_index, format!("{} \u{00B7} ", o.role.letter()))),
+            )
+            .collect();
+        for (file_index, tag) in logs {
             let Some(file) = self.files.get(file_index) else {
                 continue;
             };
@@ -1051,7 +1066,7 @@ mod tests {
         app.update_tab_time_range(0);
         app.choose_compare_file(0, Some(1));
         app.add_channel(0, 0); // MAP pairs with B's MAP
-        app.set_compare_offset(0, -3.0);
+        app.set_b_offset(0, -3.0);
 
         let sheet = app.chart_sheet().expect("chart sheet");
         let Body::Chart(chart) = &sheet.body else {
@@ -1067,7 +1082,12 @@ mod tests {
         let top = |p: &[[f64; 2]]| p.iter().map(|q| q[1]).fold(f64::MIN, f64::max);
         assert!((top(&a.points) - 10.0 / 16.0).abs() < 1e-9);
         assert!((top(&b.points) - 1.0).abs() < 1e-9);
-        assert!(sheet.meta.last().unwrap().contains("B offset -3.00 s"));
+        // One line per compared log: its letter, file and offset
+        let last = sheet.meta.last().unwrap();
+        assert!(
+            last.starts_with("B ") && last.ends_with("offset -3.00 s"),
+            "{last}"
+        );
     }
 
     fn csv_text(app: &UltraLogApp, range: CsvRange) -> Vec<String> {
@@ -1198,7 +1218,7 @@ mod tests {
         app.update_tab_time_range(0);
         app.choose_compare_file(0, Some(1));
         app.add_channel(0, 0); // MAP pairs with B's MAP
-        app.set_compare_offset(0, 5.0);
+        app.set_b_offset(0, 5.0);
 
         let lines = csv_text(&app, CsvRange::Full);
         // Rows are log A's records only; tags as in the legend.

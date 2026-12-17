@@ -93,6 +93,27 @@ pub struct LapsState {
     pub save_name: String,
     /// The lap overlay window
     pub overlay: super::lap_overlay::OverlayState,
+    /// The compared logs' laps for the reference list, made once per change of their inputs
+    others_cache: Option<(OthersKey, Vec<OtherLogLaps>)>,
+}
+
+/// What the compared logs' laps were worked out from.
+#[derive(Clone, Debug, PartialEq)]
+struct OthersKey {
+    load_id: u64,
+    gate: Gate,
+    splits: Vec<Gate>,
+    /// Each compared log's load_id and letter
+    others: Vec<(u64, crate::state::LogRole)>,
+}
+
+/// The full laps of one compared log on log A's line.
+#[derive(Clone, Debug)]
+pub(crate) struct OtherLogLaps {
+    pub load_id: u64,
+    pub role: crate::state::LogRole,
+    /// Lap numbers and times
+    pub laps: Vec<(usize, f64)>,
 }
 
 pub const MAX_SECTORS: usize = 10;
@@ -110,6 +131,8 @@ impl LapsState {
     /// Drop a log's laps (file closed, or its time axis changed).
     pub fn forget(&mut self, load_id: u64) {
         self.logs.remove(&load_id);
+        // The compared logs' laps may include this log's
+        self.others_cache = None;
     }
 }
 
@@ -255,22 +278,73 @@ impl UltraLogApp {
         }
     }
 
-    /// The full laps of log B of a tab whose log A is `file_idx`, on log A's line: (load_id,
-    /// lap numbers and times).
-    pub(crate) fn other_log_laps(&self, file_idx: usize) -> Option<(u64, Vec<(usize, f64)>)> {
+    /// The full laps of every log compared with `file_idx` (in the active tab, else the first
+    /// tab showing it), on log A's line. Cached on the inputs, so an open reference list does
+    /// not rebuild every compared log's track each frame.
+    pub(crate) fn other_log_laps(&mut self, file_idx: usize) -> Vec<OtherLogLaps> {
         let active = self.active_tab.map(|t| &self.tabs[t]);
-        let other = active
+        let Some(tab) = active
             .filter(|t| t.file_index == file_idx)
             .or_else(|| self.tabs.iter().find(|t| t.file_index == file_idx))
-            .and_then(|t| t.compare_file())?;
-        let log = self.laps_of(file_idx)?;
-        let track = log.track.as_ref()?;
-        let b = gps_track(self, other, Some(track.frame))?;
-        let table = lap_timing::laps(&b, &log.gate?, &log.splits);
-        Some((
-            self.files[other].load_id,
-            table.full_laps().map(|l| (l.number, l.time_s)).collect(),
-        ))
+        else {
+            return Vec::new();
+        };
+        let others: Vec<(usize, crate::state::LogRole)> =
+            tab.others.iter().map(|o| (o.file_index, o.role)).collect();
+        let Some(log) = self.laps_of(file_idx) else {
+            return Vec::new();
+        };
+        let (Some(track), Some(gate)) = (log.track.clone(), log.gate) else {
+            return Vec::new();
+        };
+        let key = OthersKey {
+            load_id: self.files[file_idx].load_id,
+            gate,
+            splits: log.splits.clone(),
+            others: others
+                .iter()
+                .filter_map(|(f, r)| Some((self.files.get(*f)?.load_id, *r)))
+                .collect(),
+        };
+        if let Some((k, v)) = &self.laps.others_cache
+            && *k == key
+        {
+            return v.clone();
+        }
+        let splits = key.splits.clone();
+        let mut out = Vec::new();
+        for (other, role) in others {
+            let Some(b) = gps_track(self, other, Some(track.frame)) else {
+                continue;
+            };
+            let table = lap_timing::laps(&b, &gate, &splits);
+            out.push(OtherLogLaps {
+                load_id: self.files[other].load_id,
+                role,
+                laps: table.full_laps().map(|l| (l.number, l.time_s)).collect(),
+            });
+        }
+        out.sort_by_key(|o| o.role);
+        self.laps.others_cache = Some((key, out.clone()));
+        out
+    }
+
+    /// How the reference list names the log with `load_id` beside log A `file_idx`: its letter
+    /// in the tab showing `file_idx` (the active one first) while it is compared there, else
+    /// its file name (it stays a reference after it leaves the compare).
+    fn letter_of_load(&self, file_idx: usize, load_id: u64) -> String {
+        let Some(file) = self.file_of_load(load_id) else {
+            return "?".to_string();
+        };
+        let tab = self
+            .active_tab
+            .map(|t| &self.tabs[t])
+            .filter(|t| t.file_index == file_idx)
+            .or_else(|| self.tabs.iter().find(|t| t.file_index == file_idx));
+        match tab.and_then(|t| t.other(file)) {
+            Some(o) => o.role.letter().to_string(),
+            None => self.files[file].name.clone(),
+        }
     }
 
     /// Whether the file has its lap channels.
@@ -445,6 +519,8 @@ impl UltraLogApp {
     /// A file's time axis changed (assumed-time-unit switch): work its laps out again, keeping
     /// the line, the splits and the reference, and re-make its lap channels.
     pub(crate) fn laps_times_changed(&mut self, file_idx: usize) {
+        // The compared logs' laps key on load_ids, which a switch keeps
+        self.laps.others_cache = None;
         let Some(load_id) = self.files.get(file_idx).map(|f| f.load_id) else {
             return;
         };
@@ -777,41 +853,53 @@ impl UltraLogApp {
     }
 
     fn reference_combo(&mut self, ui: &mut egui::Ui, file_idx: usize, log: &LogLaps) {
-        let text = |r: Reference| match r {
-            Reference::Best => t!("laps.ref_best").to_string(),
-            Reference::Lap(n) => t!("laps.lap_n", n = n).to_string(),
-            Reference::Other { number, .. } => t!("laps.ref_other", n = number).to_string(),
+        fn text(r: Reference, letter: &str) -> String {
+            match r {
+                Reference::Best => t!("laps.ref_best").to_string(),
+                Reference::Lap(n) => t!("laps.lap_n", n = n).to_string(),
+                Reference::Other { number, .. } => {
+                    t!("laps.ref_other", log = letter, n = number).to_string()
+                }
+            }
+        }
+        let current = match log.reference {
+            Reference::Other { load_id, .. } => self.letter_of_load(file_idx, load_id),
+            _ => String::new(),
         };
         let mut chosen = None;
         egui::ComboBox::from_id_salt(("laps_reference", file_idx))
-            .selected_text(text(log.reference))
+            .selected_text(text(log.reference, &current))
             .show_ui(ui, |ui| {
-                // Log B's laps are worked out only while the list is open
-                let other = self.other_log_laps(file_idx);
+                // The compared logs' laps are worked out only while the list is open (cached)
+                let others = self.other_log_laps(file_idx);
                 let mut pick = |ui: &mut egui::Ui, r: Reference, label: String| {
                     if ui.selectable_label(log.reference == r, label).clicked() {
                         chosen = Some(r);
                     }
                 };
-                pick(ui, Reference::Best, text(Reference::Best));
+                pick(ui, Reference::Best, text(Reference::Best, ""));
                 for lap in log.table.full_laps() {
                     let r = Reference::Lap(lap.number);
                     pick(
                         ui,
                         r,
-                        format!("{} · {}", text(r), crate::laps::fmt_mmssms(lap.time_s)),
+                        format!("{} · {}", text(r, ""), crate::laps::fmt_mmssms(lap.time_s)),
                     );
                 }
-                if let Some((load_id, laps)) = &other {
-                    for (number, time) in laps {
+                for other in &others {
+                    for (number, time) in &other.laps {
                         let r = Reference::Other {
-                            load_id: *load_id,
+                            load_id: other.load_id,
                             number: *number,
                         };
                         pick(
                             ui,
                             r,
-                            format!("{} · {}", text(r), crate::laps::fmt_mmssms(*time)),
+                            format!(
+                                "{} · {}",
+                                text(r, other.role.letter()),
+                                crate::laps::fmt_mmssms(*time)
+                            ),
                         );
                     }
                 }
