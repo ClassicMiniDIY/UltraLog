@@ -115,6 +115,83 @@ impl UltraLogApp {
         Some(traces)
     }
 
+    /// MCP `get_lap_overlay`: both traces in the log's own unit, made by `lap_trace` directly,
+    /// so the window's cache is not touched (R14).
+    pub(crate) fn lap_overlay_info(
+        &mut self,
+        p: &crate::ipc::commands::LapOverlayParams,
+    ) -> Result<crate::ipc::commands::LapOverlayInfo, String> {
+        use crate::ipc::commands::{LapOverlayInfo, OverlaySeries};
+        let file_idx = self.file_index(&p.file_id)?;
+        let log = self
+            .ensure_laps(file_idx)
+            .ok_or("The file is not loaded")?
+            .clone();
+        let track = log
+            .track
+            .clone()
+            .ok_or("The log has no GPS latitude and longitude channels")?;
+        let lap_of = |n: usize| {
+            log.table
+                .lap(n)
+                .cloned()
+                .ok_or_else(|| format!("Lap {n} is not a full lap of the log. Call get_laps"))
+        };
+        let (lap, against) = (lap_of(p.lap)?, lap_of(p.against)?);
+        let file = &self.files[file_idx];
+        let channel = file
+            .log
+            .channels
+            .iter()
+            .position(|c| c.name().eq_ignore_ascii_case(p.channel_name.trim()))
+            .ok_or_else(|| {
+                format!(
+                    "The log has no channel {} (computed channels are not read)",
+                    p.channel_name
+                )
+            })?;
+        let (name, unit) = (
+            file.log.channels[channel].name(),
+            file.log.channels[channel].unit().to_string(),
+        );
+        let reference = RefPath::from_lap(&track, &against)
+            .ok_or("The second lap has no path to measure along")?;
+        let times = file.log.get_times_as_f64();
+        let values = self.get_channel_data_ref(file_idx, channel);
+        if values.len() != times.len() {
+            return Err("The channel is not one value per record".to_string());
+        }
+        let a = lap_timing::lap_trace(times, values, &track, &lap, &reference);
+        let b = lap_timing::lap_trace(times, values, &track, &against, &reference);
+        let series = |dist: &[f64], vals: &[f64]| {
+            let (d, v): (Vec<f64>, Vec<f64>) = dist
+                .iter()
+                .zip(vals)
+                .filter(|(d, v)| d.is_finite() && v.is_finite())
+                .map(|(d, v)| (*d, *v))
+                .unzip();
+            let total_samples = d.len();
+            let (distance_m, values, downsampled) = Self::limit_samples(d, v, p.max_points);
+            OverlaySeries {
+                distance_m,
+                values,
+                total_samples,
+                downsampled,
+            }
+        };
+        Ok(LapOverlayInfo {
+            channel: name,
+            unit,
+            lap: lap.number,
+            against: against.number,
+            lap_time_s: lap.end_t - lap.start_t,
+            against_time_s: against.end_t - against.start_t,
+            lap_values: series(&a.dist, &a.value),
+            against_values: series(&b.dist, &b.value),
+            delta_s: series(&a.dist, &a.delta),
+        })
+    }
+
     /// The overlay window, for the active tab's log.
     pub(crate) fn render_lap_overlay(&mut self, ctx: &egui::Context) {
         if !self.laps.overlay.open {

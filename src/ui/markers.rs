@@ -105,17 +105,64 @@ impl UltraLogApp {
     /// limit stopped some.
     pub(crate) fn add_markers(&mut self, file_index: usize, new: Vec<Marker>) -> usize {
         let wanted = new.len();
-        let added = self
-            .change_markers(file_index, |items, _| {
-                let room = MAX_MARKERS.saturating_sub(items.len());
-                items.extend(new.into_iter().take(room));
-                wanted.min(room)
-            })
-            .unwrap_or(0);
+        let added = self.add_markers_quiet(file_index, new);
         if added < wanted {
             self.show_toast_warning(&t!("markers.limit", max = MAX_MARKERS));
         }
         added
+    }
+
+    /// Add markers up to the limit, with no toast. Returns how many were added.
+    fn add_markers_quiet(&mut self, file_index: usize, new: Vec<Marker>) -> usize {
+        let wanted = new.len();
+        self.change_markers(file_index, |items, _| {
+            let room = MAX_MARKERS.saturating_sub(items.len());
+            items.extend(new.into_iter().take(room));
+            wanted.min(room)
+        })
+        .unwrap_or(0)
+    }
+
+    /// Mark places with `text`: the first `MAX_MARK_ALL`, leaving out a place already marked
+    /// with the same text (*Mark all* and MCP `mark_places`).
+    pub(crate) fn mark_places(
+        &mut self,
+        file_index: usize,
+        places: &[crate::find::Place],
+        text: &str,
+    ) -> crate::ipc::commands::PlacesMarkedInfo {
+        let Some(file) = self.files.get(file_index) else {
+            return crate::ipc::commands::PlacesMarkedInfo {
+                places: 0,
+                added: 0,
+                already_marked: 0,
+                over_limit: 0,
+            };
+        };
+        let existing = self.markers(file_index);
+        let tried: Vec<Marker> = places
+            .iter()
+            .take(MAX_MARK_ALL)
+            .filter_map(|p| Marker::new(file, p.first, Some(p.last), text))
+            .collect();
+        let tried_count = tried.len();
+        let new: Vec<Marker> = tried
+            .into_iter()
+            // A second click adds nothing
+            .filter(|m| {
+                !existing
+                    .iter()
+                    .any(|e| (e.first, e.last, &e.text) == (m.first, m.last, &m.text))
+            })
+            .collect();
+        let already_marked = tried_count - new.len();
+        let added = self.add_markers_quiet(file_index, new);
+        crate::ipc::commands::PlacesMarkedInfo {
+            places: places.len(),
+            added,
+            already_marked,
+            over_limit: places.len() - added - already_marked,
+        }
     }
 
     /// *Add marker* (M): the selected statistics range, or else the cursor. Opens its text field.
@@ -145,6 +192,11 @@ impl UltraLogApp {
             self.active_panel = crate::state::ActivePanel::ToolProperties;
             self.edit_marker(file_index, &id);
         }
+    }
+
+    /// True while the GUI has this marker's note open: its draft would overwrite an edit (R13).
+    pub(crate) fn marker_note_open(&self, id: &str) -> bool {
+        self.marker_edit.as_ref().is_some_and(|e| e.id == id)
     }
 
     pub(crate) fn edit_marker(&mut self, file_index: usize, id: &str) {
@@ -231,26 +283,13 @@ impl UltraLogApp {
             return;
         };
         let file_index = tab.file_index;
-        let Some(file) = self.files.get(file_index) else {
-            return;
-        };
-        let total = tab.find.places().len();
-        let existing = self.markers(file_index);
-        let new: Vec<Marker> = tab
-            .find
-            .places()
-            .iter()
-            .take(MAX_MARK_ALL)
-            .filter_map(|p| Marker::new(file, p.first, Some(p.last), &tab.find.formula))
-            // A second click adds nothing
-            .filter(|m| {
-                !existing
-                    .iter()
-                    .any(|e| (e.first, e.last, &e.text) == (m.first, m.last, &m.text))
-            })
-            .collect();
-        let wanted = new.len();
-        if self.add_markers(file_index, new) == wanted {
+        let places = tab.find.places().to_vec();
+        let formula = tab.find.formula.clone();
+        let total = places.len();
+        let info = self.mark_places(file_index, &places, &formula);
+        if info.added + info.already_marked < total.min(MAX_MARK_ALL) {
+            self.show_toast_warning(&t!("markers.limit", max = MAX_MARKERS));
+        } else {
             let marked = total.min(MAX_MARK_ALL);
             self.show_toast_success(&t!("markers.marked", count = marked, total = total));
         }

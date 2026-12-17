@@ -1183,6 +1183,8 @@ Named points and ranges on a log, kept for the next time it opens. Design:
   saved text, not always the text from before the edit.
 - The note field takes the focus **after** it is drawn, or the M that added the marker is typed into it.
 - `UltraLogApp::default()` has no `markers_dir`, so tests never touch the user's markers.
+- MCP `edit_marker` is refused while the GUI has that marker's note open (`marker_note_open`):
+  the draft would overwrite it. *Mark all* and MCP `mark_places` share `mark_places`.
 - Log B's markers show at `t + offset_s` with a `B` tag. *Add marker* always writes to log A.
 
 ### Starter Views and Same Scale Contract (src/starter_views.rs, src/same_scale.rs)
@@ -1248,6 +1250,10 @@ power. Design and differences: `docs/plans/2026-12-15-pull-finder-virtual-dyno.m
   view and its Tool Properties, never by MCP) shows a log's load problem and ticks the default pull
   the first time the view draws that log (`LogPulls::unseen`). An MCP read must not change the
   screen.
+- **MCP setup (4.1.0):** `save_vehicle`, `delete_vehicle` and `set_pull_setup` go through
+  `change_vehicles` / `change_pull_setup`, check every input before changing anything, and take a
+  pull by number only at call time (stored as `GearPick` by record). Limits are the GUI's
+  `number` ranges; change one and change both.
 - **The export chart** uses `ChartModel::axes` (labelled value axis, X is not time) and `lower`. With
   both `None` the Log Viewer's sheet is drawn as before.
 
@@ -1275,6 +1281,9 @@ The eighth tool (`ActiveTool::Health`, Cmd+8): checks that run on the loading th
   real logs. `tests/integration/health_tests.rs` pins the real ones and the false ones.
 - Picks per log are in `{config_dir}/health/<content id>.json`; `UltraLogApp::default()` has no `dir`.
 - Call `refresh_health` after anything that changes a log's times or channels in place.
+- MCP `get_health_report` takes `limits` and runs `health::run` with them without storing the
+  report: `self.health.limits` is saved to `settings.json`, so no MCP setter may change it.
+  `set_health_picks` goes through `change_health_setup`.
 
 ### Plot Layout Contract (issue #124)
 
@@ -1457,6 +1466,11 @@ Laps on a start/finish line, sector times and the delta to a reference lap. Desi
   not log B and not computed channels. The traces are cached on load_id, channel, lap numbers and
   the laps' start and end times; anything else that changes a log channel's values in place must
   clear `LapsState::overlay`. A click puts the cursor on the first lap's record at that distance.
+- **MCP (4.1.0):** `set_lap_line`, `set_lap_sectors`, `set_reference_lap`, `show_lap_delta`,
+  `save_track` and `get_lap_overlay` call the GUI's own setters (`set_lap_gate`, `set_lap_split`,
+  `save_track_as`, ...). `get_lap_overlay` calls `lap_trace` itself and never writes
+  `LapsState::overlay`. MCP `save_track` refuses a log with no full lap, where the GUI keeps the
+  path already saved under the name.
 - **Map lines**: drawn from degrees through `TrackProjection::project_deg` (both local and
   Mercator), dragged by their handle (a drag elsewhere pans), and placed on release square to the
   track at the nearest point (`Track::gate_near`).

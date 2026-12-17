@@ -592,6 +592,7 @@ fn test_evaluate_formula_response_roundtrips_at_full_scale() {
                         count: total_samples,
                         min_time: 0.0,
                         max_time: 1779.99,
+                        change: Some(0.0),
                     },
                     total_samples,
                     downsampled,

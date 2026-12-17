@@ -43,10 +43,12 @@ impl UltraLogApp {
                 Err(e) => IpcResponse::error(e),
             },
 
-            IpcCommand::GetHealthReport { file_id } => match self.file_index(&file_id) {
-                Ok(idx) => IpcResponse::ok_with_data(ResponseData::Health(self.health_info(idx))),
-                Err(e) => IpcResponse::error(e),
-            },
+            IpcCommand::GetHealthReport { file_id, limits } => {
+                let result = self
+                    .file_index(&file_id)
+                    .and_then(|idx| self.health_info(idx, limits.as_ref()));
+                self.respond(result, ResponseData::Health)
+            }
 
             IpcCommand::GetLaps { file_id } => match self.file_index(&file_id) {
                 Ok(idx) => IpcResponse::ok_with_data(ResponseData::Laps(self.laps_info(idx))),
@@ -103,6 +105,94 @@ impl UltraLogApp {
             IpcCommand::GetHistogram(params) => self.respond(self.histogram_info(&params), |h| {
                 ResponseData::Histogram(Box::new(h))
             }),
+
+            IpcCommand::ListVehicles => {
+                IpcResponse::ok_with_data(ResponseData::Vehicles(self.vehicles_info()))
+            }
+
+            IpcCommand::SaveVehicle(p) => {
+                let result = self.save_vehicle_info(&p);
+                self.respond(result, ResponseData::Vehicle)
+            }
+
+            IpcCommand::DeleteVehicle { vehicle, confirm } => {
+                let result = self.delete_vehicle_info(&vehicle, confirm);
+                self.respond(result, ResponseData::VehicleDeleted)
+            }
+
+            IpcCommand::SetPullSetup(p) => {
+                let result = self.set_pull_setup_info(&p);
+                self.respond(result, ResponseData::Pulls)
+            }
+
+            IpcCommand::SetLapLine(p) => {
+                let result = self.set_lap_line_info(&p);
+                self.respond(result, ResponseData::Laps)
+            }
+
+            IpcCommand::SetLapSectors(p) => {
+                let result = self.set_lap_sectors_info(&p);
+                self.respond(result, ResponseData::Laps)
+            }
+
+            IpcCommand::SetReferenceLap {
+                file_id,
+                lap,
+                compare_file_id,
+            } => {
+                let result = self.set_reference_lap_info(&file_id, lap, compare_file_id.as_deref());
+                self.respond(result, ResponseData::Laps)
+            }
+
+            IpcCommand::ShowLapDelta { file_id, show } => {
+                let result = self.show_lap_delta_info(&file_id, show);
+                self.respond(result, ResponseData::Laps)
+            }
+
+            IpcCommand::SaveTrack {
+                file_id,
+                name,
+                replace,
+            } => {
+                let result = self.save_track_info(&file_id, &name, replace);
+                self.respond(result, ResponseData::TrackSaved)
+            }
+
+            IpcCommand::GetLapOverlay(p) => {
+                let result = self.lap_overlay_info(&p).map(Box::new);
+                self.respond(result, ResponseData::LapOverlay)
+            }
+
+            IpcCommand::EditMarker {
+                file_id,
+                marker_id,
+                text,
+            } => {
+                let result = self.edit_marker_info(&file_id, &marker_id, &text);
+                self.respond(result, ResponseData::Markers)
+            }
+
+            IpcCommand::MarkPlaces {
+                file_id,
+                formula,
+                text,
+                start_time,
+                end_time,
+            } => {
+                let result = self.mark_places_info(
+                    &file_id,
+                    &formula,
+                    text.as_deref(),
+                    start_time,
+                    end_time,
+                );
+                self.respond(result, ResponseData::PlacesMarked)
+            }
+
+            IpcCommand::SetHealthPicks { file_id, channels } => {
+                let result = self.set_health_picks_info(&file_id, &channels);
+                self.respond(result, ResponseData::Health)
+            }
 
             IpcCommand::ListStarterViews { file_id } => {
                 let result = self.starter_views_info(&file_id);
@@ -343,7 +433,7 @@ impl UltraLogApp {
             .ok_or_else(|| format!("Invalid file ID: {file_id}"))
     }
 
-    fn marker_infos(&self, file_index: usize) -> Vec<MarkerInfo> {
+    pub(crate) fn marker_infos(&self, file_index: usize) -> Vec<MarkerInfo> {
         let times = self.files[file_index].log.get_times_as_f64();
         self.markers(file_index)
             .iter()
@@ -1233,6 +1323,7 @@ impl UltraLogApp {
                 count: 0,
                 min_time: 0.0,
                 max_time: 0.0,
+                change: None,
             };
         }
 
@@ -1276,6 +1367,7 @@ impl UltraLogApp {
             count: values.len(),
             min_time,
             max_time,
+            change: Some(values[values.len() - 1] - values[0]),
         }
     }
 

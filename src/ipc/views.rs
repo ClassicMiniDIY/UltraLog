@@ -28,7 +28,7 @@ pub(crate) fn tool_id(tool: ActiveTool) -> &'static str {
 
 impl UltraLogApp {
     /// Bring the file's tab to the front (made when it has none) and return its index.
-    fn front_tab(&mut self, file_id: &str) -> Result<usize, String> {
+    pub(crate) fn front_tab(&mut self, file_id: &str) -> Result<usize, String> {
         let file = self.file_index(file_id)?;
         self.switch_to_file_tab(file);
         let tab = self.active_tab.ok_or("The file has no tab")?;

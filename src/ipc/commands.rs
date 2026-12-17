@@ -217,7 +217,10 @@ pub enum IpcCommand {
     FindPulls { file_id: String },
 
     /// What the health checks found in a file
-    GetHealthReport { file_id: String },
+    GetHealthReport {
+        file_id: String,
+        limits: Option<HealthLimitsParam>,
+    },
 
     /// Laps and sector times of a file on its start/finish line
     GetLaps { file_id: String },
@@ -269,6 +272,66 @@ pub enum IpcCommand {
 
     /// Bin a 2-D histogram of a file, headless
     GetHistogram(Box<HistogramParams>),
+
+    /// The saved cars
+    ListVehicles,
+
+    /// Add a car or change one
+    SaveVehicle(Box<SaveVehicleParams>),
+
+    /// Delete a car
+    DeleteVehicle { vehicle: String, confirm: bool },
+
+    /// Change what was chosen for a log's pulls
+    SetPullSetup(Box<PullSetupParams>),
+
+    /// Place a log's start/finish line, or put it back where UltraLog places it
+    SetLapLine(Box<LapLineParams>),
+
+    /// Set the number of sectors, or move one split
+    SetLapSectors(Box<LapSectorsParams>),
+
+    /// The lap the delta is measured against
+    SetReferenceLap {
+        file_id: String,
+        lap: Option<usize>,
+        compare_file_id: Option<String>,
+    },
+
+    /// Make or remove the lap channels
+    ShowLapDelta { file_id: String, show: bool },
+
+    /// Save the log's line, splits and best lap's path as a track
+    SaveTrack {
+        file_id: String,
+        name: String,
+        replace: bool,
+    },
+
+    /// A channel of two laps over distance, and the delta
+    GetLapOverlay(Box<LapOverlayParams>),
+
+    /// Change a marker's text
+    EditMarker {
+        file_id: String,
+        marker_id: String,
+        text: String,
+    },
+
+    /// Mark the places where a formula is true
+    MarkPlaces {
+        file_id: String,
+        formula: String,
+        text: Option<String>,
+        start_time: Option<f64>,
+        end_time: Option<f64>,
+    },
+
+    /// Choose the channels the health checks read
+    SetHealthPicks {
+        file_id: String,
+        channels: BTreeMap<String, String>,
+    },
 
     /// The starter views a file's log has channels for
     ListStarterViews { file_id: String },
@@ -433,6 +496,24 @@ pub enum ResponseData {
     /// A histogram grid
     Histogram(Box<HistogramInfo>),
 
+    /// The saved cars
+    Vehicles(Vec<VehicleInfo>),
+
+    /// A car after a change
+    Vehicle(VehicleInfo),
+
+    /// A deleted car
+    VehicleDeleted(VehicleDeletedInfo),
+
+    /// A lap overlay
+    LapOverlay(Box<LapOverlayInfo>),
+
+    /// What marking places did
+    PlacesMarked(PlacesMarkedInfo),
+
+    /// A saved track
+    TrackSaved(TrackSavedInfo),
+
     /// Starter views of a file
     StarterViews(Vec<StarterViewInfo>),
 
@@ -559,6 +640,9 @@ pub struct ChannelStats {
     pub min_time: f64,
     /// Time of maximum value
     pub max_time: f64,
+    /// Last value minus first value; `None` without values
+    #[serde(default)]
+    pub change: Option<f64>,
 }
 
 /// Value at cursor position
@@ -1067,6 +1151,227 @@ pub struct HistogramInfo {
     pub filter: Option<String>,
 }
 
+/// Health limits to check with, in the stored units; a field left out keeps the app's limit.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct HealthLimitsParam {
+    /// % lean of the lambda target
+    pub lean_pct: Option<f64>,
+    /// % injector duty
+    pub duty_pct: Option<f64>,
+    /// % below the usual fuel pressure
+    pub fuel_pressure_pct: Option<f64>,
+    /// Degrees of knock retard
+    pub knock_deg: Option<f64>,
+    /// Coolant °C
+    pub coolant_c: Option<f64>,
+    /// Battery volts, low
+    pub battery_low_v: Option<f64>,
+    /// Battery volts, high
+    pub battery_high_v: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct GearInfo {
+    pub id: String,
+    pub name: String,
+    /// km/h per 1000 RPM
+    pub kmh_per_1000: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VehicleInfo {
+    pub id: String,
+    pub name: String,
+    /// With driver and fuel; 0 gives no power
+    pub mass_kg: f64,
+    /// Drag coefficient × frontal area; 0 leaves out air drag
+    pub cda_m2: f64,
+    /// Rolling resistance coefficient
+    pub crr: f64,
+    /// Engine, flywheel and clutch inertia, kg·m²
+    pub inertia: f64,
+    /// Drivetrain loss %; 0 gives no crank figure
+    pub loss_pct: f64,
+    pub gears: Vec<GearInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VehicleDeletedInfo {
+    pub deleted: String,
+    /// Logs whose pull settings named the car (they now have no car)
+    pub logs: Vec<String>,
+}
+
+/// One gear: `kmh_per_1000`, or the gearbox (`gear_ratio`, `final_drive`,
+/// `tyre_circumference_mm`).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct GearParam {
+    /// Name, e.g. "3". Default: the lowest number not in use
+    pub name: Option<String>,
+    /// km/h per 1000 RPM (0.5 to 200)
+    pub kmh_per_1000: Option<f64>,
+    /// Gearbox ratio of this gear (0.1 to 20)
+    pub gear_ratio: Option<f64>,
+    /// Final drive ratio (0.1 to 20)
+    pub final_drive: Option<f64>,
+    /// Tyre rolling circumference in mm (500 to 5000)
+    pub tyre_circumference_mm: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SaveVehicleParams {
+    /// The id of the car to change (from list_vehicles). Leave out to add a car or to find it
+    /// by name
+    pub id: Option<String>,
+    pub name: String,
+    /// With driver and fuel, kg (0 to 60000)
+    pub mass_kg: Option<f64>,
+    /// Drag coefficient × frontal area, m² (0 to 20)
+    pub cda_m2: Option<f64>,
+    /// Rolling resistance coefficient (0 to 0.2; default 0.015)
+    pub crr: Option<f64>,
+    /// Engine, flywheel and clutch inertia, kg·m² (0 to 5; default 0.10)
+    pub inertia: Option<f64>,
+    /// Drivetrain loss % (0 to 50)
+    pub loss_pct: Option<f64>,
+    /// Every gear of the car, lowest first; replaces the gears when given. A gear with the
+    /// name of a gear the car has keeps its id, so pulls set to it stay set
+    pub gears: Option<Vec<GearParam>>,
+    /// Change the car with this name when no id is given; without it a name in use is refused
+    #[serde(default)]
+    pub replace: bool,
+}
+
+/// Outside air for SAE correction.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct WeatherParam {
+    /// kPa (50 to 110)
+    pub pressure_kpa: f64,
+    /// °C (-40 to 60)
+    pub temperature_c: f64,
+    /// % (0 to 100)
+    pub humidity_pct: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PullGearParam {
+    /// Pull number from find_pulls
+    pub pull: usize,
+    /// Gear id or name of the log's car; empty to let UltraLog find the gear
+    pub gear: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct PullSetupParams {
+    pub file_id: String,
+    /// Car id or name from list_vehicles; empty for none
+    pub vehicle: Option<String>,
+    /// Unit of a speed channel that states none: kmh, mph or auto
+    pub speed_unit: Option<String>,
+    /// Channel per role (rpm, accelerator_pedal, tps, vehicle_speed, gear, fuel_cut,
+    /// cut_active, barometer); an empty name means none
+    pub channels: Option<BTreeMap<String, String>>,
+    /// Full throttle in the throttle channel's unit (0 to 1000)
+    pub full_throttle: Option<f64>,
+    /// true: UltraLog finds full throttle itself again
+    #[serde(default)]
+    pub full_throttle_auto: bool,
+    /// Outside air
+    pub weather: Option<WeatherParam>,
+    /// true: forget the outside air (and SAE correction)
+    #[serde(default)]
+    pub clear_weather: bool,
+    /// Correct to SAE J1349 (needs weather)
+    pub sae: Option<bool>,
+    /// A gear per pull
+    pub gears: Option<Vec<PullGearParam>>,
+    /// less, normal or more (for every log)
+    pub smoothing: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct LapLineParams {
+    pub file_id: String,
+    /// Latitude of a point on the track, decimal degrees
+    pub lat: Option<f64>,
+    /// Longitude of a point on the track, decimal degrees
+    pub lon: Option<f64>,
+    /// Or a time of the log, seconds
+    pub time: Option<f64>,
+    /// true: UltraLog places the line itself again
+    #[serde(default)]
+    pub auto: bool,
+    /// A saved track's name: its line and splits
+    pub track: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct LapSectorsParams {
+    pub file_id: String,
+    /// Sectors (1 to 10); the best lap is cut into equal sectors
+    pub sectors: Option<usize>,
+    /// The split to move (0 is the first split after the line)
+    pub split: Option<usize>,
+    /// Where to move it: latitude, longitude, or a time
+    pub lat: Option<f64>,
+    pub lon: Option<f64>,
+    pub time: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct LapOverlayParams {
+    pub file_id: String,
+    /// A log channel (not computed)
+    pub channel_name: String,
+    /// Lap number of the first lap
+    pub lap: usize,
+    /// Lap number of the second lap: distance is along its path
+    pub against: usize,
+    /// Points per series (default 2000, at most 10000)
+    pub max_points: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OverlaySeries {
+    /// Metres along the second lap
+    pub distance_m: Vec<f64>,
+    pub values: Vec<f64>,
+    pub total_samples: usize,
+    pub downsampled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LapOverlayInfo {
+    pub channel: String,
+    /// The log's own unit
+    pub unit: String,
+    pub lap: usize,
+    pub against: usize,
+    pub lap_time_s: f64,
+    pub against_time_s: f64,
+    pub lap_values: OverlaySeries,
+    pub against_values: OverlaySeries,
+    /// Seconds the first lap is behind the second at each place (negative: ahead)
+    pub delta_s: OverlaySeries,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlacesMarkedInfo {
+    pub places: usize,
+    pub added: usize,
+    /// Already marked with the same text
+    pub already_marked: usize,
+    /// Over the 100 per call or 500 per log
+    pub over_limit: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TrackSavedInfo {
+    pub name: String,
+    pub replaced: bool,
+    pub splits: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StarterPlotInfo {
     pub title: String,
@@ -1269,7 +1574,7 @@ mod tests {
             panic!("{path} does not load");
         };
         app.files.push(*file);
-        assert_response_fits("health", &app.health_info(0));
+        assert_response_fits("health", &app.health_info(0, None).unwrap());
         let pulls = app.pulls_info(0);
         assert_response_fits("pulls", &pulls);
         if !pulls.pulls.is_empty() {
@@ -1494,6 +1799,7 @@ mod tests {
             count: 1000,
             min_time: 5.2,
             max_time: 42.8,
+            change: None,
         };
         let resp = IpcResponse::ok_with_data(ResponseData::Stats(stats));
         let json = serde_json::to_string(&resp).unwrap();

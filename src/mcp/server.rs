@@ -24,9 +24,10 @@ use tokio::sync::oneshot;
 use super::client::GuiClient;
 use crate::ipc::DEFAULT_IPC_PORT;
 use crate::ipc::commands::{
-    DEFAULT_MAX_PLACES, DEFAULT_MAX_POINTS, HistogramParams, IpcCommand, IpcResponse,
-    MAX_EVENTS_LIMIT, MAX_HISTOGRAM_BINS, MAX_PEAKS, MAX_PLACES_LIMIT, MAX_POINTS_LIMIT,
-    MAX_RANGE_STATS_CHANNELS, MAX_TABLE_FILES, ResponseData, TableRunParams,
+    DEFAULT_MAX_PLACES, DEFAULT_MAX_POINTS, HealthLimitsParam, HistogramParams, IpcCommand,
+    IpcResponse, LapLineParams, LapOverlayParams, LapSectorsParams, MAX_EVENTS_LIMIT,
+    MAX_HISTOGRAM_BINS, MAX_PEAKS, MAX_PLACES_LIMIT, MAX_POINTS_LIMIT, MAX_RANGE_STATS_CHANNELS,
+    MAX_TABLE_FILES, PullSetupParams, ResponseData, SaveVehicleParams, TableRunParams,
 };
 
 /// Maximum size of a single tool-result payload, in bytes.
@@ -353,6 +354,96 @@ pub struct AttachTuneRequest {
     pub file_id: String,
     #[schemars(description = "Absolute path of a TunerStudio .msq file")]
     pub path: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct HealthReportRequest {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(
+        description = "Limits to check with, for this answer only: lean_pct, duty_pct, fuel_pressure_pct (%), knock_deg (degrees), coolant_c (°C), battery_low_v, battery_high_v (V). A limit left out is the app's"
+    )]
+    #[serde(default)]
+    pub limits: Option<HealthLimitsParam>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DeleteVehicleRequest {
+    #[schemars(description = "Car id or name from list_vehicles")]
+    pub vehicle: String,
+    #[schemars(description = "Must be true: deleting a car cannot be undone")]
+    #[serde(default)]
+    pub confirm: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ReferenceLapRequest {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(description = "Lap number; leave out for the best lap")]
+    #[serde(default)]
+    pub lap: Option<usize>,
+    #[schemars(
+        description = "A log compared in this file's tab (compare_logs) whose lap is the reference; lap is then its lap number on this log's line"
+    )]
+    #[serde(default)]
+    pub compare_file_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct LapDeltaRequest {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(description = "true: make the lap channels; false: remove them")]
+    pub show: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SaveTrackRequest {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(description = "Track name")]
+    pub name: String,
+    #[schemars(description = "Replace a saved track of this name")]
+    #[serde(default)]
+    pub replace: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct EditMarkerRequest {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(description = "Marker ID from list_markers")]
+    pub marker_id: String,
+    #[schemars(description = "The new text (one line)")]
+    pub text: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct MarkPlacesRequest {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(description = "A condition formula, as find_places takes it")]
+    pub formula: String,
+    #[schemars(description = "Marker text; default: the formula")]
+    #[serde(default)]
+    pub text: Option<String>,
+    #[schemars(description = "Search from this time, seconds")]
+    #[serde(default)]
+    pub start_time: Option<f64>,
+    #[schemars(description = "Search to this time, seconds")]
+    #[serde(default)]
+    pub end_time: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct HealthPicksRequest {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(
+        description = "Channel per role id (rpm, map, accelerator_pedal, tps, barometer, lambda, lambda_target, fuel_cut, cut_active, injector_duty, fuel_pressure, fuel_pressure_expected, coolant_temp, battery, ...). An empty name means none; \"auto\" gives the role back to UltraLog's own pick"
+    )]
+    pub channels: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1119,15 +1210,16 @@ impl UltraLogMcpServer {
     }
 
     #[tool(
-        description = "Get the health report of a log: places that are worth a look, such as lean running under load, high injector duty, low fuel pressure, knock, hot coolant, battery voltage, trigger errors, sensors without a reading and ECU warning lamps. Each finding has its worst value, its limit and its places in time. The findings are evidence from the log, not a verdict on the engine. Pass on the checks that could not run and why: they say nothing about the engine. Values are in the units health works in (°C, λ, %, V, degrees, s, Hz), named in `unit`; `display_unit` is what the user's screen shows when it differs. Text is English; `id`, `check` and `reason_id` are stable."
+        description = "Get the health report of a log: places that are worth a look, such as lean running under load, high injector duty, low fuel pressure, knock, hot coolant, battery voltage, trigger errors, sensors without a reading and ECU warning lamps. Each finding has its worst value, its limit and its places in time. The findings are evidence from the log, not a verdict on the engine. Pass on the checks that could not run and why: they say nothing about the engine. Values are in the units health works in (°C, λ, %, V, degrees, s, Hz), named in `unit`. `limits` checks again with other limits for this answer only (the app keeps its own); `display_unit` is what the user's screen shows when it differs. Text is English; `id`, `check` and `reason_id` are stable."
     )]
     async fn get_health_report(
         &self,
-        Parameters(req): Parameters<FileIdRequest>,
+        Parameters(req): Parameters<HealthReportRequest>,
     ) -> Result<CallToolResult, McpError> {
         match self
             .send_command_async(IpcCommand::GetHealthReport {
                 file_id: req.file_id,
+                limits: req.limits,
             })
             .await?
         {
@@ -1352,6 +1444,248 @@ impl UltraLogMcpServer {
             .await?
         {
             IpcResponse::Ok(Some(ResponseData::Histogram(h))) => Self::json_result(&h),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "The saved cars of the Pulls tool (virtual dyno): mass (kg), CdA (m²), rolling resistance, inertia (kg·m²), drivetrain loss (%) and gears (km/h per 1000 RPM), each with its id."
+    )]
+    async fn list_vehicles(&self) -> Result<CallToolResult, McpError> {
+        match self.send_command_async(IpcCommand::ListVehicles).await? {
+            IpcResponse::Ok(Some(ResponseData::Vehicles(v))) => Self::json_result(&v),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Add a car for the Pulls tool, or change one (by id, or by name with replace: true). Fields left out keep their value. Gears are km/h per 1000 RPM, or gearbox ratio × final drive × tyre circumference (mm). Power needs a mass; a crank figure needs a drivetrain loss. Saved to the user's cars file at once."
+    )]
+    async fn save_vehicle(
+        &self,
+        Parameters(req): Parameters<SaveVehicleParams>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::SaveVehicle(Box::new(req)))
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Vehicle(v))) => Self::json_result(&v),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Delete a saved car. Needs confirm: true; it cannot be undone. Returns the logs whose pull settings named the car: they have no car afterwards."
+    )]
+    async fn delete_vehicle(
+        &self,
+        Parameters(req): Parameters<DeleteVehicleRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::DeleteVehicle {
+                vehicle: req.vehicle,
+                confirm: req.confirm,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::VehicleDeleted(v))) => Self::json_result(&v),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Change the Pulls settings of a log and save them: the car, the unit of a speed channel that states none, the channel per role, full throttle, outside air and SAE correction, the gear of a pull (by find_pulls number), and the curve smoothing (for every log). Fields left out are kept. Returns the pulls again, as find_pulls does."
+    )]
+    async fn set_pull_setup(
+        &self,
+        Parameters(req): Parameters<PullSetupParams>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::SetPullSetup(Box::new(req)))
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Pulls(v))) => Self::json_result(&v),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Place the start/finish line of a log: at a point (lat and lon in degrees, or a time), square to the track at the nearest point; or auto: true for UltraLog's own line; or a saved track's line and splits by name. Lap times then start there. Returns the laps, as get_laps does."
+    )]
+    async fn set_lap_line(
+        &self,
+        Parameters(req): Parameters<LapLineParams>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::SetLapLine(Box::new(req)))
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Laps(v))) => Self::json_result(&v),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Set the number of sectors (1 to 10; the best lap is cut into equal sectors), or move one split to a point (lat and lon, or a time). Returns the laps with their sector times."
+    )]
+    async fn set_lap_sectors(
+        &self,
+        Parameters(req): Parameters<LapSectorsParams>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::SetLapSectors(Box::new(req)))
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Laps(v))) => Self::json_result(&v),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Choose the lap the delta is measured against: the best lap (default), a lap number, or a lap of a log compared in this file's tab (compare_logs first). The lap channels follow when they are shown."
+    )]
+    async fn set_reference_lap(
+        &self,
+        Parameters(req): Parameters<ReferenceLapRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::SetReferenceLap {
+                file_id: req.file_id,
+                lap: req.lap,
+                compare_file_id: req.compare_file_id,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Laps(v))) => Self::json_result(&v),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Make or remove the lap channels of a log (Lap delta in s, Lap distance in m, Lap number; NaN outside full laps), as Show delta does in the app. The delta is added to the chart of the file's tab. Read them with get_channel_data."
+    )]
+    async fn show_lap_delta(
+        &self,
+        Parameters(req): Parameters<LapDeltaRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::ShowLapDelta {
+                file_id: req.file_id,
+                show: req.show,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Laps(v))) => Self::json_result(&v),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Save the log's start/finish line, splits and best lap's path as a track, so the next log of the same track is offered it. Needs a full lap. A name in use needs replace: true."
+    )]
+    async fn save_track(
+        &self,
+        Parameters(req): Parameters<SaveTrackRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::SaveTrack {
+                file_id: req.file_id,
+                name: req.name,
+                replace: req.replace,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::TrackSaved(v))) => Self::json_result(&v),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "A log channel over two laps of the same log by distance (both measured along the second lap's path, so they meet by place), in the log's own unit, and the time delta of the first lap to the second (s, negative is ahead). Each series is downsampled to max_points."
+    )]
+    async fn get_lap_overlay(
+        &self,
+        Parameters(req): Parameters<LapOverlayParams>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::GetLapOverlay(Box::new(req)))
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::LapOverlay(v))) => Self::json_result(&v),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Change a marker's text. Refused while the user has that marker's note open in UltraLog. Returns the log's markers."
+    )]
+    async fn edit_marker(
+        &self,
+        Parameters(req): Parameters<EditMarkerRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::EditMarker {
+                file_id: req.file_id,
+                marker_id: req.marker_id,
+                text: req.text,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Markers(v))) => Self::json_result(&v),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Mark every place where a condition formula is true (as find_places finds them) as a range marker, at most 100 per call and 500 per log. A place already marked with the same text is left out. Saved at once."
+    )]
+    async fn mark_places(
+        &self,
+        Parameters(req): Parameters<MarkPlacesRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::MarkPlaces {
+                file_id: req.file_id,
+                formula: req.formula,
+                text: req.text,
+                start_time: req.start_time,
+                end_time: req.end_time,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::PlacesMarked(v))) => Self::json_result(&v),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Choose the channel each health check reads, by role, and save it for the log. The checks run again; returns the health report."
+    )]
+    async fn set_health_picks(
+        &self,
+        Parameters(req): Parameters<HealthPicksRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::SetHealthPicks {
+                file_id: req.file_id,
+                channels: req.channels,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Health(v))) => Self::json_result(&v),
             IpcResponse::Error { message } => Err(Self::mcp_error(message)),
             _ => Err(Self::mcp_error("Unexpected response")),
         }
