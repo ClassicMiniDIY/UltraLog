@@ -117,7 +117,7 @@ impl LibraryItem for Vehicle {
 pub type VehicleLibrary = JsonLibrary<Vehicle>;
 
 /// True when the cars file at `path` has a car or a gear without an `id` (a file written by
-/// hand): [`new_id`] fills those in on every read.
+/// hand): `new_id` fills those in on every read.
 pub fn ids_missing(path: &std::path::Path) -> bool {
     let Ok(text) = std::fs::read_to_string(path) else {
         return false;
