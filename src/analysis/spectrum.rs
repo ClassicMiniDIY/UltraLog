@@ -43,6 +43,29 @@ pub enum Refusal {
     Constant,
 }
 
+impl Refusal {
+    /// A stable id, for MCP.
+    pub fn id(&self) -> &'static str {
+        match self {
+            Refusal::NoData => "no_data",
+            Refusal::TooFew(_) => "too_few_points",
+            Refusal::TooMany(_) => "too_many_points",
+            Refusal::Join(_) => "recording_join",
+            Refusal::Gap(_) => "time_gap",
+            Refusal::Filled(_) => "filled_values",
+            Refusal::Constant => "constant",
+        }
+    }
+
+    /// The file time the refusal is at, for a join, a gap or a filled stretch.
+    pub fn time(&self) -> Option<f64> {
+        match self {
+            Refusal::Join(t) | Refusal::Gap(t) | Refusal::Filled(t) => Some(*t),
+            _ => None,
+        }
+    }
+}
+
 /// A marked peak.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Peak {

@@ -87,10 +87,24 @@ impl UltraLogApp {
         self.attach_tune(file_index, path);
     }
 
-    /// Read an `.msq` and attach it to a log.
+    /// Read an `.msq` and attach it to a log, with a toast either way.
     pub fn attach_tune(&mut self, file_index: usize, path: PathBuf) {
         if file_index >= self.files.len() {
             return;
+        }
+        if let Err(e) = self.attach_tune_from(file_index, path) {
+            self.show_toast_error(&format!("{}: {e}", t!("tune.open_failed")));
+        }
+    }
+
+    /// Read an `.msq` and attach it to a log; the error says why not (MCP `attach_tune`, R18).
+    pub(crate) fn attach_tune_from(
+        &mut self,
+        file_index: usize,
+        path: PathBuf,
+    ) -> Result<(), String> {
+        if file_index >= self.files.len() {
+            return Err(format!("Invalid file ID: {file_index}"));
         }
         let tune = std::fs::metadata(&path)
             .map_err(|e| e.to_string())
@@ -101,16 +115,12 @@ impl UltraLogApp {
                     std::fs::read(&path).map_err(|e| e.to_string())
                 }
             })
-            .and_then(|bytes| Tune::parse(&bytes, TuneSource::File(path.clone())));
-        match tune {
-            Ok(tune) => {
-                let file = &mut self.files[file_index];
-                file.opened_tune = Some(Arc::new(tune));
-                let name = file.name.clone();
-                self.show_toast_success(&t!("tune.attached", log = name));
-            }
-            Err(e) => self.show_toast_error(&format!("{}: {e}", t!("tune.open_failed"))),
-        }
+            .and_then(|bytes| Tune::parse(&bytes, TuneSource::File(path.clone())))?;
+        let file = &mut self.files[file_index];
+        file.opened_tune = Some(Arc::new(tune));
+        let name = file.name.clone();
+        self.show_toast_success(&t!("tune.attached", log = name));
+        Ok(())
     }
 
     /// The *Open tune…* dialog.

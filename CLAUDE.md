@@ -1149,6 +1149,8 @@ only. The result is stored as record numbers and **must be dropped when the form
 changes** (`set_assumed_time_unit` does). Steps compare record numbers, not times, because some
 logs (Emerald) repeat timestamps. A new search may stay where the cursor is; a step always moves.
 The marks are joined below one pixel (`visible_spans`), so a noisy condition stays cheap to draw.
+MCP `find_places` (4.1.0) runs the same `evaluate_filter` + `find::places` on any time range of a
+file and never touches `Tab::find`.
 
 ### Markers Contract (src/markers.rs, src/ui/markers.rs)
 
@@ -1473,7 +1475,9 @@ channel over the selected range. Design: `docs/plans/2026-12-16-frequency-view.m
 - **Cache:** one spectrum, keyed on load_id, file, channel, the range in the file's own time
   (offset folded in) and the unit. Channel indices shift, so `SpectrumState::clear` is called
   beside **every** `downsample_cache.clear()`. A new clear site must call both.
-- Not in exports or MCP; *Copy* gives every bin at the unpadded spacing (1/T) as TSV. The window's channel pick is indices too and is dropped by `clear`.
+- Not in exports. MCP `get_spectrum` (4.1.0) calls the same `spectrum_for` in file time and the
+  log's own unit, with `Refusal::id`; a channel not one value per record is refused there and in
+  the window. *Copy* gives every bin at the unpadded spacing (1/T) as TSV. The window's channel pick is indices too and is dropped by `clear`.
 
 ### Tune File Contract (src/tune.rs, src/ui/tune.rs)
 
@@ -1506,7 +1510,9 @@ A TunerStudio tune gives the table tools their table without a paste. Design:
   `stoichRatioPrimary` says (12.5 in `rusefilog.mlg` would read its boost targets as λ 1.15).
 - **A tune file starts with XML** (`looks_like_tune`). Never test for `<msq` alone: an MLG log
   with 42 fields or fewer has its embedded `<msq>` inside the first 4 KB.
-- **Read only, session only.** Nothing writes a tune; nothing saves which one was opened.
+- **Read only, session only.** Nothing writes a tune; nothing saves which one was opened. MCP
+  `attach_tune` goes through `attach_tune_from`, the same read and checks as File → Open tune;
+  `get_tune` / `get_tune_table` read `LoadedFile::tune()`.
   Closing the log drops it. A histogram template never names a tune table.
 - **A dropped `.msq` never reaches the log loader**: `is_tune_file` (first 4 KB) splits it off in
   `handle_dropped_files`, so it fires no `file_load_failed`. Dropped with a log it waits in

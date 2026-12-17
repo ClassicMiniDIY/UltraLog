@@ -63,6 +63,60 @@ impl UltraLogApp {
                 }
             }
 
+            IpcCommand::FindPlaces {
+                file_id,
+                formula,
+                start_time,
+                end_time,
+                max_places,
+            } => self.respond(
+                self.find_places_info(&file_id, &formula, start_time, end_time, max_places),
+                ResponseData::Places,
+            ),
+
+            IpcCommand::GetRangeStats {
+                file_id,
+                channels,
+                start_time,
+                end_time,
+            } => self.respond(
+                self.range_stats_info(&file_id, &channels, start_time, end_time),
+                ResponseData::RangeStats,
+            ),
+
+            IpcCommand::GetSpectrum {
+                file_id,
+                channel_name,
+                start_time,
+                end_time,
+                max_points,
+            } => self.respond(
+                self.spectrum_info(&file_id, &channel_name, start_time, end_time, max_points),
+                |s| ResponseData::Spectrum(Box::new(s)),
+            ),
+
+            IpcCommand::GetTune { file_id } => self.respond(
+                self.file_index(&file_id).map(|i| self.tune_info(i)),
+                ResponseData::Tune,
+            ),
+
+            IpcCommand::GetTuneTable {
+                file_id,
+                table,
+                as_lambda,
+            } => self.respond(
+                self.tune_table_info(&file_id, &table, as_lambda),
+                ResponseData::TuneTable,
+            ),
+
+            IpcCommand::AttachTune { file_id, path } => {
+                let result = self.file_index(&file_id).and_then(|i| {
+                    self.attach_tune_from(i, PathBuf::from(&path))
+                        .map(|()| self.tune_info(i))
+                });
+                self.respond(result, ResponseData::Tune)
+            }
+
             IpcCommand::AddMarker {
                 file_id,
                 time,
@@ -1267,6 +1321,317 @@ impl UltraLogApp {
     }
 }
 
+/// The 4.1.0 read tools (P2 of `docs/plans/2026-12-17-mcp-parity.md`). Times are file time;
+/// values are in the log's own units.
+impl UltraLogApp {
+    fn respond<T>(
+        &self,
+        result: Result<T, String>,
+        wrap: impl FnOnce(T) -> ResponseData,
+    ) -> IpcResponse {
+        match result {
+            Ok(data) => IpcResponse::ok_with_data(wrap(data)),
+            Err(e) => IpcResponse::error(e),
+        }
+    }
+
+    /// A channel of a file by name (case ignored): log channels first, then computed ones.
+    /// Returns its index (as `get_channel_data_ref` takes it), its name and its unit.
+    pub(crate) fn channel_by_name(
+        &self,
+        file_index: usize,
+        name: &str,
+    ) -> Option<(usize, String, String)> {
+        let log = &self.files.get(file_index)?.log;
+        if let Some(i) = log
+            .channels
+            .iter()
+            .position(|c| c.name().eq_ignore_ascii_case(name))
+        {
+            let c = &log.channels[i];
+            return Some((i, c.name(), c.unit().to_string()));
+        }
+        let computed = self.file_computed_channels.get(&file_index)?;
+        let j = computed
+            .iter()
+            .position(|c| c.name().eq_ignore_ascii_case(name))?;
+        let c = &computed[j];
+        Some((
+            log.channels.len() + j,
+            c.name().to_string(),
+            c.unit().to_string(),
+        ))
+    }
+
+    pub(crate) fn find_places_info(
+        &self,
+        file_id: &str,
+        formula: &str,
+        start_time: Option<f64>,
+        end_time: Option<f64>,
+        max_places: Option<usize>,
+    ) -> Result<PlacesInfo, String> {
+        let idx = self.file_index(file_id)?;
+        let log = &self.files[idx].log;
+        let times = log.get_times_as_f64();
+        let mut hits = crate::expression::filter::evaluate_filter(formula, log)?;
+        let lo = start_time.map_or(0, |t| times.partition_point(|&x| x < t));
+        let hi = end_time.map_or(times.len(), |t| times.partition_point(|&x| x <= t));
+        // Outside the range nothing is a place, so a place that crosses an end is cut there
+        for (i, hit) in hits.iter_mut().enumerate() {
+            if i < lo || i >= hi {
+                *hit = false;
+            }
+        }
+        let records_true = hits.iter().filter(|h| **h).count();
+        let places: Vec<PlaceInfo> = crate::find::places(&hits)
+            .into_iter()
+            .map(|p| PlaceInfo {
+                start_time: times[p.first],
+                end_time: times[p.last],
+                duration: times[p.last] - times[p.first],
+                first_record: p.first,
+                last_record: p.last,
+            })
+            .collect();
+        let cap = resolve_cap(max_places, DEFAULT_MAX_PLACES, MAX_PLACES_LIMIT);
+        Ok(PlacesInfo {
+            formula: formula.to_string(),
+            places: Capped::first(places, cap),
+            records_true,
+            records_searched: hi.saturating_sub(lo),
+        })
+    }
+
+    pub(crate) fn range_stats_info(
+        &self,
+        file_id: &str,
+        channels: &[String],
+        start_time: f64,
+        end_time: f64,
+    ) -> Result<Vec<RangeStatsInfo>, String> {
+        let idx = self.file_index(file_id)?;
+        if channels.is_empty() {
+            return Err("Name at least one channel".to_string());
+        }
+        if channels.len() > MAX_RANGE_STATS_CHANNELS {
+            return Err(format!(
+                "At most {MAX_RANGE_STATS_CHANNELS} channels per call; {} were named",
+                channels.len()
+            ));
+        }
+        if !(start_time.is_finite() && end_time.is_finite() && start_time <= end_time) {
+            return Err("start_time must be a time at or before end_time".to_string());
+        }
+        let times = self.files[idx].log.get_times_as_f64();
+        Ok(channels
+            .iter()
+            .map(|name| {
+                let mut info = RangeStatsInfo {
+                    channel: name.clone(),
+                    unit: String::new(),
+                    min: None,
+                    mean: None,
+                    max: None,
+                    change: None,
+                    samples: 0,
+                    min_time: None,
+                    min_record: None,
+                    max_time: None,
+                    max_record: None,
+                    error: None,
+                };
+                let Some((ci, real, unit)) = self.channel_by_name(idx, name) else {
+                    info.error = Some(format!("Channel not found: {name}"));
+                    return info;
+                };
+                (info.channel, info.unit) = (real, unit);
+                let data = self.get_channel_data_ref(idx, ci);
+                if data.len() != times.len() {
+                    info.error = Some(format!(
+                        "The channel has {} values for {} records, so values cannot be matched to times",
+                        data.len(),
+                        times.len()
+                    ));
+                    return info;
+                }
+                match crate::range_stats::range_stats(times, data, start_time, end_time, |v| v) {
+                    Some(s) => {
+                        info.min = Some(s.min);
+                        info.mean = Some(s.mean);
+                        info.max = Some(s.max);
+                        info.change = Some(s.change);
+                        info.samples = s.samples;
+                        info.min_time = Some(times[s.min_index]);
+                        info.min_record = Some(s.min_index);
+                        info.max_time = Some(times[s.max_index]);
+                        info.max_record = Some(s.max_index);
+                    }
+                    None => info.error = Some("No finite sample in the range".to_string()),
+                }
+                info
+            })
+            .collect())
+    }
+
+    pub(crate) fn spectrum_info(
+        &self,
+        file_id: &str,
+        channel_name: &str,
+        start_time: f64,
+        end_time: f64,
+        max_points: Option<usize>,
+    ) -> Result<SpectrumInfo, String> {
+        use crate::i18n::MCP_LOCALE;
+        let idx = self.file_index(file_id)?;
+        if !(start_time.is_finite() && end_time.is_finite() && start_time < end_time) {
+            return Err("start_time must be before end_time".to_string());
+        }
+        let (ci, channel, unit) = self
+            .channel_by_name(idx, channel_name)
+            .ok_or_else(|| format!("Channel not found: {channel_name}"))?;
+        let mut info = SpectrumInfo {
+            channel,
+            unit: unit.clone(),
+            start_time,
+            end_time,
+            refusal_id: None,
+            refusal: None,
+            peaks: Vec::new(),
+            resolution_hz: None,
+            nyquist_hz: None,
+            held_above_hz: None,
+            frequencies_hz: Vec::new(),
+            amplitudes: Vec::new(),
+            downsampled: false,
+            notes: vec![
+                "Amplitude spectrum of the resampled, detrended range (Hann window), in the channel's unit"
+                    .to_string(),
+                "A logger has no anti-alias filter, so a peak can be an alias of a faster signal"
+                    .to_string(),
+            ],
+        };
+        match self.spectrum_for(idx, ci, start_time, end_time, &unit, false) {
+            Err(r) => {
+                info.refusal_id = Some(r.id().to_string());
+                info.refusal = Some(crate::ui::spectrum::refusal_text(
+                    &r,
+                    |t| format!("{t:.3} s"),
+                    MCP_LOCALE,
+                ));
+            }
+            Ok(spec) => {
+                let max = resolve_max_points(max_points);
+                let points = spec.display_points(max);
+                info.downsampled = points.len() < spec.amps.len();
+                info.frequencies_hz = points.iter().map(|p| p[0]).collect();
+                info.amplitudes = points.iter().map(|p| p[1]).collect();
+                info.peaks = spec
+                    .peaks
+                    .iter()
+                    .map(|p| SpectrumPeak {
+                        frequency_hz: p.freq,
+                        period_s: 1.0 / p.freq,
+                        amplitude: p.amp,
+                    })
+                    .collect();
+                info.resolution_hz = Some(spec.resolution);
+                info.nyquist_hz = Some(spec.nyquist());
+                info.held_above_hz = spec.held_above;
+            }
+        }
+        Ok(info)
+    }
+
+    pub(crate) fn tune_info(&self, file_index: usize) -> TuneInfo {
+        use crate::tune::{TableKind, TuneSource};
+        let Some(tune) = self.files.get(file_index).and_then(|f| f.tune()) else {
+            return TuneInfo {
+                has_tune: false,
+                source: None,
+                path: None,
+                family: None,
+                signature: None,
+                firmware: None,
+                write_date: None,
+                stoich: None,
+                tables: Vec::new(),
+            };
+        };
+        let some = |s: &str| (!s.is_empty()).then(|| s.to_string());
+        TuneInfo {
+            has_tune: true,
+            source: Some(match tune.source {
+                TuneSource::Log => "log".to_string(),
+                TuneSource::File(_) => "file".to_string(),
+            }),
+            path: match &tune.source {
+                TuneSource::File(p) => Some(p.display().to_string()),
+                TuneSource::Log => None,
+            },
+            family: tune.family.map(|f| f.label().to_string()),
+            signature: some(&tune.signature),
+            firmware: some(&tune.firmware),
+            write_date: some(&tune.write_date),
+            stoich: tune.stoich(),
+            tables: tune
+                .tables()
+                .into_iter()
+                .map(|t| TuneTableSummary {
+                    name: t.name.to_string(),
+                    kind: match t.kind {
+                        TableKind::Fuel => "fuel",
+                        TableKind::Target => "target",
+                        TableKind::Ignition => "ignition",
+                    }
+                    .to_string(),
+                    load: t.load.label().to_string(),
+                    rpm_points: t.size.0,
+                    load_points: t.size.1,
+                    units: t.units,
+                    as_lambda: t.as_lambda,
+                })
+                .collect(),
+        }
+    }
+
+    pub(crate) fn tune_table_info(
+        &self,
+        file_id: &str,
+        table: &str,
+        as_lambda: bool,
+    ) -> Result<TuneTableInfo, String> {
+        let idx = self.file_index(file_id)?;
+        let tune = self.files[idx]
+            .tune()
+            .ok_or("The log has no tune. Attach a .msq with attach_tune")?;
+        let t = tune
+            .tables()
+            .into_iter()
+            .find(|t| t.name.eq_ignore_ascii_case(table) && t.as_lambda.is_some() == as_lambda)
+            .ok_or_else(|| {
+                format!(
+                    "The tune has no table {table}{}. Call get_tune for the tables",
+                    if as_lambda { " read as lambda" } else { "" }
+                )
+            })?;
+        let grid = tune.grid(&t)?;
+        Ok(TuneTableInfo {
+            name: t.name.to_string(),
+            units: if t.as_lambda.is_some() {
+                "λ".to_string()
+            } else {
+                t.units.clone()
+            },
+            load: t.load.label().to_string(),
+            as_lambda: t.as_lambda,
+            rpm_axis: grid.col_breakpoints,
+            load_axis: grid.row_breakpoints,
+            values: grid.values,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -1276,6 +1641,173 @@ mod tests {
     use crate::parsers::types::Meta;
     use crate::parsers::{Channel, ColumnStore, EcuType, Log, Value};
     use crate::state::{LoadedFile, Tab};
+
+    /// A 60 s log at 50 Hz: RPM steps over 3000 three times, Boost is a 2 Hz sine.
+    fn read_tool_app() -> UltraLogApp {
+        let mut s = crate::analysis::tables::synthetic::SyntheticLog::new(50.0, 60.0);
+        let n = s.times.len();
+        let rpm = (0..n)
+            .map(|i| if (i / 500) % 2 == 1 { 4000.0 } else { 2000.0 })
+            .collect();
+        s.add("RPM", rpm);
+        let boost = s
+            .times
+            .iter()
+            .map(|t| 100.0 + 20.0 * (2.0 * std::f64::consts::PI * 2.0 * t).sin())
+            .collect();
+        s.add("Boost", boost);
+        s.add("Flat", vec![1.0; n]);
+        let mut app = UltraLogApp::default();
+        app.files.push(LoadedFile::new(
+            "x.mlg".into(),
+            "x.mlg".into(),
+            EcuType::Speeduino,
+            s.log,
+        ));
+        app
+    }
+
+    #[test]
+    fn find_places_lists_runs_clips_at_the_range_and_says_what_was_cut() {
+        let app = read_tool_app();
+        let all = app
+            .find_places_info("0", "RPM > 3000", None, None, None)
+            .unwrap();
+        assert_eq!((all.places.total, all.places.truncated), (3, false));
+        let first = &all.places.items[0];
+        assert_eq!((first.first_record, first.last_record), (500, 999));
+        assert!((first.start_time - 10.0).abs() < 1e-9 && (first.duration - 9.98).abs() < 1e-9);
+        assert_eq!(all.records_true, 1500);
+        // A place across the range start is cut there
+        let clipped = app
+            .find_places_info("0", "RPM > 3000", Some(15.0), Some(35.0), None)
+            .unwrap();
+        assert_eq!(clipped.places.items[0].first_record, 750);
+        assert_eq!(clipped.places.total, 2);
+        let capped = app
+            .find_places_info("0", "RPM > 3000", None, None, Some(1))
+            .unwrap();
+        assert_eq!(
+            (
+                capped.places.items.len(),
+                capped.places.total,
+                capped.places.truncated
+            ),
+            (1, 3, true)
+        );
+        assert!(
+            app.find_places_info("0", "Nope > 1", None, None, None)
+                .is_err()
+        );
+        assert!(
+            app.find_places_info("7", "RPM > 1", None, None, None)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn range_stats_read_every_sample_and_name_missing_channels() {
+        let app = read_tool_app();
+        let names = vec!["rpm".to_string(), "Boost".to_string(), "Nope".to_string()];
+        let stats = app.range_stats_info("0", &names, 5.0, 15.0).unwrap();
+        assert_eq!(stats[0].channel, "RPM");
+        assert_eq!((stats[0].min, stats[0].max), (Some(2000.0), Some(4000.0)));
+        assert_eq!(stats[0].min_record, Some(250));
+        assert_eq!(stats[0].samples, 501);
+        assert!((stats[1].max.unwrap() - 120.0).abs() < 0.1);
+        assert!(stats[2].error.as_deref().unwrap().contains("Nope"));
+        assert!(app.range_stats_info("0", &names, 15.0, 5.0).is_err());
+        assert!(app.range_stats_info("0", &[], 0.0, 1.0).is_err());
+    }
+
+    #[test]
+    fn spectrum_finds_the_peak_or_says_why_not() {
+        let app = read_tool_app();
+        let spec = app
+            .spectrum_info("0", "Boost", 0.0, 40.0, Some(500))
+            .unwrap();
+        assert_eq!(spec.refusal_id, None);
+        assert!(
+            (spec.peaks[0].frequency_hz - 2.0).abs() < 0.05,
+            "{:?}",
+            spec.peaks
+        );
+        assert!((spec.peaks[0].amplitude - 20.0).abs() < 1.0);
+        assert!(spec.amplitudes.len() <= 500 && spec.downsampled);
+        assert_eq!(spec.frequencies_hz.len(), spec.amplitudes.len());
+        let flat = app.spectrum_info("0", "Flat", 0.0, 40.0, None).unwrap();
+        assert_eq!(flat.refusal_id.as_deref(), Some("constant"));
+        assert!(flat.refusal.unwrap().is_ascii());
+        assert!(app.spectrum_info("0", "Boost", 5.0, 5.0, None).is_err());
+    }
+
+    fn load(path: &str) -> UltraLogApp {
+        let mut app = UltraLogApp::default();
+        let crate::state::LoadResult::Success(file) =
+            UltraLogApp::load_file_sync(PathBuf::from(path))
+        else {
+            panic!("{path} does not load");
+        };
+        app.files.push(*file);
+        app
+    }
+
+    #[test]
+    fn tune_tools_read_the_tune_in_the_log_and_an_attached_msq() {
+        let app = load("exampleLogs/rusefi/rusefilog.mlg");
+        let tune = app.tune_info(0);
+        assert!(tune.has_tune);
+        assert_eq!(tune.source.as_deref(), Some("log"));
+        assert_eq!(tune.family.as_deref(), Some("rusEFI"));
+        let ve = tune
+            .tables
+            .iter()
+            .find(|t| t.name == "veTable")
+            .expect("veTable");
+        let table = app.tune_table_info("0", "vetable", false).unwrap();
+        assert_eq!(table.rpm_axis.len(), ve.rpm_points);
+        assert_eq!(table.load_axis.len(), ve.load_points);
+        assert_eq!(table.values.len(), ve.load_points);
+        // Highest load first, as TunerStudio shows it
+        assert!(table.load_axis[0] > table.load_axis[ve.load_points - 1]);
+        assert!(app.tune_table_info("0", "veTable", true).is_err());
+        crate::ipc::commands::assert_response_fits("tune table", &table);
+
+        let mut app = load("exampleLogs/speeduino/speeduino.mlg");
+        assert!(!app.tune_info(0).has_tune);
+        assert!(app.tune_table_info("0", "veTable", false).is_err());
+        let not_tune =
+            app.attach_tune_from(0, PathBuf::from("exampleLogs/not-a-log/BadWolfTurbo.map"));
+        assert!(not_tune.is_err());
+        assert!(!app.tune_info(0).has_tune);
+        app.attach_tune_from(
+            0,
+            PathBuf::from("exampleLogs/not-a-log/BaseSpeeduinoMegaSquirt.msq"),
+        )
+        .unwrap();
+        let tune = app.tune_info(0);
+        assert_eq!(tune.source.as_deref(), Some("file"));
+        assert!(tune.path.unwrap().ends_with(".msq"));
+    }
+
+    #[test]
+    fn largest_read_tool_responses_fit_the_guard() {
+        let app = read_tool_app();
+        let spec = app
+            .spectrum_info("0", "Boost", 0.0, 60.0, Some(MAX_POINTS_LIMIT))
+            .unwrap();
+        crate::ipc::commands::assert_response_fits("spectrum", &spec);
+        // 120 places (each half wave of the sine); the cap holds any list to 500
+        let places = app.find_places_info("0", "Boost > 100", None, None, Some(MAX_PLACES_LIMIT));
+        crate::ipc::commands::assert_response_fits("places", &places.unwrap());
+        let many: Vec<String> = (0..MAX_RANGE_STATS_CHANNELS)
+            .map(|_| "Boost".to_string())
+            .collect();
+        crate::ipc::commands::assert_response_fits(
+            "range stats",
+            &app.range_stats_info("0", &many, 0.0, 60.0).unwrap(),
+        );
+    }
 
     fn file_with_channels(name: &str, channels: &[&str]) -> LoadedFile {
         let log = Log {

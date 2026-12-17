@@ -33,6 +33,13 @@ pub fn resolve_max_points(requested: Option<usize>) -> usize {
         .clamp(1, MAX_POINTS_LIMIT)
 }
 
+/// Places `find_places` returns by default, and at most.
+pub const DEFAULT_MAX_PLACES: usize = 200;
+pub const MAX_PLACES_LIMIT: usize = 500;
+
+/// Channels one `get_range_stats` call reads at most.
+pub const MAX_RANGE_STATS_CHANNELS: usize = 50;
+
 /// A caller's cap for a list, clamped into `1..=max`.
 pub fn resolve_cap(requested: Option<usize>, default: usize, max: usize) -> usize {
     requested.unwrap_or(default).clamp(1, max)
@@ -206,6 +213,45 @@ pub enum IpcCommand {
     /// The power curve of one pull, numbered from 1
     GetPullCurve { file_id: String, pull: usize },
 
+    /// The places in a file where a formula is true
+    FindPlaces {
+        file_id: String,
+        formula: String,
+        start_time: Option<f64>,
+        end_time: Option<f64>,
+        max_places: Option<usize>,
+    },
+
+    /// Min, mean, max and change of channels over a time range (file time)
+    GetRangeStats {
+        file_id: String,
+        channels: Vec<String>,
+        start_time: f64,
+        end_time: f64,
+    },
+
+    /// The amplitude spectrum of one channel over a time range (file time)
+    GetSpectrum {
+        file_id: String,
+        channel_name: String,
+        start_time: f64,
+        end_time: f64,
+        max_points: Option<usize>,
+    },
+
+    /// The tune of a file (in the log, or an opened .msq) and its tables
+    GetTune { file_id: String },
+
+    /// One table of the file's tune
+    GetTuneTable {
+        file_id: String,
+        table: String,
+        as_lambda: bool,
+    },
+
+    /// Read a TunerStudio .msq and attach it to a file for this session
+    AttachTune { file_id: String, path: String },
+
     /// Find peaks in a channel
     FindPeaks {
         file_id: String,
@@ -315,6 +361,21 @@ pub enum ResponseData {
 
     /// The power curve of one pull
     PullCurve(PullCurveInfo),
+
+    /// Places where a formula is true
+    Places(PlacesInfo),
+
+    /// Statistics of channels over a range
+    RangeStats(Vec<RangeStatsInfo>),
+
+    /// A spectrum, or why there is none
+    Spectrum(Box<SpectrumInfo>),
+
+    /// A file's tune
+    Tune(TuneInfo),
+
+    /// One table of a tune
+    TuneTable(TuneTableInfo),
 
     /// List of computed channel templates
     ComputedChannels(Vec<ComputedChannelInfo>),
@@ -540,6 +601,123 @@ pub struct PullPeak {
     pub rpm: f64,
     /// The peak is at the end of the pull, so the engine's own peak can be higher
     pub at_end_of_pull: bool,
+}
+
+/// One place where a formula is true: consecutive records, both ends included
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlaceInfo {
+    pub start_time: f64,
+    pub end_time: f64,
+    pub duration: f64,
+    pub first_record: usize,
+    pub last_record: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlacesInfo {
+    pub formula: String,
+    /// In order of time
+    pub places: Capped<PlaceInfo>,
+    /// Records in the searched range where the formula is true
+    pub records_true: usize,
+    /// Records in the searched range
+    pub records_searched: usize,
+}
+
+/// One channel over a range, in the log's own unit
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RangeStatsInfo {
+    pub channel: String,
+    pub unit: String,
+    pub min: Option<f64>,
+    pub mean: Option<f64>,
+    pub max: Option<f64>,
+    /// Last value minus first value
+    pub change: Option<f64>,
+    /// Finite samples in the range
+    pub samples: usize,
+    pub min_time: Option<f64>,
+    pub min_record: Option<usize>,
+    pub max_time: Option<f64>,
+    pub max_record: Option<usize>,
+    /// Why there are no figures (no channel, not one value per record, no finite sample)
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SpectrumPeak {
+    pub frequency_hz: f64,
+    pub period_s: f64,
+    pub amplitude: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SpectrumInfo {
+    pub channel: String,
+    /// The unit of the amplitudes: the log's own unit of the channel
+    pub unit: String,
+    pub start_time: f64,
+    pub end_time: f64,
+    /// Why there is no spectrum: a stable id and English text
+    pub refusal_id: Option<String>,
+    pub refusal: Option<String>,
+    /// Up to three peaks, largest first
+    pub peaks: Vec<SpectrumPeak>,
+    /// The smallest frequency difference the range can tell apart
+    pub resolution_hz: Option<f64>,
+    /// The highest frequency of the resampled grid
+    pub nyquist_hz: Option<f64>,
+    /// Above this frequency the channel may be held values (it updates slower than the grid)
+    pub held_above_hz: Option<f64>,
+    /// Frequency and amplitude, the largest amplitude of each bucket so a narrow peak survives
+    pub frequencies_hz: Vec<f64>,
+    pub amplitudes: Vec<f64>,
+    pub downsampled: bool,
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TuneTableSummary {
+    /// The constant name in the tune (veTable, afrTable1, ...)
+    pub name: String,
+    /// fuel, target or ignition
+    pub kind: String,
+    /// The channel the ECU looks the table up with on its load axis: MAP, TPS or the tune's name
+    pub load: String,
+    pub rpm_points: usize,
+    pub load_points: usize,
+    pub units: String,
+    /// Set when this entry is an AFR target read as lambda: the stoichiometric ratio divided by
+    pub as_lambda: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TuneInfo {
+    pub has_tune: bool,
+    /// log (TunerStudio wrote it into the MLG: the tune the ECU ran) or file (an opened .msq)
+    pub source: Option<String>,
+    pub path: Option<String>,
+    /// Speeduino, rusEFI or MegaSquirt; none when the table names are not known
+    pub family: Option<String>,
+    pub signature: Option<String>,
+    pub firmware: Option<String>,
+    pub write_date: Option<String>,
+    pub stoich: Option<f64>,
+    pub tables: Vec<TuneTableSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TuneTableInfo {
+    pub name: String,
+    pub units: String,
+    pub load: String,
+    pub as_lambda: Option<f64>,
+    /// RPM breakpoints, left to right
+    pub rpm_axis: Vec<f64>,
+    /// Load breakpoints, highest first, as TunerStudio shows them
+    pub load_axis: Vec<f64>,
+    /// One row per load breakpoint, in `load_axis` order
+    pub values: Vec<Vec<f64>>,
 }
 
 /// Estimated power (W) and torque (N·m) at the wheels, in 50 RPM steps

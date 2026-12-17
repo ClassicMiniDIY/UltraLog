@@ -24,7 +24,8 @@ use tokio::sync::oneshot;
 use super::client::GuiClient;
 use crate::ipc::DEFAULT_IPC_PORT;
 use crate::ipc::commands::{
-    DEFAULT_MAX_POINTS, IpcCommand, IpcResponse, MAX_PEAKS, MAX_POINTS_LIMIT, ResponseData,
+    DEFAULT_MAX_PLACES, DEFAULT_MAX_POINTS, IpcCommand, IpcResponse, MAX_PEAKS, MAX_PLACES_LIMIT,
+    MAX_POINTS_LIMIT, MAX_RANGE_STATS_CHANNELS, ResponseData,
 };
 
 /// Maximum size of a single tool-result payload, in bytes.
@@ -46,6 +47,19 @@ pub const MAX_RESPONSE_BYTES: usize = 512 * 1024;
 const _: () = assert!(DEFAULT_MAX_POINTS == 2000, "update the tool descriptions");
 const _: () = assert!(MAX_POINTS_LIMIT == 10_000, "update the tool descriptions");
 const _: () = assert!(MAX_PEAKS == 500, "update the find_peaks description");
+
+const _: () = assert!(
+    DEFAULT_MAX_PLACES == 200,
+    "update the find_places description"
+);
+const _: () = assert!(
+    MAX_PLACES_LIMIT == 500,
+    "update the find_places description"
+);
+const _: () = assert!(
+    MAX_RANGE_STATS_CHANNELS == 50,
+    "update the get_range_stats description"
+);
 
 /// Default port for the MCP HTTP server
 /// Port 52453 = 5-2-4-5-3, a nod to the 1-2-4-5-3 firing order of legendary inline-5 engines
@@ -258,6 +272,75 @@ pub struct PullCurveRequest {
     pub file_id: String,
     #[schemars(description = "Number of the pull, from find_pulls (the first is 1)")]
     pub pull: usize,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct FindPlacesRequest {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(
+        description = "Condition as a formula, true where non-zero. Same syntax as evaluate_formula, plus < <= > >= == != && || ! and if(c, a, b). Quote channel names with spaces: \"Manifold Pressure\" > 150 && RPM > 3000. A missing reading (NaN) is never true."
+    )]
+    pub formula: String,
+    #[schemars(description = "Optional start of the searched range, in seconds of file time")]
+    #[serde(default)]
+    pub start_time: Option<f64>,
+    #[schemars(description = "Optional end of the searched range, in seconds of file time")]
+    #[serde(default)]
+    pub end_time: Option<f64>,
+    #[schemars(description = "Most places to return (default 200, max 500), the first in time")]
+    #[serde(default)]
+    pub max_places: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RangeStatsRequest {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(description = "Channel names (log or computed channels), at most 50")]
+    pub channels: Vec<String>,
+    #[schemars(description = "Start of the range, in seconds of file time (included)")]
+    pub start_time: f64,
+    #[schemars(description = "End of the range, in seconds of file time (included)")]
+    pub end_time: f64,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SpectrumRequest {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(description = "Name of the channel (log or computed)")]
+    pub channel_name: String,
+    #[schemars(description = "Start of the range, in seconds of file time")]
+    pub start_time: f64,
+    #[schemars(description = "End of the range, in seconds of file time")]
+    pub end_time: f64,
+    #[schemars(
+        description = "Most spectrum points to return (default 2000, max 10000). Each point is the largest amplitude of its bucket of bins, so a narrow peak survives"
+    )]
+    #[serde(default)]
+    pub max_points: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct TuneTableRequest {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(description = "Table name from get_tune (veTable, afrTable1, ignitionTable, ...)")]
+    pub table: String,
+    #[schemars(
+        description = "Read an AFR target table as lambda (divided by the tune's stoichiometric ratio). Only for tables get_tune lists with as_lambda"
+    )]
+    #[serde(default)]
+    pub as_lambda: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct AttachTuneRequest {
+    #[schemars(description = "ID of the loaded file to attach the tune to")]
+    pub file_id: String,
+    #[schemars(description = "Absolute path of a TunerStudio .msq file")]
+    pub path: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1037,6 +1120,134 @@ impl UltraLogMcpServer {
             .await?
         {
             IpcResponse::Ok(Some(ResponseData::PullCurve(c))) => Self::json_result(&c),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Find the places in a log where a condition is true: runs of consecutive records, with start and end time, duration and records, in time order. Use it to find events such as boost above a limit, lean running under load, or knock. Times are file time in seconds. records_true and total count every matching record and place even when the list is cut. Reading changes nothing in the app."
+    )]
+    async fn find_places(
+        &self,
+        Parameters(req): Parameters<FindPlacesRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::FindPlaces {
+                file_id: req.file_id,
+                formula: req.formula,
+                start_time: req.start_time,
+                end_time: req.end_time,
+                max_places: req.max_places,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Places(p))) => Self::json_result(&p),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Min, mean, max and change (last minus first) of up to 50 channels over a time range, from every sample in the range, in the log's own units, with the time and record of the min and max. A channel with no finite sample in the range has an error instead of figures."
+    )]
+    async fn get_range_stats(
+        &self,
+        Parameters(req): Parameters<RangeStatsRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::GetRangeStats {
+                file_id: req.file_id,
+                channels: req.channels,
+                start_time: req.start_time,
+                end_time: req.end_time,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::RangeStats(r))) => Self::json_result(&r),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "The amplitude spectrum of one channel over a time range: the frequencies in it, such as an oscillating boost controller, idle hunting or a resonance. Gives up to three peaks (frequency, period, amplitude), the resolution and the spectrum. A range across a recording join, a time gap or a stretch of held values, or one that is too short, too long or constant, is refused with refusal_id and the reason, never drawn wrong. Above held_above_hz the channel may only be held values. A peak can be an alias: say so. Amplitudes are in the channel's own unit."
+    )]
+    async fn get_spectrum(
+        &self,
+        Parameters(req): Parameters<SpectrumRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::GetSpectrum {
+                file_id: req.file_id,
+                channel_name: req.channel_name,
+                start_time: req.start_time,
+                end_time: req.end_time,
+                max_points: req.max_points,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Spectrum(s))) => Self::json_result(&s),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "The TunerStudio tune of a log and the tables UltraLog can read from it (fuel, target and ignition, with the load each is looked up with). source = log means TunerStudio wrote the tune into the MLG log: the tune the ECU ran. source = file means the user (or attach_tune) opened a .msq. has_tune = false when there is none."
+    )]
+    async fn get_tune(
+        &self,
+        Parameters(req): Parameters<FileIdRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::GetTune {
+                file_id: req.file_id,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Tune(t))) => Self::json_result(&t),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "One table of the log's tune, as TunerStudio shows it: RPM across, load rows from the highest load down, values in the table's units (or lambda with as_lambda)."
+    )]
+    async fn get_tune_table(
+        &self,
+        Parameters(req): Parameters<TuneTableRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::GetTuneTable {
+                file_id: req.file_id,
+                table: req.table,
+                as_lambda: req.as_lambda,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::TuneTable(t))) => Self::json_result(&t),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Read a TunerStudio .msq tune and attach it to a loaded log for this session, as File > Open tune does. It is used before a tune written into the log. Nothing is saved, and closing the log drops it. Returns the tune as get_tune does."
+    )]
+    async fn attach_tune(
+        &self,
+        Parameters(req): Parameters<AttachTuneRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::AttachTune {
+                file_id: req.file_id,
+                path: req.path,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Tune(t))) => Self::json_result(&t),
             IpcResponse::Error { message } => Err(Self::mcp_error(message)),
             _ => Err(Self::mcp_error("Unexpected response")),
         }

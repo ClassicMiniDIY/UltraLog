@@ -149,25 +149,11 @@ impl UltraLogApp {
         let spec = match &made.result {
             Ok(s) => s,
             Err(r) => {
-                let at = |time: f64| Self::format_time(time + made.offset);
-                let text = match r {
-                    Refusal::NoData => t!("spectrum.refuse_no_data").to_string(),
-                    Refusal::TooFew(n) => {
-                        t!("spectrum.refuse_too_few", n = n, min = spectrum::MIN_POINTS).to_string()
-                    }
-                    Refusal::TooMany(n) => t!(
-                        "spectrum.refuse_too_many",
-                        n = n,
-                        max = spectrum::MAX_POINTS
-                    )
-                    .to_string(),
-                    Refusal::Join(time) => t!("spectrum.refuse_join", t = at(*time)).to_string(),
-                    Refusal::Gap(time) => t!("spectrum.refuse_gap", t = at(*time)).to_string(),
-                    Refusal::Filled(time) => {
-                        t!("spectrum.refuse_filled", t = at(*time)).to_string()
-                    }
-                    Refusal::Constant => t!("spectrum.refuse_constant").to_string(),
-                };
+                let text = refusal_text(
+                    r,
+                    |time| Self::format_time(time + made.offset),
+                    &rust_i18n::locale(),
+                );
                 ui.add_space(8.0);
                 components::notice(ui, components::Status::Info, &text, "");
                 return;
@@ -337,29 +323,13 @@ impl UltraLogApp {
         };
         let offset = self.tabs[tab_idx].time_offset(file);
         let (t0, t1) = (range.0 - offset, range.1 - offset);
-        let times = loaded.log.get_times_as_f64();
-        let data = self.get_channel_data_ref(file, channel);
-        let lo = times.partition_point(|&x| x < t0);
-        let hi = times.partition_point(|&x| x <= t1).min(data.len());
-
         let source_unit = self
             .get_selected_channels()
             .iter()
             .find(|c| c.file_index == file && c.channel_index == channel)
             .map(|c| c.channel.unit().to_string())
             .unwrap_or_default();
-        let units = &self.unit_preferences;
-        let near = data[lo.min(hi)..hi]
-            .iter()
-            .copied()
-            .find(|v| v.is_finite())
-            .unwrap_or(0.0);
-        let own_unit = !spectrum::is_affine(|v| units.convert_value(v, &source_unit).0, near);
-        let unit = if own_unit {
-            source_unit.clone()
-        } else {
-            units.convert_value(0.0, &source_unit).1.to_string()
-        };
+        let (unit, own_unit) = self.spectrum_unit(file, channel, t0, t1, &source_unit, true);
         let key = SpectrumKey {
             load_id: loaded.load_id,
             file,
@@ -370,23 +340,7 @@ impl UltraLogApp {
         if self.spectrum.cache.as_ref().is_some_and(|(k, _)| *k == key) {
             return;
         }
-        let log_channel = (channel < loaded.log.channels.len()).then_some(channel);
-        let result = spectrum::check_range(
-            times,
-            &loaded.log.columns.recordings(),
-            loaded.log.columns.filled(),
-            log_channel,
-            lo..hi,
-        )
-        .and_then(|()| {
-            spectrum::spectrum(&times[lo..hi], &data[lo..hi], |v| {
-                if own_unit {
-                    v
-                } else {
-                    units.convert_value(v, &source_unit).0
-                }
-            })
-        });
+        let result = self.spectrum_for(file, channel, t0, t1, &source_unit, !own_unit);
         let points = result
             .as_ref()
             .map(|s| s.display_points(DRAWN_POINTS))
@@ -401,6 +355,102 @@ impl UltraLogApp {
             },
         ));
     }
+}
+
+impl UltraLogApp {
+    /// The unit a spectrum of `channel` over `t0..=t1` (file time) is in, and whether it keeps
+    /// the log's unit: with `display` off, or when the display unit is not affine near the
+    /// range's level (a reciprocal one such as L/100km to mpg, F7).
+    pub(crate) fn spectrum_unit(
+        &self,
+        file: usize,
+        channel: usize,
+        t0: f64,
+        t1: f64,
+        source_unit: &str,
+        display: bool,
+    ) -> (String, bool) {
+        if !display {
+            return (source_unit.to_string(), true);
+        }
+        let times = self.files[file].log.get_times_as_f64();
+        let data = self.get_channel_data_ref(file, channel);
+        let lo = times.partition_point(|&x| x < t0);
+        let hi = times.partition_point(|&x| x <= t1).min(data.len());
+        let near = data[lo.min(hi)..hi]
+            .iter()
+            .copied()
+            .find(|v| v.is_finite())
+            .unwrap_or(0.0);
+        let units = &self.unit_preferences;
+        if spectrum::is_affine(|v| units.convert_value(v, source_unit).0, near) {
+            (units.convert_value(0.0, source_unit).1.to_string(), false)
+        } else {
+            (source_unit.to_string(), true)
+        }
+    }
+
+    /// The spectrum of `channel` of `file` over `t0..=t1` in the file's own time, converted to
+    /// the display unit when `convert` is set (P6, R11). A channel that is not one value per
+    /// record is refused, never paired with the wrong times.
+    pub(crate) fn spectrum_for(
+        &self,
+        file: usize,
+        channel: usize,
+        t0: f64,
+        t1: f64,
+        source_unit: &str,
+        convert: bool,
+    ) -> Result<Spectrum, Refusal> {
+        let loaded = self.files.get(file).ok_or(Refusal::NoData)?;
+        let times = loaded.log.get_times_as_f64();
+        let data = self.get_channel_data_ref(file, channel);
+        if data.len() != times.len() {
+            return Err(Refusal::NoData);
+        }
+        let lo = times.partition_point(|&x| x < t0);
+        let hi = times.partition_point(|&x| x <= t1);
+        let log_channel = (channel < loaded.log.channels.len()).then_some(channel);
+        spectrum::check_range(
+            times,
+            &loaded.log.columns.recordings(),
+            loaded.log.columns.filled(),
+            log_channel,
+            lo..hi,
+        )?;
+        let units = &self.unit_preferences;
+        spectrum::spectrum(&times[lo..hi], &data[lo..hi], |v| {
+            if convert {
+                units.convert_value(v, source_unit).0
+            } else {
+                v
+            }
+        })
+    }
+}
+
+/// Why no spectrum is drawn, in `locale`. `at` writes a file time.
+pub(crate) fn refusal_text(r: &Refusal, at: impl Fn(f64) -> String, locale: &str) -> String {
+    match r {
+        Refusal::NoData => t!("spectrum.refuse_no_data", locale = locale),
+        Refusal::TooFew(n) => t!(
+            "spectrum.refuse_too_few",
+            locale = locale,
+            n = n,
+            min = spectrum::MIN_POINTS
+        ),
+        Refusal::TooMany(n) => t!(
+            "spectrum.refuse_too_many",
+            locale = locale,
+            n = n,
+            max = spectrum::MAX_POINTS
+        ),
+        Refusal::Join(time) => t!("spectrum.refuse_join", locale = locale, t = at(*time)),
+        Refusal::Gap(time) => t!("spectrum.refuse_gap", locale = locale, t = at(*time)),
+        Refusal::Filled(time) => t!("spectrum.refuse_filled", locale = locale, t = at(*time)),
+        Refusal::Constant => t!("spectrum.refuse_constant", locale = locale),
+    }
+    .to_string()
 }
 
 /// Hertz with three significant digits.
