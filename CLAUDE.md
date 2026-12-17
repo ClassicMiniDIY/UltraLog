@@ -528,9 +528,15 @@ low cells are never interpolated and export blank.
   are flagged ⚠ in the UI. New built-in normalization entries back this: injector on-time names →
   `Pulse Width`, and `TPS DOT` / `Throttle Position Derivative` / `TPS Delta` → `TPS Rate`.
 
-Not yet implemented from the design: MCP tools for the generators, per-ECU mapping presets on
-disk (mapping and accumulators are session-only), the windowed cross-correlation mode, and the
-wiki page.
+**MCP `run_table_generator` (4.1.0, `src/ipc/tables.rs`)** runs on the GUI's own path:
+`mapping_for` (suggestion + `fc::prefer_channels`), `run_generator` (filter, run, tune warning,
+`log_id`) and `fc::pasted_axes`; a change to *Run* goes in those, never in a copy. It starts from
+the GUI's configured generator (`generator_for`, a clone) and builds its own accumulator, so the
+GUI's tables change only with `show` (`show_table_run`). Grids go out one measure per response as
+row-major column arrays; reject and role ids are the variant names in snake case.
+
+Not yet implemented from the design: per-ECU mapping presets on disk (mapping and accumulators
+are session-only), the windowed cross-correlation mode, and the wiki page.
 
 ### IPC + MCP System (src/ipc/, src/mcp/)
 
@@ -1369,7 +1375,9 @@ into ECU software, so it is parsed strictly. Design: `docs/plans/2026-12-12-fuel
   when it plainly improves coverage, so RPM rows (load across the top) never get one, and it is
   re-suggested on *Swap axes* and on a new Y channel.
 - **One binning path.** `UltraLogApp::histogram_bins` (axes from `histogram_axes`, filters,
-  custom ranges) feeds the view's cache, both clipboard copies and the export sheet. On
+  custom ranges) feeds the view's cache, both clipboard copies and the export sheet. It calls
+  `histogram_bins_for(file, config, keep)`, which MCP `get_histogram` also calls with a temporary
+  config; there an invalid formula is an error, in the view it filters nothing. On
   breakpoint axes the pasted table needs no resampling, and *Copy result* writes the pasted
   layout with a cell without log data (or under the minimum-hits filter) keeping its pasted
   value. The comparison view shows the same result the copy writes. A cell without log data, or
