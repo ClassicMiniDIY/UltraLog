@@ -1,7 +1,7 @@
 # Lap delta and sectors
 
 Status: approved by Cole with the recommended answers to Q1-Q6, and built (2026-12-16) in
-`src/lap_timing.rs` and `src/ui/laps.rs`. Q2 (lap overlay over distance) is the next step. Q1 (a
+`src/lap_timing.rs` and `src/ui/laps.rs`; the lap overlay (Q2) in `src/ui/lap_overlay.rs`. Q1 (a
 real session) is still open: do not release without one.
 
 Differences from the design as built:
@@ -13,6 +13,9 @@ Differences from the design as built:
   (`doubles_back`); up to five places are tried.
 - D5: `ComputedSource::{Formula, Analysis, Lap}`. MCP `list_computed_channels` lists the library
   only, which never holds lap channels, so it needed no change.
+- Q2 as built: a window (*Overlay laps…* in the Laps window), not a tool. Two full laps of one
+  log, a log channel over the distance along the second lap, and the delta below it. Log B and
+  computed channels are not offered, and the overlay is not in the PDF/PNG export.
 - MLG fixture: 18 full laps on the line, each within 0.05 s of 35 s (the generator adds ±0.5 m of
   noise per record), not 10 ms.
 

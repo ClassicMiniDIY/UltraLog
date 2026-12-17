@@ -91,6 +91,8 @@ pub struct LapsState {
     pub open: bool,
     /// Name typed for *Save track*
     pub save_name: String,
+    /// The lap overlay window
+    pub overlay: super::lap_overlay::OverlayState,
 }
 
 pub const MAX_SECTORS: usize = 10;
@@ -759,6 +761,18 @@ impl UltraLogApp {
             }
         }
         ui.separator();
+        if log.table.full_laps().next().is_some()
+            && components::button_sm(
+                ui,
+                Kind::Secondary,
+                Some(icon::CHART_LINE),
+                t!("laps.overlay_open"),
+            )
+            .on_hover_text(t!("laps.overlay_open_hint"))
+            .clicked()
+        {
+            self.open_lap_overlay();
+        }
         self.lap_table(ui, file_idx, &log);
     }
 
@@ -1006,7 +1020,7 @@ impl UltraLogApp {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::lap_timing::tests::{circuit, start_gate};
     use crate::parsers::generic::{GenericChannel, GenericMeta};
@@ -1041,7 +1055,7 @@ mod tests {
         LoadedFile::new("c.csv".into(), "c.csv".into(), EcuType::Generic, log)
     }
 
-    fn app_with_circuit(laps: usize, slow_lap: Option<i64>) -> UltraLogApp {
+    pub(crate) fn app_with_circuit(laps: usize, slow_lap: Option<i64>) -> UltraLogApp {
         let mut app = UltraLogApp::default();
         app.files.push(circuit_file(laps, slow_lap));
         app.tabs.push(Tab::new(0, "c.csv".to_string()));

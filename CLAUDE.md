@@ -221,6 +221,7 @@ src/
     ├── tool_switcher.rs              # Switch between the nine tools (ActiveTool::ALL)
     ├── tune.rs                       # From tune menu, Open tune / drop / attach, file card line
     ├── laps.rs                       # Lap state per log, lap channels, saved tracks, Laps window, MCP laps
+    ├── lap_overlay.rs                # Lap overlay window: a channel of two laps over distance, and the delta
     ├── scatter_plot.rs               # XY scatter plot: hits or a Z channel (mean/min/max) per cell, ZScale
     ├── histogram.rs                  # 2D histogram/heatmap view for channel distributions
     ├── export.rs                     # Builds the ExportSheet per tool; file export and Copy image
@@ -1417,6 +1418,12 @@ Laps on a start/finish line, sector times and the delta to a reference lap. Desi
   line, splits, the best lap's path every 10 m. A log is offered a track when 80 % of its fixes are
   within 20 m of the path, never by the line alone (layouts share a line). Never applied silently;
   moving a line changes the log at once and the saved track only on *Save track*.
+- **Lap overlay** (`ui::lap_overlay`, Q2): two full laps of the same log, both traced
+  (`lap_timing::lap_trace`) against the *second* lap's path, so X is distance along that lap and
+  the two meet by place. It reads a log channel (by index, converted through `unit_preferences`),
+  not log B and not computed channels. The traces are cached on load_id, channel, lap numbers and
+  the laps' start and end times; anything else that changes a log channel's values in place must
+  clear `LapsState::overlay`. A click puts the cursor on the first lap's record at that distance.
 - **Map lines**: drawn from degrees through `TrackProjection::project_deg` (both local and
   Mercator), dragged by their handle (a drag elsewhere pans), and placed on release square to the
   track at the nearest point (`Track::gate_near`).
@@ -1828,7 +1835,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Find by Condition** - Step through the places where a formula is true, marked on the plots
 - **Pulls (virtual dyno)** - Full-throttle pulls of every open log over RPM, estimated wheel power and torque, saved cars, also in MCP (`find_pulls`, `get_pull_curve`; see the Pulls Contract)
 - **Health Report** - Checks every log when it opens and lists places worth a look, also in MCP (`get_health_report`; see the Health Report Contract)
-- **Lap timing** - A start/finish line on the Track Map (placed automatically, draggable), lap and sector times, best and theoretical best, the delta to a reference lap as channels, saved tracks, MCP `get_laps` (see the Lap Timing Contract)
+- **Lap timing** - A start/finish line on the Track Map (placed automatically, draggable), lap and sector times, best and theoretical best, the delta to a reference lap as channels, a lap overlay over distance, saved tracks, MCP `get_laps` (see the Lap Timing Contract)
 - **Tune tables** - The tune TunerStudio writes into an MLG log, or an `.msq` opened with File → Open tune…, gives Histogram, Fuel Correction and Knock Map their table without a paste (see the Tune File Contract)
 - **Markers** - Points and ranges with a note, saved per log, also in PDF/PNG exports and MCP (`list_markers`, `add_marker`, `delete_marker`)
 - **Initial Zoom** - Charts start zoomed to first 60 seconds for better initial view

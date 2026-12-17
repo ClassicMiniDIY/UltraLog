@@ -915,19 +915,78 @@ fn fill(times: &[f64], lap: &Lap, series: &LapSeries, cols: &mut LapColumns) {
         if t > lap.end_t {
             break;
         }
-        while j + 2 < series.t.len() && series.t[j + 1] < t {
-            j += 1;
-        }
-        let (t0, t1) = (series.t[j], series.t[j + 1]);
-        let f = if t1 > t0 {
-            ((t - t0) / (t1 - t0)).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        cols.delta[r] = series.delta[j] + f * (series.delta[j + 1] - series.delta[j]);
-        cols.distance[r] = series.dist[j] + f * (series.dist[j + 1] - series.dist[j]);
+        let (delta, dist) = interp(series, t, &mut j);
+        cols.delta[r] = delta;
+        cols.distance[r] = dist;
         cols.number[r] = lap.number as f64;
     }
+}
+
+/// One lap over the reference lap's distance: for each record of the lap, the distance along
+/// the reference at the same place, a channel's value and the delta. Two laps traced against the
+/// same reference share their X axis (the lap overlay); `NaN` distance where the car was off the
+/// reference path.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LapTrace {
+    pub record: Vec<usize>,
+    pub dist: Vec<f64>,
+    pub value: Vec<f64>,
+    pub delta: Vec<f64>,
+}
+
+impl LapTrace {
+    /// The record nearest distance `d` (the overlay's click puts the cursor there).
+    pub fn record_at(&self, d: f64) -> Option<usize> {
+        self.dist
+            .iter()
+            .enumerate()
+            .filter(|(_, x)| x.is_finite())
+            .min_by(|a, b| (a.1 - d).abs().total_cmp(&(b.1 - d).abs()))
+            .map(|(i, _)| self.record[i])
+    }
+}
+
+/// Trace `lap` (a full lap of `track`) against `reference`, with `values` (one per record).
+pub fn lap_trace(
+    times: &[f64],
+    values: &[f64],
+    track: &Track,
+    lap: &Lap,
+    reference: &RefPath,
+) -> LapTrace {
+    let series = delta_series(track, lap, reference);
+    let mut out = LapTrace::default();
+    let first = times.partition_point(|&t| t < lap.start_t);
+    let mut j = 0;
+    for (r, &t) in times.iter().enumerate().skip(first) {
+        if t > lap.end_t {
+            break;
+        }
+        let (delta, dist) = interp(&series, t, &mut j);
+        out.record.push(r);
+        out.dist.push(dist);
+        out.delta.push(delta);
+        out.value.push(values.get(r).copied().unwrap_or(f64::NAN));
+    }
+    out
+}
+
+/// The delta and distance of `series` at time `t`; `j` moves forward between calls.
+fn interp(series: &LapSeries, t: f64, j: &mut usize) -> (f64, f64) {
+    while *j + 2 < series.t.len() && series.t[*j + 1] < t {
+        *j += 1;
+    }
+    let k = *j;
+    let (t0, t1) = (series.t[k], series.t[k + 1]);
+    let f = if t1 > t0 {
+        ((t - t0) / (t1 - t0)).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (
+        series.delta[k] + f * (series.delta[k + 1] - series.delta[k]),
+        series.dist[k] + f * (series.dist[k + 1] - series.dist[k]),
+    )
 }
 
 /// The lap channels of a log: every full lap of `table` against `reference`.
@@ -1453,6 +1512,37 @@ pub(crate) mod tests {
             gate.heading_deg
         );
         assert_eq!(laps(&track, &gate, &[]).full_laps().count(), 2);
+    }
+
+    #[test]
+    fn two_laps_traced_on_one_reference_meet_by_place() {
+        let c = circuit(3, 10.0, 100.0, Some(2));
+        let track = track_of(&c);
+        let table = laps(&track, &start_gate(&c.frame), &[]);
+        let fast = table.lap(1).unwrap();
+        let slow = table.lap(2).unwrap();
+        let reference = RefPath::from_lap(&track, fast).unwrap();
+        // The value is the record's own time, so a slower lap reads later at the same place
+        let a = lap_trace(&c.times, &c.times, &track, slow, &reference);
+        let b = lap_trace(&c.times, &c.times, &track, fast, &reference);
+        assert!(
+            b.delta
+                .iter()
+                .filter(|d| d.is_finite())
+                .all(|d| d.abs() < 0.02)
+        );
+        let end = *a.delta.last().unwrap();
+        assert!((end - (slow.time_s - fast.time_s)).abs() < 0.02, "{end}");
+        // Distance runs 0..length on both, forward
+        for t in [&a, &b] {
+            assert!(t.dist[0].abs() < 1.0);
+            assert!((t.dist.last().unwrap() - reference.length_m).abs() < 2.0);
+            assert!(t.dist.windows(2).all(|w| w[1] >= w[0] - 0.5));
+        }
+        // Half way round, the slow lap's record is the slow lap's, at the same place
+        let half = reference.length_m / 2.0;
+        let r = a.record_at(half).unwrap();
+        assert!(c.times[r] > slow.start_t && c.times[r] < slow.end_t);
     }
 
     #[test]

@@ -3447,6 +3447,7 @@ impl eframe::App for UltraLogApp {
         self.render_formula_editor(ctx);
         self.render_analysis_panel(ctx);
         self.render_laps_window(ctx);
+        self.render_lap_overlay(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

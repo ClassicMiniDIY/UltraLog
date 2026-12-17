@@ -55,6 +55,7 @@ pub mod formula_syntax;
 pub mod health;
 pub mod heatmap;
 pub mod histogram;
+pub mod lap_overlay;
 pub mod laps;
 pub mod markers;
 pub mod menu;
