@@ -1,6 +1,9 @@
 # MCP parity for 4.0.0 features (release 4.1.0)
 
-Status: draft, questions Q1-Q7 open. Branch `release/4.1.0`, built directly on that branch like 4.0.0.
+Status: questions answered by Cole (2026-12-17), all as recommended: Q1 MCP parity only (video sync
+and live logging move to 4.2), Q2 headless with `show`, Q3 cars, pull setup, markers and tracks
+saved, health limits session-only, Q4 all five view tools, Q5 English always, Q6 log units with the
+unit named, Q7 the older generators and the histogram included. Branch `release/4.1.0`, built directly on that branch like 4.0.0.
 
 ## Why
 
