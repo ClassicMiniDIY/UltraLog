@@ -356,6 +356,64 @@ pub struct AttachTuneRequest {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct ApplyStarterViewRequest {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(
+        description = "overview, fuel, boost, ignition, temperatures or track (from list_starter_views)"
+    )]
+    pub view: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SameScaleRequest {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(
+        description = "Stacked mode: the plot index from the tab's plots (0 is the top). Leave out for every plot. Single mode has one plot"
+    )]
+    #[serde(default)]
+    pub plot: Option<usize>,
+    #[schemars(description = "true: channels with the same display unit share one range")]
+    pub on: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CompareLogsRequest {
+    #[schemars(description = "ID of the loaded file whose tab compares (log A)")]
+    pub file_id: String,
+    #[schemars(description = "ID of the other loaded file (it becomes log B or C)")]
+    pub compare_file_id: String,
+    #[schemars(description = "add, remove or offset")]
+    pub action: String,
+    #[schemars(
+        description = "Seconds added to the compared log's times to line it up with log A (add or offset)"
+    )]
+    #[serde(default)]
+    pub offset_s: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SetActiveToolRequest {
+    #[schemars(
+        description = "chart, scatter, histogram, lambda_delay, accel_enrich, fuel_correction, pulls, health or knock_map"
+    )]
+    pub tool: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ShowSpectrumRequest {
+    #[schemars(description = "ID of the loaded file")]
+    pub file_id: String,
+    #[schemars(description = "Name of the channel (log or computed)")]
+    pub channel_name: String,
+    #[schemars(description = "Start of the range, in seconds of file time")]
+    pub start_time: f64,
+    #[schemars(description = "End of the range, in seconds of file time")]
+    pub end_time: f64,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct DeleteMarkerRequest {
     #[schemars(description = "ID of the loaded file")]
     pub file_id: String,
@@ -1294,6 +1352,128 @@ impl UltraLogMcpServer {
             .await?
         {
             IpcResponse::Ok(Some(ResponseData::Histogram(h))) => Self::json_result(&h),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "The ready-made stacked views a log has channels for (overview, fuel, boost, ignition, temperatures, track), with the channels of each plot. Reading changes nothing in the app."
+    )]
+    async fn list_starter_views(
+        &self,
+        Parameters(req): Parameters<FileIdRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::ListStarterViews {
+                file_id: req.file_id,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::StarterViews(v))) => Self::json_result(&v),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Show a starter view in the Log Viewer: the file's tab comes to the front and its plots are replaced with the view's stacked plots, each with Same scale on. Compared logs stay. Returns what was added and the tab's plots."
+    )]
+    async fn apply_starter_view(
+        &self,
+        Parameters(req): Parameters<ApplyStarterViewRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::ApplyStarterView {
+                file_id: req.file_id,
+                view: req.view,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::ViewApplied(v))) => Self::json_result(&v),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Turn Same scale on or off in the Log Viewer for the file's tab: channels with the same display unit share one range in a plot, so a measured value and its target (lambda and lambda target, boost and boost target) are drawn in the right order. Off, each channel fills the plot on its own range."
+    )]
+    async fn set_same_scale(
+        &self,
+        Parameters(req): Parameters<SameScaleRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::SetSameScale {
+                file_id: req.file_id,
+                plot: req.plot,
+                on: req.on,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Tab(t))) => Self::json_result(&t),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Compare logs in the Log Viewer: add another loaded log to a file's tab as log B or C (up to two), remove it, or set its time offset. Channels with the same name are drawn together on one scale, log B dashed and log C dotted. Cursor values (get_cursor_values) then include every compared log. Returns the tab's compared logs and offsets."
+    )]
+    async fn compare_logs(
+        &self,
+        Parameters(req): Parameters<CompareLogsRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::CompareLogs {
+                file_id: req.file_id,
+                compare_file_id: req.compare_file_id,
+                action: req.action,
+                offset_s: req.offset_s,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Tab(t))) => Self::json_result(&t),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+            _ => Err(Self::mcp_error("Unexpected response")),
+        }
+    }
+
+    #[tool(
+        description = "Switch the app to one of its nine tools: chart (Log Viewer), scatter, histogram, lambda_delay, accel_enrich, fuel_correction, pulls, health or knock_map. get_state's view_mode says which is shown."
+    )]
+    async fn set_active_tool(
+        &self,
+        Parameters(req): Parameters<SetActiveToolRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::SetActiveTool { tool: req.tool })
+            .await?
+        {
+            IpcResponse::Ok(_) => Ok(CallToolResult::success(vec![ContentBlock::text(
+                "Tool switched",
+            )])),
+            IpcResponse::Error { message } => Err(Self::mcp_error(message)),
+        }
+    }
+
+    #[tool(
+        description = "Open the Frequency window in the app on a channel over a time range of a file, so the user sees the spectrum: the channel is added to the chart if needed and the range is selected. Use get_spectrum to read the figures yourself."
+    )]
+    async fn show_spectrum(
+        &self,
+        Parameters(req): Parameters<ShowSpectrumRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        match self
+            .send_command_async(IpcCommand::ShowSpectrum {
+                file_id: req.file_id,
+                channel_name: req.channel_name,
+                start_time: req.start_time,
+                end_time: req.end_time,
+            })
+            .await?
+        {
+            IpcResponse::Ok(Some(ResponseData::Tab(t))) => Self::json_result(&t),
             IpcResponse::Error { message } => Err(Self::mcp_error(message)),
             _ => Err(Self::mcp_error("Unexpected response")),
         }

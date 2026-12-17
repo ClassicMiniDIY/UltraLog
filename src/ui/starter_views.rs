@@ -69,23 +69,11 @@ impl UltraLogApp {
             self.show_toast_warning(&t!("toast.no_active_tab"));
             return;
         };
-        let file_index = self.tabs[tab_idx].file_index;
-        let Some(view) = self
-            .starter_views(file_index)
-            .into_iter()
-            .find(|v| v.kind == kind)
-        else {
+        let Some(report) = self.apply_starter_view_to(tab_idx, kind, |id| {
+            t!(format!("views.plot.{id}")).to_string()
+        }) else {
             return;
         };
-        let plots = view.plots.len().max(1) as f32;
-        let chart = if self.starter.chart_height > 0.0 {
-            self.starter.chart_height
-        } else {
-            600.0
-        };
-        let height = (chart / plots - PLOT_CHROME_PX).max(MIN_PLOT_HEIGHT);
-        let layout = view.layout(height, |id| t!(format!("views.plot.{id}")).to_string());
-        let report = self.apply_plot_layout(tab_idx, &layout);
         let message = t!(
             "views.applied",
             name = view_name(kind),
@@ -99,6 +87,31 @@ impl UltraLogApp {
         } else {
             self.show_toast_success(&message);
         }
+    }
+
+    /// Replace a tab's plots with a starter view of its log, the plots named by `title` from
+    /// their title id (the GUI's language, or English for MCP, R17). `None` when the log has no
+    /// such view.
+    pub(crate) fn apply_starter_view_to(
+        &mut self,
+        tab_idx: usize,
+        kind: ViewKind,
+        title: impl Fn(&str) -> String,
+    ) -> Option<crate::layouts::ApplyReport> {
+        let file_index = self.tabs.get(tab_idx)?.file_index;
+        let view = self
+            .starter_views(file_index)
+            .into_iter()
+            .find(|v| v.kind == kind)?;
+        let plots = view.plots.len().max(1) as f32;
+        let chart = if self.starter.chart_height > 0.0 {
+            self.starter.chart_height
+        } else {
+            600.0
+        };
+        let height = (chart / plots - PLOT_CHROME_PX).max(MIN_PLOT_HEIGHT);
+        let layout = view.layout(height, title);
+        Some(self.apply_plot_layout(tab_idx, &layout))
     }
 
     /// One button per starter view of the active tab's log. Returns `false` when the log has

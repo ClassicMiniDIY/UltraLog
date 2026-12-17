@@ -1124,7 +1124,9 @@ file) and `Tab::list_file` (the A | B | C list switch). Designs: `docs/plans/202
 - **Exports** use the tab range, slice each log in its own time and shift it, stroke it by
   `SeriesModel::log`, tag the legend with the letter and add one meta line per log (file and
   offset).
-- **MCP/IPC:** no compare commands. `get_cursor_values` reads every file through `record_at`.
+- **MCP/IPC:** `compare_logs` (4.1.0, `src/ipc/views.rs`) adds, removes and offsets a compared log
+  through `add_compare_file` / `remove_compare_file` / `set_compare_offset` on the file's own tab;
+  `get_state` lists each tab's compared logs. `get_cursor_values` reads every file through `record_at`.
   `deselect_all_channels` keeps the compared logs. Tests written for two logs use the
   `cfg(test)` helpers `Tab::compare_file`, `Tab::partner`, `set_b_offset` and `start_b_alignment`.
 

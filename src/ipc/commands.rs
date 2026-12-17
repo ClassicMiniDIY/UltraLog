@@ -270,6 +270,38 @@ pub enum IpcCommand {
     /// Bin a 2-D histogram of a file, headless
     GetHistogram(Box<HistogramParams>),
 
+    /// The starter views a file's log has channels for
+    ListStarterViews { file_id: String },
+
+    /// Replace the plots of a file's tab with a starter view
+    ApplyStarterView { file_id: String, view: String },
+
+    /// Turn Same scale on or off in a file's tab: one stacked plot, every plot, or single mode
+    SetSameScale {
+        file_id: String,
+        plot: Option<usize>,
+        on: bool,
+    },
+
+    /// Add or remove a compared log in a file's tab, or set its offset
+    CompareLogs {
+        file_id: String,
+        compare_file_id: String,
+        action: String,
+        offset_s: Option<f64>,
+    },
+
+    /// Switch the app to a tool
+    SetActiveTool { tool: String },
+
+    /// Open the Frequency window on a channel over a range of a file
+    ShowSpectrum {
+        file_id: String,
+        channel_name: String,
+        start_time: f64,
+        end_time: f64,
+    },
+
     /// Find peaks in a channel
     FindPeaks {
         file_id: String,
@@ -401,6 +433,15 @@ pub enum ResponseData {
     /// A histogram grid
     Histogram(Box<HistogramInfo>),
 
+    /// Starter views of a file
+    StarterViews(Vec<StarterViewInfo>),
+
+    /// What applying a layout or view did
+    ViewApplied(ViewAppliedInfo),
+
+    /// A tab's plots and compared logs
+    Tab(TabInfo),
+
     /// List of computed channel templates
     ComputedChannels(Vec<ComputedChannelInfo>),
 
@@ -438,8 +479,11 @@ pub struct AppState {
     pub visible_time_range: Option<(f64, f64)>,
     /// Whether playback is active
     pub is_playing: bool,
-    /// Current view mode
+    /// Current view mode: the active tool's id (as set_active_tool takes it)
     pub view_mode: String,
+    /// Every open tab: its plots and compared logs
+    #[serde(default)]
+    pub tabs: Vec<TabInfo>,
 }
 
 /// Information about a loaded file
@@ -467,6 +511,10 @@ pub struct FileInfo {
     /// `SetTimeUnit`.
     #[serde(default)]
     pub time_unit_assumed: Option<String>,
+    /// `"log"` when TunerStudio wrote the tune into the log, `"file"` for an opened .msq,
+    /// `None` without a tune (see get_tune)
+    #[serde(default)]
+    pub tune: Option<String>,
 }
 
 /// Information about a channel
@@ -1019,6 +1067,65 @@ pub struct HistogramInfo {
     pub filter: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StarterPlotInfo {
+    pub title: String,
+    /// Raw channel names
+    pub channels: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StarterViewInfo {
+    /// overview, fuel, boost, ignition, temperatures or track
+    pub id: String,
+    pub name: String,
+    pub plots: Vec<StarterPlotInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ViewAppliedInfo {
+    /// Channels added (a compared log's partners not counted)
+    pub added: usize,
+    /// Channels of the view the log does not have
+    pub missing: Vec<String>,
+    /// Channels left out because a plot or the tab was full
+    pub over_capacity: usize,
+    pub tab: TabInfo,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlotInfo {
+    /// Index for set_same_scale
+    pub index: usize,
+    pub name: String,
+    pub same_scale: bool,
+    pub channels: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompareInfo {
+    pub file_id: String,
+    pub name: String,
+    /// B or C (the tab's own file is A)
+    pub role: String,
+    /// Seconds added to this log's times to place them on the tab's time axis
+    pub offset_s: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TabInfo {
+    /// The tab's own file (log A)
+    pub file_id: String,
+    pub stacked: bool,
+    /// Single mode's Same scale (stacked plots have their own)
+    pub same_scale: bool,
+    /// Stacked mode: the plots, top first
+    pub plots: Vec<PlotInfo>,
+    pub compared: Vec<CompareInfo>,
+    /// The range selected for statistics and the Frequency window, in tab time
+    pub stats_range: Option<(f64, f64)>,
+}
+
 /// Estimated power (W) and torque (N·m) at the wheels, in 50 RPM steps
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PullCurveInfo {
@@ -1414,6 +1521,7 @@ mod tests {
                 duration: 120.5,
                 sample_rate: 100.0,
                 time_unit_assumed: Some("ms".to_string()),
+                tune: None,
             }],
             active_file: Some("0".to_string()),
             selected_channels: vec![SelectedChannelInfo {
@@ -1425,6 +1533,7 @@ mod tests {
             visible_time_range: Some((10.0, 30.0)),
             is_playing: false,
             view_mode: "chart".to_string(),
+            tabs: Vec::new(),
         };
         let resp = IpcResponse::ok_with_data(ResponseData::State(state));
         let json = serde_json::to_string(&resp).unwrap();

@@ -54,6 +54,13 @@ impl SpectrumState {
 }
 
 impl UltraLogApp {
+    /// Open the Frequency window on a channel (MCP `show_spectrum`). The channel must be
+    /// selected in the active tab and a range set, as the window lists only those.
+    pub(crate) fn open_spectrum(&mut self, file: usize, channel: usize) {
+        self.spectrum.pick = Some((file, channel));
+        self.spectrum.open = true;
+    }
+
     pub(crate) fn render_spectrum_window(&mut self, ctx: &egui::Context) {
         if !self.spectrum.open {
             return;

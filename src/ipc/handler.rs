@@ -104,6 +104,46 @@ impl UltraLogApp {
                 ResponseData::Histogram(Box::new(h))
             }),
 
+            IpcCommand::ListStarterViews { file_id } => {
+                let result = self.starter_views_info(&file_id);
+                self.respond(result, ResponseData::StarterViews)
+            }
+
+            IpcCommand::ApplyStarterView { file_id, view } => {
+                let result = self.apply_starter_view_info(&file_id, &view);
+                self.respond(result, ResponseData::ViewApplied)
+            }
+
+            IpcCommand::SetSameScale { file_id, plot, on } => {
+                let result = self.set_same_scale_info(&file_id, plot, on);
+                self.respond(result, ResponseData::Tab)
+            }
+
+            IpcCommand::CompareLogs {
+                file_id,
+                compare_file_id,
+                action,
+                offset_s,
+            } => {
+                let result = self.compare_logs_info(&file_id, &compare_file_id, &action, offset_s);
+                self.respond(result, ResponseData::Tab)
+            }
+
+            IpcCommand::SetActiveTool { tool } => match self.set_active_tool_info(&tool) {
+                Ok(()) => IpcResponse::ok(),
+                Err(e) => IpcResponse::error(e),
+            },
+
+            IpcCommand::ShowSpectrum {
+                file_id,
+                channel_name,
+                start_time,
+                end_time,
+            } => {
+                let result = self.show_spectrum_info(&file_id, &channel_name, start_time, end_time);
+                self.respond(result, ResponseData::Tab)
+            }
+
             IpcCommand::GetTune { file_id } => self.respond(
                 self.file_index(&file_id).map(|i| self.tune_info(i)),
                 ResponseData::Tune,
@@ -258,17 +298,8 @@ impl UltraLogApp {
             cursor_time: self.get_cursor_time(),
             visible_time_range: self.get_time_range(),
             is_playing: self.is_playing,
-            view_mode: match self.active_tool {
-                ActiveTool::LogViewer => "chart".to_string(),
-                ActiveTool::ScatterPlot => "scatter".to_string(),
-                ActiveTool::Histogram => "histogram".to_string(),
-                ActiveTool::LambdaDelay => "lambda_delay".to_string(),
-                ActiveTool::AccelEnrich => "accel_enrich".to_string(),
-                ActiveTool::FuelCorrection => "fuel_correction".to_string(),
-                ActiveTool::Pulls => "pulls".to_string(),
-                ActiveTool::Health => "health".to_string(),
-                ActiveTool::KnockMap => "knock_map".to_string(),
-            },
+            view_mode: super::views::tool_id(self.active_tool).to_string(),
+            tabs: (0..self.tabs.len()).map(|t| self.tab_info(t)).collect(),
         };
 
         IpcResponse::ok_with_data(ResponseData::State(state))
@@ -1152,6 +1183,10 @@ impl UltraLogApp {
             duration,
             sample_rate,
             time_unit_assumed: file.assumed_time_unit.map(|u| u.label().to_string()),
+            tune: file.tune().map(|t| match t.source {
+                crate::tune::TuneSource::Log => "log".to_string(),
+                crate::tune::TuneSource::File(_) => "file".to_string(),
+            }),
         }
     }
 
