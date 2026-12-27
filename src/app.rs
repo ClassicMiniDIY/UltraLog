@@ -48,11 +48,9 @@ pub struct UltraLogApp {
     pub(crate) selected_file: Option<usize>,
     /// Toast messages for user feedback (message, time, type)
     pub(crate) toast_message: Option<(String, std::time::Instant, ToastType)>,
-    /// Track dropped files to prevent duplicates
-    last_drop_time: Option<std::time::Instant>,
-    /// A tune dropped together with a log: (the log, the tune). Attached when that log has
-    /// loaded, never to another one (tune T7).
-    pending_tune: Option<(PathBuf, PathBuf)>,
+    /// Tunes dropped together with a log: (the log, the tune). Each is attached when its log
+    /// has loaded, never to another one (tune T7).
+    pending_tunes: Vec<(PathBuf, PathBuf)>,
     /// Channel for receiving loaded files from background thread
     load_receiver: Option<Receiver<LoadResult>>,
     /// Files queued to load once the current background load finishes.
@@ -298,8 +296,7 @@ impl Default for UltraLogApp {
             files: Vec::new(),
             selected_file: None,
             toast_message: None,
-            last_drop_time: None,
-            pending_tune: None,
+            pending_tunes: Vec::new(),
             load_receiver: None,
             pending_loads: Vec::new(),
             loading_path: None,
@@ -634,7 +631,7 @@ impl UltraLogApp {
         // A load is already in flight — queue this one instead of
         // overwriting the receiver (which would lose the first result).
         if self.load_receiver.is_some() {
-            if !self.pending_loads.contains(&path) {
+            if self.loading_path.as_ref() != Some(&path) && !self.pending_loads.contains(&path) {
                 self.pending_loads.push(path);
             }
             return;
@@ -1061,6 +1058,12 @@ impl UltraLogApp {
         Self::parse_text_content(&contents)
     }
 
+    /// The tune that was dropped with this log and waits for it to load, if any.
+    fn take_pending_tune(&mut self, log: &std::path::Path) -> Option<PathBuf> {
+        let at = self.pending_tunes.iter().position(|(l, _)| l == log)?;
+        Some(self.pending_tunes.remove(at).1)
+    }
+
     /// Check for completed background loads
     fn check_loading_complete(&mut self) {
         if let Some(receiver) = &self.load_receiver {
@@ -1123,19 +1126,14 @@ impl UltraLogApp {
                     self.load_markers(file_index);
                     self.finish_compare_request(file_index);
                     // After the load toast, so the tune's own toast (or its error) is seen
-                    if self
-                        .pending_tune
-                        .as_ref()
-                        .is_some_and(|(log, _)| *log == self.files[file_index].path)
-                        && let Some((_, tune)) = self.pending_tune.take()
-                    {
+                    let path = self.files[file_index].path.clone();
+                    if let Some(tune) = self.take_pending_tune(&path) {
                         self.attach_tune(file_index, tune);
                     }
                 }
                 LoadResult::Error(e) => {
-                    if self.pending_tune.as_ref().map(|(log, _)| log) == self.loading_path.as_ref()
-                    {
-                        self.pending_tune = None;
+                    if let Some(path) = self.loading_path.clone() {
+                        self.take_pending_tune(&path);
                     }
                     self.show_toast_error(&format!("Error: {}", e));
                     if let Some(path) = &self.loading_path {
@@ -3250,18 +3248,6 @@ impl UltraLogApp {
 
     /// Handle file drops
     fn handle_dropped_files(&mut self, ctx: &egui::Context) {
-        // Don't accept drops while loading
-        if matches!(self.loading_state, LoadingState::Loading(_)) {
-            return;
-        }
-
-        // Debounce file drops (5 second window)
-        if let Some(last_drop) = self.last_drop_time
-            && last_drop.elapsed().as_secs() < 5
-        {
-            return;
-        }
-
         let dropped_files: Vec<PathBuf> = ctx.input(|i| {
             i.raw
                 .dropped_files
@@ -3269,28 +3255,36 @@ impl UltraLogApp {
                 .map(|f| f.path().to_path_buf())
                 .collect()
         });
+        self.accept_dropped_files(dropped_files);
+    }
 
-        if !dropped_files.is_empty() {
-            self.last_drop_time = Some(std::time::Instant::now());
-
-            // A tune never reaches the log loader (so it is not a failed load): it is told
-            // apart by its first bytes and attached to a log (tune design T7)
-            let (tunes, logs): (Vec<PathBuf>, Vec<PathBuf>) =
-                dropped_files.into_iter().partition(|p| is_tune_file(p));
-            if let Some(tune) = tunes.into_iter().next() {
-                match logs.first() {
-                    None => self.open_tune_file(tune),
-                    // The log is open already: attach now, it will not load again
-                    Some(log) => match self.files.iter().position(|f| &f.path == log) {
-                        Some(i) => self.attach_tune(i, tune),
-                        None => self.pending_tune = Some((log.clone(), tune)),
-                    },
-                }
+    /// Open what was dropped on the window. Never refused: a drop during a load joins the
+    /// load queue (`start_loading_file`), so no file is ignored without a message.
+    pub(crate) fn accept_dropped_files(&mut self, dropped_files: Vec<PathBuf>) {
+        if dropped_files.is_empty() {
+            return;
+        }
+        // A tune never reaches the log loader (so it is not a failed load): it is told
+        // apart by its first bytes and attached to a log (tune design T7)
+        let (tunes, logs): (Vec<PathBuf>, Vec<PathBuf>) =
+            dropped_files.into_iter().partition(|p| is_tune_file(p));
+        if let Some(tune) = tunes.into_iter().next() {
+            match logs.first() {
+                None => self.open_tune_file(tune),
+                // The log is open already: attach now, it will not load again
+                Some(log) => match self.files.iter().position(|f| &f.path == log) {
+                    Some(i) => self.attach_tune(i, tune),
+                    None => {
+                        // One tune per waiting log; a new drop for the same log replaces it
+                        self.pending_tunes.retain(|(l, _)| l != log);
+                        self.pending_tunes.push((log.clone(), tune));
+                    }
+                },
             }
-            // First file loads immediately; the rest queue behind it
-            for path in logs {
-                self.start_loading_file(path);
-            }
+        }
+        // First file loads immediately; the rest queue behind it
+        for path in logs {
+            self.start_loading_file(path);
         }
     }
 
@@ -5464,5 +5458,59 @@ mod trust_fix_tests {
         press(&mut app, &[(egui::Key::E, egui::Modifiers::COMMAND)]);
         assert!(!app.show_export_dialog);
         assert!(app.toast_message.is_some());
+    }
+
+    /// Run the load queue to its end.
+    fn finish_loads(app: &mut UltraLogApp) {
+        let start = std::time::Instant::now();
+        while app.load_receiver.is_some() {
+            app.check_loading_complete();
+            assert!(start.elapsed().as_secs() < 60, "the loads did not finish");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    fn example(path: &str) -> PathBuf {
+        std::env::current_dir().unwrap().join(path)
+    }
+
+    /// D8: a drop during a load, or right after another drop, is queued, not ignored.
+    #[test]
+    fn a_second_drop_during_a_load_also_loads() {
+        let mut app = UltraLogApp::default();
+        app.accept_dropped_files(vec![example(HALTECH)]);
+        assert!(matches!(app.loading_state, LoadingState::Loading(_)));
+        // Less than a second later, while the first still loads
+        app.accept_dropped_files(vec![example("exampleLogs/speeduino/speeduino.mlg")]);
+        // The same file again adds nothing
+        app.accept_dropped_files(vec![example(HALTECH)]);
+        finish_loads(&mut app);
+        let names: Vec<&str> = app.files.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["2025-07-18_0221pm_Log1120.csv", "speeduino.mlg"],
+            "both drops loaded, once each"
+        );
+    }
+
+    /// D8: two log + tune pairs dropped one after the other both attach; the second tune
+    /// does not replace the first while its log waits.
+    #[test]
+    fn two_dropped_log_and_tune_pairs_both_attach() {
+        let tune = example("exampleLogs/not-a-log/BaseSpeeduinoMegaSquirt.msq");
+        let logs = [
+            example("exampleLogs/megasquirt/2026-04-12_12.49.36.mlg"),
+            example("exampleLogs/megasquirt/2026-04-12_12.49.36_gps.mlg"),
+        ];
+        let mut app = UltraLogApp::default();
+        app.accept_dropped_files(vec![logs[0].clone(), tune.clone()]);
+        app.accept_dropped_files(vec![tune.clone(), logs[1].clone()]);
+        assert_eq!(app.pending_tunes.len(), 2);
+        finish_loads(&mut app);
+        assert_eq!(app.files.len(), 2);
+        assert!(app.pending_tunes.is_empty());
+        for file in &app.files {
+            assert!(file.opened_tune.is_some(), "{}", file.name);
+        }
     }
 }
