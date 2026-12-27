@@ -11,9 +11,6 @@ use crate::analysis::{AnalysisResult, Analyzer, AnalyzerConfig, LogDataAccess};
 use crate::app::UltraLogApp;
 use crate::computed::{ComputedChannel, ComputedChannelTemplate};
 use crate::normalize::sort_channels_by_priority;
-use crate::parsers::Channel;
-use crate::parsers::types::ComputedChannelInfo;
-use crate::state::SelectedChannel;
 use crate::ui::components::{self, Kind};
 
 /// Info about an analyzer for display (avoids borrow issues)
@@ -725,6 +722,17 @@ impl UltraLogApp {
             None => return,
         };
 
+        // The chart must be this file's and have room, checked before the computed channel
+        // is made: a refused add must not leave a new channel behind on every click.
+        if self.tabs[tab_idx].file_index != file_idx {
+            self.show_toast_warning(&t!("toast.channel_from_active_tab"));
+            return;
+        }
+        if let Err(reason) = self.computed_chart_place(tab_idx) {
+            self.show_toast_warning(&reason);
+            return;
+        }
+
         // Create a computed channel from the result
         let template = ComputedChannelTemplate::new(
             result.name.clone(),
@@ -737,36 +745,14 @@ impl UltraLogApp {
         computed.cached_data = Some(result.values.clone());
         computed.source = crate::computed::ComputedSource::Analysis;
 
-        // Add to file's computed channels
+        // Add to file's computed channels, then to the chart on the shared path
         let computed_channels = self.file_computed_channels.entry(file_idx).or_default();
-        computed_channels.push(computed.clone());
-
-        // Get the virtual channel index
-        let file = match self.files.get(file_idx) {
-            Some(f) => f,
-            None => return,
-        };
-        let base_channel_count = file.log.channels.len();
-        let virtual_channel_index = base_channel_count + computed_channels.len() - 1;
-
-        let color_index = crate::state::next_color_index(&self.tabs[tab_idx].selected_channels);
-
-        // Create the channel enum variant
-        let channel = Channel::Computed(ComputedChannelInfo {
-            name: computed.name().to_string(),
-            formula: computed.formula().to_string(),
-            unit: computed.unit().to_string(),
-        });
-
-        // Add to selected channels
-        self.tabs[tab_idx].selected_channels.push(SelectedChannel {
-            file_index: file_idx,
-            channel_index: virtual_channel_index,
-            channel,
-            color_index,
-        });
-
-        self.show_toast_success(&t!("toast.added_to_chart", name = result.name));
+        computed_channels.push(computed);
+        let computed_idx = computed_channels.len() - 1;
+        match self.add_computed_to_chart(file_idx, computed_idx) {
+            Ok(()) => self.show_toast_success(&t!("toast.added_to_chart", name = result.name)),
+            Err(reason) => self.show_toast_warning(&reason),
+        }
     }
 
     /// Run an analyzer by its ID

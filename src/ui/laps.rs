@@ -20,8 +20,6 @@ use crate::computed::{ComputedChannel, ComputedChannelTemplate, ComputedSource, 
 use crate::ipc::commands::{LapRow, LapsInfo};
 use crate::json_library::{JsonLibrary, LibraryItem};
 use crate::lap_timing::{self, Gate, Lap, LapKind, LapTable, RefPath, Track};
-use crate::parsers::types::{Channel, ComputedChannelInfo};
-use crate::state::SelectedChannel;
 use crate::ui::components::{self, Kind, icon};
 
 /// A track saved by the user: its line, splits and path (D10).
@@ -439,54 +437,37 @@ impl UltraLogApp {
     }
 
     /// Add the lap channels to a file and `Lap delta` to the active tab when it shows the file;
-    /// or take all three away.
-    pub(crate) fn set_lap_channels(&mut self, file_idx: usize, show: bool) {
+    /// or take all three away. When the chart has no room for the delta, nothing is added and
+    /// the error is the reason (D12: it used to add the channels, plot nothing and say
+    /// nothing, and the button changed to *Hide delta*).
+    pub(crate) fn set_lap_channels(&mut self, file_idx: usize, show: bool) -> Result<(), String> {
         if show {
+            let base = self.files.get(file_idx).map_or(0, |f| f.log.channels.len());
+            let tab_idx = self
+                .active_tab
+                .filter(|&t| self.tabs[t].file_index == file_idx);
+            let plotted = |app: &Self, tab_idx: usize| {
+                let delta = app.file_computed_channels.get(&file_idx).and_then(|list| {
+                    list.iter()
+                        .position(|c| matches!(c.source, ComputedSource::Lap(LapChannel::Delta)))
+                });
+                delta.is_some_and(|d| {
+                    app.tabs[tab_idx]
+                        .selected_channels
+                        .iter()
+                        .any(|c| c.file_index == file_idx && c.channel_index == base + d)
+                })
+            };
+            // Room on the chart is checked before the channels are written
+            let to_plot = tab_idx.filter(|&t| !plotted(self, t));
+            if let Some(tab_idx) = to_plot {
+                self.computed_chart_place(tab_idx)?;
+            }
             let Some(channel_index) = self.write_lap_channels(file_idx) else {
-                return;
+                return Ok(());
             };
-            let Some(tab_idx) = self.active_tab else {
-                return;
-            };
-            let tab = &self.tabs[tab_idx];
-            if tab.file_index != file_idx
-                || tab
-                    .selected_channels
-                    .iter()
-                    .any(|c| c.file_index == file_idx && c.channel_index == channel_index)
-                || tab.total_channel_units() >= crate::state::MAX_CHANNELS
-            {
-                return;
-            }
-            let color_index = crate::state::next_color_index(&tab.selected_channels);
-            let kind = LapChannel::Delta;
-            let tab = &self.tabs[tab_idx];
-            // The plot it is drawn in: the first with room when stacked, else the default one
-            let plot = if tab.stacked_mode {
-                tab.plot_areas
-                    .iter()
-                    .position(|p| tab.plot_has_capacity(p.id))
-            } else {
-                (!tab.plot_areas.is_empty()).then_some(0)
-            };
-            if tab.stacked_mode && plot.is_none() {
-                self.show_toast_warning("All plots are full. Create a new plot area.");
-                return;
-            }
-            let tab = &mut self.tabs[tab_idx];
-            tab.selected_channels.push(SelectedChannel {
-                file_index: file_idx,
-                channel_index,
-                channel: Channel::Computed(ComputedChannelInfo {
-                    name: kind.name().to_string(),
-                    formula: kind.placeholder().to_string(),
-                    unit: kind.unit().to_string(),
-                }),
-                color_index,
-            });
-            let new_idx = tab.selected_channels.len() - 1;
-            if let Some(area) = plot.and_then(|p| tab.plot_areas.get_mut(p)) {
-                area.channel_indices.push(new_idx);
+            if to_plot.is_some() {
+                self.add_computed_to_chart(file_idx, channel_index - base)?;
             }
         } else {
             while let Some(i) = self.file_computed_channels.get(&file_idx).and_then(|list| {
@@ -496,6 +477,7 @@ impl UltraLogApp {
                 self.remove_file_computed_channel(file_idx, i);
             }
         }
+        Ok(())
     }
 
     /// Remove computed channel `computed_idx` of a file everywhere: from every tab's selection
@@ -886,7 +868,7 @@ impl UltraLogApp {
             return Err("The log has no full lap to measure the delta against".to_string());
         }
         self.front_tab(file_id)?;
-        self.set_lap_channels(file_idx, show);
+        self.set_lap_channels(file_idx, show)?;
         Ok(self.laps_info(file_idx))
     }
 
@@ -1031,7 +1013,9 @@ impl UltraLogApp {
                 .on_hover_text(t!("laps.delta_hint"))
                 .clicked()
             {
-                self.set_lap_channels(file_idx, !shown);
+                if let Err(reason) = self.set_lap_channels(file_idx, !shown) {
+                    self.show_toast_warning(&reason);
+                }
             }
         });
 
@@ -1341,6 +1325,7 @@ impl UltraLogApp {
 pub(crate) mod tests {
     use super::*;
     use crate::lap_timing::tests::{circuit, start_gate};
+    use crate::parsers::Channel;
     use crate::parsers::generic::{GenericChannel, GenericMeta};
     use crate::parsers::types::{EcuType, Log, Meta};
     use crate::parsers::{ColumnStore, Value};
@@ -1390,7 +1375,7 @@ pub(crate) mod tests {
         assert_eq!(log.splits.len(), 2);
 
         app.tabs[0].stacked_mode = true;
-        app.set_lap_channels(0, true);
+        app.set_lap_channels(0, true).unwrap();
         // Drawn in a plot, not only listed as a card
         let shown = app.tabs[0].selected_channels.len() - 1;
         assert!(
@@ -1433,13 +1418,68 @@ pub(crate) mod tests {
         );
 
         // Hidden: all three gone, from the file and the tab
-        app.set_lap_channels(0, false);
+        app.set_lap_channels(0, false).unwrap();
         assert!(app.file_computed_channels[&0].is_empty());
         assert!(
             app.tabs[0]
                 .selected_channels
                 .iter()
                 .all(|c| c.channel_index < base)
+        );
+    }
+
+    /// D12: with the chart full, *Show delta* adds nothing and gives the reason; the lap
+    /// channels are not made, so the button still says *Show delta*.
+    #[test]
+    fn show_delta_on_a_full_chart_is_refused_with_the_reason() {
+        let mut app = app_with_circuit(3, Some(1));
+        app.ensure_laps(0);
+        let log_channels = app.files[0].log.channels.len();
+        // Fill the single plot with computed channels (the log has too few of its own)
+        for i in 0..crate::state::MAX_CHANNELS {
+            let template = crate::computed::ComputedChannelTemplate::new(
+                format!("C{i}"),
+                "1".to_string(),
+                String::new(),
+                String::new(),
+            );
+            let mut channel = crate::computed::ComputedChannel::from_template(template);
+            channel.cached_data = Some(vec![0.0; app.files[0].log.times.len()]);
+            app.file_computed_channels
+                .entry(0)
+                .or_default()
+                .push(channel);
+            app.add_computed_to_chart(0, i).unwrap();
+        }
+        assert_eq!(
+            app.tabs[0].selected_channels.len(),
+            crate::state::MAX_CHANNELS
+        );
+
+        let refused = app.set_lap_channels(0, true);
+        assert_eq!(refused, Err(t!("toast.max_channels_reached").to_string()));
+        assert!(
+            !app.lap_channels_shown(0),
+            "the button still says Show delta"
+        );
+        assert_eq!(
+            app.tabs[0].selected_channels.len(),
+            crate::state::MAX_CHANNELS
+        );
+        assert_eq!(
+            app.file_computed_channels[&0].len(),
+            crate::state::MAX_CHANNELS
+        );
+
+        // With room it is added, in a plot area
+        app.remove_channel(0);
+        app.set_lap_channels(0, true).unwrap();
+        assert!(app.lap_channels_shown(0));
+        let delta = app.tabs[0].selected_channels.len() - 1;
+        assert!(app.tabs[0].selected_channels[delta].channel_index >= log_channels);
+        assert!(
+            app.tabs[0].plot_areas.is_empty()
+                || app.tabs[0].plot_areas[0].channel_indices.contains(&delta)
         );
     }
 
@@ -1453,7 +1493,7 @@ pub(crate) mod tests {
         );
         let gate = app.laps_of(0).unwrap().gate;
         let lap_s = app.laps_of(0).unwrap().table.lap(1).unwrap().time_s;
-        app.set_lap_channels(0, true);
+        app.set_lap_channels(0, true).unwrap();
         // Read as milliseconds, every "lap" is 35 ms long: no laps and no stale delta
         assert!(app.set_assumed_time_unit(0, crate::state::TimeUnit::Milliseconds));
         let base = app.files[0].log.channels.len();

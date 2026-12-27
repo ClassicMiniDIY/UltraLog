@@ -1856,6 +1856,83 @@ impl UltraLogApp {
         self.insert_channel(tab_idx, file_index, channel_index, plot_idx);
     }
 
+    /// Where the next computed channel of the tab is drawn: the plot area index (`None` in
+    /// single mode before any plot area exists), or why the chart cannot take it. The same
+    /// plot choice and caps as a log channel (`add_channel`); a computed channel is never
+    /// part of a compare group, so it always costs one unit.
+    pub(crate) fn computed_chart_place(&self, tab_idx: usize) -> Result<Option<usize>, String> {
+        let tab = &self.tabs[tab_idx];
+        if tab.stacked_mode {
+            if tab.total_cap_units() >= MAX_TOTAL_CHANNELS {
+                return Err(format!(
+                    "Maximum {} total channels reached",
+                    MAX_TOTAL_CHANNELS
+                ));
+            }
+            return tab
+                .plot_areas
+                .iter()
+                .position(|p| tab.plot_has_capacity(p.id))
+                .map(Some)
+                .ok_or_else(|| "All plots are full. Create a new plot area.".to_string());
+        }
+        if tab.total_channel_units() >= MAX_CHANNELS {
+            return Err(t!("toast.max_channels_reached").to_string());
+        }
+        Ok((!tab.plot_areas.is_empty()).then_some(0))
+    }
+
+    /// Put computed channel `computed_idx` of `file_idx` on the active tab's chart: the one
+    /// path for the computed-channel manager, the Analysis window, the lap delta and MCP.
+    /// The channel goes into a plot area, so it also draws in stacked mode (until 4.2.0 two
+    /// of the three callers only selected it, and a stacked chart never drew it).
+    pub(crate) fn add_computed_to_chart(
+        &mut self,
+        file_idx: usize,
+        computed_idx: usize,
+    ) -> Result<(), String> {
+        let tab_idx = self
+            .active_tab
+            .ok_or_else(|| t!("toast.no_active_tab").to_string())?;
+        if self.tabs[tab_idx].file_index != file_idx {
+            return Err(t!("toast.channel_from_active_tab").to_string());
+        }
+        let computed = self
+            .file_computed_channels
+            .get(&file_idx)
+            .and_then(|list| list.get(computed_idx))
+            .ok_or("Channel not found")?;
+        let channel =
+            crate::parsers::Channel::Computed(crate::parsers::types::ComputedChannelInfo {
+                name: computed.name().to_string(),
+                formula: computed.formula().to_string(),
+                unit: computed.unit().to_string(),
+            });
+        // A virtual index: the log's channel count + the computed channel's place
+        let channel_index = self.files[file_idx].log.channels.len() + computed_idx;
+        if self.tabs[tab_idx]
+            .selected_channels
+            .iter()
+            .any(|c| c.file_index == file_idx && c.channel_index == channel_index)
+        {
+            return Err(t!("toast.channel_already_on_chart").to_string());
+        }
+        let plot = self.computed_chart_place(tab_idx)?;
+        let color_index = self.new_color_index(tab_idx);
+        let tab = &mut self.tabs[tab_idx];
+        tab.selected_channels.push(SelectedChannel {
+            file_index: file_idx,
+            channel_index,
+            channel,
+            color_index,
+        });
+        let new_idx = tab.selected_channels.len() - 1;
+        if let Some(area) = plot.and_then(|p| tab.plot_areas.get_mut(p)) {
+            area.channel_indices.push(new_idx);
+        }
+        Ok(())
+    }
+
     /// Remove a channel from the active tab's selection
     pub fn remove_channel(&mut self, index: usize) {
         // remove_channel_from_plot handles both stacked and single-plot modes
@@ -3093,7 +3170,8 @@ impl UltraLogApp {
                 .and_then(|c| c.get(index))
                 .is_some_and(|c| matches!(c.source, crate::computed::ComputedSource::Lap(_)))
             {
-                self.set_lap_channels(file_idx, false);
+                // Taking the channels away cannot be refused
+                let _ = self.set_lap_channels(file_idx, false);
                 return;
             }
             if let Some(channels) = self.file_computed_channels.get_mut(&file_idx)
@@ -5559,5 +5637,69 @@ mod trust_fix_tests {
         assert_eq!(update_check(&mut app, false), None);
         let mut app = UltraLogApp::default();
         assert_eq!(update_check(&mut app, false), None);
+    }
+
+    /// A computed channel of file 0 with one value per record.
+    fn push_computed(app: &mut UltraLogApp, name: &str) -> usize {
+        let template = crate::computed::ComputedChannelTemplate::new(
+            name.to_string(),
+            "1".to_string(),
+            String::new(),
+            String::new(),
+        );
+        let mut channel = crate::computed::ComputedChannel::from_template(template);
+        channel.cached_data = Some(vec![1.0; app.files[0].log.times.len()]);
+        let list = app.file_computed_channels.entry(0).or_default();
+        list.push(channel);
+        list.len() - 1
+    }
+
+    /// D3: a computed channel added in stacked mode is in a plot area, so it is drawn.
+    #[test]
+    fn a_computed_channel_added_in_stacked_mode_is_in_a_plot() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        app.add_channel(0, 0);
+        app.toggle_stacked_mode();
+        let computed = push_computed(&mut app, "Mine");
+        app.add_computed_channel_to_chart(computed);
+        let tab = &app.tabs[0];
+        let selected = tab.selected_channels.len() - 1;
+        assert_eq!(tab.selected_channels[selected].channel.name(), "Mine");
+        assert!(
+            tab.plot_areas
+                .iter()
+                .any(|p| p.channel_indices.contains(&selected)),
+            "the channel is selected but in no plot area"
+        );
+        // A second add is refused, and adds no second line
+        assert_eq!(
+            app.add_computed_to_chart(0, computed),
+            Err(t!("toast.channel_already_on_chart").to_string())
+        );
+        assert_eq!(app.tabs[0].selected_channels.len(), 2);
+    }
+
+    /// D3: the stacked limit applies to computed channels (a full plot, not 10 in all), and
+    /// a refused add says why.
+    #[test]
+    fn computed_channels_use_the_plot_caps() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        app.toggle_stacked_mode();
+        for i in 0..crate::state::MAX_CHANNELS_PER_PLOT {
+            let c = push_computed(&mut app, &format!("C{i}"));
+            app.add_computed_to_chart(0, c).unwrap();
+        }
+        let c = push_computed(&mut app, "One more");
+        assert!(
+            app.add_computed_to_chart(0, c).is_err(),
+            "the one plot is full"
+        );
+        app.create_plot_area("Plot 2".to_string());
+        app.add_computed_to_chart(0, c).unwrap();
+        let tab = &app.tabs[0];
+        assert_eq!(
+            tab.plot_areas[1].channel_indices,
+            [crate::state::MAX_CHANNELS_PER_PLOT]
+        );
     }
 }

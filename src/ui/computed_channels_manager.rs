@@ -9,9 +9,6 @@ use rust_i18n::t;
 use crate::app::UltraLogApp;
 use crate::computed::{ComputedChannel, ComputedChannelTemplate};
 use crate::expression::{build_channel_bindings, evaluate_for_log, extract_channel_references};
-use crate::parsers::Channel;
-use crate::parsers::types::ComputedChannelInfo;
-use crate::state::SelectedChannel;
 use crate::ui::components::{self, Kind, Status, icon};
 use crate::ui::fonts::{self, style};
 use crate::ui::formula_syntax;
@@ -632,60 +629,23 @@ impl UltraLogApp {
         self.show_toast_success(&t!("toast.applied_template", name = template.name.as_str()));
     }
 
-    /// Add a computed channel to the chart
+    /// Add a computed channel of the active tab's file to the chart, with the toast.
     pub(crate) fn add_computed_channel_to_chart(&mut self, computed_idx: usize) {
         let Some(tab_idx) = self.active_tab else {
             return;
         };
-
         let file_idx = self.tabs[tab_idx].file_index;
-        let computed_channels = match self.file_computed_channels.get(&file_idx) {
-            Some(c) => c,
-            None => return,
-        };
-
-        let computed = match computed_channels.get(computed_idx) {
-            Some(c) => c,
-            None => return,
-        };
-
-        // Create a channel index for the computed channel
-        // We use a virtual index: regular_channels_count + computed_index
-        let regular_count = self.files[file_idx].log.channels.len();
-        let virtual_channel_index = regular_count + computed_idx;
-
-        // Check for duplicate
-        if self.tabs[tab_idx]
-            .selected_channels
-            .iter()
-            .any(|c| c.file_index == file_idx && c.channel_index == virtual_channel_index)
-        {
-            self.show_toast_warning(&t!("toast.channel_already_on_chart"));
+        let Some(name) = self
+            .file_computed_channels
+            .get(&file_idx)
+            .and_then(|list| list.get(computed_idx))
+            .map(|c| c.name().to_string())
+        else {
             return;
+        };
+        match self.add_computed_to_chart(file_idx, computed_idx) {
+            Ok(()) => self.show_toast_success(&t!("toast.added_to_chart", name = name)),
+            Err(reason) => self.show_toast_warning(&reason),
         }
-
-        // Check max channels
-        if self.tabs[tab_idx].total_channel_units() >= crate::state::MAX_CHANNELS {
-            self.show_toast_warning(&t!("toast.max_channels_reached"));
-            return;
-        }
-
-        let color_index = crate::state::next_color_index(&self.tabs[tab_idx].selected_channels);
-
-        // Create the selected channel with computed channel info
-        let channel = Channel::Computed(ComputedChannelInfo {
-            name: computed.template.name.clone(),
-            formula: computed.template.formula.clone(),
-            unit: computed.template.unit.clone(),
-        });
-
-        self.tabs[tab_idx].selected_channels.push(SelectedChannel {
-            file_index: file_idx,
-            channel_index: virtual_channel_index,
-            channel,
-            color_index,
-        });
-
-        self.show_toast_success(&t!("toast.added_to_chart", name = computed.name()));
     }
 }

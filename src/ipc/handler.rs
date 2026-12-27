@@ -917,7 +917,8 @@ impl UltraLogApp {
                 })
             });
             if lap {
-                self.set_lap_channels(file_idx, false);
+                // Taking the channels away cannot be refused
+                let _ = self.set_lap_channels(file_idx, false);
             } else if let Some(computed) = self.file_computed_channels.get_mut(&file_idx)
                 && let Some(pos) = computed
                     .iter()
