@@ -78,6 +78,9 @@ pub struct LogLaps {
     pub offer: Option<String>,
     /// Laps the logger itself counted, when the log has a lap number channel
     pub logger_laps: Option<usize>,
+    /// Name typed for *Save track* on this log. Per log: one shared field put the last typed
+    /// name on a log from another circuit, where one click replaced that track (D10).
+    pub save_name: String,
 }
 
 /// Lap timing state of the app.
@@ -87,8 +90,8 @@ pub struct LapsState {
     pub tracks: TrackLibrary,
     /// The Laps window is open
     pub open: bool,
-    /// Name typed for *Save track*
-    pub save_name: String,
+    /// The saved track being renamed in the Laps window: (its name, the text typed)
+    pub rename: Option<(String, String)>,
     /// The lap overlay window
     pub overlay: super::lap_overlay::OverlayState,
     /// The compared logs' laps for the reference list, made once per change of their inputs
@@ -571,9 +574,9 @@ impl UltraLogApp {
                 log.gate = Some(g);
                 log.gate_auto = false;
                 if let Some(name) = log.saved_track.take()
-                    && self.laps.save_name.is_empty()
+                    && log.save_name.is_empty()
                 {
-                    self.laps.save_name = name;
+                    log.save_name = name;
                 }
             }
             None => {
@@ -609,9 +612,9 @@ impl UltraLogApp {
         if let Some(s) = log.splits.get_mut(i) {
             *s = gate;
             if let Some(name) = log.saved_track.take()
-                && self.laps.save_name.is_empty()
+                && log.save_name.is_empty()
             {
-                self.laps.save_name = name;
+                log.save_name = name;
             }
             self.recompute_laps(file_idx, false);
         }
@@ -653,7 +656,13 @@ impl UltraLogApp {
     /// Save the file's line, splits and the best lap's path as a track (*Save track*).
     pub(crate) fn save_track(&mut self, file_idx: usize, name: &str) {
         match self.save_track_as(file_idx, name, true, false) {
-            Ok(_) => self.show_toast_success(&t!("laps.track_saved", name = name.trim())),
+            Ok(_) => {
+                // The field follows the track in use again
+                if let Some(log) = self.laps_mut(file_idx) {
+                    log.save_name.clear();
+                }
+                self.show_toast_success(&t!("laps.track_saved", name = name.trim()))
+            }
             Err(SaveTrackError::NoLap) => self.show_toast_warning(&t!("laps.no_lap_to_save")),
             Err(SaveTrackError::Save(e)) => {
                 self.show_toast_error(&t!("laps.track_save_failed", error = e))
@@ -920,6 +929,149 @@ impl UltraLogApp {
     }
 
     fn laps_window_body(&mut self, ui: &mut egui::Ui, file_idx: usize) {
+        self.laps_window_log(ui, file_idx);
+        self.saved_tracks_section(ui);
+    }
+
+    /// Every saved track, with Rename and Delete. Until 4.2.0 no screen could do either.
+    fn saved_tracks_section(&mut self, ui: &mut egui::Ui) {
+        let names = self.laps.tracks.names();
+        if names.is_empty() {
+            return;
+        }
+        ui.add_space(crate::ui::theme::tokens::space::SPACE_2);
+        let mut rename: Option<(String, String)> = None;
+        let mut delete: Option<String> = None;
+        let mut editing = self.laps.rename.take();
+        egui::CollapsingHeader::new(t!("laps.saved_tracks", count = names.len()))
+            .id_salt("laps_saved_tracks")
+            .default_open(false)
+            .show(ui, |ui| {
+                for name in &names {
+                    ui.horizontal_wrapped(|ui| {
+                        if let Some((_, text)) = editing.as_mut().filter(|(old, _)| old == name) {
+                            let field = ui.add(
+                                egui::TextEdit::singleline(text)
+                                    .hint_text(t!("laps.track_name"))
+                                    .desired_width(180.0),
+                            );
+                            let enter =
+                                field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                            let ok = components::button_sm(
+                                ui,
+                                Kind::Secondary,
+                                None,
+                                t!("laps.rename_ok"),
+                            )
+                            .clicked();
+                            let cancel =
+                                components::button_sm(ui, Kind::Ghost, None, t!("laps.cancel"))
+                                    .clicked();
+                            if ok || enter {
+                                rename = Some((name.clone(), text.clone()));
+                            } else if cancel {
+                                rename = Some((name.clone(), name.clone()));
+                            }
+                            return;
+                        }
+                        ui.label(format!("{} {name}", icon::FLAG));
+                        if components::button_sm(ui, Kind::Ghost, None, t!("laps.rename")).clicked()
+                        {
+                            editing = Some((name.clone(), name.clone()));
+                        }
+                        if components::confirm_button(
+                            ui,
+                            ("delete_track", name),
+                            Kind::Ghost,
+                            Some(icon::TRASH),
+                            t!("laps.delete_track"),
+                            t!("laps.delete_track_confirm"),
+                        ) {
+                            delete = Some(name.clone());
+                        }
+                    });
+                }
+            });
+        self.laps.rename = editing;
+        if let Some((old, new)) = rename {
+            self.laps.rename = None;
+            if old != new.trim() {
+                match self.rename_saved_track(&old, &new) {
+                    Ok(()) => self.show_toast_success(&t!("laps.track_renamed", name = new.trim())),
+                    Err(e) => {
+                        // Keep the field open on the typed text
+                        self.laps.rename = Some((old, new));
+                        self.show_toast_warning(&e);
+                    }
+                }
+            }
+        }
+        if let Some(name) = delete {
+            match self.delete_saved_track(&name) {
+                Ok(()) => self.show_toast_success(&t!("laps.track_deleted", name = name)),
+                Err(e) => self.show_toast_error(&e),
+            }
+        }
+    }
+
+    /// Give a saved track another name. Refused when the name is empty or in use: a rename
+    /// never replaces another track.
+    pub(crate) fn rename_saved_track(&mut self, old: &str, new: &str) -> Result<(), String> {
+        let new = new.trim();
+        if new.is_empty() {
+            return Err(t!("laps.save_track_needs_name").to_string());
+        }
+        self.laps.tracks.refresh();
+        if new != old && self.laps.tracks.find(new).is_some() {
+            return Err(t!("laps.track_name_in_use", name = new).to_string());
+        }
+        let mut track = self
+            .laps
+            .tracks
+            .find(old)
+            .cloned()
+            .ok_or_else(|| t!("laps.track_not_found", name = old).to_string())?;
+        track.name = new.to_string();
+        self.laps.tracks.remove(old);
+        self.laps.tracks.upsert(track);
+        self.laps
+            .tracks
+            .save()
+            .map_err(|e| t!("laps.track_save_failed", error = e).to_string())?;
+        for log in self.laps.logs.values_mut() {
+            for slot in [&mut log.saved_track, &mut log.offer] {
+                if slot.as_deref() == Some(old) {
+                    *slot = Some(new.to_string());
+                }
+            }
+            if log.save_name == old {
+                log.save_name = new.to_string();
+            }
+        }
+        Ok(())
+    }
+
+    /// Delete a saved track. A log that uses it keeps its line and splits, as placed by hand.
+    pub(crate) fn delete_saved_track(&mut self, name: &str) -> Result<(), String> {
+        self.laps.tracks.refresh();
+        if !self.laps.tracks.remove(name) {
+            return Err(t!("laps.track_not_found", name = name).to_string());
+        }
+        self.laps
+            .tracks
+            .save()
+            .map_err(|e| t!("laps.track_save_failed", error = e).to_string())?;
+        for log in self.laps.logs.values_mut() {
+            for slot in [&mut log.saved_track, &mut log.offer] {
+                if slot.as_deref() == Some(name) {
+                    *slot = None;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn laps_window_log(&mut self, ui: &mut egui::Ui, file_idx: usize) {
         let Some(log) = self.laps_of(file_idx).cloned() else {
             return;
         };
@@ -1020,26 +1172,42 @@ impl UltraLogApp {
         });
 
         ui.horizontal_wrapped(|ui| {
-            let mut name = std::mem::take(&mut self.laps.save_name);
-            if name.is_empty()
-                && let Some(n) = &log.saved_track
-            {
-                name = n.clone();
-            }
+            let mut name = if log.save_name.is_empty() {
+                log.saved_track.clone().unwrap_or_default()
+            } else {
+                log.save_name.clone()
+            };
             ui.add(
                 egui::TextEdit::singleline(&mut name)
                     .hint_text(t!("laps.track_name"))
                     .desired_width(180.0),
             );
-            let ready = !name.trim().is_empty();
-            if ui
-                .add_enabled(ready, egui::Button::new(t!("laps.save_track")))
+            let trimmed = name.trim().to_string();
+            // A name in use is a replace, and says so: two steps, never one click
+            let save = if self.laps.tracks.find(&trimmed).is_some() {
+                components::confirm_button(
+                    ui,
+                    ("replace_track", file_idx),
+                    Kind::Secondary,
+                    None,
+                    t!("laps.replace_track", name = trimmed.as_str()),
+                    t!("laps.replace_track_confirm", name = trimmed.as_str()),
+                )
+            } else {
+                ui.add_enabled(
+                    !trimmed.is_empty(),
+                    egui::Button::new(t!("laps.save_track")),
+                )
                 .on_hover_text(t!("laps.save_track_hint"))
+                .on_disabled_hover_text(t!("laps.save_track_needs_name"))
                 .clicked()
-            {
-                self.save_track(file_idx, &name);
+            };
+            if let Some(log) = self.laps_mut(file_idx) {
+                log.save_name = name;
             }
-            self.laps.save_name = name;
+            if save {
+                self.save_track(file_idx, &trimmed);
+            }
         });
 
         if let Some(n) = log.logger_laps {
@@ -1532,6 +1700,62 @@ pub(crate) mod tests {
         let log = app.laps_of(1).unwrap();
         assert_eq!(log.saved_track.as_deref(), Some("Stadium"));
         assert!(log.table.full_laps().count() >= 2);
+    }
+
+    /// D10: the Save track name belongs to its log. One shared field put the name typed on
+    /// one log on a log from another circuit, where one click replaced that track.
+    #[test]
+    fn the_save_track_name_is_per_log() {
+        let mut app = app_with_circuit(2, None);
+        app.files.push(circuit_file(3, None));
+        app.ensure_laps(0);
+        app.ensure_laps(1);
+        app.save_track(0, "Stadium");
+        // A moved line on log 0 puts its track name back in log 0's field only
+        let gate = app.laps_of(0).unwrap().gate.unwrap();
+        app.set_lap_gate(0, Some(gate));
+        assert_eq!(app.laps_of(0).unwrap().save_name, "Stadium");
+        assert_eq!(app.laps_of(1).unwrap().save_name, "");
+        // A save clears the typed name, so the field follows the track in use
+        app.save_track(0, "Stadium");
+        assert_eq!(app.laps_of(0).unwrap().save_name, "");
+    }
+
+    /// D10: saved tracks can be renamed and deleted, and a rename never replaces a track.
+    #[test]
+    fn saved_tracks_rename_and_delete() {
+        let mut app = app_with_circuit(2, None);
+        app.ensure_laps(0);
+        app.save_track(0, "Stadium");
+        app.save_track(0, "Other");
+        assert_eq!(app.laps.tracks.items.len(), 2);
+
+        // A name in use, or no name, is refused and changes nothing
+        assert!(app.rename_saved_track("Stadium", "Other").is_err());
+        assert!(app.rename_saved_track("Stadium", "  ").is_err());
+        assert!(app.rename_saved_track("Missing", "New").is_err());
+        assert_eq!(app.laps.tracks.names().len(), 2);
+        assert!(app.laps.tracks.find("Stadium").is_some());
+
+        // The log that uses the track follows the new name
+        assert_eq!(
+            app.laps_of(0).unwrap().saved_track.as_deref(),
+            Some("Other")
+        );
+        app.rename_saved_track("Other", " Ring ").unwrap();
+        assert!(app.laps.tracks.find("Other").is_none());
+        assert_eq!(app.laps.tracks.find("Ring").unwrap().name, "Ring");
+        assert_eq!(app.laps_of(0).unwrap().saved_track.as_deref(), Some("Ring"));
+
+        // Delete: the log keeps its line, without a track name
+        let gate = app.laps_of(0).unwrap().gate;
+        app.delete_saved_track("Ring").unwrap();
+        assert!(app.laps.tracks.find("Ring").is_none());
+        let log = app.laps_of(0).unwrap();
+        assert_eq!(log.saved_track, None);
+        assert_eq!(log.gate, gate);
+        assert!(app.delete_saved_track("Ring").is_err());
+        assert_eq!(app.laps.tracks.items.len(), 1);
     }
 
     #[test]
