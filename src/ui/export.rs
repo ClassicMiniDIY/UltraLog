@@ -1035,7 +1035,8 @@ mod tests {
         app.active_tool = ActiveTool::Health;
         assert!(!app.request_export());
         assert!(!app.show_export_dialog);
-        let (text, _, kind) = app.toast_message.clone().expect("a reason is shown");
+        let (text, kind) = app.last_toast().expect("a reason is shown");
+        let text = text.to_string();
         assert_eq!(text, ExportBlock::HealthIsText.text());
         assert_eq!(kind, crate::state::ToastType::Warning);
         assert!(app.export_sheet().is_err());

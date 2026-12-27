@@ -1187,7 +1187,7 @@ impl UltraLogApp {
                 .clicked()
                 && let Err(reason) = self.set_lap_channels(file_idx, !shown)
             {
-                self.show_toast_warning(&reason);
+                self.show_chart_full(&reason);
             }
         });
 
@@ -1650,7 +1650,7 @@ pub(crate) mod tests {
         );
 
         let refused = app.set_lap_channels(0, true);
-        assert_eq!(refused, Err(t!("toast.max_channels_reached").to_string()));
+        assert_eq!(refused, Err(UltraLogApp::plot_full_text()));
         assert!(
             !app.lap_channels_shown(0),
             "the button still says Show delta"
@@ -1751,7 +1751,7 @@ pub(crate) mod tests {
             .tracks
             .find("Stadium")
             .map(|t| (t.line, t.path.clone()));
-        app.toast_message = None;
+        app.toasts.clear();
         app.save_track(1, "Stadium", false);
         assert_eq!(
             app.laps
@@ -1760,7 +1760,7 @@ pub(crate) mod tests {
                 .map(|t| (t.line, t.path.clone())),
             saved
         );
-        assert!(app.toast_message.is_some());
+        assert!(app.last_toast().is_some());
         assert_eq!(app.laps_of(1).unwrap().saved_track, None);
         // A track applied from elsewhere clears a name typed before
         app.laps_mut(1).unwrap().save_name = "Typed".to_string();

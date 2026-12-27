@@ -2980,7 +2980,8 @@ mod tests {
         use crate::state::ToastType;
         use crate::ui::clipboard;
         let toast = |app: &mut UltraLogApp| {
-            let (text, _, kind) = app.toast_message.take().expect("a toast");
+            let toast = app.toasts.pop_back().expect("a toast");
+            let (text, kind) = (toast.message, toast.kind);
             (text, kind)
         };
         let mut app = app_with_xyz();

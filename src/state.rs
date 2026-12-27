@@ -207,6 +207,33 @@ pub enum LoadingState {
     Loading(String),
 }
 
+/// A file that did not load. It keeps a card at the top of the Files panel until it is
+/// dismissed, retried or loaded (E2): a toast alone is gone before the reason is read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FailedLoad {
+    /// The file name, for the card's title.
+    pub name: String,
+    /// The loader's own message.
+    pub reason: String,
+    pub path: std::path::PathBuf,
+}
+
+impl FailedLoad {
+    /// Where *Report issue* goes. The address holds nothing about the file: the user decides
+    /// what to put in the report.
+    pub const REPORT_URL: &'static str = "https://github.com/ClassicMiniDIY/UltraLog/issues/new";
+
+    /// The text *Copy details* puts on the clipboard, ready to paste into a report.
+    pub fn details(&self) -> String {
+        format!(
+            "UltraLog {}\nFile: {}\nReason: {}",
+            env!("CARGO_PKG_VERSION"),
+            self.name,
+            self.reason
+        )
+    }
+}
+
 /// Type of toast notification (determines color)
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ToastType {
@@ -241,6 +268,67 @@ impl ToastType {
             ToastType::Warning => t.warning_soft,
             ToastType::Error => t.danger_soft,
         }
+    }
+}
+
+/// What the button on a toast does (E1). A toast with an action takes clicks inside its own
+/// rectangle; one without is not interactable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ToastAction {
+    /// Restore the undo slot with this id. Dead once the slot is cleared or replaced, and
+    /// [`crate::app::UltraLogApp::clear_undo`] then takes it off the toast.
+    Undo(u64),
+    /// Switch the tab with this id to stacked plots (E6).
+    UseStackedPlots(u64),
+    /// Open the Files panel, where a failed load keeps its card (E2).
+    ShowFiles,
+}
+
+/// One message in the toast queue.
+#[derive(Clone, Debug)]
+pub struct Toast {
+    /// Identity of the toast, for its `Area` and for taking it down.
+    pub id: u64,
+    pub message: String,
+    pub kind: ToastType,
+    /// When it was put up; its time on screen counts from here.
+    pub shown: std::time::Instant,
+    pub action: Option<ToastAction>,
+    /// The call site that raised it. The next error from the same place replaces a sticky one.
+    pub source: &'static std::panic::Location<'static>,
+    /// Height it was drawn at in the last frame, to stack the ones above it.
+    pub height: f32,
+}
+
+impl Toast {
+    /// Most toasts shown at once; a fourth takes the oldest one down.
+    pub const MAX_SHOWN: usize = 3;
+    const BASE: std::time::Duration = std::time::Duration::from_secs(3);
+    const PER_CHAR: std::time::Duration = std::time::Duration::from_millis(40);
+    const LONGEST: std::time::Duration = std::time::Duration::from_secs(10);
+
+    /// An error stays until it is dismissed, replaced by the next error from the same place, or
+    /// pushed out by newer toasts.
+    pub fn sticky(&self) -> bool {
+        self.kind == ToastType::Error
+    }
+
+    /// How long the toast stays: 3 s and 40 ms per character, at most 10 s; 10 s with an
+    /// action. `None` for a sticky one.
+    pub fn lifetime(&self) -> Option<std::time::Duration> {
+        if self.sticky() {
+            None
+        } else if self.action.is_some() {
+            Some(Self::LONGEST)
+        } else {
+            let chars = self.message.chars().count() as u32;
+            Some((Self::BASE + Self::PER_CHAR * chars).min(Self::LONGEST))
+        }
+    }
+
+    /// Whether the pointer can act on it: it has a button, or a dismiss button.
+    pub fn interactable(&self) -> bool {
+        self.action.is_some() || self.sticky()
     }
 }
 
@@ -1179,6 +1267,20 @@ impl TrackMapState {
             }
             _ => {}
         }
+    }
+
+    /// Put back a "Color by" slot and range taken before a view change (undo). The colour
+    /// cache is dropped, because the slot may name another channel now.
+    pub(crate) fn restore_color(
+        &mut self,
+        channel: Option<usize>,
+        min: Option<f64>,
+        max: Option<f64>,
+    ) {
+        self.clear_color_channel();
+        self.color_channel = channel;
+        self.color_min = min;
+        self.color_max = max;
     }
 
     pub(crate) fn clear_color_channel(&mut self) {

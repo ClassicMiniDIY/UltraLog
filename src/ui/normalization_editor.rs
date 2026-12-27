@@ -7,9 +7,24 @@ use rust_i18n::t;
 
 use crate::app::UltraLogApp;
 use crate::normalize::get_builtin_mappings;
+use crate::state::ToastType;
 use crate::ui::components;
+use crate::ui::undo::UndoSnapshot;
 
 impl UltraLogApp {
+    /// Remove every custom name mapping and offer Undo (F7).
+    pub(crate) fn reset_name_mappings(&mut self) {
+        self.health.stale = true;
+        self.pulls.stale = true;
+        let before = std::mem::take(&mut self.custom_normalizations);
+        let count = before.len();
+        self.toast_with_undo(
+            &t!("normalization.reset_done", count = count),
+            ToastType::Success,
+            UndoSnapshot::NameMappings(before),
+        );
+    }
+
     /// Render the field normalization editor window
     pub fn render_normalization_editor(&mut self, ctx: &egui::Context) {
         if !self.show_normalization_editor {
@@ -37,9 +52,7 @@ impl UltraLogApp {
                         if !self.custom_normalizations.is_empty()
                             && ui.button(t!("normalization.reset_defaults")).clicked()
                         {
-                            self.health.stale = true;
-                            self.pulls.stale = true;
-                            self.custom_normalizations.clear();
+                            self.reset_name_mappings();
                             self.norm_editor_extend_source.clear();
                             self.norm_editor_selected_target = None;
                             self.norm_editor_custom_source.clear();

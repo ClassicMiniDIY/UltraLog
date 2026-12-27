@@ -9,8 +9,8 @@ use eframe::egui::{self, Align2, CornerRadius, FontId, Rect, RichText, Stroke, S
 use rust_i18n::t;
 
 use crate::app::UltraLogApp;
-use crate::state::{LoadingState, SUPPORTED_EXTENSIONS, TimeUnit};
-use crate::ui::components::{self, Kind, icon};
+use crate::state::{FailedLoad, LoadingState, SUPPORTED_EXTENSIONS, TimeUnit};
+use crate::ui::components::{self, Kind, Status, icon};
 use crate::ui::fonts::{self, style};
 use crate::ui::theme::{
     paint,
@@ -31,6 +31,8 @@ impl UltraLogApp {
             ui.add_space(8.0);
         }
 
+        self.render_failed_loads(ui);
+
         let is_loading = matches!(self.loading_state, LoadingState::Loading(_));
 
         // File list (if any files loaded)
@@ -45,6 +47,68 @@ impl UltraLogApp {
             });
         } else if !is_loading {
             self.render_drop_zone_card(ui);
+        }
+    }
+
+    /// One card per file that did not load (E2): the name, the loader's reason and what to
+    /// do next. A card stays until it is dismissed or the file is tried again.
+    fn render_failed_loads(&mut self, ui: &mut egui::Ui) {
+        enum Act {
+            Retry,
+            Copy,
+            Report,
+            Dismiss,
+        }
+        let mut act = None;
+        for (index, failed) in self.failed_loads.iter().enumerate() {
+            let lead = t!("files.failed.title", name = failed.name.as_str());
+            ui.push_id(("failed_load", index), |ui| {
+                components::notice_inline(ui, Status::Danger, &lead, &failed.reason, |ui| {
+                    let sm = |ui: &mut egui::Ui, kind, glyph, key: &str| {
+                        components::button_sm(ui, kind, Some(glyph), t!(key)).clicked()
+                    };
+                    if sm(
+                        ui,
+                        Kind::Secondary,
+                        icon::ARROW_CLOCKWISE,
+                        "files.failed.retry",
+                    ) {
+                        act = Some((index, Act::Retry));
+                    }
+                    if sm(ui, Kind::Ghost, icon::COPY, "files.failed.copy") {
+                        act = Some((index, Act::Copy));
+                    }
+                    if components::button_sm(
+                        ui,
+                        Kind::Ghost,
+                        Some(icon::ARROW_SQUARE_OUT),
+                        t!("files.failed.report"),
+                    )
+                    .on_hover_text(t!("files.failed.report_hint"))
+                    .clicked()
+                    {
+                        act = Some((index, Act::Report));
+                    }
+                    if sm(ui, Kind::Ghost, icon::X, "files.failed.dismiss") {
+                        act = Some((index, Act::Dismiss));
+                    }
+                });
+            });
+            ui.add_space(space::SPACE_2);
+        }
+        match act {
+            Some((index, Act::Retry)) => self.retry_failed_load(index),
+            Some((index, Act::Copy)) => {
+                let details = self.failed_loads[index].details();
+                self.copy_text_noting(details, &t!("files.failed.copied"));
+            }
+            Some((_, Act::Report)) => {
+                let _ = open::that(FailedLoad::REPORT_URL);
+            }
+            Some((index, Act::Dismiss)) => {
+                self.failed_loads.remove(index);
+            }
+            None => {}
         }
     }
 

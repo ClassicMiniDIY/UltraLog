@@ -30,9 +30,10 @@ use crate::state::{
     ActivePanel, ActiveTool, CacheKey, ChannelExtrema, DownsampleCache, FontScale, LoadResult,
     LoadedFile, LoadingState, LogRole, MAX_CHANNELS, MAX_CHANNELS_PER_PLOT, MAX_TOTAL_CHANNELS,
     MIN_PLOT_HEIGHT, PlotArea, ScatterHistogramCache, ScatterPlotConfig, ScatterPlotState,
-    SelectedChannel, Tab, TileProviderId, ToastType,
+    SelectedChannel, Tab, TileProviderId, Toast, ToastAction, ToastType,
 };
 use crate::ui::table_generator::TableGeneratorState;
+use crate::ui::undo::{TabView, UndoSnapshot};
 use crate::units::UnitPreferences;
 use crate::updater::{DownloadResult, UpdateCheckResult, UpdateState};
 
@@ -47,7 +48,14 @@ pub struct UltraLogApp {
     /// Currently selected file index (matches active tab's file)
     pub(crate) selected_file: Option<usize>,
     /// Toast messages for user feedback (message, time, type)
-    pub(crate) toast_message: Option<(String, std::time::Instant, ToastType)>,
+    /// The toast queue, oldest first (E1). Read it in tests through `last_toast`.
+    pub(crate) toasts: std::collections::VecDeque<crate::state::Toast>,
+    next_toast_id: u64,
+    /// Files that did not load, oldest first (E2). Session-only.
+    pub(crate) failed_loads: Vec<crate::state::FailedLoad>,
+    /// The undo slot (see `ui::undo`).
+    pub(crate) undo: Option<crate::ui::undo::PendingUndo>,
+    pub(crate) next_undo_id: u64,
     /// Tunes dropped together with a log: (the log, the tune). Each is attached when its log
     /// has loaded, never to another one (tune T7).
     pending_tunes: Vec<(PathBuf, PathBuf)>,
@@ -300,7 +308,11 @@ impl Default for UltraLogApp {
         Self {
             files: Vec::new(),
             selected_file: None,
-            toast_message: None,
+            toasts: std::collections::VecDeque::new(),
+            next_toast_id: 0,
+            failed_loads: Vec::new(),
+            undo: None,
+            next_undo_id: 0,
             pending_tunes: Vec::new(),
             load_receiver: None,
             pending_loads: Vec::new(),
@@ -626,8 +638,39 @@ impl UltraLogApp {
     // File Loading
     // ========================================================================
 
+    /// Keep a failed load as a card in the Files panel and say so in a toast that opens the
+    /// panel. One card per path: a second failure of the same file replaces the first.
+    pub(crate) fn note_failed_load(&mut self, path: PathBuf, reason: String) {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| path.to_string_lossy().to_string());
+        self.failed_loads.retain(|f| f.path != path);
+        self.show_toast_action(
+            &t!(
+                "files.load_failed",
+                name = name.as_str(),
+                reason = reason.as_str()
+            ),
+            ToastType::Error,
+            ToastAction::ShowFiles,
+        );
+        self.failed_loads
+            .push(crate::state::FailedLoad { name, reason, path });
+    }
+
+    /// *Retry* on a failed-load card: the card goes and the file is loaded again.
+    pub(crate) fn retry_failed_load(&mut self, index: usize) {
+        if index < self.failed_loads.len() {
+            let failed = self.failed_loads.remove(index);
+            self.start_loading_file(failed.path);
+        }
+    }
+
     /// Start loading a file in the background
     pub fn start_loading_file(&mut self, path: PathBuf) {
+        // A new attempt takes the old card down; a new failure puts a new one up
+        self.failed_loads.retain(|f| f.path != path);
         // Check for duplicate
         if self.files.iter().any(|f| f.path == path) {
             self.show_toast_warning(&t!("toast.file_already_loaded"));
@@ -1141,9 +1184,12 @@ impl UltraLogApp {
                     if let Some(path) = self.loading_path.clone() {
                         self.take_pending_tune(&path);
                     }
-                    self.show_toast_error(&format!("Error: {}", e));
-                    if let Some(path) = &self.loading_path {
-                        self.pending_compare.retain(|(p, _)| p != path);
+                    match self.loading_path.clone() {
+                        Some(path) => {
+                            self.pending_compare.retain(|(p, _)| *p != path);
+                            self.note_failed_load(path, e);
+                        }
+                        None => self.show_toast_error(&format!("Error: {}", e)),
                     }
                 }
             }
@@ -1289,6 +1335,7 @@ impl UltraLogApp {
     ) -> bool {
         use crate::state::TimeUnit;
 
+        self.clear_undo();
         let Some(file) = self.files.get_mut(file_index) else {
             return false;
         };
@@ -1713,6 +1760,8 @@ impl UltraLogApp {
     /// Remove a loaded file
     pub fn remove_file(&mut self, index: usize) {
         if index < self.files.len() {
+            // An undo snapshot holds file indices of the old numbering
+            self.clear_undo();
             // A marker note being typed may belong to this file
             self.commit_marker_edit();
             // Find and close the tab for this file
@@ -1835,14 +1884,14 @@ impl UltraLogApp {
             if let Some(plot_id) = plot_with_capacity {
                 self.add_channel_to_plot(file_index, channel_index, plot_id);
             } else {
-                self.show_toast_warning("All plots are full. Create a new plot area.");
+                self.show_toast_warning(&t!("toast.plots_full", max = MAX_CHANNELS_PER_PLOT));
             }
             return;
         }
 
         // Single-plot mode logic (original). A compare pair counts as one channel (R2).
         if !free && tab.total_channel_units() >= MAX_CHANNELS {
-            self.show_toast_warning(&t!("toast.max_channels"));
+            self.show_chart_full(&Self::plot_full_text());
             return;
         }
 
@@ -1861,6 +1910,35 @@ impl UltraLogApp {
         self.insert_channel(tab_idx, file_index, channel_index, plot_idx);
     }
 
+    /// E6: what a full single plot says, with the next step in it.
+    pub(crate) fn plot_full_text() -> String {
+        t!(
+            "toast.plot_full",
+            max = MAX_CHANNELS,
+            total = MAX_TOTAL_CHANNELS
+        )
+        .to_string()
+    }
+
+    /// Say why a channel did not go on the chart. When the reason is the single plot's cap,
+    /// the toast carries a *Use stacked plots* button (E6); any other reason is a plain
+    /// warning.
+    #[track_caller]
+    pub(crate) fn show_chart_full(&mut self, reason: &str) {
+        let full_single_plot = self.active_tab.and_then(|i| {
+            let tab = &self.tabs[i];
+            (!tab.stacked_mode && tab.total_channel_units() >= MAX_CHANNELS).then_some(tab.id)
+        });
+        match full_single_plot {
+            Some(tab_id) => self.show_toast_action(
+                reason,
+                ToastType::Warning,
+                ToastAction::UseStackedPlots(tab_id),
+            ),
+            None => self.show_toast_warning(reason),
+        }
+    }
+
     /// Where the next computed channel of the tab is drawn: the plot area index (`None` in
     /// single mode before any plot area exists), or why the chart cannot take it. The same
     /// plot choice and caps as a log channel (`add_channel`); a computed channel is never
@@ -1869,20 +1947,17 @@ impl UltraLogApp {
         let tab = &self.tabs[tab_idx];
         if tab.stacked_mode {
             if tab.total_cap_units() >= MAX_TOTAL_CHANNELS {
-                return Err(format!(
-                    "Maximum {} total channels reached",
-                    MAX_TOTAL_CHANNELS
-                ));
+                return Err(t!("toast.total_full", max = MAX_TOTAL_CHANNELS).to_string());
             }
             return tab
                 .plot_areas
                 .iter()
                 .position(|p| tab.plot_has_capacity(p.id))
                 .map(Some)
-                .ok_or_else(|| "All plots are full. Create a new plot area.".to_string());
+                .ok_or_else(|| t!("toast.plots_full", max = MAX_CHANNELS_PER_PLOT).to_string());
         }
         if tab.total_channel_units() >= MAX_CHANNELS {
-            return Err(t!("toast.max_channels_reached").to_string());
+            return Err(Self::plot_full_text());
         }
         Ok((!tab.plot_areas.is_empty()).then_some(0))
     }
@@ -1974,6 +2049,20 @@ impl UltraLogApp {
     // ============================================================================
 
     /// Toggle stacked plot mode for the active tab
+    /// Switch the tab with this id to stacked plots (the action on the "plot is full" toast,
+    /// E6). Does nothing when the tab is gone or already stacked.
+    pub(crate) fn use_stacked_plots(&mut self, tab_id: u64) {
+        let Some(tab_idx) = self.tabs.iter().position(|t| t.id == tab_id) else {
+            return;
+        };
+        if self.tabs[tab_idx].stacked_mode {
+            return;
+        }
+        let front = self.active_tab.replace(tab_idx);
+        self.toggle_stacked_mode();
+        self.active_tab = front;
+    }
+
     pub fn toggle_stacked_mode(&mut self) {
         let Some(tab_idx) = self.active_tab else {
             return;
@@ -2118,6 +2207,7 @@ impl UltraLogApp {
         if plot_idx.is_none() {
             return;
         }
+        let before = UndoSnapshot::TabView(Box::new(TabView::of(tab)));
 
         let plot_idx = plot_idx.unwrap();
         let plot = &tab.plot_areas[plot_idx];
@@ -2159,7 +2249,7 @@ impl UltraLogApp {
 
         // No need to redistribute heights - each plot maintains its own pixel height
 
-        self.show_toast_success("Plot area deleted");
+        self.toast_with_undo(&t!("toast.plot_removed"), ToastType::Success, before);
     }
 
     /// Add a channel to a specific plot area (stacked mode)
@@ -2188,10 +2278,7 @@ impl UltraLogApp {
         // Check total channel limit (a compare group counts as one with one compared log, R2;
         // every line counts with two)
         if self.over_total_cap(tab_idx, file_index, channel_index, MAX_TOTAL_CHANNELS) {
-            self.show_toast_warning(&format!(
-                "Maximum {} total channels reached",
-                MAX_TOTAL_CHANNELS
-            ));
+            self.show_toast_warning(&t!("toast.total_full", max = MAX_TOTAL_CHANNELS));
             return;
         }
 
@@ -2716,6 +2803,7 @@ impl UltraLogApp {
         let Some(layout) = self.plot_layouts.find(name).cloned() else {
             return;
         };
+        let before = self.view_snapshot(tab_idx);
         let report = self.apply_plot_layout(tab_idx, &layout);
         // An entry that named an already-added channel is not a channel the log lacks.
         let total = layout.channel_count() - report.duplicates;
@@ -2739,10 +2827,14 @@ impl UltraLogApp {
             message.push(' ');
             message.push_str(&t!("layouts.over_capacity", count = report.over_capacity));
         }
-        if report.added == total {
-            self.show_toast_success(&message);
+        let kind = if report.added == total {
+            ToastType::Success
         } else {
-            self.show_toast_warning(&message);
+            ToastType::Warning
+        };
+        match before {
+            Some(before) => self.toast_with_undo(&message, kind, before),
+            None => self.show_toast_with_type(&message, kind),
         }
     }
 
@@ -2943,6 +3035,7 @@ impl UltraLogApp {
         }
 
         self.tabs.remove(tab_index);
+        self.settle_undo();
 
         // Adjust active_tab if needed
         if self.tabs.is_empty() {
@@ -3141,6 +3234,8 @@ impl UltraLogApp {
         file_idx: usize,
         computed_idx: usize,
     ) {
+        // An undo snapshot holds channel indices of the old numbering
+        self.clear_undo();
         let Some(file) = self.files.get(file_idx) else {
             return;
         };
@@ -3319,26 +3414,92 @@ impl UltraLogApp {
     // ========================================================================
 
     /// Show a toast message with a specific type
+    #[track_caller]
     pub fn show_toast_with_type(&mut self, message: &str, toast_type: ToastType) {
-        self.toast_message = Some((message.to_string(), std::time::Instant::now(), toast_type));
+        self.push_toast(message, toast_type, None, std::panic::Location::caller());
+    }
+
+    /// Show a toast with a button (E1). It stays 10 s and takes clicks inside its own
+    /// rectangle only.
+    #[track_caller]
+    pub(crate) fn show_toast_action(
+        &mut self,
+        message: &str,
+        toast_type: ToastType,
+        action: ToastAction,
+    ) {
+        self.push_toast(
+            message,
+            toast_type,
+            Some(action),
+            std::panic::Location::caller(),
+        );
+    }
+
+    /// Put a toast at the end of the queue (the bottom of the stack).
+    ///
+    /// The same message is not shown twice: the older copy goes. An error also replaces the
+    /// sticky error its own call site raised before. Over [`Toast::MAX_SHOWN`], the oldest toast
+    /// that is not sticky goes, or the oldest when all are.
+    fn push_toast(
+        &mut self,
+        message: &str,
+        kind: ToastType,
+        action: Option<ToastAction>,
+        source: &'static std::panic::Location<'static>,
+    ) {
+        self.toasts.retain(|t| {
+            let same_text = t.kind == kind && t.message == message;
+            let same_error = kind == ToastType::Error && t.sticky() && t.source == source;
+            !(same_text || same_error)
+        });
+        while self.toasts.len() >= Toast::MAX_SHOWN {
+            let oldest = self.toasts.iter().position(|t| !t.sticky()).unwrap_or(0);
+            self.toasts.remove(oldest);
+        }
+        self.next_toast_id += 1;
+        self.toasts.push_back(Toast {
+            id: self.next_toast_id,
+            message: message.to_string(),
+            kind,
+            shown: std::time::Instant::now(),
+            action,
+            source,
+            height: 0.0,
+        });
+    }
+
+    /// Take one toast down.
+    pub(crate) fn dismiss_toast(&mut self, id: u64) {
+        self.toasts.retain(|t| t.id != id);
+    }
+
+    /// The newest toast: its text and type.
+    #[cfg(test)]
+    pub(crate) fn last_toast(&self) -> Option<(&str, ToastType)> {
+        self.toasts.back().map(|t| (t.message.as_str(), t.kind))
     }
 
     /// Show an info toast (blue) - default for general messages
+    #[track_caller]
     pub fn show_toast(&mut self, message: &str) {
         self.show_toast_with_type(message, ToastType::Info);
     }
 
     /// Show a success toast (green)
+    #[track_caller]
     pub fn show_toast_success(&mut self, message: &str) {
         self.show_toast_with_type(message, ToastType::Success);
     }
 
     /// Show a warning toast (amber)
+    #[track_caller]
     pub fn show_toast_warning(&mut self, message: &str) {
         self.show_toast_with_type(message, ToastType::Warning);
     }
 
     /// Show an error toast (red)
+    #[track_caller]
     pub fn show_toast_error(&mut self, message: &str) {
         self.show_toast_with_type(message, ToastType::Error);
     }
@@ -3440,6 +3601,13 @@ impl UltraLogApp {
 
         // Don't handle shortcuts when a text field or other widget has keyboard focus
         if ctx.memory(|m| m.focused().is_some()) {
+            return;
+        }
+
+        // ⌘Z - Undo the last undoable action (plot delete, layout or starter view, ...).
+        // Below the focus check: in a text field ⌘Z is the field's own undo.
+        if ctx.input(|i| i.modifiers.command && !i.modifiers.shift && i.key_pressed(egui::Key::Z)) {
+            self.undo_last();
             return;
         }
 
@@ -3711,6 +3879,7 @@ impl eframe::App for UltraLogApp {
         // Rebuild fonts and theme if the language, font scale or a theme setting changed
         self.sync_fonts(ctx);
         self.sync_theme(ctx);
+        self.settle_undo();
         let button_down = ctx.input(|i| i.pointer.any_down());
         self.settle_pull_changes(button_down);
         self.settle_health_limits(button_down);
@@ -5567,7 +5736,7 @@ mod trust_fix_tests {
         app.active_tool = ActiveTool::Health;
         press(&mut app, &[(egui::Key::E, egui::Modifiers::COMMAND)]);
         assert!(!app.show_export_dialog);
-        assert!(app.toast_message.is_some());
+        assert!(app.last_toast().is_some());
     }
 
     /// Run the load queue to its end.
@@ -5582,6 +5751,76 @@ mod trust_fix_tests {
 
     fn example(path: &str) -> PathBuf {
         std::env::current_dir().unwrap().join(path)
+    }
+
+    /// E2: a file that does not load keeps a card with the reason; one card per path; Retry
+    /// takes the card down and loads again; the toast opens the Files panel.
+    #[test]
+    fn a_failed_load_keeps_a_card() {
+        let tune = example("exampleLogs/not-a-log/BaseMegaJolt.mjlj");
+        let mut app = UltraLogApp::default();
+        app.start_loading_file(tune.clone());
+        finish_loads(&mut app);
+        assert!(app.files.is_empty());
+        assert_eq!(app.failed_loads.len(), 1);
+        let card = app.failed_loads[0].clone();
+        assert_eq!(card.name, "BaseMegaJolt.mjlj");
+        assert_eq!(card.path, tune);
+        assert!(!card.reason.is_empty());
+        let toast = app.toasts.back().expect("a toast");
+        assert_eq!(toast.kind, ToastType::Error);
+        assert_eq!(toast.action, Some(ToastAction::ShowFiles));
+        assert!(toast.message.contains(&card.reason));
+
+        // The details name the file, never its folder
+        let details = card.details();
+        assert!(details.contains("BaseMegaJolt.mjlj") && details.contains(&card.reason));
+        assert!(!details.contains("not-a-log"));
+        assert!(!crate::state::FailedLoad::REPORT_URL.contains('?'));
+
+        // Retry: the card goes while the load runs, and one card comes back
+        app.retry_failed_load(0);
+        assert!(app.failed_loads.is_empty());
+        finish_loads(&mut app);
+        assert_eq!(app.failed_loads, [card]);
+
+        // A good file leaves the card alone
+        app.start_loading_file(example("exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv"));
+        finish_loads(&mut app);
+        assert_eq!(app.files.len(), 1);
+        assert_eq!(app.failed_loads.len(), 1);
+    }
+
+    /// E6: a full single plot says what to do, and its button switches to stacked plots.
+    #[test]
+    fn a_full_plot_offers_stacked_plots() {
+        let mut app =
+            UltraLogApp::with_logs(&["exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv"]);
+        for channel in 0..MAX_CHANNELS {
+            app.add_channel(0, channel);
+        }
+        assert_eq!(app.tabs[0].selected_channels.len(), MAX_CHANNELS);
+        app.toasts.clear();
+        app.add_channel(0, MAX_CHANNELS);
+        assert_eq!(app.tabs[0].selected_channels.len(), MAX_CHANNELS);
+        let toast = app.toasts.back().cloned().expect("a toast");
+        assert_eq!(toast.message, UltraLogApp::plot_full_text());
+        assert!(toast.message.contains("10") && toast.message.contains("60"));
+        let action = toast.action.expect("a button");
+        assert_eq!(action, ToastAction::UseStackedPlots(app.tabs[0].id));
+
+        app.run_toast_action(action.clone());
+        assert!(app.tabs[0].stacked_mode);
+        assert_eq!(app.tabs[0].selected_channels.len(), MAX_CHANNELS);
+        // Pressed again (or for a closed tab) it changes nothing
+        app.run_toast_action(action);
+        assert!(app.tabs[0].stacked_mode);
+        app.run_toast_action(ToastAction::UseStackedPlots(u64::MAX));
+
+        // A reason that is not the cap gets no button
+        app.toasts.clear();
+        app.show_chart_full("another reason");
+        assert_eq!(app.toasts.back().unwrap().action, None);
     }
 
     /// D8: a drop during a load, or right after another drop, is queued, not ignored.
@@ -5642,7 +5881,7 @@ mod trust_fix_tests {
 
     /// Run an update check with a fixed answer to its end; the toast it left, if any.
     fn update_check(app: &mut UltraLogApp, manual: bool) -> Option<String> {
-        app.toast_message = None;
+        app.toasts.clear();
         app.start_update_check_with(manual, || UpdateCheckResult::UpToDate);
         let start = std::time::Instant::now();
         while app.update_check_receiver.is_some() {
@@ -5650,7 +5889,7 @@ mod trust_fix_tests {
             assert!(start.elapsed().as_secs() < 10);
             std::thread::yield_now();
         }
-        app.toast_message.take().map(|(text, _, _)| text)
+        app.toasts.pop_back().map(|t| t.message)
     }
 
     /// D9: a manual check answers when startup checks are off (no startup check has run).

@@ -9,12 +9,40 @@ use rust_i18n::t;
 use crate::app::UltraLogApp;
 use crate::computed::{ComputedChannel, ComputedChannelTemplate};
 use crate::expression::{build_channel_bindings, evaluate_for_log, extract_channel_references};
+use crate::state::ToastType;
 use crate::ui::components::{self, Kind, Status, icon};
 use crate::ui::fonts::{self, style};
 use crate::ui::formula_syntax;
 use crate::ui::theme::{self, tokens::radius};
+use crate::ui::undo::UndoSnapshot;
 
 impl UltraLogApp {
+    /// Delete a template from the library and offer Undo (F7). The channels already made
+    /// from it stay.
+    pub(crate) fn delete_computed_template(&mut self, id: &str) {
+        let Some(index) = self
+            .computed_library
+            .templates
+            .iter()
+            .position(|t| t.id == id)
+        else {
+            return;
+        };
+        let template = self.computed_library.templates.remove(index);
+        if let Err(e) = self.computed_library.save() {
+            self.show_toast_error(&t!("toast.library_save_failed", error = e));
+        }
+        let message = t!("computed.template_deleted", name = template.name.as_str());
+        self.toast_with_undo(
+            &message,
+            ToastType::Success,
+            UndoSnapshot::ComputedTemplate {
+                index,
+                template: Box::new(template),
+            },
+        );
+    }
+
     /// Render the computed channels manager window
     pub fn render_computed_channels_manager(&mut self, ctx: &egui::Context) {
         if !self.show_computed_channels_manager {
@@ -193,8 +221,7 @@ impl UltraLogApp {
                     }
 
                     if let Some(id) = template_to_delete {
-                        self.computed_library.remove_template(&id);
-                        let _ = self.computed_library.save();
+                        self.delete_computed_template(&id);
                     }
 
                     if let Some(ref template) = template_to_apply {
@@ -638,7 +665,7 @@ impl UltraLogApp {
         };
         match self.add_computed_to_chart(file_idx, computed_idx) {
             Ok(()) => self.show_toast_success(&t!("toast.added_to_chart", name = name)),
-            Err(reason) => self.show_toast_warning(&reason),
+            Err(reason) => self.show_chart_full(&reason),
         }
     }
 }

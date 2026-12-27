@@ -9,7 +9,7 @@ use rust_i18n::t;
 
 use crate::app::UltraLogApp;
 use crate::starter_views::{StarterView, ViewKind, find_views};
-use crate::state::MIN_PLOT_HEIGHT;
+use crate::state::{MIN_PLOT_HEIGHT, ToastType};
 use crate::ui::components::{self, Kind, icon};
 
 /// Height of a plot's header, spacing and resize handle in stacked mode, for sharing the chart.
@@ -69,6 +69,7 @@ impl UltraLogApp {
             self.show_toast_warning(&t!("toast.no_active_tab"));
             return;
         };
+        let before = self.view_snapshot(tab_idx);
         let Some(report) = self.apply_starter_view_to(tab_idx, kind, |id| {
             t!(format!("views.plot.{id}")).to_string()
         }) else {
@@ -79,13 +80,15 @@ impl UltraLogApp {
             name = view_name(kind),
             count = report.added
         );
-        if report.over_capacity > 0 {
-            self.show_toast_warning(&format!(
-                "{message} {}",
-                t!("layouts.over_capacity", count = report.over_capacity)
-            ));
+        let (message, kind) = if report.over_capacity > 0 {
+            let over = t!("layouts.over_capacity", count = report.over_capacity);
+            (format!("{message} {over}"), ToastType::Warning)
         } else {
-            self.show_toast_success(&message);
+            (message.to_string(), ToastType::Success)
+        };
+        match before {
+            Some(before) => self.toast_with_undo(&message, kind, before),
+            None => self.show_toast_with_type(&message, kind),
         }
     }
 
