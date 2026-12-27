@@ -956,6 +956,10 @@ track_map:
   tiles.grayscale: "Grayscale"
   tiles.attribution_prefix: "Map data: "
   tiles.privacy_notice: "Map tiles are downloaded from %{provider}. Your track's approximate location is shared with this provider."
+  tiles.notice_lead: "Map tiles are downloaded from %{provider}."
+  tiles.notice_rest: "Your track's approximate location is shared with this provider. No tile is requested until you agree."
+  tiles.notice_show: "Show map tiles"
+  tiles.notice_no: "Not now"
   tooltip.time: "Time"
   tooltip.position: "Position"
 

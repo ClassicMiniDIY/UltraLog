@@ -565,15 +565,9 @@ fn render_toolbar(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize) {
         }
 
         ui.separator();
-        // Snapshot the pre-edit toggle so the first-ever enable can show
-        // the one-time privacy notice below.
-        let prev_tiles_enabled = st.tiles_enabled;
         ui.checkbox(&mut st.tiles_enabled, t!("track_map.tiles.show"));
         if st.tiles_enabled {
-            let provider_label = match st.tile_provider {
-                crate::state::TileProviderId::EsriWorldImagery => "Esri World Imagery",
-                crate::state::TileProviderId::OpenStreetMap => "OpenStreetMap",
-            };
+            let provider_label = st.tile_provider.label();
             egui::ComboBox::from_id_salt("track_map_tile_provider")
                 .selected_text(provider_label)
                 .show_ui(ui, |ui| {
@@ -613,20 +607,71 @@ fn render_toolbar(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize) {
         app.tile_grayscale = new_tile_grayscale;
         app.tile_opacity = new_tile_opacity;
 
-        if new_tiles_enabled && !prev_tiles_enabled && !app.tile_privacy_notice_seen {
-            app.tile_privacy_notice_seen = true;
-            let provider_label = match new_tile_provider {
-                crate::state::TileProviderId::EsriWorldImagery => "Esri World Imagery",
-                crate::state::TileProviderId::OpenStreetMap => "OpenStreetMap",
-            };
-            let notice =
-                t!("track_map.tiles.privacy_notice", provider = provider_label).to_string();
-            app.show_toast(&notice);
-        }
         if !new_tiles_enabled {
             cancel_tile_requests();
         }
     });
+    tile_notice(ui, app, tab_idx);
+}
+
+/// Whether the tab's map may request tiles: the background is on **and** the user confirmed
+/// the notice for the chosen provider. Every tile gate reads this, never `tiles_enabled`
+/// alone, so no request leaves before the user knows where it goes (D11).
+pub(crate) fn tiles_allowed(app: &UltraLogApp, tab_idx: usize) -> bool {
+    let st = &app.tabs[tab_idx].data_panel_state.track_map;
+    st.tiles_enabled && tile_notice_confirmed(app, st.tile_provider)
+}
+
+fn tile_notice_confirmed(app: &UltraLogApp, provider: crate::state::TileProviderId) -> bool {
+    app.tile_notice_seen.iter().any(|k| k == provider.key())
+}
+
+/// The user agreed to tiles from `provider`. Kept in the settings, so it is asked once.
+pub(crate) fn confirm_tile_notice(app: &mut UltraLogApp, provider: crate::state::TileProviderId) {
+    if !tile_notice_confirmed(app, provider) {
+        app.tile_notice_seen.push(provider.key().to_string());
+    }
+}
+
+/// Turn the tile background off for the tab and as the default (*Not now* on the notice).
+pub(crate) fn decline_tiles(app: &mut UltraLogApp, tab_idx: usize) {
+    app.tabs[tab_idx].data_panel_state.track_map.tiles_enabled = false;
+    app.tiles_enabled = false;
+    cancel_tile_requests();
+}
+
+/// Under the toolbar while the background is on for a provider not confirmed yet: where the
+/// tiles come from and what is shared, with the two answers. The map stays without tiles
+/// until *Show map tiles*.
+fn tile_notice(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize) {
+    let st = &app.tabs[tab_idx].data_panel_state.track_map;
+    let provider = st.tile_provider;
+    if !st.tiles_enabled || tile_notice_confirmed(app, provider) {
+        return;
+    }
+    use crate::ui::components::{self, Kind, Status};
+    let (lead, rest) = (
+        t!("track_map.tiles.notice_lead", provider = provider.label()),
+        t!("track_map.tiles.notice_rest"),
+    );
+    let answer = components::notice_inline(ui, Status::Info, &lead, &rest, |ui| {
+        if components::button_sm(ui, Kind::Primary, None, t!("track_map.tiles.notice_show"))
+            .clicked()
+        {
+            Some(true)
+        } else if components::button_sm(ui, Kind::Ghost, None, t!("track_map.tiles.notice_no"))
+            .clicked()
+        {
+            Some(false)
+        } else {
+            None
+        }
+    });
+    match answer {
+        Some(true) => confirm_tile_notice(app, provider),
+        Some(false) => decline_tiles(app, tab_idx),
+        None => {}
+    }
 }
 
 fn localized_lap_label(lap: &crate::laps::LapInfo) -> String {
@@ -679,7 +724,8 @@ fn render_canvas(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize, file_
     // extra widgets below the canvas - that means no auto `item_spacing`
     // can leak past the container and trigger the parent ScrollArea.
     let avail = ui.available_size();
-    let tiles_enabled = app.tabs[tab_idx].data_panel_state.track_map.tiles_enabled;
+    // Off until the provider's notice is confirmed: no tile, no attribution, local projection
+    let tiles_enabled = tiles_allowed(app, tab_idx);
     let tile_provider_id = app.tabs[tab_idx].data_panel_state.track_map.tile_provider;
     let line_h = ui.text_style_height(&egui::TextStyle::Body);
     let weak_color = ui.style().visuals.weak_text_color();
@@ -1437,7 +1483,7 @@ fn tile_rendering_is_active(app: &UltraLogApp) -> bool {
     app.active_tool == ActiveTool::LogViewer
         && tab.data_panel_state.visible
         && tab.data_panel_state.track_map.enabled
-        && tab.data_panel_state.track_map.tiles_enabled
+        && tiles_allowed(app, tab_idx)
         && tab.data_panel_state.track_map.cache.is_some()
         && !app.hidden_widgets.contains("track_map")
         && detect_gps_channels(app).is_some()
@@ -1622,7 +1668,37 @@ mod tests {
         app.active_tab = Some(0);
         ensure_cache(&mut app, 0, 0, 0, 1);
         app.tabs[0].data_panel_state.track_map.tiles_enabled = true;
+        confirm_tile_notice(&mut app, crate::state::TileProviderId::default());
         app
+    }
+
+    /// D11: with the background on, no tile is asked for until the notice for that provider
+    /// is confirmed. Each provider is asked once.
+    #[test]
+    fn no_tile_is_requested_before_the_notice_is_confirmed() {
+        use crate::state::TileProviderId::{EsriWorldImagery, OpenStreetMap};
+        let mut app = app_with_active_tile_map();
+        app.tile_notice_seen.clear();
+        assert!(app.tabs[0].data_panel_state.track_map.tiles_enabled);
+        assert!(!tiles_allowed(&app, 0));
+        assert!(!tile_rendering_is_active(&app));
+
+        confirm_tile_notice(&mut app, EsriWorldImagery);
+        assert!(tile_rendering_is_active(&app));
+        confirm_tile_notice(&mut app, EsriWorldImagery);
+        assert_eq!(app.tile_notice_seen, ["esri_world_imagery"]);
+
+        // Another provider is another company: asked again
+        app.tabs[0].data_panel_state.track_map.tile_provider = OpenStreetMap;
+        assert!(!tiles_allowed(&app, 0));
+        assert!(!tile_rendering_is_active(&app));
+
+        // Not now: the tick goes off, here and as the default
+        app.tiles_enabled = true;
+        decline_tiles(&mut app, 0);
+        assert!(!app.tabs[0].data_panel_state.track_map.tiles_enabled);
+        assert!(!app.tiles_enabled);
+        assert_eq!(app.tile_notice_seen, ["esri_world_imagery"]);
     }
 
     #[test]

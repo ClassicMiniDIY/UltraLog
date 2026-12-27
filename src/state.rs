@@ -1004,6 +1004,25 @@ pub enum TileProviderId {
     OpenStreetMap,
 }
 
+impl TileProviderId {
+    /// The name saved in `UserSettings::tile_notice_seen`. Never change one: the user would
+    /// be asked again.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::EsriWorldImagery => "esri_world_imagery",
+            Self::OpenStreetMap => "openstreetmap",
+        }
+    }
+
+    /// The provider's own name, not translated.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::EsriWorldImagery => "Esri World Imagery",
+            Self::OpenStreetMap => "OpenStreetMap",
+        }
+    }
+}
+
 /// Pan + zoom state for the track map. Independent of the chosen projection.
 #[derive(Debug, Clone, Copy)]
 pub struct MapView {

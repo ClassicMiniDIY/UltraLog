@@ -278,7 +278,9 @@ pub struct UltraLogApp {
     /// Whether tiles render in grayscale
     pub(crate) tile_grayscale: bool,
     /// Whether the one-time tile privacy notice has been shown
-    pub(crate) tile_privacy_notice_seen: bool,
+    /// Tile providers whose notice the user confirmed (`TileProviderId::key`); see
+    /// `tiles_allowed`
+    pub(crate) tile_notice_seen: Vec<String>,
     /// Widget IDs the user has hidden from the data panel
     pub(crate) hidden_widgets: HashSet<String>,
     // === Internationalization ===
@@ -394,7 +396,7 @@ impl Default for UltraLogApp {
             tiles_enabled: false,
             tile_opacity: 1.0,
             tile_grayscale: false,
-            tile_privacy_notice_seen: false,
+            tile_notice_seen: Vec::new(),
             hidden_widgets: HashSet::new(),
             user_settings: UserSettings::default(),
             language: Language::default(),
@@ -436,7 +438,7 @@ impl UltraLogApp {
             tiles_enabled: user_settings.tiles_enabled,
             tile_opacity: user_settings.tile_opacity,
             tile_grayscale: user_settings.tile_grayscale,
-            tile_privacy_notice_seen: user_settings.tile_privacy_notice_seen,
+            tile_notice_seen: user_settings.tile_notices(),
             hidden_widgets: user_settings.hidden_widgets.clone(),
             plot_layouts: PlotLayoutLibrary::load(),
             markers_dir: UserSettings::get_config_dir().map(|d| d.join("markers")),
@@ -3673,7 +3675,8 @@ impl eframe::App for UltraLogApp {
             tiles_enabled: self.tiles_enabled,
             tile_opacity: self.tile_opacity,
             tile_grayscale: self.tile_grayscale,
-            tile_privacy_notice_seen: self.tile_privacy_notice_seen,
+            tile_privacy_notice_seen: !self.tile_notice_seen.is_empty(),
+            tile_notice_seen: self.tile_notice_seen.clone(),
             hidden_widgets: self.hidden_widgets.clone(),
         };
         if settings != self.user_settings {

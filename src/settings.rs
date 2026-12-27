@@ -106,6 +106,12 @@ pub struct UserSettings {
     /// enables the tile background.
     #[serde(default)]
     pub tile_privacy_notice_seen: bool,
+    /// The tile providers (`TileProviderId::key`) whose notice the user confirmed. No tile is
+    /// requested from a provider that is not in this list (D11). Until 4.2.0 the notice was a
+    /// toast after the first requests had gone out, kept in `tile_privacy_notice_seen`; that
+    /// flag is still written (true when this list is not empty) for an older build.
+    #[serde(default)]
+    pub tile_notice_seen: Vec<String>,
 }
 
 fn default_version() -> u32 {
@@ -169,11 +175,23 @@ impl Default for UserSettings {
             tile_grayscale: false,
             hidden_widgets: HashSet::new(),
             tile_privacy_notice_seen: false,
+            tile_notice_seen: Vec::new(),
         }
     }
 }
 
 impl UserSettings {
+    /// The providers whose tile notice counts as confirmed. A settings file from before
+    /// 4.2.0 has only the one flag: the user saw the notice for the provider they then used,
+    /// so it covers the saved provider and no other.
+    pub fn tile_notices(&self) -> Vec<String> {
+        if self.tile_notice_seen.is_empty() && self.tile_privacy_notice_seen {
+            vec![self.tile_provider.key().to_string()]
+        } else {
+            self.tile_notice_seen.clone()
+        }
+    }
+
     /// Get the config directory path for UltraLog
     pub fn get_config_dir() -> Option<PathBuf> {
         #[cfg(target_os = "macos")]
