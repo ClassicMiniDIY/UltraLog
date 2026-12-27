@@ -519,6 +519,17 @@ low cells are never interpolated and export blank.
   holds the accumulators, mappings and export options for both generators. The tables are
   multi-log by design, so the active tab only decides which file *Run / Add current file* reads;
   switching tabs or tools does not lose a table.
+- **The table's axes are kept while it holds a log (4.2.0, D1).** `ensure_table_mapping` sets a
+  new active log up on the accumulator's axes when its `AxisBasis` (load kind, units of the RPM
+  and load channels, gauge or absolute MAP by `fuel_correction::reads_gauge`) equals the one
+  recorded in `TableGeneratorState::basis` when the table started. Until 4.2.0 every log got
+  axes from its own data, which differ, so *Add current file* replaced the table.
+  `UltraLogApp::table_run_plan` is the one decision: `First`, `Add`, `Rerun` or
+  `StartNew { reason, drops }`. The Run button's label and the line under it come from it, and
+  `run_table_generator` replaces the accumulator only on `First` / `StartNew`. A log is never
+  binned on axes in another unit, and a button that replaces a table says so and names the logs
+  that leave it. Anything that inserts an accumulator must also set `basis` (`show_table_run`
+  does); a table with no basis is treated as not matching.
 - **Exports go through the ExportSheet** - `table_export::table_sheet` builds a `GridModel`
   (values, count badges whose fill style shows confidence, edge labels) and `ui::export_sheet`
   draws PNG and PDF from it (see the Export Contract below). Cell values go through
@@ -575,6 +586,10 @@ wiki *Claude-and-MCP*):**
   its response can grow, an `assert_response_fits` test.
 - `load_file_description_names_every_supported_format` and the server tests check descriptions;
   the wiki page lists every tool, so a new tool goes there too.
+
+**Development copy:** `ULTRALOG_IPC_PORT=<port>` (1024 or above) moves the IPC port, so a build
+from the worktree runs beside an installed UltraLog. The MCP HTTP port stays 52453, so the second
+copy has IPC and no MCP endpoint. The default is unchanged.
 
 **Load-bearing contract:** the IPC server wakes the GUI via a repaint callback (`request_repaint()`), not a polling timer — see `IpcServer::start_with_repaint` in `src/ipc/server.rs` and its wiring in `UltraLogApp::new`. Incoming commands are drained in `UltraLogApp::process_ipc_commands`, which caps processing at **10 commands per frame** to avoid blocking the UI thread; if more are queued, it requests another repaint to continue next frame.
 
@@ -998,7 +1013,7 @@ from.
 
 ### Settings Persistence Contract
 
-`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format, plus the CSV flag and range), `power_unit` (Pulls tool), `health_auto` and `health_limits` (Health tool).
+`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_notice_seen` with the older `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format, plus the CSV flag and range), `power_unit` (Pulls tool), `health_auto` and `health_limits` (Health tool).
 
 - **Load** - `UltraLogApp::new` calls `UserSettings::load()` and copies each field into the corresponding live `UltraLogApp` field (e.g. `app.color_blind_mode = user_settings.color_blind_mode`).
 - **Save** - `UltraLogApp` implements `eframe::App::save`, which eframe calls on its auto-save interval (~30s) and again at shutdown. `save()` rebuilds a `UserSettings` from the current live fields, and only writes to disk if it differs from the last-loaded/saved value.
@@ -1103,6 +1118,25 @@ meta flag and add an arm there, or the user is never told.
   for a guessed file and `null` otherwise. The `set_time_unit` tool (`IpcCommand::SetTimeUnit`)
   calls the same `set_assumed_time_unit` as the switch and refuses a file that states its unit.
 - Session-only: the choice is not persisted, and reloading the file guesses again.
+
+### Computed Channels on the Chart (4.2.0)
+
+Every path that puts a computed channel on the chart goes through
+`UltraLogApp::add_computed_to_chart` (the Computed Channels manager, MCP, the Analysis window's
+*Run & Chart*, *Show delta* in Laps). It finds the plot with `computed_chart_place`, applies
+`MAX_CHANNELS` / `MAX_CHANNELS_PER_PLOT` as for a log channel, and returns the reason when the
+chart is full. Until 4.2.0 these paths pushed to `selected_channels` themselves: in stacked mode
+the channel got a card and no line, and the caps did not apply. A caller that creates the channel
+first (analysis, lap channels) checks for room **before** it creates anything, so a refusal
+leaves no orphan channel. A jump (`zoom_to_range`) is cleared once in `render_chart`, after every
+plot has used it; a plot renderer must not `take()` it, or only the first stacked plot moves.
+
+The update check has one entry, `start_update_check_with(manual, ..)`: a check the user asked
+for always ends in a toast or the dialog (`update_check_manual`), a startup check stays silent
+unless there is an update.
+
+`HistogramConfig::effective_grid_size` resolves columns and rows separately (a custom value above
+0, else the preset), so one custom dimension is not dropped.
 
 ### Log Compare Contract (issue #98, 4.0 item 11)
 
@@ -1488,6 +1522,11 @@ Laps on a start/finish line, sector times and the delta to a reference lap. Desi
   line, splits, the best lap's path every 10 m. A log is offered a track when 80 % of its fixes are
   within 20 m of the path, never by the line alone (layouts share a line). Never applied silently;
   moving a line changes the log at once and the saved track only on *Save track*.
+  The name typed for *Save track* is per log (`LogLaps::save_name`); until 4.2.0 it was one field
+  for the app, so a name typed on one circuit replaced that track from a log of another. A name
+  in use is a *Replace "X"* `confirm_button` (two clicks). The Laps window lists the saved tracks
+  with Rename and Delete (`rename_saved_track` never replaces another track;
+  `delete_saved_track` leaves a log's line in place and clears its track name).
 - **Lap overlay** (`ui::lap_overlay`, Q2): two full laps of the same log, both traced
   (`lap_timing::lap_trace`) against the *second* lap's path, so X is distance along that lap and
   the two meet by place. It reads a log channel (by index, converted through `unit_preferences`),
@@ -1567,9 +1606,12 @@ A TunerStudio tune gives the table tools their table without a paste. Design:
   `get_tune` / `get_tune_table` read `LoadedFile::tune()`.
   Closing the log drops it. A histogram template never names a tune table.
 - **A dropped `.msq` never reaches the log loader**: `is_tune_file` (first 4 KB) splits it off in
-  `handle_dropped_files`, so it fires no `file_load_failed`. Dropped with a log it waits in
-  `pending_tune` for that log's path only (attached at once when that log is already open), and
-  is attached after the load toast so its own toast is seen. `load_file_sync` and `identify_non_log` still refuse it as a log.
+  `accept_dropped_files`, so it fires no `file_load_failed`. Dropped with a log it waits in
+  `pending_tunes` (one entry per log and tune pair) for that log's path only (attached at once
+  when that log is already open), and is attached after the load toast so its own toast is seen.
+  A drop is never thrown away: until 4.2.0 a drop during a load, or within a short time of the
+  last one, was ignored with no message. Files go into the load queue, and `start_loading_file`
+  skips only a path that is loading now. `load_file_sync` and `identify_non_log` still refuse it as a log.
 - Fuel Correction keeps the tune table's values (`FuelPaste::tune_values`); a run on a log whose
   tune holds a different table gets a warning (T6).
 
@@ -1627,7 +1669,11 @@ framework above (`TableAnalyzer`, accumulator, inspector, export).
   fuel at a target richer than 0.90 λ, injector duty > 85 %, or fuel pressure more than 5 % below
   expected in any visit. A flagged, Low or empty cell keeps its pasted value in *Copy corrected
   table* unless *Include flagged cells* is on; Low and empty cells always keep it. Values are
-  shown unclamped with a ⚠ on the heatmap and the reasons in the inspector.
+  shown unclamped with a ⚠ on the heatmap and the reasons in the inspector. *Copy correction*
+  obeys the same two controls (`fc::correction_tsv(.., ApplyOptions)`, 4.2.0): the multiplier is
+  `1 + fraction × correction`, and a flagged cell is `1.000` unless *Include flagged cells* is
+  on. Until 4.2.0 it ignored both, so a pasted multiplier table leaned out the cells the tool
+  had flagged. The toast gives the count of flagged cells kept at 1.00.
 - **The pasted fuel table is the axes.** *Paste fuel table* parses strictly (Pasted Table
   Contract), guesses the layout (`guess_load_across_top`: rows reach 2000+ and columns stay
   under 1000) and suggests the load-axis `AxisUnitMap` from the mapped load channel, again on a
@@ -1764,7 +1810,7 @@ installs: a build that cannot load would replace a working binary.
 
 ### Map Tile Fetching Contract (src/tiles.rs)
 
-The Track Map widget can draw map tile backgrounds. Tiles are **opt-in** (off by default) and only two hardcoded HTTPS providers exist: Esri World Imagery and OpenStreetMap. Requests carry integer tile coordinates plus the UltraLog User-Agent, nothing else. The first time a user enables tiles, a one-time toast (`tile_privacy_notice_seen`) notes that the track's approximate location is shared with the provider.
+The Track Map widget can draw map tile backgrounds. Tiles are **opt-in** (off by default) and only two hardcoded HTTPS providers exist: Esri World Imagery and OpenStreetMap. Requests carry integer tile coordinates plus the UltraLog User-Agent, nothing else. No tile is requested before the user confirms the notice for the chosen provider (4.2.0, D11): with the background ticked and the provider not in `tile_notice_seen` (`TileProviderId::key`, saved in `UserSettings`), an inline notice under the map toolbar names the provider and what is shared, with *Show map tiles* and *Not now*. **Every tile gate reads `track_map::tiles_allowed`, never `tiles_enabled` alone** (the draw path and `tile_rendering_is_active`); a new gate must too. Until 4.2.0 the notice was a toast shown after the first requests had gone out, once for all providers. The old `tile_privacy_notice_seen` flag is still read (it covers the provider saved with it, `UserSettings::tile_notices`) and still written for an older build. Never change a `TileProviderId::key`.
 
 **Load-bearing invariant:** network fetches are gated by per-provider permits (`FetchPermits` + `TileProvider::max_concurrent_fetches`). The OSM tile usage policy allows at most **2 simultaneous download connections** (<https://operations.osmfoundation.org/policies/tiles/>), so `OpenStreetMap::max_concurrent_fetches` returns 2. Do not raise it and do not bypass the permit gate — exceeding the policy risks a per-IP block that would hit every UltraLog user at once.
 
@@ -1818,6 +1864,15 @@ the tokens, and the CI colour gate keeps it that way.
   `components::finish_window` after `.show(..)` (redline, Esc closes the topmost window). Use
   `components::button(.., Kind::..)` instead of hand-built `Frame` buttons; one primary per view.
   Status is always icon + word (`components::Status`), never colour alone.
+  An action that discards work and has no undo goes through `components::confirm_button` (first
+  click arms it for 4 s, second click acts, a click elsewhere disarms). A message the user has
+  to answer, or may need to read twice, is a `components::notice_inline` with its buttons, not
+  a toast. A disabled control gives its reason with `on_disabled_hover_text`: egui never shows
+  `on_hover_text` on a disabled widget.
+- **Clipboard writes go through `UltraLogApp::copy_text_noting`** (`src/ui/clipboard.rs`): it
+  reports success or the failure as a toast and returns the result. A copy that cannot be made
+  (no axes, no pasted table) says why. Tests read `clipboard::last_copied()` and force a
+  failure with `clipboard::fail_with`; no test touches the system clipboard.
 - **A number field the caller refuses, clamps or rescales goes through `components::number_field`**
   (pass it the built `DragValue`), not `ui.add(DragValue)`. egui commits a `DragValue` on every
   keystroke; when the value it reads back differs from the one it wrote (Max below Min refused,
@@ -1861,6 +1916,11 @@ ColorScale, and the footer (ultralog.co · version · export date).
   histogram, table via `table_export::table_sheet`); `export_to_file` and `copy_export_image` are
   the only sheet writers (`export_csv` writes the Log Viewer's CSV, below). Menu, Tools panel and Cmd+E open the ExportDialog; do not add a direct
   per-tool export again.
+- **One availability rule.** `UltraLogApp::export_availability()` returns `Ok` or an
+  `ExportBlock` with the reason. The File menu, the Tools panel and Cmd+E all read it
+  (`request_export`), so they never disagree: until 4.2.0 each had its own test, the menu was
+  enabled where the dialog then failed, and Cmd+E did nothing with no message. A new tool adds
+  its case there.
 - **Models, not app state, are drawn.** `draw_sheet` lays out `ChartModel` / `GridModel` once on a
   `Canvas`; `PngCanvas` (vello_cpu, 960 × 540 pt at 2×) and `PdfCanvas` (printpdf, A4 landscape)
   implement it. A layout change is made once and both formats follow.
@@ -1955,6 +2015,10 @@ ColorScale, and the footer (ultralog.co · version · export date).
 Mouse on the chart: **Shift+drag** selects a range for the statistics, **Shift+click** clears it.
 
 Handled in `UltraLogApp::handle_keyboard_shortcuts` (`src/app.rs`); ignored while a text field has focus.
+The playback and cursor keys (Space, arrows, Home/End) act only while the timeline is on screen
+(`UltraLogApp::timeline_visible`, the same test the bottom panel uses): in a tool without a
+timeline they used to move a cursor nobody could see. Escape and Cmd/Ctrl+E are handled before
+that gate. A new tool with a timeline changes `timeline_visible`, not the key handler.
 
 - **Cmd/Ctrl+O** - Open file
 - **Cmd/Ctrl+W** - Close current tab
