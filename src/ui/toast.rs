@@ -15,6 +15,8 @@ use crate::ui::theme::tokens::{radius, space};
 /// Distance from the window edge, and the gap between two toasts.
 const MARGIN: f32 = 20.0;
 const GAP: f32 = 8.0;
+/// The widest a toast's text gets before it wraps.
+const TEXT_WIDTH: f32 = 360.0;
 
 /// What the user did to a toast in this frame.
 enum Clicked {
@@ -80,21 +82,25 @@ impl UltraLogApp {
                         .inner_margin(egui::Margin::symmetric(16, 12))
                         .shadow(shadow)
                         .show(ui, |ui| {
-                            // Set min/max width for proper text wrapping
-                            ui.set_min_width(200.0);
-                            ui.set_max_width(400.0);
                             ui.horizontal_top(|ui| {
                                 ui.label(egui::RichText::new(status.icon()).color(accent));
-                                // The buttons need their width, so the text gets the rest.
-                                let buttons = if toast.interactable() { 150.0 } else { 0.0 };
-                                ui.scope(|ui| {
-                                    ui.set_max_width((ui.available_width() - buttons).max(120.0));
-                                    ui.label(
-                                        egui::RichText::new(&toast.message)
-                                            .color(t.ink)
-                                            .text_style(egui::TextStyle::Body),
-                                    );
-                                });
+                                // A column of fixed width, or the label in this row never
+                                // wraps and a long reason runs across the whole window
+                                ui.allocate_ui_with_layout(
+                                    egui::vec2(TEXT_WIDTH, 0.0),
+                                    egui::Layout::top_down(egui::Align::Min),
+                                    |ui| {
+                                        ui.set_max_width(TEXT_WIDTH);
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(&toast.message)
+                                                    .color(t.ink)
+                                                    .text_style(egui::TextStyle::Body),
+                                            )
+                                            .wrap(),
+                                        );
+                                    },
+                                );
                                 if let Some(action) = &toast.action {
                                     ui.add_space(space::SPACE_2);
                                     if components::button_sm(
@@ -259,5 +265,26 @@ mod tests {
         app.active_panel = ActivePanel::Settings;
         app.run_toast_action(ToastAction::ShowFiles);
         assert!(app.active_panel == ActivePanel::Files);
+    }
+    /// A long message wraps: the toast stays narrow and grows down.
+    #[test]
+    fn a_long_message_wraps() {
+        let mut app = app();
+        app.show_toast("short");
+        app.show_toast_error(&"A long reason that names the file and what to do next. ".repeat(6));
+        let ctx = egui::Context::default();
+        for _ in 0..2 {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                app.render_toast(ui.ctx());
+            });
+            out.textures_delta.clear();
+        }
+        let (short, long) = (app.toasts[0].height, app.toasts[1].height);
+        assert!(long > short * 2.0, "{long} against {short}");
+        let width = ctx
+            .memory(|m| m.area_rect(egui::Id::unique(("toast", app.toasts[1].id))))
+            .expect("the toast was drawn")
+            .width();
+        assert!(width < 560.0, "{width}");
     }
 }
