@@ -1467,9 +1467,19 @@ pub fn corrected_table_as(
 }
 
 /// The correction as multipliers on the table's breakpoints (TSV, highest load first), blank for
-/// Empty cells and, unless `include_low`, Low cells.
-pub fn correction_tsv(acc: &TableAccumulator, include_low: bool) -> String {
+/// Empty cells and, unless `include_low`, Low cells. The multiplier is `1 + fraction ×
+/// correction`, and a cell flagged for lean-out risk is written as 1.000 unless
+/// `opts.include_flagged`: the same *Apply %* and *Include flagged cells* as *Copy corrected
+/// table* ([`corrected_value`]). Until 4.2.0 this copy ignored both and wrote the full
+/// multiplier for flagged cells.
+pub fn correction_tsv(
+    acc: &TableAccumulator,
+    include_low: bool,
+    opts: ApplyOptions,
+) -> (String, CopyStats) {
     let grid = acc.grid(measure::CORRECTION);
+    let flags = grid_flags(acc);
+    let mut stats = CopyStats::default();
     let label = |a: &AxisSpec, i: usize| {
         let v = a.label_value(i);
         if (v - v.round()).abs() < 1e-9 {
@@ -1488,16 +1498,25 @@ pub fn correction_tsv(acc: &TableAccumulator, include_low: bool) -> String {
         out.push_str(&label(&grid.y_axis, r));
         for c in 0..grid.cols() {
             out.push('\t');
-            if let Some(cell) = grid.cell(r, c)
-                && !cell.is_empty()
-                && (include_low || cell.confidence != Confidence::Low)
-            {
-                out.push_str(&format!("{:.3}", 1.0 + cell.median / 100.0));
+            let Some(cell) = grid.cell(r, c).filter(|cell| !cell.is_empty()) else {
+                continue;
+            };
+            if cell.confidence == Confidence::Low && !include_low {
+                stats.low_kept += 1;
+                continue;
             }
+            let multiplier = if flags[r][c].any() && !opts.include_flagged {
+                stats.flagged_kept += 1;
+                1.0
+            } else {
+                stats.changed += 1;
+                1.0 + opts.fraction * cell.median / 100.0
+            };
+            out.push_str(&format!("{multiplier:.3}"));
         }
         out.push('\n');
     }
-    out
+    (out, stats)
 }
 
 #[cfg(test)]
@@ -2148,13 +2167,65 @@ mod tests {
             &FuelCorrectionGenerator::default(),
             &mapping(false, true),
         );
-        let tsv = correction_tsv(&acc, false);
+        let (tsv, stats) = correction_tsv(&acc, false, ApplyOptions::default());
+        assert_eq!(stats.flagged_kept, 0);
         let lines: Vec<&str> = tsv.lines().collect();
         assert_eq!(lines[0], "\t1500\t2500\t3500");
         assert!(lines[1].starts_with("80\t1.08"), "{tsv}");
         assert!(
             lines[2].starts_with("40\t1.00") || lines[2].starts_with("40\t0.99"),
             "{tsv}"
+        );
+    }
+
+    /// D2: *Copy correction* applies *Apply %* and keeps a flagged cell at 1.000 unless
+    /// *Include flagged cells* is on.
+    #[test]
+    fn correction_tsv_applies_the_fraction_and_keeps_flagged_cells() {
+        // A logged trim of -12 % that does nothing to lambda: the correction is about -5 % at
+        // the 80 kPa cells, whose target is richer than 0.90 (flagged: removing fuel there)
+        let d = drive(8, 5.0, |_| -12.0, 1.0, 0.0, 9);
+        let (acc, _) = run(
+            &d,
+            &FuelCorrectionGenerator::default(),
+            &mapping(true, true),
+        );
+        let flags = grid_flags(&acc);
+        let grid = acc.grid(measure::CORRECTION);
+        let flagged = flags.iter().flatten().filter(|f| f.any()).count();
+        assert!(flagged > 0, "the drive must give a flagged cell");
+        let cells = |tsv: &str| -> Vec<Vec<String>> {
+            tsv.lines()
+                .skip(1)
+                .map(|l| l.split('\t').skip(1).map(str::to_string).collect())
+                .collect()
+        };
+        // Row 0 of the text is the highest load
+        let top = grid.rows() - 1;
+        let col = (0..grid.cols()).find(|&c| flags[top][c].any()).unwrap();
+        let median = grid.cell(top, col).unwrap().median;
+        assert!(median < -1.0, "{median}");
+
+        let (tsv, stats) = correction_tsv(&acc, true, ApplyOptions::default());
+        assert_eq!(cells(&tsv)[0][col], "1.000", "{tsv}");
+        assert_eq!(stats.flagged_kept, flagged);
+
+        let include = ApplyOptions {
+            include_flagged: true,
+            ..Default::default()
+        };
+        let (tsv, stats) = correction_tsv(&acc, true, include);
+        assert_eq!(cells(&tsv)[0][col], format!("{:.3}", 1.0 + median / 100.0));
+        assert_eq!(stats.flagged_kept, 0);
+
+        let half = ApplyOptions {
+            fraction: 0.5,
+            include_flagged: true,
+        };
+        let (tsv, _) = correction_tsv(&acc, true, half);
+        assert_eq!(
+            cells(&tsv)[0][col],
+            format!("{:.3}", 1.0 + 0.5 * median / 100.0)
         );
     }
 

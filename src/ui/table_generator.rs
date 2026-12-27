@@ -1613,11 +1613,17 @@ impl UltraLogApp {
             self.export_table_csv(kind);
         }
         if copy_correction {
-            let tsv = fc::correction_tsv(
+            let (tsv, stats) = fc::correction_tsv(
                 &self.table_generator.accumulators[&kind],
                 !self.table_generator.export.exclude_low,
+                self.table_generator.fuel.apply,
             );
-            self.copy_text(tsv);
+            let copied = t!(
+                "fuel.correction_copied",
+                cells = stats.changed,
+                flagged = stats.flagged_kept
+            );
+            self.copy_text_noting(tsv, &copied);
         }
         if (copy_corrected || copy_with_axes)
             && let Some(grid) = self.table_generator.fuel.grid.as_ref()
