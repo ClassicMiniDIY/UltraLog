@@ -864,21 +864,23 @@ pub struct HistogramConfig {
 }
 
 impl HistogramConfig {
-    /// Get the effective grid size as (columns, rows)
-    /// Returns custom grid if set, otherwise uses the square grid_size enum for both dimensions
+    /// Get the effective grid size as (columns, rows).
+    /// Each dimension is its own custom value when set (above 0), else the `grid_size`
+    /// preset: a change to only Columns or only Rows takes effect (until 4.2.0 both had to
+    /// be set, so the first edit of either field did nothing).
     pub fn effective_grid_size(&self) -> (usize, usize) {
         if let Some(Ok((x, y))) = self.breakpoint_axes() {
             return (x.bins(), y.bins());
         }
-        if self.custom_grid_columns > 0 && self.custom_grid_rows > 0 {
-            (
-                self.custom_grid_columns.clamp(4, 256),
-                self.custom_grid_rows.clamp(4, 256),
-            )
-        } else {
-            let size = self.grid_size.size();
-            (size, size)
-        }
+        let preset = self.grid_size.size();
+        let side = |custom: usize| {
+            if custom > 0 {
+                custom.clamp(4, 256)
+            } else {
+                preset
+            }
+        };
+        (side(self.custom_grid_columns), side(self.custom_grid_rows))
     }
 
     /// The pasted table's breakpoints as `(x, y)` axes, the Y breakpoints mapped into the Y
@@ -1646,11 +1648,29 @@ static NEXT_TAB_ID: AtomicU64 = AtomicU64::new(1);
 #[cfg(test)]
 mod tests {
     use super::{
-        CompareLog, LogRole, PlotArea, SelectedChannel, Tab, TrackMapState, arrow_step,
-        nearest_record, record_at, union_range,
+        CompareLog, HistogramConfig, HistogramGridSize, LogRole, PlotArea, SelectedChannel, Tab,
+        TrackMapState, arrow_step, nearest_record, record_at, union_range,
     };
     use crate::parsers::Channel;
     use crate::parsers::aim::AimChannel;
+
+    /// D4: Columns and Rows resolve separately.
+    #[test]
+    fn histogram_grid_size_takes_one_custom_dimension() {
+        let mut config = HistogramConfig {
+            grid_size: HistogramGridSize::Size32,
+            ..Default::default()
+        };
+        assert_eq!(config.effective_grid_size(), (32, 32));
+        config.custom_grid_columns = 20;
+        assert_eq!(config.effective_grid_size(), (20, 32));
+        config.custom_grid_columns = 0;
+        config.custom_grid_rows = 12;
+        assert_eq!(config.effective_grid_size(), (32, 12));
+        config.custom_grid_columns = 300;
+        config.custom_grid_rows = 1;
+        assert_eq!(config.effective_grid_size(), (256, 4));
+    }
 
     fn channel(file_index: usize, channel_index: usize, color_index: usize) -> SelectedChannel {
         SelectedChannel {
