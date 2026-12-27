@@ -425,11 +425,10 @@ impl UltraLogApp {
                             action = Some(AnalyzerAction::RunAndChart);
                         }
 
-                        if !channels_available {
-                            run_chart_response.on_hover_text(t!("analysis.select_valid_channels"));
-                        } else {
-                            run_chart_response.on_hover_text(t!("analysis.run_add_tooltip"));
-                        }
+                        // A disabled button shows only its disabled hover text (D14)
+                        run_chart_response
+                            .on_hover_text(t!("analysis.run_add_tooltip"))
+                            .on_disabled_hover_text(t!("analysis.select_valid_channels"));
 
                         ui.add_space(4.0);
 
@@ -441,11 +440,9 @@ impl UltraLogApp {
                             action = Some(AnalyzerAction::Run);
                         }
 
-                        if !channels_available {
-                            run_response.on_hover_text(t!("analysis.select_valid_channels"));
-                        } else {
-                            run_response.on_hover_text(t!("analysis.run_tooltip"));
-                        }
+                        run_response
+                            .on_hover_text(t!("analysis.run_tooltip"))
+                            .on_disabled_hover_text(t!("analysis.select_valid_channels"));
                     });
                 });
 
