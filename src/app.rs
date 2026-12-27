@@ -1314,6 +1314,9 @@ impl UltraLogApp {
         for acc in self.table_generator.accumulators.values_mut() {
             acc.remove_log(load_id);
         }
+        for kind in crate::analysis::tables::GeneratorKind::ALL {
+            self.table_emptied(kind);
+        }
         self.pulls.forget(load_id);
         self.starter.forget(load_id);
         if self.files[file_index].health.is_some() {

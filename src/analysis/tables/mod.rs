@@ -486,45 +486,58 @@ impl TableAccumulator {
     }
 }
 
-/// What a table's axes mean in the log they were run on: which channel is the load, the units
-/// of the channels behind both axes, and whether a pressure load reads gauge. Two logs go into
-/// one table only when these are equal: the axes hold bare numbers, so a psi log binned on kPa
-/// edges, or a gauge log on absolute ones, lands in the wrong cells with no error.
+/// What a table's axes mean in the log they were run on: what the Y axis is, the units of the
+/// channels behind the axes, and whether a pressure load reads gauge. Two logs go into one
+/// table only when these are equal: the axes hold bare numbers, so a psi log binned on kPa
+/// edges, a gauge log on absolute ones, or a MAP-rate log on a TPS-rate axis lands in the wrong
+/// cells with no error.
+///
+/// It costs a column copy and a sort, so callers keep it per mapping and never make it per
+/// frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AxisBasis {
-    pub load: LoadKind,
+    /// Label of the Y axis the generator gives this log (`MAP`, `TPS`, `TPS rate`, `MAP rate`)
+    pub y_label: String,
     /// Unit of the RPM channel, lower case.
     pub rpm_unit: String,
-    /// Unit of the load channel, lower case.
+    /// Unit of the load channel, lower case. Empty when the Y axis is not the load.
     pub load_unit: String,
-    /// The load is manifold pressure and reads gauge.
+    /// The Y axis is manifold pressure and reads gauge.
     pub gauge: bool,
 }
 
 /// Why a log cannot join a table run on another [`AxisBasis`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BasisDifference {
-    /// The load axis is another channel kind: (table, log).
-    Load(LoadKind, LoadKind),
+    /// The Y axis is another quantity: (table, log).
+    Load(String, String),
     /// A channel behind an axis is in another unit: (axis label, table, log).
-    Unit(&'static str, String, String),
+    Unit(String, String, String),
     /// Manifold pressure is gauge in one and absolute in the other: `true` when the table's
     /// is gauge.
     Reference(bool),
 }
 
 impl AxisBasis {
-    /// The basis of `log` under `mapping`. A channel that is not mapped or not aligned gives
-    /// an empty unit and no gauge reading: the run itself refuses those.
-    pub fn of(log: &Log, mapping: &ChannelMapping) -> Self {
+    /// The basis of `log` under `mapping`. `y` is the Y axis the generator gives this log
+    /// (`default_axes`): for Accel Enrichment that is a rate, not the load, so the load's unit
+    /// and reference do not count there. A channel that is not mapped or not aligned gives an
+    /// empty unit and no gauge reading: the run itself refuses those.
+    pub fn of(log: &Log, mapping: &ChannelMapping, y: &AxisSpec) -> Self {
         let unit = |role| {
             fuel_correction::channel_unit(log, mapping, role)
                 .trim()
                 .to_lowercase()
         };
         let load = mapping.load_kind;
-        let load_unit = unit(load.role());
-        let gauge = load == LoadKind::Map
+        let y_is_load = y.label == load.label();
+        let load_unit = if y_is_load {
+            unit(load.role())
+        } else {
+            String::new()
+        };
+        let gauge = y_is_load
+            && load == LoadKind::Map
             && mapped_column(log, mapping, ChannelRole::Map)
                 .ok()
                 .flatten()
@@ -533,7 +546,7 @@ impl AxisBasis {
                     fuel_correction::reads_gauge(&map, &load_unit)
                 });
         Self {
-            load,
+            y_label: y.label.clone(),
             rpm_unit: unit(ChannelRole::Rpm),
             load_unit,
             gauge,
@@ -542,17 +555,20 @@ impl AxisBasis {
 
     /// The first difference from the basis a table was run on (`self`), if any.
     pub fn difference(&self, log: &Self) -> Option<BasisDifference> {
-        if self.load != log.load {
-            Some(BasisDifference::Load(self.load, log.load))
+        if self.y_label != log.y_label {
+            Some(BasisDifference::Load(
+                self.y_label.clone(),
+                log.y_label.clone(),
+            ))
         } else if self.load_unit != log.load_unit {
             Some(BasisDifference::Unit(
-                self.load.label(),
+                self.y_label.clone(),
                 self.load_unit.clone(),
                 log.load_unit.clone(),
             ))
         } else if self.rpm_unit != log.rpm_unit {
             Some(BasisDifference::Unit(
-                "RPM",
+                "RPM".to_string(),
                 self.rpm_unit.clone(),
                 log.rpm_unit.clone(),
             ))
