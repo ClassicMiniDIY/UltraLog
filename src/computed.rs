@@ -468,6 +468,13 @@ pub struct FormulaEditorState {
     pub is_open: bool,
 }
 
+/// A Quick Create pattern with `{channel}` replaced by a reference to `channel`, quoted when
+/// the name needs it. `None` for a name with a `"`, which no formula can reference.
+pub fn quick_formula(pattern: &str, channel: &str) -> Option<String> {
+    let reference = crate::expression::filter::channel_ref(channel)?;
+    Some(pattern.replace("{channel}", &reference))
+}
+
 impl FormulaEditorState {
     /// Open the editor for creating a new template
     pub fn open_new(&mut self) {
@@ -493,7 +500,25 @@ impl FormulaEditorState {
         self.is_open = true;
     }
 
-    /// Open the editor with a pre-filled pattern (for Quick Create)
+    /// Open the editor on a Quick Create pattern with its channel filled in. `pattern` marks
+    /// the channel with `{channel}`; until 4.2.0 the editor opened on that literal text
+    /// (D15). `false`, and nothing opens, when no formula can name the channel.
+    pub fn open_quick(
+        &mut self,
+        name: &str,
+        pattern: &str,
+        channel: &str,
+        unit: &str,
+        description: &str,
+    ) -> bool {
+        let Some(formula) = quick_formula(pattern, channel) else {
+            return false;
+        };
+        self.open_with_pattern(&format!("{channel} {name}"), &formula, unit, description);
+        true
+    }
+
+    /// Open the editor with a pre-filled formula
     pub fn open_with_pattern(&mut self, name: &str, formula: &str, unit: &str, description: &str) {
         self.editing_template_id = None;
         self.name = name.to_string();
