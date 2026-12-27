@@ -1633,19 +1633,13 @@ impl UltraLogApp {
                 from_tune && !copy_with_axes,
             ) {
                 Ok((text, stats)) => {
-                    if arboard::Clipboard::new()
-                        .and_then(|mut c| c.set_text(text))
-                        .is_ok()
-                    {
-                        self.show_toast_success(&t!(
-                            "fuel.corrected_copied",
-                            changed = stats.changed,
-                            flagged = stats.flagged_kept,
-                            low = stats.low_kept
-                        ));
-                    } else {
-                        self.show_toast_error(&t!("table_gen.copy_failed"));
-                    }
+                    let copied = t!(
+                        "fuel.corrected_copied",
+                        changed = stats.changed,
+                        flagged = stats.flagged_kept,
+                        low = stats.low_kept
+                    );
+                    self.copy_text_noting(text, &copied);
                 }
                 Err(e) => self.show_toast_error(&e),
             }
@@ -1653,19 +1647,13 @@ impl UltraLogApp {
         if copy {
             let acc = &self.table_generator.accumulators[&kind];
             let tsv = to_clipboard_tsv(acc, measure_idx, &self.table_generator.export);
-            match arboard::Clipboard::new().and_then(|mut c| c.set_text(tsv)) {
-                Ok(()) => self.show_toast_success(&t!("table_gen.copied")),
-                Err(e) => self.show_toast_error(&format!("{}: {e}", t!("table_gen.copy_failed"))),
-            }
+            self.copy_text(tsv);
         }
     }
 
     /// Put text on the clipboard with the usual toasts.
     fn copy_text(&mut self, text: String) {
-        match arboard::Clipboard::new().and_then(|mut c| c.set_text(text)) {
-            Ok(()) => self.show_toast_success(&t!("table_gen.copied")),
-            Err(e) => self.show_toast_error(&format!("{}: {e}", t!("table_gen.copy_failed"))),
-        }
+        self.copy_text_noting(text, &t!("table_gen.copied"));
     }
 
     fn render_table_heatmap(
