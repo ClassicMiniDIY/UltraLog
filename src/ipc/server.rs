@@ -10,6 +10,19 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
 use super::DEFAULT_IPC_PORT;
+
+/// Environment variable that moves the IPC port, so a development copy can run beside an
+/// installed UltraLog that holds the default port. The MCP HTTP port does not move: a second
+/// copy has IPC but no MCP endpoint.
+pub const IPC_PORT_ENV: &str = "ULTRALOG_IPC_PORT";
+
+/// The IPC port for the value of `ULTRALOG_IPC_PORT`: a port from 1024 up, else the default.
+fn port_override(value: Option<&str>) -> u16 {
+    value
+        .and_then(|v| v.trim().parse::<u16>().ok())
+        .filter(|p| *p >= 1024)
+        .unwrap_or(DEFAULT_IPC_PORT)
+}
 use super::commands::{IpcCommand, IpcResponse};
 
 /// Callback invoked when a command arrives, so the GUI can wake up
@@ -32,10 +45,14 @@ impl IpcServer {
         Self::start_on_port(DEFAULT_IPC_PORT)
     }
 
-    /// Start a new IPC server on the default port with a repaint callback
+    /// Start a new IPC server with a repaint callback, on the default port or the one in
+    /// `ULTRALOG_IPC_PORT`
     /// invoked whenever a command arrives (event-driven GUI wake-up).
     pub fn start_with_repaint(repaint: RepaintCallback) -> Result<Self, String> {
-        Self::start_inner(DEFAULT_IPC_PORT, Some(repaint))
+        Self::start_inner(
+            port_override(std::env::var(IPC_PORT_ENV).ok().as_deref()),
+            Some(repaint),
+        )
     }
 
     /// Start a new IPC server on a specific port
@@ -190,6 +207,16 @@ mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpStream;
     use std::time::Duration;
+
+    #[test]
+    fn the_port_override_takes_a_user_port_only() {
+        assert_eq!(port_override(None), DEFAULT_IPC_PORT);
+        assert_eq!(port_override(Some("52999")), 52999);
+        assert_eq!(port_override(Some(" 52999 ")), 52999);
+        for bad in ["", "abc", "80", "0", "70000", "-1"] {
+            assert_eq!(port_override(Some(bad)), DEFAULT_IPC_PORT, "{bad}");
+        }
+    }
 
     /// Find an available port for testing
     fn find_available_port() -> u16 {
