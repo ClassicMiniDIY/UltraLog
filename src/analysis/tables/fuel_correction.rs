@@ -421,7 +421,25 @@ pub(crate) fn to_lambda(raw: &[f64], stoich: f64) -> (Vec<f64>, FuelMixtureUnit)
     (out, unit)
 }
 
-fn channel_unit(log: &Log, mapping: &ChannelMapping, role: ChannelRole) -> String {
+/// One standard atmosphere in a pressure unit as a log writes it: psi, bar, else kPa.
+pub fn atmosphere_in(unit: &str) -> f64 {
+    let unit = unit.to_lowercase();
+    if unit.contains("psi") {
+        14.696
+    } else if unit == "bar" {
+        1.013_25
+    } else {
+        ATMOSPHERE_KPA
+    }
+}
+
+/// Whether a manifold pressure column reads gauge (Haltech) and not absolute: its 5th
+/// percentile is more than 5 % of an atmosphere below zero.
+pub fn reads_gauge(map: &[f64], unit: &str) -> bool {
+    percentile(map, 5.0).is_some_and(|p5| p5 < -0.05 * atmosphere_in(unit))
+}
+
+pub(crate) fn channel_unit(log: &Log, mapping: &ChannelMapping, role: ChannelRole) -> String {
     mapping
         .get(role)
         .and_then(|name| log.channels.iter().find(|c| c.name() == name))
@@ -716,18 +734,9 @@ impl TableAnalyzer for FuelCorrectionGenerator {
             .map(|m| mask_invalid(&m, Some((-110.0, 600.0))));
         // Gauge MAP (Haltech) gets one atmosphere added for the relative-rate test, in the
         // channel's own unit.
-        let map_unit = channel_unit(log, mapping, ChannelRole::Map).to_lowercase();
-        let atmosphere = if map_unit.contains("psi") {
-            14.696
-        } else if map_unit == "bar" {
-            1.013_25
-        } else {
-            ATMOSPHERE_KPA
-        };
-        let map_gauge = map
-            .as_ref()
-            .and_then(|m| percentile(m, 5.0))
-            .is_some_and(|p5| p5 < -0.05 * atmosphere);
+        let map_unit = channel_unit(log, mapping, ChannelRole::Map);
+        let atmosphere = atmosphere_in(&map_unit);
+        let map_gauge = map.as_ref().is_some_and(|m| reads_gauge(m, &map_unit));
         let map_rate = map.as_ref().map(|m| rate(times, m, RATE_WINDOW_S));
         let rpm_rate = rate(times, &rpm, RATE_WINDOW_S);
         let rpm_lag = lagged(times, &rpm, 0.2);

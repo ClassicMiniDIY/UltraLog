@@ -486,6 +486,84 @@ impl TableAccumulator {
     }
 }
 
+/// What a table's axes mean in the log they were run on: which channel is the load, the units
+/// of the channels behind both axes, and whether a pressure load reads gauge. Two logs go into
+/// one table only when these are equal: the axes hold bare numbers, so a psi log binned on kPa
+/// edges, or a gauge log on absolute ones, lands in the wrong cells with no error.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AxisBasis {
+    pub load: LoadKind,
+    /// Unit of the RPM channel, lower case.
+    pub rpm_unit: String,
+    /// Unit of the load channel, lower case.
+    pub load_unit: String,
+    /// The load is manifold pressure and reads gauge.
+    pub gauge: bool,
+}
+
+/// Why a log cannot join a table run on another [`AxisBasis`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BasisDifference {
+    /// The load axis is another channel kind: (table, log).
+    Load(LoadKind, LoadKind),
+    /// A channel behind an axis is in another unit: (axis label, table, log).
+    Unit(&'static str, String, String),
+    /// Manifold pressure is gauge in one and absolute in the other: `true` when the table's
+    /// is gauge.
+    Reference(bool),
+}
+
+impl AxisBasis {
+    /// The basis of `log` under `mapping`. A channel that is not mapped or not aligned gives
+    /// an empty unit and no gauge reading: the run itself refuses those.
+    pub fn of(log: &Log, mapping: &ChannelMapping) -> Self {
+        let unit = |role| {
+            fuel_correction::channel_unit(log, mapping, role)
+                .trim()
+                .to_lowercase()
+        };
+        let load = mapping.load_kind;
+        let load_unit = unit(load.role());
+        let gauge = load == LoadKind::Map
+            && mapped_column(log, mapping, ChannelRole::Map)
+                .ok()
+                .flatten()
+                .is_some_and(|map| {
+                    let map = events::mask_invalid(&map, Some((-110.0, 600.0)));
+                    fuel_correction::reads_gauge(&map, &load_unit)
+                });
+        Self {
+            load,
+            rpm_unit: unit(ChannelRole::Rpm),
+            load_unit,
+            gauge,
+        }
+    }
+
+    /// The first difference from the basis a table was run on (`self`), if any.
+    pub fn difference(&self, log: &Self) -> Option<BasisDifference> {
+        if self.load != log.load {
+            Some(BasisDifference::Load(self.load, log.load))
+        } else if self.load_unit != log.load_unit {
+            Some(BasisDifference::Unit(
+                self.load.label(),
+                self.load_unit.clone(),
+                log.load_unit.clone(),
+            ))
+        } else if self.rpm_unit != log.rpm_unit {
+            Some(BasisDifference::Unit(
+                "RPM",
+                self.rpm_unit.clone(),
+                log.rpm_unit.clone(),
+            ))
+        } else if self.gauge != log.gauge {
+            Some(BasisDifference::Reference(self.gauge))
+        } else {
+            None
+        }
+    }
+}
+
 /// Fetch a mapped channel's column, checking it is aligned with `times`.
 ///
 /// `Log::get_channel_data` is a `filter_map` that drops rows missing the
