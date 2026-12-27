@@ -600,6 +600,25 @@ impl UltraLogApp {
         self.applied_font_language = Some(self.language);
     }
 
+    /// An app with these example logs open, one tab each, the first active (tests only).
+    #[cfg(test)]
+    pub(crate) fn with_logs(paths: &[&str]) -> Self {
+        let mut app = Self::default();
+        for path in paths {
+            let LoadResult::Success(file) = Self::load_file_sync(PathBuf::from(path)) else {
+                panic!("{path} does not load");
+            };
+            let index = app.files.len();
+            let name = file.name.clone();
+            app.files.push(*file);
+            app.tabs.push(Tab::new(index, name));
+            app.update_tab_time_range(index);
+        }
+        app.selected_file = (!app.files.is_empty()).then_some(0);
+        app.active_tab = (!app.tabs.is_empty()).then_some(0);
+        app
+    }
+
     // ========================================================================
     // File Loading
     // ========================================================================
@@ -3386,6 +3405,13 @@ impl UltraLogApp {
                 }
             }
 
+            // ⌘E - open the ExportDialog for the current view, or say why it cannot export.
+            // Above the playback check: every tool that exports has this key.
+            if cmd && i.key_pressed(egui::Key::E) {
+                self.request_export();
+                return;
+            }
+
             // Playback shortcuts (require file loaded with channels selected)
             if self.files.is_empty() || self.get_selected_channels().is_empty() {
                 return;
@@ -3456,12 +3482,6 @@ impl UltraLogApp {
             // Escape - stop playback
             if i.key_pressed(egui::Key::Escape) {
                 self.stop_playback();
-                return;
-            }
-
-            // ⌘E - open the ExportDialog for the current view
-            if cmd && i.key_pressed(egui::Key::E) {
-                self.show_export_dialog = true;
                 return;
             }
 

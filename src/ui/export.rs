@@ -32,6 +32,39 @@ const SCATTER_BINS: usize = 96;
 
 pub(crate) type ExportResult<T> = Result<T, Box<dyn std::error::Error>>;
 
+/// Why the active tool has nothing to export now. One rule for the File menu, the Analyze
+/// panel and Cmd+E ([`UltraLogApp::export_availability`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ExportBlock {
+    /// No log is open in the active tab.
+    NoFile,
+    /// Log Viewer without a selected channel.
+    NoChannels,
+    /// Histogram or Scatter Plot without an X and a Y channel.
+    NoAxes,
+    /// A table tool before its first run.
+    NoTable,
+    /// Pulls with no pull ticked.
+    NoPull,
+    /// Health has no sheet: its report is copied as text from the tool.
+    HealthIsText,
+}
+
+impl ExportBlock {
+    /// The reason as the user reads it (tooltip, help line, toast).
+    pub(crate) fn text(self) -> String {
+        match self {
+            Self::NoFile => t!("export.block_no_file"),
+            Self::NoChannels => t!("export.block_no_channels"),
+            Self::NoAxes => t!("export.block_no_axes"),
+            Self::NoTable => t!("export.block_no_table"),
+            Self::NoPull => t!("export.block_no_pull"),
+            Self::HealthIsText => t!("export.block_health"),
+        }
+        .to_string()
+    }
+}
+
 /// What the CSV export writes: log A's times, the rows in range, and one column per channel.
 struct CsvPlan<'a> {
     times: &'a [f64],
@@ -161,6 +194,73 @@ impl UltraLogApp {
                 .active_tool
                 .generator_kind()
                 .map_or("table".into(), |k| k.id().to_string()),
+        }
+    }
+
+    /// Whether the active tool can export now, and why not. The File menu, the Analyze panel
+    /// and Cmd+E all ask this, so none of them opens a dialog that can only fail.
+    pub(crate) fn export_availability(&self) -> Result<(), ExportBlock> {
+        let tool = self.active_tool;
+        // Tables and pulls are built from several logs and outlive the tab they came from
+        if let Some(kind) = tool.generator_kind() {
+            return match self.table_generator.table(kind) {
+                Some(_) => Ok(()),
+                None => Err(ExportBlock::NoTable),
+            };
+        }
+        if tool == ActiveTool::Pulls {
+            return if self.has_pulls_chart() {
+                Ok(())
+            } else {
+                Err(ExportBlock::NoPull)
+            };
+        }
+        if tool == ActiveTool::Health {
+            return Err(ExportBlock::HealthIsText);
+        }
+        let tab = self
+            .active_tab
+            .and_then(|i| self.tabs.get(i))
+            .filter(|tab| tab.file_index < self.files.len())
+            .ok_or(ExportBlock::NoFile)?;
+        let ready = match tool {
+            ActiveTool::LogViewer => {
+                if tab.selected_channels.is_empty() {
+                    return Err(ExportBlock::NoChannels);
+                }
+                true
+            }
+            ActiveTool::Histogram => {
+                let config = &tab.histogram_state.config;
+                config.x_channel.is_some() && config.y_channel.is_some()
+            }
+            ActiveTool::ScatterPlot => {
+                let state = &tab.scatter_plot_state;
+                [&state.left, &state.right]
+                    .into_iter()
+                    .any(|c| c.x_channel.is_some() && c.y_channel.is_some())
+            }
+            _ => true,
+        };
+        if ready {
+            Ok(())
+        } else {
+            Err(ExportBlock::NoAxes)
+        }
+    }
+
+    /// Open the ExportDialog when the active tool can export; else say why. Returns whether
+    /// it opened.
+    pub(crate) fn request_export(&mut self) -> bool {
+        match self.export_availability() {
+            Ok(()) => {
+                self.show_export_dialog = true;
+                true
+            }
+            Err(block) => {
+                self.show_toast_warning(&block.text());
+                false
+            }
         }
     }
 
@@ -890,6 +990,61 @@ impl UltraLogApp {
 mod tests {
     use super::*;
     use crate::state::LogRole;
+
+    const HALTECH: &str = "exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv";
+
+    /// D7: the menu, the panel and Cmd+E ask one rule, and it names the reason.
+    #[test]
+    fn export_availability_is_one_rule_per_tool() {
+        let app = UltraLogApp::default();
+        assert_eq!(app.export_availability(), Err(ExportBlock::NoFile));
+
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        assert_eq!(app.export_availability(), Err(ExportBlock::NoChannels));
+        app.add_channel(0, 0);
+        assert_eq!(app.export_availability(), Ok(()));
+
+        app.active_tool = ActiveTool::Histogram;
+        assert_eq!(app.export_availability(), Err(ExportBlock::NoAxes));
+        app.tabs[0].histogram_state.config.x_channel = Some(0);
+        assert_eq!(app.export_availability(), Err(ExportBlock::NoAxes));
+        app.tabs[0].histogram_state.config.y_channel = Some(1);
+        assert_eq!(app.export_availability(), Ok(()));
+
+        app.active_tool = ActiveTool::ScatterPlot;
+        assert_eq!(app.export_availability(), Err(ExportBlock::NoAxes));
+        app.tabs[0].scatter_plot_state.right.x_channel = Some(0);
+        app.tabs[0].scatter_plot_state.right.y_channel = Some(1);
+        assert_eq!(app.export_availability(), Ok(()));
+
+        // Selected Log Viewer channels do not make these tools exportable
+        app.active_tool = ActiveTool::Health;
+        assert_eq!(app.export_availability(), Err(ExportBlock::HealthIsText));
+        app.active_tool = ActiveTool::FuelCorrection;
+        assert_eq!(app.export_availability(), Err(ExportBlock::NoTable));
+        app.active_tool = ActiveTool::Pulls;
+        assert_eq!(app.export_availability(), Err(ExportBlock::NoPull));
+    }
+
+    /// D7: a tool that cannot export says why and opens no dialog; the rule and the sheet
+    /// builder agree.
+    #[test]
+    fn export_request_opens_only_what_can_export() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        app.add_channel(0, 0);
+        app.active_tool = ActiveTool::Health;
+        assert!(!app.request_export());
+        assert!(!app.show_export_dialog);
+        let (text, _, kind) = app.toast_message.clone().expect("a reason is shown");
+        assert_eq!(text, ExportBlock::HealthIsText.text());
+        assert_eq!(kind, crate::state::ToastType::Warning);
+        assert!(app.export_sheet().is_err());
+
+        app.active_tool = ActiveTool::LogViewer;
+        assert!(app.request_export());
+        assert!(app.show_export_dialog);
+        assert!(app.export_sheet().is_ok());
+    }
 
     #[test]
     fn thousands_use_thin_spaces() {

@@ -128,36 +128,19 @@ impl UltraLogApp {
                 ui.separator();
 
                 // Export opens the ExportDialog for the active tool
-                let has_chart_data =
-                    !self.files.is_empty() && !self.get_selected_channels().is_empty();
-                let has_histogram_data = !self.files.is_empty()
-                    && self.active_tool == ActiveTool::Histogram
-                    && self.active_tab.is_some()
-                    && {
-                        let tab_idx = self.active_tab.unwrap();
-                        let config = &self.tabs[tab_idx].histogram_state.config;
-                        config.x_channel.is_some() && config.y_channel.is_some()
-                    };
-
-                let has_table_data = self
-                    .active_tool
-                    .generator_kind()
-                    .is_some_and(|k| self.table_generator.table(k).is_some());
-
-                let has_scatter_data =
-                    !self.files.is_empty() && self.active_tool == ActiveTool::ScatterPlot;
-                let can_export = has_chart_data
-                    || has_histogram_data
-                    || has_scatter_data
-                    || has_table_data
-                    || (self.active_tool == ActiveTool::Pulls && self.has_pulls_chart());
-
-                ui.add_enabled_ui(can_export, |ui| {
-                    if ui.button(t!("menu.export_ellipsis")).clicked() {
-                        self.show_export_dialog = true;
-                        ui.close();
-                    }
-                });
+                let available = self.export_availability();
+                let export = ui.add_enabled(
+                    available.is_ok(),
+                    egui::Button::new(t!("menu.export_ellipsis")),
+                );
+                let export = match available {
+                    Ok(()) => export,
+                    Err(block) => export.on_disabled_hover_text(block.text()),
+                };
+                if export.clicked() {
+                    self.show_export_dialog = true;
+                    ui.close();
+                }
             });
 
             // View menu - tool modes and panels

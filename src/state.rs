@@ -208,7 +208,7 @@ pub enum LoadingState {
 }
 
 /// Type of toast notification (determines color)
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ToastType {
     /// Informational message (blue)
     #[default]
