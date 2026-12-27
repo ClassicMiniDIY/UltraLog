@@ -1,5 +1,5 @@
 //! Text to the system clipboard, with the result reported. Every copy button goes through
-//! [`UltraLogApp::copy_text_noting`], so a failed write is an error toast and never a
+//! `UltraLogApp::copy_text_noting`, so a failed write is an error toast and never a
 //! "copied" one (D13: the Histogram said "Result copied" whatever happened).
 //!
 //! Tests never touch the real clipboard: under `cfg(test)` the write goes to a thread-local
