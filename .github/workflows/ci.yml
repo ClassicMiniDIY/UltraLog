@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main, dev]
+    branches: [main, dev, "release/**"]
 
 # Least privilege: no job writes to the repository. rust-cache uses the Actions cache
 # service, which does not need a GITHUB_TOKEN scope.
