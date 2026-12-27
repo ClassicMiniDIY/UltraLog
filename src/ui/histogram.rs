@@ -1031,6 +1031,10 @@ impl UltraLogApp {
         );
         ui.add_space(8.0);
 
+        let has_grid = {
+            let config = &self.tabs[tab_idx].histogram_state.config;
+            config.x_channel.is_some() && config.y_channel.is_some()
+        };
         // Copy/Paste buttons; wrapped, so a large font cannot widen the side panel
         ui.horizontal_wrapped(|ui| {
             let copy_button = egui::Button::new(
@@ -1041,8 +1045,13 @@ impl UltraLogApp {
             .stroke(egui::Stroke::new(1.0, self.tokens.line))
             .corner_radius(4);
 
-            if ui.add(copy_button).clicked() {
-                self.copy_histogram_to_clipboard(tab_idx);
+            // Nothing to copy until both axes are set
+            if ui
+                .add_enabled(has_grid, copy_button)
+                .on_disabled_hover_text(t!("histogram.copy_needs_axes"))
+                .clicked()
+            {
+                self.copy_histogram(tab_idx, false);
             }
 
             ui.add_space(6.0);
@@ -1317,8 +1326,12 @@ impl UltraLogApp {
                 .stroke(egui::Stroke::new(1.0, self.tokens.line))
                 .corner_radius(4);
 
-                if ui.add(copy_result_button).clicked() {
-                    self.copy_result_to_clipboard(tab_idx);
+                if ui
+                    .add_enabled(has_grid, copy_result_button)
+                    .on_disabled_hover_text(t!("histogram.copy_needs_axes"))
+                    .clicked()
+                {
+                    self.copy_histogram(tab_idx, true);
                 }
             });
         }
@@ -2521,15 +2534,14 @@ impl UltraLogApp {
         }
     }
 
-    /// Copy histogram data to clipboard as TSV (tab-separated values)
-    fn copy_histogram_to_clipboard(&self, tab_idx: usize) {
-        let Ok(bins) = self.histogram_bins(tab_idx) else {
-            return;
-        };
+    /// The histogram as TSV (tab-separated values), as *Copy* writes it. An error when there
+    /// is no grid (no X or Y channel, or the axes cannot be binned).
+    pub(crate) fn histogram_copy_text(&self, tab_idx: usize) -> Result<String, String> {
+        let bins = self.histogram_bins(tab_idx)?;
         let config = &self.tabs[tab_idx].histogram_state.config;
         let (mode, min_hits) = (config.mode, config.min_hits_filter);
         let values = bins.cell_values(mode);
-        let tsv = grid_tsv(&bins, |x, y| {
+        Ok(grid_tsv(&bins, |x, y| {
             if min_hits > 0 && bins.hit_counts[y][x] < min_hits {
                 return None;
             }
@@ -2537,9 +2549,25 @@ impl UltraLogApp {
                 HistogramMode::HitCount => Some(format!("{}", bins.hit_counts[y][x])),
                 HistogramMode::AverageZ => values[y][x].map(|v| format!("{v:.2}")),
             }
-        });
-        if let Ok(mut clipboard) = arboard::Clipboard::new() {
-            let _ = clipboard.set_text(tsv);
+        }))
+    }
+
+    /// Copy the histogram, or its result with the pasted table, and say what happened: the
+    /// copy, a clipboard failure, or why there was nothing to copy (D13).
+    fn copy_histogram(&mut self, tab_idx: usize, result: bool) {
+        let (text, copied) = if result {
+            (
+                self.histogram_result_text(tab_idx),
+                t!("histogram.result_copied"),
+            )
+        } else {
+            (self.histogram_copy_text(tab_idx), t!("histogram.copied"))
+        };
+        match text {
+            Ok(text) => {
+                self.copy_text_noting(text, &copied);
+            }
+            Err(e) => self.show_toast_error(&e),
         }
     }
 
@@ -2574,17 +2602,15 @@ impl UltraLogApp {
         ))
     }
 
-    /// Copy the result of histogram + pasted table operation to clipboard. On the table's own
+    /// The result of the histogram + pasted table operation, as *Copy Result* writes it. On the table's own
     /// breakpoints the result is written in the pasted layout (axes, separators, decimal mark,
     /// decimal places, row order), and a cell without log data keeps the pasted value, so it can
     /// be pasted straight back into the ECU software.
-    fn copy_result_to_clipboard(&mut self, tab_idx: usize) {
-        let Ok(bins) = self.histogram_bins(tab_idx) else {
-            return;
-        };
-        let Some(result) = self.histogram_result(tab_idx, &bins) else {
-            return;
-        };
+    pub(crate) fn histogram_result_text(&self, tab_idx: usize) -> Result<String, String> {
+        let bins = self.histogram_bins(tab_idx)?;
+        let result = self
+            .histogram_result(tab_idx, &bins)
+            .ok_or_else(|| t!("histogram.no_pasted_table").to_string())?;
         let config = &self.tabs[tab_idx].histogram_state.config;
         let text = match &config.pasted_table {
             Some(pasted) if bins.x_axis.is_breakpoints() => {
@@ -2600,10 +2626,7 @@ impl UltraLogApp {
             }
             _ => grid_tsv(&bins, |x, y| result[y][x].map(|v| format!("{v:.2}"))),
         };
-        if let Ok(mut clipboard) = arboard::Clipboard::new() {
-            let _ = clipboard.set_text(text);
-        }
-        self.show_toast_success("Result copied");
+        Ok(text)
     }
 
     /// Paste a table from the clipboard. It is parsed strictly
@@ -2948,6 +2971,52 @@ mod tests {
         cfg.z_channel = Some(2);
         cfg.mode = HistogramMode::AverageZ;
         app
+    }
+
+    /// D13: a copy says what happened. A clipboard failure is an error toast, never
+    /// "Result copied"; without a grid there is a reason; a copy that worked says so.
+    #[test]
+    fn histogram_copies_report_their_result() {
+        use crate::state::ToastType;
+        use crate::ui::clipboard;
+        let toast = |app: &mut UltraLogApp| {
+            let (text, _, kind) = app.toast_message.take().expect("a toast");
+            (text, kind)
+        };
+        let mut app = app_with_xyz();
+
+        app.copy_histogram(0, false);
+        assert_eq!(
+            toast(&mut app),
+            (t!("histogram.copied").to_string(), ToastType::Success)
+        );
+        assert_eq!(
+            clipboard::last_copied(),
+            Some(app.histogram_copy_text(0).unwrap())
+        );
+
+        // Copy Result with no pasted table: the reason, and nothing copied
+        app.copy_histogram(0, true);
+        assert_eq!(
+            toast(&mut app),
+            (
+                t!("histogram.no_pasted_table").to_string(),
+                ToastType::Error
+            )
+        );
+
+        clipboard::fail_with(Some("clipboard busy"));
+        app.copy_histogram(0, false);
+        let (text, kind) = toast(&mut app);
+        assert_eq!(kind, ToastType::Error);
+        assert!(text.contains("clipboard busy"), "{text}");
+        clipboard::fail_with(None);
+
+        // No axes: no grid, so an error and not a silent return
+        app.tabs[0].histogram_state.config.y_channel = None;
+        assert!(app.histogram_copy_text(0).is_err());
+        app.copy_histogram(0, false);
+        assert_eq!(toast(&mut app).1, ToastType::Error);
     }
 
     fn frame(ctx: &egui::Context, app: &mut UltraLogApp) {

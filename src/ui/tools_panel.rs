@@ -268,28 +268,8 @@ impl UltraLogApp {
             );
             ui.add_space(8.0);
 
-            let has_file = self.selected_file.is_some() && !self.files.is_empty();
-            let has_channels = !self.get_selected_channels().is_empty();
-            let has_table = self
-                .active_tool
-                .generator_kind()
-                .is_some_and(|k| self.table_generator.table(k).is_some());
-
-            // Determine what can be exported based on active tool
-            let can_export_png = match self.active_tool {
-                ActiveTool::LogViewer => has_file && has_channels,
-                ActiveTool::ScatterPlot => has_file,
-                ActiveTool::Histogram => has_file,
-                ActiveTool::LambdaDelay
-                | ActiveTool::AccelEnrich
-                | ActiveTool::FuelCorrection
-                | ActiveTool::KnockMap => has_table,
-                ActiveTool::Pulls => self.has_pulls_chart(),
-                // Copied as text from the tool itself
-                ActiveTool::Health => false,
-            };
-
-            ui.add_enabled_ui(can_export_png, |ui| {
+            let available = self.export_availability();
+            ui.add_enabled_ui(available.is_ok(), |ui| {
                 let export = components::button(
                     ui,
                     Kind::Secondary,
@@ -301,19 +281,11 @@ impl UltraLogApp {
                 }
             });
 
-            // Show appropriate help text based on tool and state
-            if !has_file {
+            // The reason, where the button is
+            if let Err(block) = available {
                 ui.add_space(4.0);
                 ui.label(
-                    egui::RichText::new("Load a file to enable export")
-                        .small()
-                        .color(self.tokens.ink_subtle)
-                        .italics(),
-                );
-            } else if self.active_tool == ActiveTool::LogViewer && !has_channels {
-                ui.add_space(4.0);
-                ui.label(
-                    egui::RichText::new("Select channels to enable chart export")
+                    egui::RichText::new(block.text())
                         .small()
                         .color(self.tokens.ink_subtle)
                         .italics(),

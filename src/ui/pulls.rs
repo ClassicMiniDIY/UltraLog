@@ -696,7 +696,7 @@ impl UltraLogApp {
                 .curve
                 .as_ref()
                 .err()
-                .map(|e| no_power(*e, &rust_i18n::locale()));
+                .map(|e| no_power(*e, self.pulls.smoothing, &rust_i18n::locale()));
             components::notice(ui, Status::Info, "", &why.unwrap_or_default());
         }
         let left = (ui.available_height() - 52.0).max(160.0);
@@ -854,8 +854,13 @@ impl UltraLogApp {
                                                 (Status::Info, t!("pulls.needs_car"))
                                             }
                                         };
-                                        components::status_badge(ui, status, &word)
-                                            .on_hover_text(no_power(*e, &rust_i18n::locale()));
+                                        components::status_badge(ui, status, &word).on_hover_text(
+                                            no_power(
+                                                *e,
+                                                self.pulls.smoothing,
+                                                &rust_i18n::locale(),
+                                            ),
+                                        );
                                         ui.label("");
                                     }
                                 }
@@ -1311,7 +1316,7 @@ impl UltraLogApp {
             let why = ticked.first().and_then(|v| v.curve.as_ref().err());
             return Err(why
                 .map_or(t!("pulls.tick_hint").into(), |e| {
-                    no_power(*e, &rust_i18n::locale())
+                    no_power(*e, self.pulls.smoothing, &rust_i18n::locale())
                 })
                 .into());
         }
@@ -1535,7 +1540,7 @@ impl UltraLogApp {
                         gear: v.gear.clone(),
                         kmh_per_1000_rpm: v.kmh_per_1000,
                         no_power_id: why.map(|w| no_power_id(w).to_string()),
-                        no_power: why.map(|w| no_power(w, MCP_LOCALE)),
+                        no_power: why.map(|w| no_power(w, self.pulls.smoothing, MCP_LOCALE)),
                         peak_power: peaks.map(|p| peak(p.0, false)),
                         peak_torque: peaks.map(|p| peak(p.1, true)),
                     }
@@ -1558,7 +1563,10 @@ impl UltraLogApp {
             .iter()
             .find(|v| v.file_index == file_index && v.index + 1 == number)
             .ok_or_else(|| format!("The log has no pull {number}. Call find_pulls first"))?;
-        let curve = v.curve.as_ref().map_err(|e| no_power(*e, MCP_LOCALE))?;
+        let curve = v
+            .curve
+            .as_ref()
+            .map_err(|e| no_power(*e, self.pulls.smoothing, MCP_LOCALE))?;
         let mut notes = vec![
             "Estimated at the wheels, from the car's weight and acceleration".to_string(),
             t!("pulls.validity", locale = MCP_LOCALE).to_string(),
@@ -1962,7 +1970,7 @@ impl UltraLogApp {
         ui.add_space(space::SPACE_2);
         let Some(file_index) = self.selected_file.filter(|i| *i < self.files.len()) else {
             ui.label(
-                egui::RichText::new(t!("table_gen.load_file_hint"))
+                egui::RichText::new(t!("pulls.load_file_hint"))
                     .small()
                     .color(t.ink_subtle),
             );
@@ -2543,8 +2551,12 @@ fn differs(a: &PullView, b: &PullView) -> bool {
 }
 
 /// Why a pull has no power, as a sentence.
-fn no_power(why: NoPower, locale: &str) -> String {
+fn no_power(why: NoPower, smoothing: Smoothing, locale: &str) -> String {
     match why {
+        // "Choose less smoothing" is no help at the least smoothing (D16)
+        NoPower::TooShort if smoothing == Smoothing::Less => {
+            t!("pulls.too_short_least_hint", locale = locale)
+        }
         NoPower::TooShort => t!("pulls.too_short_hint", locale = locale),
         NoPower::Slip => t!("pulls.slip_hint", locale = locale),
         NoPower::NoRatio => t!("pulls.needs_gear_hint", locale = locale),
@@ -2900,6 +2912,19 @@ mod tests {
         assert_eq!(app.get_selected_channels().len(), 1);
         let start = app.pulls.logs[&app.files[0].load_id].found.pulls[1].first;
         assert_eq!(app.get_cursor_record(), Some(start));
+    }
+
+    /// D16: the hint for a short pull does not say "choose less smoothing" at Less.
+    #[test]
+    fn a_short_pull_hint_fits_the_smoothing() {
+        let at = |s| no_power(NoPower::TooShort, s, "en");
+        assert!(at(Smoothing::Normal).contains("less smoothing"));
+        assert!(at(Smoothing::More).contains("less smoothing"));
+        let least = at(Smoothing::Less);
+        assert!(!least.contains("Choose less smoothing"), "{least}");
+        assert_ne!(least, at(Smoothing::Normal));
+        // Without a file the panel does not talk about tables
+        assert!(!t!("pulls.load_file_hint", locale = "en").contains("table"));
     }
 
     #[test]

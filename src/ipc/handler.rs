@@ -782,8 +782,19 @@ impl UltraLogApp {
                 {
                     // The active tab is this file's (above). A computed channel is not in
                     // `log.channels`, so it goes through its own path
-                    self.add_computed_channel_to_chart(comp_idx);
-                    IpcResponse::ok()
+                    // A channel already on the chart is selected: that is not an error.
+                    // A full chart is, with the reason
+                    let index = self.files[file_idx].log.channels.len() + comp_idx;
+                    let selected = self.active_tab.is_some_and(|t| {
+                        self.tabs[t]
+                            .selected_channels
+                            .iter()
+                            .any(|c| c.file_index == file_idx && c.channel_index == index)
+                    });
+                    match self.add_computed_to_chart(file_idx, comp_idx) {
+                        Err(reason) if !selected => IpcResponse::error(reason),
+                        _ => IpcResponse::ok(),
+                    }
                 } else {
                     IpcResponse::error(format!("Channel not found: {}", channel_name))
                 }
@@ -917,7 +928,8 @@ impl UltraLogApp {
                 })
             });
             if lap {
-                self.set_lap_channels(file_idx, false);
+                // Taking the channels away cannot be refused
+                let _ = self.set_lap_channels(file_idx, false);
             } else if let Some(computed) = self.file_computed_channels.get_mut(&file_idx)
                 && let Some(pos) = computed
                     .iter()

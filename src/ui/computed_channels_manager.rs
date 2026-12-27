@@ -9,9 +9,6 @@ use rust_i18n::t;
 use crate::app::UltraLogApp;
 use crate::computed::{ComputedChannel, ComputedChannelTemplate};
 use crate::expression::{build_channel_bindings, evaluate_for_log, extract_channel_references};
-use crate::parsers::Channel;
-use crate::parsers::types::ComputedChannelInfo;
-use crate::state::SelectedChannel;
 use crate::ui::components::{self, Kind, Status, icon};
 use crate::ui::fonts::{self, style};
 use crate::ui::formula_syntax;
@@ -77,44 +74,37 @@ impl UltraLogApp {
                         .strong(),
                 );
                 ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    if ui
-                        .button(t!("computed.rate_of_change"))
-                        .on_hover_text(t!("computed.rate_of_change_hint"))
-                        .clicked()
-                    {
-                        self.formula_editor_state.open_with_pattern(
-                            &t!("computed.rate_of_change"),
-                            "{channel} - {channel}[-1]",
-                            "/sample",
-                            &t!("computed.rate_of_change_desc"),
-                        );
-                    }
-                    if ui
-                        .button(t!("computed.moving_avg"))
-                        .on_hover_text(t!("computed.moving_avg_hint"))
-                        .clicked()
-                    {
-                        self.formula_editor_state.open_with_pattern(
-                            &t!("computed.moving_avg"),
-                            "({channel} + {channel}[-1] + {channel}[-2]) / 3",
-                            "",
-                            &t!("computed.moving_avg_desc"),
-                        );
-                    }
-                    if ui
-                        .button(t!("computed.deviation"))
-                        .on_hover_text(t!("computed.deviation_hint"))
-                        .clicked()
-                    {
-                        self.formula_editor_state.open_with_pattern(
-                            &t!("computed.deviation"),
-                            "({channel} - 14.7) / 14.7 * 100",
-                            "%",
-                            &t!("computed.deviation_desc"),
-                        );
+                // Each pattern asks for its channel first, then opens the editor filled in
+                let channels = self.get_available_channel_names();
+                let mut quick: Option<(usize, String)> = None;
+                ui.horizontal_wrapped(|ui| {
+                    for (i, pattern) in QUICK_PATTERNS.iter().enumerate() {
+                        let name = t!(pattern.name);
+                        ui.add_enabled_ui(!channels.is_empty(), |ui| {
+                            ui.menu_button(format!("{name} {}", icon::CARET_DOWN), |ui| {
+                                if let Some(channel) = quick_channel_menu(ui, &channels) {
+                                    quick = Some((i, channel));
+                                    ui.close();
+                                }
+                            })
+                            .response
+                            .on_hover_text(t!(pattern.hint))
+                            .on_disabled_hover_text(t!("computed.quick_needs_file"));
+                        });
                     }
                 });
+                if let Some((i, channel)) = quick {
+                    let p = &QUICK_PATTERNS[i];
+                    if !self.formula_editor_state.open_quick(
+                        &t!(p.name),
+                        p.formula,
+                        &channel,
+                        p.unit,
+                        &t!(p.description),
+                    ) {
+                        self.show_toast_warning(&t!("computed.quick_bad_name", name = channel));
+                    }
+                }
 
                 ui.add_space(12.0);
                 ui.separator();
@@ -632,60 +622,127 @@ impl UltraLogApp {
         self.show_toast_success(&t!("toast.applied_template", name = template.name.as_str()));
     }
 
-    /// Add a computed channel to the chart
+    /// Add a computed channel of the active tab's file to the chart, with the toast.
     pub(crate) fn add_computed_channel_to_chart(&mut self, computed_idx: usize) {
         let Some(tab_idx) = self.active_tab else {
             return;
         };
-
         let file_idx = self.tabs[tab_idx].file_index;
-        let computed_channels = match self.file_computed_channels.get(&file_idx) {
-            Some(c) => c,
-            None => return,
-        };
-
-        let computed = match computed_channels.get(computed_idx) {
-            Some(c) => c,
-            None => return,
-        };
-
-        // Create a channel index for the computed channel
-        // We use a virtual index: regular_channels_count + computed_index
-        let regular_count = self.files[file_idx].log.channels.len();
-        let virtual_channel_index = regular_count + computed_idx;
-
-        // Check for duplicate
-        if self.tabs[tab_idx]
-            .selected_channels
-            .iter()
-            .any(|c| c.file_index == file_idx && c.channel_index == virtual_channel_index)
-        {
-            self.show_toast_warning(&t!("toast.channel_already_on_chart"));
+        let Some(name) = self
+            .file_computed_channels
+            .get(&file_idx)
+            .and_then(|list| list.get(computed_idx))
+            .map(|c| c.name().to_string())
+        else {
             return;
+        };
+        match self.add_computed_to_chart(file_idx, computed_idx) {
+            Ok(()) => self.show_toast_success(&t!("toast.added_to_chart", name = name)),
+            Err(reason) => self.show_toast_warning(&reason),
         }
+    }
+}
 
-        // Check max channels
-        if self.tabs[tab_idx].total_channel_units() >= crate::state::MAX_CHANNELS {
-            self.show_toast_warning(&t!("toast.max_channels_reached"));
-            return;
+/// A Quick Create pattern: `formula` marks its channel with `{channel}`.
+struct QuickPattern {
+    name: &'static str,
+    hint: &'static str,
+    description: &'static str,
+    formula: &'static str,
+    unit: &'static str,
+}
+
+const QUICK_PATTERNS: [QuickPattern; 3] = [
+    QuickPattern {
+        name: "computed.rate_of_change",
+        hint: "computed.rate_of_change_hint",
+        description: "computed.rate_of_change_desc",
+        formula: "{channel} - {channel}[-1]",
+        unit: "/sample",
+    },
+    QuickPattern {
+        name: "computed.moving_avg",
+        hint: "computed.moving_avg_hint",
+        description: "computed.moving_avg_desc",
+        formula: "({channel} + {channel}[-1] + {channel}[-2]) / 3",
+        unit: "",
+    },
+    QuickPattern {
+        name: "computed.deviation",
+        hint: "computed.deviation_hint",
+        description: "computed.deviation_desc",
+        formula: "({channel} - 14.7) / 14.7 * 100",
+        unit: "%",
+    },
+];
+
+/// The channel list of a Quick Create menu, with a filter field. Returns the picked channel.
+fn quick_channel_menu(ui: &mut egui::Ui, channels: &[String]) -> Option<String> {
+    let id = ui.make_persistent_id("quick_create_filter");
+    let mut filter = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_default();
+    ui.add(
+        egui::TextEdit::singleline(&mut filter)
+            .hint_text(t!("computed.quick_pick_channel"))
+            .desired_width(220.0),
+    )
+    .request_focus();
+    let needle = filter.to_lowercase();
+    let mut picked = None;
+    egui::ScrollArea::vertical()
+        .max_height(260.0)
+        .show(ui, |ui| {
+            for name in channels
+                .iter()
+                .filter(|n| needle.is_empty() || n.to_lowercase().contains(&needle))
+            {
+                if ui.button(name).clicked() {
+                    picked = Some(name.clone());
+                }
+            }
+        });
+    ui.data_mut(|d| match picked {
+        Some(_) => d.remove_temp::<String>(id),
+        None => {
+            d.insert_temp(id, filter);
+            None
         }
+    });
+    picked
+}
 
-        let color_index = crate::state::next_color_index(&self.tabs[tab_idx].selected_channels);
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::computed::{FormulaEditorState, quick_formula};
 
-        // Create the selected channel with computed channel info
-        let channel = Channel::Computed(ComputedChannelInfo {
-            name: computed.template.name.clone(),
-            formula: computed.template.formula.clone(),
-            unit: computed.template.unit.clone(),
-        });
+    /// D15: Quick Create opens the editor on a formula for the picked channel, never on the
+    /// literal `{channel}` text.
+    #[test]
+    fn quick_create_fills_in_the_channel() {
+        for p in &QUICK_PATTERNS {
+            for channel in ["RPM", "Manifold Pressure", "e"] {
+                let formula = quick_formula(p.formula, channel).unwrap();
+                assert!(!formula.contains("{channel}"), "{formula}");
+                assert!(
+                    crate::expression::validate_formula(&formula, &[channel.to_string()]).is_ok(),
+                    "{formula}"
+                );
+            }
+        }
+        assert_eq!(
+            quick_formula(QUICK_PATTERNS[0].formula, "Manifold Pressure").unwrap(),
+            "\"Manifold Pressure\" - \"Manifold Pressure\"[-1]"
+        );
 
-        self.tabs[tab_idx].selected_channels.push(SelectedChannel {
-            file_index: file_idx,
-            channel_index: virtual_channel_index,
-            channel,
-            color_index,
-        });
+        let mut editor = FormulaEditorState::default();
+        assert!(editor.open_quick("Rate of Change", QUICK_PATTERNS[0].formula, "RPM", "", ""));
+        assert!(editor.is_open);
+        assert_eq!(editor.formula, "RPM - RPM[-1]");
+        assert_eq!(editor.name, "RPM Rate of Change");
 
-        self.show_toast_success(&t!("toast.added_to_chart", name = computed.name()));
+        // A name no formula can reference opens nothing
+        let mut editor = FormulaEditorState::default();
+        assert!(!editor.open_quick("x", QUICK_PATTERNS[0].formula, "5\" pipe", "", ""));
+        assert!(!editor.is_open);
     }
 }

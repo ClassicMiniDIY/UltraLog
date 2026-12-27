@@ -27,9 +27,9 @@ use crate::analysis::tables::export::{DelayUnit, ExportOptions, to_clipboard_tsv
 use crate::analysis::tables::fuel_correction::{self as fc, ApplyOptions, CellFlags, PastedLayout};
 use crate::analysis::tables::paste::{AxisUnitMap, PastedGrid, parse_table};
 use crate::analysis::tables::{
-    AxisSpec, ChannelMapping, ChannelRole, GeneratorContext, GeneratorKind, LoadKind, MeasureSpec,
-    RunReport, TableAccumulator, TableAnalyzer, TableEvent, TableParamKind, mapped_column,
-    suggest_mapping,
+    AxisBasis, AxisSpec, BasisDifference, ChannelMapping, ChannelRole, GeneratorContext,
+    GeneratorKind, LoadKind, MeasureSpec, RunReport, TableAccumulator, TableAnalyzer, TableEvent,
+    TableParamKind, mapped_column, suggest_mapping,
 };
 use crate::analytics;
 use crate::app::UltraLogApp;
@@ -49,6 +49,96 @@ struct MappingState {
     axes: (AxisSpec, AxisSpec),
     x_text: String,
     y_text: String,
+    /// The log's [`AxisBasis`] under this mapping, with the inputs it was made from. Made
+    /// when they change (`ensure_table_basis`), never per frame: it copies and sorts a column.
+    basis: Option<(BasisKey, AxisBasis)>,
+    /// `axes` were taken from the table, not made from this log. Clearing the table gives
+    /// the log its own axes back.
+    table_axes: bool,
+}
+
+/// What an [`AxisBasis`] depends on: the log, the load kind and the channels behind the axes.
+type BasisKey = (u64, LoadKind, [Option<String>; 4]);
+
+fn basis_key(load_id: u64, mapping: &ChannelMapping) -> BasisKey {
+    let name = |role| mapping.get(role).map(str::to_string);
+    (
+        load_id,
+        mapping.load_kind,
+        [
+            name(ChannelRole::Rpm),
+            name(ChannelRole::Map),
+            name(ChannelRole::Tps),
+            name(ChannelRole::TpsRate),
+        ],
+    )
+}
+
+/// What *Run* does with the current file and setup.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TableRun {
+    /// No table yet (or an empty one): the run starts it.
+    First,
+    /// The file joins the table.
+    Add,
+    /// The file is in the table: its events are replaced.
+    Rerun,
+    /// The file cannot join the table, so the run starts a new one and the logs in `drops`
+    /// leave it.
+    StartNew {
+        reason: NewTableReason,
+        drops: Vec<String>,
+    },
+}
+
+/// Why a run starts a new table and does not add to the one shown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NewTableReason {
+    /// The axes in the setup are not the table's (edited, re-made, or from another paste).
+    Axes,
+    /// The file's load, a channel unit or the pressure reference is not the table's.
+    Basis(BasisDifference),
+}
+
+impl NewTableReason {
+    /// The reason as the user reads it under the Run button.
+    pub(crate) fn text(&self) -> String {
+        let reference = |gauge: bool| {
+            if gauge {
+                t!("table_gen.reference_gauge")
+            } else {
+                t!("table_gen.reference_absolute")
+            }
+        };
+        match self {
+            Self::Axes => t!("table_gen.new_table_axes"),
+            Self::Basis(BasisDifference::Load(table, log)) => t!(
+                "table_gen.new_table_load",
+                table = table.as_str(),
+                log = log.as_str()
+            ),
+            Self::Basis(BasisDifference::Unit(axis, table, log)) => t!(
+                "table_gen.new_table_unit",
+                axis = axis.as_str(),
+                table = unit_or_none(table),
+                log = unit_or_none(log)
+            ),
+            Self::Basis(BasisDifference::Reference(table_gauge)) => t!(
+                "table_gen.new_table_reference",
+                table = reference(*table_gauge),
+                log = reference(!*table_gauge)
+            ),
+        }
+        .to_string()
+    }
+}
+
+fn unit_or_none(unit: &str) -> String {
+    if unit.is_empty() {
+        t!("table_gen.no_unit").to_string()
+    } else {
+        unit.to_string()
+    }
 }
 
 /// The fuel table pasted into the Fuel Correction tool, and how the correction is applied to it.
@@ -67,6 +157,9 @@ pub struct TableGeneratorState {
     generators: HashMap<GeneratorKind, Box<dyn TableAnalyzer>>,
     mappings: HashMap<GeneratorKind, MappingState>,
     pub accumulators: HashMap<GeneratorKind, TableAccumulator>,
+    /// What each accumulator's axes mean (load kind, channel units, gauge or absolute), from
+    /// the log that started it. A later log joins the table only on the same basis (D1).
+    basis: HashMap<GeneratorKind, AxisBasis>,
     pub(crate) last_report: HashMap<GeneratorKind, RunReport>,
     last_error: HashMap<GeneratorKind, String>,
     measure: HashMap<GeneratorKind, usize>,
@@ -88,6 +181,7 @@ impl Default for TableGeneratorState {
             generators,
             mappings: HashMap::new(),
             accumulators: HashMap::new(),
+            basis: HashMap::new(),
             last_report: HashMap::new(),
             last_error: HashMap::new(),
             measure: HashMap::new(),
@@ -314,11 +408,19 @@ impl UltraLogApp {
         let mapping = suggestion.mapping;
         let file = &self.files[file_index];
         let generator = &self.table_generator.generators[&kind];
-        let axes = generator.default_axes(&file.log, &mapping);
+        // While a table exists, a log on the same basis is set up on the table's axes, so
+        // *Add* adds. Axes made from this log's own data would differ and replace the table.
+        let own = generator.default_axes(&file.log, &mapping);
+        let basis = AxisBasis::of(&file.log, &mapping, &own.1);
+        let from_table = self.table_axes_for(kind, &basis);
+        let table_axes = from_table.is_some();
+        let axes = from_table.unwrap_or(own);
         let state = MappingState {
             load_id: file.load_id,
             x_text: axes.0.edges_text(),
             y_text: axes.1.edges_text(),
+            basis: Some((basis_key(file.load_id, &mapping), basis)),
+            table_axes,
             mapping,
             ambiguous: suggestion.ambiguous,
             candidates: suggestion.candidates,
@@ -327,6 +429,101 @@ impl UltraLogApp {
         self.table_generator.mappings.insert(kind, state);
         if kind == GeneratorKind::FuelCorrection && self.table_generator.fuel.grid.is_some() {
             self.resuggest_fuel_load_map(file_index);
+        }
+    }
+
+    /// The axes of `kind`'s table, when it holds a log and was run on `basis`.
+    fn table_axes_for(
+        &self,
+        kind: GeneratorKind,
+        basis: &AxisBasis,
+    ) -> Option<(AxisSpec, AxisSpec)> {
+        let acc = self.table_generator.accumulators.get(&kind)?;
+        let same = self.table_generator.basis.get(&kind) == Some(basis);
+        (!acc.logs.is_empty() && same).then(|| acc.axes.clone())
+    }
+
+    /// Make the mapping's [`AxisBasis`] again when the file, the load kind or a channel behind
+    /// an axis changed since it was made.
+    fn ensure_table_basis(&mut self, kind: GeneratorKind, file_index: usize) {
+        let Some(file) = self.files.get(file_index) else {
+            return;
+        };
+        let tg = &mut self.table_generator;
+        let Some(state) = tg.mappings.get_mut(&kind) else {
+            return;
+        };
+        let key = basis_key(file.load_id, &state.mapping);
+        if state.basis.as_ref().is_some_and(|(k, _)| *k == key) {
+            return;
+        }
+        let own = tg.generators[&kind].default_axes(&file.log, &state.mapping);
+        let basis = AxisBasis::of(&file.log, &state.mapping, &own.1);
+        state.basis = Some((key, basis));
+    }
+
+    /// What *Run* does now for `file_index`: start, add, re-run, or start a new table with the
+    /// reason and the logs that leave it. A file joins a table only on the table's own axes
+    /// and on the same basis (what the Y axis is, channel units, gauge or absolute), so no log
+    /// is binned on axes in another unit and no multi-log table is replaced by a button that
+    /// says "Add" (D1).
+    pub(crate) fn table_run_plan(&mut self, kind: GeneratorKind, file_index: usize) -> TableRun {
+        self.ensure_table_basis(kind, file_index);
+        let tg = &self.table_generator;
+        let Some(acc) = tg.accumulators.get(&kind).filter(|a| !a.logs.is_empty()) else {
+            return TableRun::First;
+        };
+        let (Some(state), Some(file)) = (tg.mappings.get(&kind), self.files.get(file_index)) else {
+            return TableRun::First;
+        };
+        // The basis first: a MAP / TPS switch also changes the axes, and "another load" is
+        // the reason the user can act on. A table with no recorded basis is not trusted.
+        let reason = match (tg.basis.get(&kind), &state.basis) {
+            (Some(table), Some((_, log))) => match table.difference(log) {
+                Some(d) => Some(NewTableReason::Basis(d)),
+                None => (acc.axes != state.axes).then_some(NewTableReason::Axes),
+            },
+            _ => Some(NewTableReason::Axes),
+        };
+        match reason {
+            Some(reason) => TableRun::StartNew {
+                reason,
+                drops: acc
+                    .logs
+                    .iter()
+                    .filter(|l| l.id != file.load_id)
+                    .map(|l| l.name.clone())
+                    .collect(),
+            },
+            None if acc.contains_log(file.load_id) => TableRun::Rerun,
+            None => TableRun::Add,
+        }
+    }
+
+    /// The table of `kind` holds no log any more (cleared, its last log removed or closed):
+    /// forget its basis, and give a mapping that was set up on the table's axes the axes of
+    /// its own log again. A pasted fuel table keeps its axes.
+    pub(crate) fn table_emptied(&mut self, kind: GeneratorKind) {
+        let tg = &mut self.table_generator;
+        if tg
+            .accumulators
+            .get(&kind)
+            .is_some_and(|a| !a.logs.is_empty())
+        {
+            return;
+        }
+        tg.basis.remove(&kind);
+        let pasted = kind == GeneratorKind::FuelCorrection && tg.fuel.grid.is_some();
+        let Some(state) = tg.mappings.get_mut(&kind) else {
+            return;
+        };
+        if !std::mem::take(&mut state.table_axes) || pasted {
+            return;
+        }
+        if let Some(file) = self.files.iter().find(|f| f.load_id == state.load_id) {
+            state.axes = tg.generators[&kind].default_axes(&file.log, &state.mapping);
+            state.x_text = state.axes.0.edges_text();
+            state.y_text = state.axes.1.edges_text();
         }
     }
 
@@ -839,22 +1036,12 @@ impl UltraLogApp {
             .mappings
             .get(&kind)
             .is_some_and(|m| m.axes.0.is_valid() && m.axes.1.is_valid());
-        let already = self
-            .table_generator
-            .accumulators
-            .get(&kind)
-            .is_some_and(|a| a.contains_log(self.files[file_index].load_id));
-        let label = if already {
-            t!("table_gen.rerun")
-        } else if self
-            .table_generator
-            .accumulators
-            .get(&kind)
-            .is_some_and(|a| !a.logs.is_empty())
-        {
-            t!("table_gen.add_file")
-        } else {
-            t!("table_gen.run")
+        let plan = self.table_run_plan(kind, file_index);
+        let label = match &plan {
+            TableRun::First => t!("table_gen.run"),
+            TableRun::Add => t!("table_gen.add_file"),
+            TableRun::Rerun => t!("table_gen.rerun"),
+            TableRun::StartNew { .. } => t!("table_gen.start_new"),
         };
         ui.horizontal(|ui| {
             let run = ui
@@ -878,6 +1065,22 @@ impl UltraLogApp {
                 );
             }
         });
+        // Why this run does not add to the table, and what the new table leaves out
+        if let TableRun::StartNew { reason, drops } = &plan {
+            let mut text = reason.text();
+            if !drops.is_empty() {
+                text.push(' ');
+                text.push_str(&t!("table_gen.new_table_drops", logs = drops.join(", ")));
+            }
+            ui.label(
+                egui::RichText::new(format!(
+                    "{} {text}",
+                    crate::ui::components::Status::Warning.icon()
+                ))
+                .small()
+                .color(self.tokens.warning),
+            );
+        }
         if let Some(err) = self.table_generator.last_error.get(&kind) {
             ui.label(
                 egui::RichText::new(format!(
@@ -953,10 +1156,15 @@ impl UltraLogApp {
         }
     }
 
-    /// Run the current generator on `file_index` and fold the events into
-    /// the accumulator. Axes are frozen when the accumulator is created; a
-    /// later file with different axes replaces the table.
-    fn run_table_generator(&mut self, kind: GeneratorKind, file_index: usize) {
+    /// Run the current generator on `file_index` and fold the events into the accumulator
+    /// when [`Self::table_run_plan`] says the file joins it; else the run starts a new table.
+    /// Axes and their basis are frozen when the accumulator is created.
+    pub(crate) fn run_table_generator(&mut self, kind: GeneratorKind, file_index: usize) {
+        // First: it also makes the mapping's basis, which the clone below carries
+        let axes_match = matches!(
+            self.table_run_plan(kind, file_index),
+            TableRun::Add | TableRun::Rerun
+        );
         let Some(state) = self.table_generator.mappings.get(&kind).cloned() else {
             return;
         };
@@ -992,11 +1200,6 @@ impl UltraLogApp {
             tune_values,
             &rust_i18n::locale(),
         );
-        let axes_match = self
-            .table_generator
-            .accumulators
-            .get(&kind)
-            .is_some_and(|a| a.axes == state.axes && !a.logs.is_empty());
         match result {
             Ok((events, mut report)) => {
                 // One table, one filter: say so when this run's filter differs from a log
@@ -1021,6 +1224,9 @@ impl UltraLogApp {
                         .get_mut(&kind)
                         .expect("checked")
                 } else {
+                    if let Some((_, basis)) = &state.basis {
+                        self.table_generator.basis.insert(kind, basis.clone());
+                    }
                     self.table_generator.accumulators.insert(
                         kind,
                         TableAccumulator::new(kind, state.axes.clone(), measures),
@@ -1162,12 +1368,20 @@ impl UltraLogApp {
         filter: Option<&str>,
     ) {
         let axes = acc.axes.clone();
+        let file = &self.files[file_index];
+        let own =
+            self.table_generator.generators[&kind].default_axes(&file.log, &suggestion.mapping);
+        let basis = AxisBasis::of(&file.log, &suggestion.mapping, &own.1);
+        let key = basis_key(file.load_id, &suggestion.mapping);
+        self.table_generator.basis.insert(kind, basis.clone());
         self.table_generator.mappings.insert(
             kind,
             MappingState {
                 load_id: self.files[file_index].load_id,
                 x_text: axes.0.edges_text(),
                 y_text: axes.1.edges_text(),
+                basis: Some((key, basis)),
+                table_axes: false,
                 mapping: suggestion.mapping,
                 ambiguous: suggestion.ambiguous,
                 candidates: suggestion.candidates,
@@ -1601,6 +1815,7 @@ impl UltraLogApp {
         {
             acc.remove_log(id);
             self.table_generator.selected_cell = None;
+            self.table_emptied(kind);
         }
         if reset {
             if let Some(acc) = self.table_generator.accumulators.get_mut(&kind) {
@@ -1608,16 +1823,23 @@ impl UltraLogApp {
             }
             self.table_generator.last_report.remove(&kind);
             self.table_generator.selected_cell = None;
+            self.table_emptied(kind);
         }
         if export_csv {
             self.export_table_csv(kind);
         }
         if copy_correction {
-            let tsv = fc::correction_tsv(
+            let (tsv, stats) = fc::correction_tsv(
                 &self.table_generator.accumulators[&kind],
                 !self.table_generator.export.exclude_low,
+                self.table_generator.fuel.apply,
             );
-            self.copy_text(tsv);
+            let copied = t!(
+                "fuel.correction_copied",
+                cells = stats.changed,
+                flagged = stats.flagged_kept
+            );
+            self.copy_text_noting(tsv, &copied);
         }
         if (copy_corrected || copy_with_axes)
             && let Some(grid) = self.table_generator.fuel.grid.as_ref()
@@ -1633,19 +1855,13 @@ impl UltraLogApp {
                 from_tune && !copy_with_axes,
             ) {
                 Ok((text, stats)) => {
-                    if arboard::Clipboard::new()
-                        .and_then(|mut c| c.set_text(text))
-                        .is_ok()
-                    {
-                        self.show_toast_success(&t!(
-                            "fuel.corrected_copied",
-                            changed = stats.changed,
-                            flagged = stats.flagged_kept,
-                            low = stats.low_kept
-                        ));
-                    } else {
-                        self.show_toast_error(&t!("table_gen.copy_failed"));
-                    }
+                    let copied = t!(
+                        "fuel.corrected_copied",
+                        changed = stats.changed,
+                        flagged = stats.flagged_kept,
+                        low = stats.low_kept
+                    );
+                    self.copy_text_noting(text, &copied);
                 }
                 Err(e) => self.show_toast_error(&e),
             }
@@ -1653,19 +1869,13 @@ impl UltraLogApp {
         if copy {
             let acc = &self.table_generator.accumulators[&kind];
             let tsv = to_clipboard_tsv(acc, measure_idx, &self.table_generator.export);
-            match arboard::Clipboard::new().and_then(|mut c| c.set_text(tsv)) {
-                Ok(()) => self.show_toast_success(&t!("table_gen.copied")),
-                Err(e) => self.show_toast_error(&format!("{}: {e}", t!("table_gen.copy_failed"))),
-            }
+            self.copy_text(tsv);
         }
     }
 
     /// Put text on the clipboard with the usual toasts.
     fn copy_text(&mut self, text: String) {
-        match arboard::Clipboard::new().and_then(|mut c| c.set_text(text)) {
-            Ok(()) => self.show_toast_success(&t!("table_gen.copied")),
-            Err(e) => self.show_toast_error(&format!("{}: {e}", t!("table_gen.copy_failed"))),
-        }
+        self.copy_text_noting(text, &t!("table_gen.copied"));
     }
 
     fn render_table_heatmap(
@@ -1964,6 +2174,189 @@ fn acc_load_kind(state: &TableGeneratorState, kind: GeneratorKind) -> LoadKind {
 mod tests {
     use super::*;
     use crate::analysis::tables::AxisSpec;
+
+    const LOG_A: &str = "exampleLogs/haltech/2025-03-06_0937pm_Logs658to874.csv";
+    const LOG_B: &str = "exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv";
+
+    /// Show the tool's setup for a file, as the Setup panel does each frame, then press Run.
+    fn run_on(app: &mut UltraLogApp, kind: GeneratorKind, file: usize) {
+        app.ensure_table_mapping(kind, file);
+        app.run_table_generator(kind, file);
+    }
+
+    /// D1: a second, like log is added to the table. It used to get axes made from its own
+    /// data, which differ, so the "Add" button replaced the table.
+    #[test]
+    fn a_like_log_is_added_to_the_table_on_the_tables_axes() {
+        let kind = GeneratorKind::LambdaDelay;
+        let mut app = UltraLogApp::with_logs(&[LOG_A, LOG_B]);
+        app.ensure_table_mapping(kind, 0);
+        assert_eq!(app.table_run_plan(kind, 0), TableRun::First);
+        app.run_table_generator(kind, 0);
+        let axes = app.table_generator.accumulators[&kind].axes.clone();
+        assert_eq!(app.table_run_plan(kind, 0), TableRun::Rerun);
+
+        // The other log's own data gives other axes
+        let own = {
+            let state = &app.table_generator.mappings[&kind];
+            app.table_generator.generators[&kind].default_axes(&app.files[1].log, &state.mapping)
+        };
+        assert_ne!(own, axes, "the fixture logs must differ in range");
+
+        app.ensure_table_mapping(kind, 1);
+        assert_eq!(app.table_generator.mappings[&kind].axes, axes);
+        assert_eq!(app.table_run_plan(kind, 1), TableRun::Add);
+        app.run_table_generator(kind, 1);
+        let acc = &app.table_generator.accumulators[&kind];
+        assert_eq!(acc.axes, axes);
+        let names: Vec<&str> = acc.logs.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names.len(), 2, "both logs are in the table: {names:?}");
+
+        // Back on the first log: still the table's axes, and a re-run keeps both
+        run_on(&mut app, kind, 0);
+        assert_eq!(app.table_generator.accumulators[&kind].logs.len(), 2);
+    }
+
+    /// D1: after an axis edit, or on another load, the button says what it does: it starts a
+    /// new table, with the reason and the logs that leave it.
+    #[test]
+    fn a_log_that_cannot_join_starts_a_new_table_and_says_so() {
+        let kind = GeneratorKind::LambdaDelay;
+        let mut app = UltraLogApp::with_logs(&[LOG_A, LOG_B]);
+        run_on(&mut app, kind, 0);
+        run_on(&mut app, kind, 1);
+        let first = app.files[0].name.clone();
+
+        // An edited axis: not the table's
+        let state = app.table_generator.mappings.get_mut(&kind).unwrap();
+        let mut edges = state.axes.0.edges.clone();
+        edges.push(edges.last().unwrap() + 500.0);
+        state.axes.0 = AxisSpec::new("RPM", "", edges);
+        assert_eq!(
+            app.table_run_plan(kind, 1),
+            TableRun::StartNew {
+                reason: NewTableReason::Axes,
+                drops: vec![first.clone()],
+            }
+        );
+
+        // The table's axes again, but the load is now throttle: never binned on MAP edges
+        let table_axes = app.table_generator.accumulators[&kind].axes.clone();
+        let state = app.table_generator.mappings.get_mut(&kind).unwrap();
+        state.axes = table_axes;
+        state.mapping.load_kind = LoadKind::Tps;
+        let plan = app.table_run_plan(kind, 1);
+        let TableRun::StartNew { reason, drops } = &plan else {
+            panic!("{plan:?}");
+        };
+        assert_eq!(
+            *reason,
+            NewTableReason::Basis(BasisDifference::Load("MAP".into(), "TPS".into()))
+        );
+        assert_eq!(*drops, [first]);
+        assert!(reason.text().contains("TPS"), "{}", reason.text());
+
+        // The run then holds this log only, on the new basis
+        app.run_table_generator(kind, 1);
+        let acc = &app.table_generator.accumulators[&kind];
+        assert_eq!(acc.logs.len(), 1);
+        assert_eq!(app.table_generator.basis[&kind].y_label, "TPS");
+
+        // Clear table: the basis goes, and the next run is a first run again
+        app.table_generator
+            .accumulators
+            .get_mut(&kind)
+            .unwrap()
+            .reset();
+        app.table_emptied(kind);
+        assert!(!app.table_generator.basis.contains_key(&kind));
+        assert_eq!(app.table_run_plan(kind, 1), TableRun::First);
+    }
+
+    /// D1: a log in another unit or pressure reference is refused with the reason.
+    #[test]
+    fn another_unit_or_reference_is_a_difference() {
+        let table = AxisBasis {
+            y_label: "MAP".into(),
+            rpm_unit: "rpm".into(),
+            load_unit: "kpa".into(),
+            gauge: true,
+        };
+        assert_eq!(table.difference(&table.clone()), None);
+        let psi = AxisBasis {
+            load_unit: "psi".into(),
+            ..table.clone()
+        };
+        assert_eq!(
+            table.difference(&psi),
+            Some(BasisDifference::Unit(
+                "MAP".into(),
+                "kpa".into(),
+                "psi".into()
+            ))
+        );
+        let absolute = AxisBasis {
+            gauge: false,
+            ..table.clone()
+        };
+        let reason = NewTableReason::Basis(table.difference(&absolute).unwrap());
+        assert_eq!(
+            reason,
+            NewTableReason::Basis(BasisDifference::Reference(true))
+        );
+        let text = reason.text();
+        assert!(
+            text.contains("gauge") && text.contains("absolute"),
+            "{text}"
+        );
+
+        // Accel Enrichment's Y axis is a rate: a MAP-rate log never joins a TPS-rate table,
+        // and the load's unit and reference do not count there
+        let tps_rate = AxisBasis {
+            y_label: "TPS rate".into(),
+            load_unit: String::new(),
+            gauge: false,
+            ..table.clone()
+        };
+        let map_rate = AxisBasis {
+            y_label: "MAP rate".into(),
+            ..tps_rate.clone()
+        };
+        assert_eq!(
+            tps_rate.difference(&map_rate),
+            Some(BasisDifference::Load("TPS rate".into(), "MAP rate".into()))
+        );
+    }
+
+    /// D1: with a table cleared, a log that was set up on the table's axes gets its own
+    /// axes back, and Accel Enrichment's basis is its rate axis, not the load.
+    #[test]
+    fn a_cleared_table_gives_the_log_its_own_axes_back() {
+        let kind = GeneratorKind::LambdaDelay;
+        let mut app = UltraLogApp::with_logs(&[LOG_A, LOG_B]);
+        run_on(&mut app, kind, 0);
+        let table = app.table_generator.accumulators[&kind].axes.clone();
+        app.ensure_table_mapping(kind, 1);
+        assert_eq!(app.table_generator.mappings[&kind].axes, table);
+        app.table_generator
+            .accumulators
+            .get_mut(&kind)
+            .unwrap()
+            .reset();
+        app.table_emptied(kind);
+        let state = &app.table_generator.mappings[&kind];
+        let own =
+            app.table_generator.generators[&kind].default_axes(&app.files[1].log, &state.mapping);
+        assert_eq!(state.axes, own);
+        assert_ne!(own, table);
+
+        let accel = GeneratorKind::AccelEnrich;
+        app.ensure_table_mapping(accel, 0);
+        let (_, basis) = app.table_generator.mappings[&accel].basis.clone().unwrap();
+        assert!(basis.y_label.ends_with("rate"), "{basis:?}");
+        assert_eq!(basis.load_unit, "");
+        assert!(!basis.gauge);
+    }
 
     #[test]
     fn measure_index_clamps_to_the_accumulator() {

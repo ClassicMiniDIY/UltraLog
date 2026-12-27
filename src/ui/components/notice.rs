@@ -56,7 +56,6 @@ impl Status {
 /// Lead with what happened, then what to do.
 pub fn notice(ui: &mut Ui, status: Status, lead: &str, rest: &str) -> egui::Response {
     let t = theme::current(ui.ctx());
-    let color = status.color(&t);
     egui::Frame::NONE
         .fill(status.soft(&t))
         .corner_radius(CornerRadius::same(radius::RADIUS_MD))
@@ -66,44 +65,78 @@ pub fn notice(ui: &mut Ui, status: Status, lead: &str, rest: &str) -> egui::Resp
         ))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal_top(|ui| {
-                ui.label(RichText::new(status.icon()).color(color));
-                let body = egui::TextStyle::Body.resolve(ui.style());
-                let mut job = LayoutJob::default();
-                if !lead.is_empty() {
-                    job.append(
-                        lead,
-                        0.0,
-                        egui::TextFormat {
-                            font_id: egui::FontId::new(
-                                body.size,
-                                egui::FontFamily::Name(crate::ui::fonts::UI_SEMIBOLD.into()),
-                            ),
-                            color,
-                            ..Default::default()
-                        },
-                    );
-                }
-                if !rest.is_empty() {
-                    job.append(
-                        rest,
-                        if lead.is_empty() {
-                            0.0
-                        } else {
-                            body.size * 0.3
-                        },
-                        egui::TextFormat {
-                            font_id: body,
-                            color: t.ink,
-                            ..Default::default()
-                        },
-                    );
-                }
-                job.wrap.max_width = ui.available_width();
-                ui.label(job);
-            });
+            notice_text(ui, status, lead, rest);
         })
         .response
+}
+
+/// The icon, lead sentence and rest of a notice.
+fn notice_text(ui: &mut Ui, status: Status, lead: &str, rest: &str) {
+    let t = theme::current(ui.ctx());
+    let color = status.color(&t);
+    ui.horizontal_top(|ui| {
+        ui.label(RichText::new(status.icon()).color(color));
+        let body = egui::TextStyle::Body.resolve(ui.style());
+        let mut job = LayoutJob::default();
+        if !lead.is_empty() {
+            job.append(
+                lead,
+                0.0,
+                egui::TextFormat {
+                    font_id: egui::FontId::new(
+                        body.size,
+                        egui::FontFamily::Name(crate::ui::fonts::UI_SEMIBOLD.into()),
+                    ),
+                    color,
+                    ..Default::default()
+                },
+            );
+        }
+        if !rest.is_empty() {
+            job.append(
+                rest,
+                if lead.is_empty() {
+                    0.0
+                } else {
+                    body.size * 0.3
+                },
+                egui::TextFormat {
+                    font_id: body,
+                    color: t.ink,
+                    ..Default::default()
+                },
+            );
+        }
+        job.wrap.max_width = ui.available_width();
+        ui.label(job);
+    });
+}
+
+/// A notice that stays where the action is, with its own controls under the text (a
+/// confirmation, a link to the fix). Use it in place of a toast for anything the user has
+/// to answer or may need to read twice. `actions` draws the buttons in one wrapped row.
+pub fn notice_inline<R>(
+    ui: &mut Ui,
+    status: Status,
+    lead: &str,
+    rest: &str,
+    actions: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let t = theme::current(ui.ctx());
+    egui::Frame::NONE
+        .fill(status.soft(&t))
+        .corner_radius(CornerRadius::same(radius::RADIUS_MD))
+        .inner_margin(Margin::symmetric(
+            space::SPACE_3 as i8,
+            space::SPACE_2 as i8,
+        ))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            notice_text(ui, status, lead, rest);
+            ui.add_space(space::SPACE_1);
+            ui.horizontal_wrapped(actions).inner
+        })
+        .inner
 }
 
 /// A small status badge: soft fill, status colour, icon + word.

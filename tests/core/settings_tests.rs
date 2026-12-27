@@ -400,3 +400,20 @@ fn test_export_csv_choice_round_trips_and_old_files_load() {
     // `format` stays a sheet format, so an older build still reads this file.
     assert!(json.contains(r#""format":"Pdf""#), "{json}");
 }
+
+/// D11: the pre-4.2.0 flag covers the provider in use then, and no other.
+#[test]
+fn test_old_tile_notice_flag_covers_the_saved_provider_only() {
+    let old: UserSettings = serde_json::from_str(
+        r#"{"tile_privacy_notice_seen": true, "tile_provider": "OpenStreetMap"}"#,
+    )
+    .unwrap();
+    assert_eq!(old.tile_notices(), ["openstreetmap"]);
+    let never: UserSettings = serde_json::from_str("{}").unwrap();
+    assert!(never.tile_notices().is_empty());
+    let new: UserSettings = serde_json::from_str(
+        r#"{"tile_privacy_notice_seen": true, "tile_notice_seen": ["esri_world_imagery"]}"#,
+    )
+    .unwrap();
+    assert_eq!(new.tile_notices(), ["esri_world_imagery"]);
+}

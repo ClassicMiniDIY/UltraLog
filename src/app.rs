@@ -48,11 +48,9 @@ pub struct UltraLogApp {
     pub(crate) selected_file: Option<usize>,
     /// Toast messages for user feedback (message, time, type)
     pub(crate) toast_message: Option<(String, std::time::Instant, ToastType)>,
-    /// Track dropped files to prevent duplicates
-    last_drop_time: Option<std::time::Instant>,
-    /// A tune dropped together with a log: (the log, the tune). Attached when that log has
-    /// loaded, never to another one (tune T7).
-    pending_tune: Option<(PathBuf, PathBuf)>,
+    /// Tunes dropped together with a log: (the log, the tune). Each is attached when its log
+    /// has loaded, never to another one (tune T7).
+    pending_tunes: Vec<(PathBuf, PathBuf)>,
     /// Channel for receiving loaded files from background thread
     load_receiver: Option<Receiver<LoadResult>>,
     /// Files queued to load once the current background load finishes.
@@ -205,6 +203,9 @@ pub struct UltraLogApp {
     pub(crate) auto_check_updates: bool,
     /// Whether the startup check has been performed
     startup_check_done: bool,
+    /// The running update check was asked for by the user, so its result is reported
+    /// whatever it is (the startup check reports only an available update).
+    update_check_manual: bool,
     /// Set to true when the app should exit for an update to be applied
     pub(crate) should_exit_for_update: bool,
     // === Computed Channels ===
@@ -277,7 +278,9 @@ pub struct UltraLogApp {
     /// Whether tiles render in grayscale
     pub(crate) tile_grayscale: bool,
     /// Whether the one-time tile privacy notice has been shown
-    pub(crate) tile_privacy_notice_seen: bool,
+    /// Tile providers whose notice the user confirmed (`TileProviderId::key`); see
+    /// `tiles_allowed`
+    pub(crate) tile_notice_seen: Vec<String>,
     /// Widget IDs the user has hidden from the data panel
     pub(crate) hidden_widgets: HashSet<String>,
     // === Internationalization ===
@@ -298,8 +301,7 @@ impl Default for UltraLogApp {
             files: Vec::new(),
             selected_file: None,
             toast_message: None,
-            last_drop_time: None,
-            pending_tune: None,
+            pending_tunes: Vec::new(),
             load_receiver: None,
             pending_loads: Vec::new(),
             loading_path: None,
@@ -362,6 +364,7 @@ impl Default for UltraLogApp {
             show_update_dialog: false,
             auto_check_updates: true, // Enabled by default
             startup_check_done: false,
+            update_check_manual: false,
             should_exit_for_update: false,
             computed_library: ComputedChannelLibrary::load(),
             file_computed_channels: HashMap::new(),
@@ -393,7 +396,7 @@ impl Default for UltraLogApp {
             tiles_enabled: false,
             tile_opacity: 1.0,
             tile_grayscale: false,
-            tile_privacy_notice_seen: false,
+            tile_notice_seen: Vec::new(),
             hidden_widgets: HashSet::new(),
             user_settings: UserSettings::default(),
             language: Language::default(),
@@ -435,7 +438,7 @@ impl UltraLogApp {
             tiles_enabled: user_settings.tiles_enabled,
             tile_opacity: user_settings.tile_opacity,
             tile_grayscale: user_settings.tile_grayscale,
-            tile_privacy_notice_seen: user_settings.tile_privacy_notice_seen,
+            tile_notice_seen: user_settings.tile_notices(),
             hidden_widgets: user_settings.hidden_widgets.clone(),
             plot_layouts: PlotLayoutLibrary::load(),
             markers_dir: UserSettings::get_config_dir().map(|d| d.join("markers")),
@@ -600,6 +603,25 @@ impl UltraLogApp {
         self.applied_font_language = Some(self.language);
     }
 
+    /// An app with these example logs open, one tab each, the first active (tests only).
+    #[cfg(test)]
+    pub(crate) fn with_logs(paths: &[&str]) -> Self {
+        let mut app = Self::default();
+        for path in paths {
+            let LoadResult::Success(file) = Self::load_file_sync(PathBuf::from(path)) else {
+                panic!("{path} does not load");
+            };
+            let index = app.files.len();
+            let name = file.name.clone();
+            app.files.push(*file);
+            app.tabs.push(Tab::new(index, name));
+            app.update_tab_time_range(index);
+        }
+        app.selected_file = (!app.files.is_empty()).then_some(0);
+        app.active_tab = (!app.tabs.is_empty()).then_some(0);
+        app
+    }
+
     // ========================================================================
     // File Loading
     // ========================================================================
@@ -615,7 +637,7 @@ impl UltraLogApp {
         // A load is already in flight — queue this one instead of
         // overwriting the receiver (which would lose the first result).
         if self.load_receiver.is_some() {
-            if !self.pending_loads.contains(&path) {
+            if self.loading_path.as_ref() != Some(&path) && !self.pending_loads.contains(&path) {
                 self.pending_loads.push(path);
             }
             return;
@@ -1042,6 +1064,12 @@ impl UltraLogApp {
         Self::parse_text_content(&contents)
     }
 
+    /// The tune that was dropped with this log and waits for it to load, if any.
+    fn take_pending_tune(&mut self, log: &std::path::Path) -> Option<PathBuf> {
+        let at = self.pending_tunes.iter().position(|(l, _)| l == log)?;
+        Some(self.pending_tunes.remove(at).1)
+    }
+
     /// Check for completed background loads
     fn check_loading_complete(&mut self) {
         if let Some(receiver) = &self.load_receiver {
@@ -1104,19 +1132,14 @@ impl UltraLogApp {
                     self.load_markers(file_index);
                     self.finish_compare_request(file_index);
                     // After the load toast, so the tune's own toast (or its error) is seen
-                    if self
-                        .pending_tune
-                        .as_ref()
-                        .is_some_and(|(log, _)| *log == self.files[file_index].path)
-                        && let Some((_, tune)) = self.pending_tune.take()
-                    {
+                    let path = self.files[file_index].path.clone();
+                    if let Some(tune) = self.take_pending_tune(&path) {
                         self.attach_tune(file_index, tune);
                     }
                 }
                 LoadResult::Error(e) => {
-                    if self.pending_tune.as_ref().map(|(log, _)| log) == self.loading_path.as_ref()
-                    {
-                        self.pending_tune = None;
+                    if let Some(path) = self.loading_path.clone() {
+                        self.take_pending_tune(&path);
                     }
                     self.show_toast_error(&format!("Error: {}", e));
                     if let Some(path) = &self.loading_path {
@@ -1290,6 +1313,9 @@ impl UltraLogApp {
         self.analysis_results.remove(&file_index);
         for acc in self.table_generator.accumulators.values_mut() {
             acc.remove_log(load_id);
+        }
+        for kind in crate::analysis::tables::GeneratorKind::ALL {
+            self.table_emptied(kind);
         }
         self.pulls.forget(load_id);
         self.starter.forget(load_id);
@@ -1833,6 +1859,83 @@ impl UltraLogApp {
         // In single-plot mode, the channel also goes into the default plot area
         let plot_idx = (!tab.plot_areas.is_empty()).then_some(0);
         self.insert_channel(tab_idx, file_index, channel_index, plot_idx);
+    }
+
+    /// Where the next computed channel of the tab is drawn: the plot area index (`None` in
+    /// single mode before any plot area exists), or why the chart cannot take it. The same
+    /// plot choice and caps as a log channel (`add_channel`); a computed channel is never
+    /// part of a compare group, so it always costs one unit.
+    pub(crate) fn computed_chart_place(&self, tab_idx: usize) -> Result<Option<usize>, String> {
+        let tab = &self.tabs[tab_idx];
+        if tab.stacked_mode {
+            if tab.total_cap_units() >= MAX_TOTAL_CHANNELS {
+                return Err(format!(
+                    "Maximum {} total channels reached",
+                    MAX_TOTAL_CHANNELS
+                ));
+            }
+            return tab
+                .plot_areas
+                .iter()
+                .position(|p| tab.plot_has_capacity(p.id))
+                .map(Some)
+                .ok_or_else(|| "All plots are full. Create a new plot area.".to_string());
+        }
+        if tab.total_channel_units() >= MAX_CHANNELS {
+            return Err(t!("toast.max_channels_reached").to_string());
+        }
+        Ok((!tab.plot_areas.is_empty()).then_some(0))
+    }
+
+    /// Put computed channel `computed_idx` of `file_idx` on the active tab's chart: the one
+    /// path for the computed-channel manager, the Analysis window, the lap delta and MCP.
+    /// The channel goes into a plot area, so it also draws in stacked mode (until 4.2.0 two
+    /// of the three callers only selected it, and a stacked chart never drew it).
+    pub(crate) fn add_computed_to_chart(
+        &mut self,
+        file_idx: usize,
+        computed_idx: usize,
+    ) -> Result<(), String> {
+        let tab_idx = self
+            .active_tab
+            .ok_or_else(|| t!("toast.no_active_tab").to_string())?;
+        if self.tabs[tab_idx].file_index != file_idx {
+            return Err(t!("toast.channel_from_active_tab").to_string());
+        }
+        let computed = self
+            .file_computed_channels
+            .get(&file_idx)
+            .and_then(|list| list.get(computed_idx))
+            .ok_or("Channel not found")?;
+        let channel =
+            crate::parsers::Channel::Computed(crate::parsers::types::ComputedChannelInfo {
+                name: computed.name().to_string(),
+                formula: computed.formula().to_string(),
+                unit: computed.unit().to_string(),
+            });
+        // A virtual index: the log's channel count + the computed channel's place
+        let channel_index = self.files[file_idx].log.channels.len() + computed_idx;
+        if self.tabs[tab_idx]
+            .selected_channels
+            .iter()
+            .any(|c| c.file_index == file_idx && c.channel_index == channel_index)
+        {
+            return Err(t!("toast.channel_already_on_chart").to_string());
+        }
+        let plot = self.computed_chart_place(tab_idx)?;
+        let color_index = self.new_color_index(tab_idx);
+        let tab = &mut self.tabs[tab_idx];
+        tab.selected_channels.push(SelectedChannel {
+            file_index: file_idx,
+            channel_index,
+            channel,
+            color_index,
+        });
+        let new_idx = tab.selected_channels.len() - 1;
+        if let Some(area) = plot.and_then(|p| tab.plot_areas.get_mut(p)) {
+            area.channel_indices.push(new_idx);
+        }
+        Ok(())
     }
 
     /// Remove a channel from the active tab's selection
@@ -3072,7 +3175,8 @@ impl UltraLogApp {
                 .and_then(|c| c.get(index))
                 .is_some_and(|c| matches!(c.source, crate::computed::ComputedSource::Lap(_)))
             {
-                self.set_lap_channels(file_idx, false);
+                // Taking the channels away cannot be refused
+                let _ = self.set_lap_channels(file_idx, false);
                 return;
             }
             if let Some(channels) = self.file_computed_channels.get_mut(&file_idx)
@@ -3105,8 +3209,22 @@ impl UltraLogApp {
     // Auto-Update System
     // ========================================================================
 
-    /// Start checking for updates in background
+    /// Check for updates because the user asked (menu, Settings, About). Its result is
+    /// always reported, also "up to date" and a failure.
     pub fn start_update_check(&mut self) {
+        self.start_update_check_with(true, crate::updater::check_for_updates);
+    }
+
+    /// Start an update check in the background. `manual` is a check the user asked for; the
+    /// startup check reports only an available update.
+    fn start_update_check_with(
+        &mut self,
+        manual: bool,
+        check: impl FnOnce() -> UpdateCheckResult + Send + 'static,
+    ) {
+        // A manual request while the startup check runs makes that check report
+        self.update_check_manual |= manual;
+
         // Don't start if already checking or downloading
         if matches!(
             self.update_state,
@@ -3121,8 +3239,7 @@ impl UltraLogApp {
         self.update_check_receiver = Some(receiver);
 
         thread::spawn(move || {
-            let result = crate::updater::check_for_updates();
-            let _ = sender.send(result);
+            let _ = sender.send(check());
         });
     }
 
@@ -3155,19 +3272,20 @@ impl UltraLogApp {
                     self.update_state = UpdateState::Idle;
                     analytics::track_update_checked(false);
                     // Only show toast for manual checks (not startup)
-                    if self.startup_check_done {
+                    if self.update_check_manual {
                         self.show_toast_success(&t!("toast.up_to_date"));
                     }
                 }
                 UpdateCheckResult::Error(e) => {
                     self.update_state = UpdateState::Error(e.clone());
                     // Only show error toast for manual checks
-                    if self.startup_check_done {
+                    if self.update_check_manual {
                         self.show_toast_error(&t!("toast.update_check_failed", error = &e));
                     }
                 }
             }
             self.update_check_receiver = None;
+            self.update_check_manual = false;
             self.startup_check_done = true;
         }
 
@@ -3192,7 +3310,7 @@ impl UltraLogApp {
     /// Check for updates on startup (runs once)
     fn check_startup_update(&mut self) {
         if !self.startup_check_done && self.auto_check_updates {
-            self.start_update_check();
+            self.start_update_check_with(false, crate::updater::check_for_updates);
         }
     }
 
@@ -3231,18 +3349,6 @@ impl UltraLogApp {
 
     /// Handle file drops
     fn handle_dropped_files(&mut self, ctx: &egui::Context) {
-        // Don't accept drops while loading
-        if matches!(self.loading_state, LoadingState::Loading(_)) {
-            return;
-        }
-
-        // Debounce file drops (5 second window)
-        if let Some(last_drop) = self.last_drop_time
-            && last_drop.elapsed().as_secs() < 5
-        {
-            return;
-        }
-
         let dropped_files: Vec<PathBuf> = ctx.input(|i| {
             i.raw
                 .dropped_files
@@ -3250,29 +3356,54 @@ impl UltraLogApp {
                 .map(|f| f.path().to_path_buf())
                 .collect()
         });
+        self.accept_dropped_files(dropped_files);
+    }
 
-        if !dropped_files.is_empty() {
-            self.last_drop_time = Some(std::time::Instant::now());
-
-            // A tune never reaches the log loader (so it is not a failed load): it is told
-            // apart by its first bytes and attached to a log (tune design T7)
-            let (tunes, logs): (Vec<PathBuf>, Vec<PathBuf>) =
-                dropped_files.into_iter().partition(|p| is_tune_file(p));
-            if let Some(tune) = tunes.into_iter().next() {
-                match logs.first() {
-                    None => self.open_tune_file(tune),
-                    // The log is open already: attach now, it will not load again
-                    Some(log) => match self.files.iter().position(|f| &f.path == log) {
-                        Some(i) => self.attach_tune(i, tune),
-                        None => self.pending_tune = Some((log.clone(), tune)),
-                    },
-                }
-            }
-            // First file loads immediately; the rest queue behind it
-            for path in logs {
-                self.start_loading_file(path);
+    /// Open what was dropped on the window. Never refused: a drop during a load joins the
+    /// load queue (`start_loading_file`), so no file is ignored without a message.
+    pub(crate) fn accept_dropped_files(&mut self, dropped_files: Vec<PathBuf>) {
+        if dropped_files.is_empty() {
+            return;
+        }
+        // A tune never reaches the log loader (so it is not a failed load): it is told
+        // apart by its first bytes and attached to a log (tune design T7)
+        let (tunes, logs): (Vec<PathBuf>, Vec<PathBuf>) =
+            dropped_files.into_iter().partition(|p| is_tune_file(p));
+        if let Some(tune) = tunes.into_iter().next() {
+            // A tune dropped by itself while a log loads is for that log (the newest one
+            // dropped), not for the tab that happens to be in front
+            let loading = self
+                .load_receiver
+                .is_some()
+                .then(|| self.pending_loads.last().or(self.loading_path.as_ref()))
+                .flatten()
+                .cloned();
+            match logs.first().or(loading.as_ref()) {
+                None => self.open_tune_file(tune),
+                // The log is open already: attach now, it will not load again
+                Some(log) => match self.files.iter().position(|f| &f.path == log) {
+                    Some(i) => self.attach_tune(i, tune),
+                    None => {
+                        // One tune per waiting log; a new drop for the same log replaces it
+                        self.pending_tunes.retain(|(l, _)| l != log);
+                        self.pending_tunes.push((log.clone(), tune));
+                    }
+                },
             }
         }
+        // First file loads immediately; the rest queue behind it
+        for path in logs {
+            self.start_loading_file(path);
+        }
+    }
+
+    /// Whether the timeline (transport and scrubber) is on screen: a log with a time range in
+    /// a tool that has a cursor. The playback keys follow this, so they act only where the
+    /// user can see the result.
+    pub(crate) fn timeline_visible(&self) -> bool {
+        self.get_time_range().is_some()
+            && self.active_tool != ActiveTool::ScatterPlot
+            && self.active_tool.generator_kind().is_none()
     }
 
     /// Stop playback and reset the frame timer
@@ -3386,8 +3517,23 @@ impl UltraLogApp {
                 }
             }
 
-            // Playback shortcuts (require file loaded with channels selected)
-            if self.files.is_empty() || self.get_selected_channels().is_empty() {
+            // ⌘E - open the ExportDialog for the current view, or say why it cannot export.
+            // Above the playback check: every tool that exports has this key.
+            if cmd && i.key_pressed(egui::Key::E) {
+                self.request_export();
+                return;
+            }
+
+            // Escape - stop playback, in any tool
+            if i.key_pressed(egui::Key::Escape) {
+                self.stop_playback();
+                return;
+            }
+
+            // Playback and cursor keys need the timeline on screen, not a selected channel:
+            // the Histogram and Health show it with no Log Viewer channel, and Space must
+            // not start a playback that a tool without a timeline cannot show or stop.
+            if !self.timeline_visible() {
                 return;
             }
 
@@ -3450,18 +3596,6 @@ impl UltraLogApp {
                     let record = self.find_record_at_time(max);
                     self.set_cursor_record(record);
                 }
-                return;
-            }
-
-            // Escape - stop playback
-            if i.key_pressed(egui::Key::Escape) {
-                self.stop_playback();
-                return;
-            }
-
-            // ⌘E - open the ExportDialog for the current view
-            if cmd && i.key_pressed(egui::Key::E) {
-                self.show_export_dialog = true;
                 return;
             }
 
@@ -3552,7 +3686,8 @@ impl eframe::App for UltraLogApp {
             tiles_enabled: self.tiles_enabled,
             tile_opacity: self.tile_opacity,
             tile_grayscale: self.tile_grayscale,
-            tile_privacy_notice_seen: self.tile_privacy_notice_seen,
+            tile_privacy_notice_seen: !self.tile_notice_seen.is_empty(),
+            tile_notice_seen: self.tile_notice_seen.clone(),
             hidden_widgets: self.hidden_widgets.clone(),
         };
         if settings != self.user_settings {
@@ -3714,9 +3849,7 @@ impl UltraLogApp {
             .width();
 
         // Bottom panel for timeline scrubber (visible in LogViewer and Histogram modes)
-        let show_timeline = self.get_time_range().is_some()
-            && self.active_tool != ActiveTool::ScatterPlot
-            && self.active_tool.generator_kind().is_none();
+        let show_timeline = self.timeline_visible();
 
         if show_timeline {
             egui::Panel::bottom("timeline_panel")
@@ -5337,5 +5470,268 @@ mod side_panel_width_tests {
                 }
             }
         }
+    }
+}
+
+/// Tests for the trust fixes of 4.2.0 (`docs/plans/2026-12-27-ux-audit.md`, D1-D16) that act
+/// on the app as a whole.
+#[cfg(test)]
+mod trust_fix_tests {
+    use super::*;
+
+    const HALTECH: &str = "exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv";
+
+    /// One frame with these key presses.
+    fn press(app: &mut UltraLogApp, keys: &[(egui::Key, egui::Modifiers)]) {
+        let ctx = egui::Context::default();
+        let mut events = vec![egui::Event::ModifiersChanged(
+            keys.first().map(|k| k.1).unwrap_or_default(),
+        )];
+        events.extend(keys.iter().map(|&(key, modifiers)| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }));
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| app.handle_keyboard_shortcuts(ui.ctx()));
+        out.textures_delta.clear();
+    }
+
+    const NONE: egui::Modifiers = egui::Modifiers::NONE;
+
+    /// D6: the cursor keys work wherever the timeline shows, with no Log Viewer channel.
+    #[test]
+    fn cursor_keys_need_a_timeline_not_a_selected_channel() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        assert!(app.get_selected_channels().is_empty());
+        for tool in [
+            ActiveTool::LogViewer,
+            ActiveTool::Histogram,
+            ActiveTool::Health,
+        ] {
+            app.active_tool = tool;
+            assert!(app.timeline_visible(), "{tool:?}");
+            app.set_cursor_time(None);
+            app.set_cursor_record(Some(0));
+            press(&mut app, &[(egui::Key::ArrowRight, NONE)]);
+            assert_eq!(app.get_cursor_record(), Some(1), "{tool:?}");
+            press(&mut app, &[(egui::Key::End, NONE)]);
+            let last = app.files[0].log.times.len() - 1;
+            assert_eq!(app.get_cursor_record(), Some(last), "{tool:?}");
+            press(&mut app, &[(egui::Key::Space, NONE)]);
+            assert!(app.is_playing, "{tool:?}");
+            press(&mut app, &[(egui::Key::Escape, NONE)]);
+            assert!(!app.is_playing, "{tool:?}");
+        }
+    }
+
+    /// D6: a tool without a timeline starts no playback and moves no cursor.
+    #[test]
+    fn playback_keys_do_nothing_without_a_timeline() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        app.add_channel(0, 0);
+        for tool in [ActiveTool::ScatterPlot, ActiveTool::FuelCorrection] {
+            app.active_tool = tool;
+            assert!(!app.timeline_visible(), "{tool:?}");
+            app.set_cursor_record(Some(5));
+            press(
+                &mut app,
+                &[(egui::Key::Space, NONE), (egui::Key::ArrowRight, NONE)],
+            );
+            assert!(!app.is_playing, "{tool:?}");
+            assert_eq!(app.get_cursor_record(), Some(5), "{tool:?}");
+        }
+        // Escape still stops a playback started elsewhere
+        app.is_playing = true;
+        press(&mut app, &[(egui::Key::Escape, NONE)]);
+        assert!(!app.is_playing);
+    }
+
+    /// D6: Cmd+E reaches every tool that exports, with no Log Viewer channel selected.
+    #[test]
+    fn cmd_e_opens_the_export_in_a_tool_without_selected_channels() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        app.active_tool = ActiveTool::Histogram;
+        app.tabs[0].histogram_state.config.x_channel = Some(0);
+        app.tabs[0].histogram_state.config.y_channel = Some(1);
+        press(&mut app, &[(egui::Key::E, egui::Modifiers::COMMAND)]);
+        assert!(app.show_export_dialog);
+
+        // And says why when the tool has nothing to export
+        app.show_export_dialog = false;
+        app.active_tool = ActiveTool::Health;
+        press(&mut app, &[(egui::Key::E, egui::Modifiers::COMMAND)]);
+        assert!(!app.show_export_dialog);
+        assert!(app.toast_message.is_some());
+    }
+
+    /// Run the load queue to its end.
+    fn finish_loads(app: &mut UltraLogApp) {
+        let start = std::time::Instant::now();
+        while app.load_receiver.is_some() {
+            app.check_loading_complete();
+            assert!(start.elapsed().as_secs() < 60, "the loads did not finish");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    fn example(path: &str) -> PathBuf {
+        std::env::current_dir().unwrap().join(path)
+    }
+
+    /// D8: a drop during a load, or right after another drop, is queued, not ignored.
+    #[test]
+    fn a_second_drop_during_a_load_also_loads() {
+        let mut app = UltraLogApp::default();
+        app.accept_dropped_files(vec![example(HALTECH)]);
+        assert!(matches!(app.loading_state, LoadingState::Loading(_)));
+        // Less than a second later, while the first still loads
+        app.accept_dropped_files(vec![example("exampleLogs/speeduino/speeduino.mlg")]);
+        // The same file again adds nothing
+        app.accept_dropped_files(vec![example(HALTECH)]);
+        finish_loads(&mut app);
+        let names: Vec<&str> = app.files.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["2025-07-18_0221pm_Log1120.csv", "speeduino.mlg"],
+            "both drops loaded, once each"
+        );
+    }
+
+    /// D8: two log + tune pairs dropped one after the other both attach; the second tune
+    /// does not replace the first while its log waits.
+    #[test]
+    fn two_dropped_log_and_tune_pairs_both_attach() {
+        let tune = example("exampleLogs/not-a-log/BaseSpeeduinoMegaSquirt.msq");
+        let logs = [
+            example("exampleLogs/megasquirt/2026-04-12_12.49.36.mlg"),
+            example("exampleLogs/megasquirt/2026-04-12_12.49.36_gps.mlg"),
+        ];
+        let mut app = UltraLogApp::default();
+        app.accept_dropped_files(vec![logs[0].clone(), tune.clone()]);
+        app.accept_dropped_files(vec![tune.clone(), logs[1].clone()]);
+        assert_eq!(app.pending_tunes.len(), 2);
+        finish_loads(&mut app);
+        assert_eq!(app.files.len(), 2);
+        assert!(app.pending_tunes.is_empty());
+        for file in &app.files {
+            assert!(file.opened_tune.is_some(), "{}", file.name);
+        }
+    }
+
+    /// A tune dropped by itself while a log loads goes to that log, not to the open tab.
+    #[test]
+    fn a_tune_dropped_during_a_load_waits_for_that_log() {
+        let tune = example("exampleLogs/not-a-log/BaseSpeeduinoMegaSquirt.msq");
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        let log = example("exampleLogs/megasquirt/2026-04-12_12.49.36.mlg");
+        app.accept_dropped_files(vec![log.clone()]);
+        assert!(app.load_receiver.is_some());
+        app.accept_dropped_files(vec![tune]);
+        assert_eq!(app.pending_tunes.len(), 1);
+        assert_eq!(app.pending_tunes[0].0, log);
+        finish_loads(&mut app);
+        assert!(app.files[0].opened_tune.is_none(), "not the open log");
+        assert!(app.files[1].opened_tune.is_some());
+    }
+
+    /// Run an update check with a fixed answer to its end; the toast it left, if any.
+    fn update_check(app: &mut UltraLogApp, manual: bool) -> Option<String> {
+        app.toast_message = None;
+        app.start_update_check_with(manual, || UpdateCheckResult::UpToDate);
+        let start = std::time::Instant::now();
+        while app.update_check_receiver.is_some() {
+            app.check_update_complete();
+            assert!(start.elapsed().as_secs() < 10);
+            std::thread::yield_now();
+        }
+        app.toast_message.take().map(|(text, _, _)| text)
+    }
+
+    /// D9: a manual check answers when startup checks are off (no startup check has run).
+    #[test]
+    fn a_manual_update_check_always_reports() {
+        let mut app = UltraLogApp {
+            auto_check_updates: false,
+            ..Default::default()
+        };
+        assert!(!app.startup_check_done);
+        assert_eq!(
+            update_check(&mut app, true),
+            Some(t!("toast.up_to_date").to_string())
+        );
+        // The startup check stays silent when there is nothing new, before and after
+        assert_eq!(update_check(&mut app, false), None);
+        let mut app = UltraLogApp::default();
+        assert_eq!(update_check(&mut app, false), None);
+    }
+
+    /// A computed channel of file 0 with one value per record.
+    fn push_computed(app: &mut UltraLogApp, name: &str) -> usize {
+        let template = crate::computed::ComputedChannelTemplate::new(
+            name.to_string(),
+            "1".to_string(),
+            String::new(),
+            String::new(),
+        );
+        let mut channel = crate::computed::ComputedChannel::from_template(template);
+        channel.cached_data = Some(vec![1.0; app.files[0].log.times.len()]);
+        let list = app.file_computed_channels.entry(0).or_default();
+        list.push(channel);
+        list.len() - 1
+    }
+
+    /// D3: a computed channel added in stacked mode is in a plot area, so it is drawn.
+    #[test]
+    fn a_computed_channel_added_in_stacked_mode_is_in_a_plot() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        app.add_channel(0, 0);
+        app.toggle_stacked_mode();
+        let computed = push_computed(&mut app, "Mine");
+        app.add_computed_channel_to_chart(computed);
+        let tab = &app.tabs[0];
+        let selected = tab.selected_channels.len() - 1;
+        assert_eq!(tab.selected_channels[selected].channel.name(), "Mine");
+        assert!(
+            tab.plot_areas
+                .iter()
+                .any(|p| p.channel_indices.contains(&selected)),
+            "the channel is selected but in no plot area"
+        );
+        // A second add is refused, and adds no second line
+        assert_eq!(
+            app.add_computed_to_chart(0, computed),
+            Err(t!("toast.channel_already_on_chart").to_string())
+        );
+        assert_eq!(app.tabs[0].selected_channels.len(), 2);
+    }
+
+    /// D3: the stacked limit applies to computed channels (a full plot, not 10 in all), and
+    /// a refused add says why.
+    #[test]
+    fn computed_channels_use_the_plot_caps() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        app.toggle_stacked_mode();
+        for i in 0..crate::state::MAX_CHANNELS_PER_PLOT {
+            let c = push_computed(&mut app, &format!("C{i}"));
+            app.add_computed_to_chart(0, c).unwrap();
+        }
+        let c = push_computed(&mut app, "One more");
+        assert!(
+            app.add_computed_to_chart(0, c).is_err(),
+            "the one plot is full"
+        );
+        app.create_plot_area("Plot 2".to_string());
+        app.add_computed_to_chart(0, c).unwrap();
+        let tab = &app.tabs[0];
+        assert_eq!(
+            tab.plot_areas[1].channel_indices,
+            [crate::state::MAX_CHANNELS_PER_PLOT]
+        );
     }
 }

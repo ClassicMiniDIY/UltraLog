@@ -20,8 +20,6 @@ use crate::computed::{ComputedChannel, ComputedChannelTemplate, ComputedSource, 
 use crate::ipc::commands::{LapRow, LapsInfo};
 use crate::json_library::{JsonLibrary, LibraryItem};
 use crate::lap_timing::{self, Gate, Lap, LapKind, LapTable, RefPath, Track};
-use crate::parsers::types::{Channel, ComputedChannelInfo};
-use crate::state::SelectedChannel;
 use crate::ui::components::{self, Kind, icon};
 
 /// A track saved by the user: its line, splits and path (D10).
@@ -80,6 +78,9 @@ pub struct LogLaps {
     pub offer: Option<String>,
     /// Laps the logger itself counted, when the log has a lap number channel
     pub logger_laps: Option<usize>,
+    /// Name typed for *Save track* on this log. Per log: one shared field put the last typed
+    /// name on a log from another circuit, where one click replaced that track (D10).
+    pub save_name: String,
 }
 
 /// Lap timing state of the app.
@@ -89,8 +90,8 @@ pub struct LapsState {
     pub tracks: TrackLibrary,
     /// The Laps window is open
     pub open: bool,
-    /// Name typed for *Save track*
-    pub save_name: String,
+    /// The saved track being renamed in the Laps window: (its name, the text typed)
+    pub rename: Option<(String, String)>,
     /// The lap overlay window
     pub overlay: super::lap_overlay::OverlayState,
     /// The compared logs' laps for the reference list, made once per change of their inputs
@@ -439,54 +440,40 @@ impl UltraLogApp {
     }
 
     /// Add the lap channels to a file and `Lap delta` to the active tab when it shows the file;
-    /// or take all three away.
-    pub(crate) fn set_lap_channels(&mut self, file_idx: usize, show: bool) {
+    /// or take all three away. When the chart has no room for the delta, nothing is added and
+    /// the error is the reason (D12: it used to add the channels, plot nothing and say
+    /// nothing, and the button changed to *Hide delta*).
+    /// Whether the file's lap delta channel is selected in the tab.
+    fn lap_delta_plotted(&self, file_idx: usize, tab_idx: usize) -> bool {
+        let base = self.files.get(file_idx).map_or(0, |f| f.log.channels.len());
+        let delta = self.file_computed_channels.get(&file_idx).and_then(|list| {
+            list.iter()
+                .position(|c| matches!(c.source, ComputedSource::Lap(LapChannel::Delta)))
+        });
+        delta.is_some_and(|d| {
+            self.tabs[tab_idx]
+                .selected_channels
+                .iter()
+                .any(|c| c.file_index == file_idx && c.channel_index == base + d)
+        })
+    }
+
+    pub(crate) fn set_lap_channels(&mut self, file_idx: usize, show: bool) -> Result<(), String> {
         if show {
+            let base = self.files.get(file_idx).map_or(0, |f| f.log.channels.len());
+            let tab_idx = self
+                .active_tab
+                .filter(|&t| self.tabs[t].file_index == file_idx);
+            // Room on the chart is checked before the channels are written
+            let to_plot = tab_idx.filter(|&t| !self.lap_delta_plotted(file_idx, t));
+            if let Some(tab_idx) = to_plot {
+                self.computed_chart_place(tab_idx)?;
+            }
             let Some(channel_index) = self.write_lap_channels(file_idx) else {
-                return;
+                return Ok(());
             };
-            let Some(tab_idx) = self.active_tab else {
-                return;
-            };
-            let tab = &self.tabs[tab_idx];
-            if tab.file_index != file_idx
-                || tab
-                    .selected_channels
-                    .iter()
-                    .any(|c| c.file_index == file_idx && c.channel_index == channel_index)
-                || tab.total_channel_units() >= crate::state::MAX_CHANNELS
-            {
-                return;
-            }
-            let color_index = crate::state::next_color_index(&tab.selected_channels);
-            let kind = LapChannel::Delta;
-            let tab = &self.tabs[tab_idx];
-            // The plot it is drawn in: the first with room when stacked, else the default one
-            let plot = if tab.stacked_mode {
-                tab.plot_areas
-                    .iter()
-                    .position(|p| tab.plot_has_capacity(p.id))
-            } else {
-                (!tab.plot_areas.is_empty()).then_some(0)
-            };
-            if tab.stacked_mode && plot.is_none() {
-                self.show_toast_warning("All plots are full. Create a new plot area.");
-                return;
-            }
-            let tab = &mut self.tabs[tab_idx];
-            tab.selected_channels.push(SelectedChannel {
-                file_index: file_idx,
-                channel_index,
-                channel: Channel::Computed(ComputedChannelInfo {
-                    name: kind.name().to_string(),
-                    formula: kind.placeholder().to_string(),
-                    unit: kind.unit().to_string(),
-                }),
-                color_index,
-            });
-            let new_idx = tab.selected_channels.len() - 1;
-            if let Some(area) = plot.and_then(|p| tab.plot_areas.get_mut(p)) {
-                area.channel_indices.push(new_idx);
+            if to_plot.is_some() {
+                self.add_computed_to_chart(file_idx, channel_index - base)?;
             }
         } else {
             while let Some(i) = self.file_computed_channels.get(&file_idx).and_then(|list| {
@@ -496,6 +483,7 @@ impl UltraLogApp {
                 self.remove_file_computed_channel(file_idx, i);
             }
         }
+        Ok(())
     }
 
     /// Remove computed channel `computed_idx` of a file everywhere: from every tab's selection
@@ -589,9 +577,9 @@ impl UltraLogApp {
                 log.gate = Some(g);
                 log.gate_auto = false;
                 if let Some(name) = log.saved_track.take()
-                    && self.laps.save_name.is_empty()
+                    && log.save_name.is_empty()
                 {
-                    self.laps.save_name = name;
+                    log.save_name = name;
                 }
             }
             None => {
@@ -627,9 +615,9 @@ impl UltraLogApp {
         if let Some(s) = log.splits.get_mut(i) {
             *s = gate;
             if let Some(name) = log.saved_track.take()
-                && self.laps.save_name.is_empty()
+                && log.save_name.is_empty()
             {
-                self.laps.save_name = name;
+                log.save_name = name;
             }
             self.recompute_laps(file_idx, false);
         }
@@ -665,16 +653,29 @@ impl UltraLogApp {
         log.sectors = saved.splits.len() + 1;
         log.saved_track = Some(saved.name.clone());
         log.offer = None;
+        // The field shows the track in use, not a name typed for the one before
+        log.save_name.clear();
         self.recompute_laps(file_idx, false);
     }
 
     /// Save the file's line, splits and the best lap's path as a track (*Save track*).
-    pub(crate) fn save_track(&mut self, file_idx: usize, name: &str) {
-        match self.save_track_as(file_idx, name, true, false) {
-            Ok(_) => self.show_toast_success(&t!("laps.track_saved", name = name.trim())),
+    /// `replace` is the user's second click on *Replace*: without it a name in use is
+    /// refused, also when another UltraLog saved it after this one read the list.
+    pub(crate) fn save_track(&mut self, file_idx: usize, name: &str, replace: bool) {
+        match self.save_track_as(file_idx, name, replace, false) {
+            Ok(_) => {
+                // The field follows the track in use again
+                if let Some(log) = self.laps_mut(file_idx) {
+                    log.save_name.clear();
+                }
+                self.show_toast_success(&t!("laps.track_saved", name = name.trim()))
+            }
             Err(SaveTrackError::NoLap) => self.show_toast_warning(&t!("laps.no_lap_to_save")),
             Err(SaveTrackError::Save(e)) => {
                 self.show_toast_error(&t!("laps.track_save_failed", error = e))
+            }
+            Err(SaveTrackError::Exists) => {
+                self.show_toast_warning(&t!("laps.track_name_in_use", name = name.trim()))
             }
             Err(_) => {}
         }
@@ -885,8 +886,15 @@ impl UltraLogApp {
         if show && log.table.best.is_none() {
             return Err("The log has no full lap to measure the delta against".to_string());
         }
+        // Room is checked before the tab is fronted: a refused call changes nothing
+        if show
+            && let Some(tab_idx) = self.tabs.iter().position(|t| t.file_index == file_idx)
+            && !self.lap_delta_plotted(file_idx, tab_idx)
+        {
+            self.computed_chart_place(tab_idx)?;
+        }
         self.front_tab(file_id)?;
-        self.set_lap_channels(file_idx, show);
+        self.set_lap_channels(file_idx, show)?;
         Ok(self.laps_info(file_idx))
     }
 
@@ -938,6 +946,153 @@ impl UltraLogApp {
     }
 
     fn laps_window_body(&mut self, ui: &mut egui::Ui, file_idx: usize) {
+        self.laps_window_log(ui, file_idx);
+        self.saved_tracks_section(ui);
+    }
+
+    /// Every saved track, with Rename and Delete. Until 4.2.0 no screen could do either.
+    fn saved_tracks_section(&mut self, ui: &mut egui::Ui) {
+        let names = self.laps.tracks.names();
+        if names.is_empty() {
+            return;
+        }
+        ui.add_space(crate::ui::theme::tokens::space::SPACE_2);
+        let mut rename: Option<(String, String)> = None;
+        let mut delete: Option<String> = None;
+        let mut editing = self.laps.rename.take();
+        egui::CollapsingHeader::new(t!("laps.saved_tracks", count = names.len()))
+            .id_salt("laps_saved_tracks")
+            .default_open(false)
+            .show(ui, |ui| {
+                for name in &names {
+                    ui.horizontal_wrapped(|ui| {
+                        if let Some((_, text)) = editing.as_mut().filter(|(old, _)| old == name) {
+                            let field = ui.add(
+                                egui::TextEdit::singleline(text)
+                                    .hint_text(t!("laps.track_name"))
+                                    .desired_width(180.0),
+                            );
+                            let enter =
+                                field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                            let ok = components::button_sm(
+                                ui,
+                                Kind::Secondary,
+                                None,
+                                t!("laps.rename_ok"),
+                            )
+                            .clicked();
+                            let cancel =
+                                components::button_sm(ui, Kind::Ghost, None, t!("laps.cancel"))
+                                    .clicked();
+                            if ok || enter {
+                                rename = Some((name.clone(), text.clone()));
+                            } else if cancel {
+                                rename = Some((name.clone(), name.clone()));
+                            }
+                            return;
+                        }
+                        ui.label(format!("{} {name}", icon::FLAG));
+                        if components::button_sm(ui, Kind::Ghost, None, t!("laps.rename")).clicked()
+                        {
+                            editing = Some((name.clone(), name.clone()));
+                        }
+                        if components::confirm_button(
+                            ui,
+                            ("delete_track", name),
+                            Kind::Ghost,
+                            Some(icon::TRASH),
+                            t!("laps.delete_track"),
+                            t!("laps.delete_track_confirm"),
+                        ) {
+                            delete = Some(name.clone());
+                        }
+                    });
+                }
+            });
+        self.laps.rename = editing;
+        if let Some((old, new)) = rename {
+            self.laps.rename = None;
+            if old != new.trim() {
+                match self.rename_saved_track(&old, &new) {
+                    Ok(()) => self.show_toast_success(&t!("laps.track_renamed", name = new.trim())),
+                    Err(e) => {
+                        // Keep the field open on the typed text
+                        self.laps.rename = Some((old, new));
+                        self.show_toast_warning(&e);
+                    }
+                }
+            }
+        }
+        if let Some(name) = delete {
+            match self.delete_saved_track(&name) {
+                Ok(()) => self.show_toast_success(&t!("laps.track_deleted", name = name)),
+                Err(e) => self.show_toast_error(&e),
+            }
+        }
+    }
+
+    /// Give a saved track another name. Refused when the name is empty or in use: a rename
+    /// never replaces another track.
+    pub(crate) fn rename_saved_track(&mut self, old: &str, new: &str) -> Result<(), String> {
+        let new = new.trim();
+        if new.is_empty() {
+            return Err(t!("laps.save_track_needs_name").to_string());
+        }
+        self.laps.tracks.refresh();
+        if new != old && self.laps.tracks.find(new).is_some() {
+            return Err(t!("laps.track_name_in_use", name = new).to_string());
+        }
+        let mut track = self
+            .laps
+            .tracks
+            .find(old)
+            .cloned()
+            .ok_or_else(|| t!("laps.track_not_found", name = old).to_string())?;
+        track.name = new.to_string();
+        let before = self.laps.tracks.items.clone();
+        if let Some(slot) = self.laps.tracks.items.iter_mut().find(|t| t.name == old) {
+            *slot = track;
+        }
+        if let Err(e) = self.laps.tracks.save() {
+            // Not saved: the list is as it was, so the screen and the file agree
+            self.laps.tracks.items = before;
+            return Err(t!("laps.track_save_failed", error = e).to_string());
+        }
+        for log in self.laps.logs.values_mut() {
+            for slot in [&mut log.saved_track, &mut log.offer] {
+                if slot.as_deref() == Some(old) {
+                    *slot = Some(new.to_string());
+                }
+            }
+            if log.save_name == old {
+                log.save_name = new.to_string();
+            }
+        }
+        Ok(())
+    }
+
+    /// Delete a saved track. A log that uses it keeps its line and splits, as placed by hand.
+    pub(crate) fn delete_saved_track(&mut self, name: &str) -> Result<(), String> {
+        self.laps.tracks.refresh();
+        let before = self.laps.tracks.items.clone();
+        if !self.laps.tracks.remove(name) {
+            return Err(t!("laps.track_not_found", name = name).to_string());
+        }
+        if let Err(e) = self.laps.tracks.save() {
+            self.laps.tracks.items = before;
+            return Err(t!("laps.track_save_failed", error = e).to_string());
+        }
+        for log in self.laps.logs.values_mut() {
+            for slot in [&mut log.saved_track, &mut log.offer] {
+                if slot.as_deref() == Some(name) {
+                    *slot = None;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn laps_window_log(&mut self, ui: &mut egui::Ui, file_idx: usize) {
         let Some(log) = self.laps_of(file_idx).cloned() else {
             return;
         };
@@ -1030,32 +1185,54 @@ impl UltraLogApp {
             if components::button_sm(ui, Kind::Secondary, Some(icon::TIMER), label)
                 .on_hover_text(t!("laps.delta_hint"))
                 .clicked()
+                && let Err(reason) = self.set_lap_channels(file_idx, !shown)
             {
-                self.set_lap_channels(file_idx, !shown);
+                self.show_toast_warning(&reason);
             }
         });
 
         ui.horizontal_wrapped(|ui| {
-            let mut name = std::mem::take(&mut self.laps.save_name);
-            if name.is_empty()
-                && let Some(n) = &log.saved_track
-            {
-                name = n.clone();
-            }
-            ui.add(
-                egui::TextEdit::singleline(&mut name)
-                    .hint_text(t!("laps.track_name"))
-                    .desired_width(180.0),
-            );
-            let ready = !name.trim().is_empty();
-            if ui
-                .add_enabled(ready, egui::Button::new(t!("laps.save_track")))
+            let mut name = if log.save_name.is_empty() {
+                log.saved_track.clone().unwrap_or_default()
+            } else {
+                log.save_name.clone()
+            };
+            let edited = ui
+                .add(
+                    egui::TextEdit::singleline(&mut name)
+                        .hint_text(t!("laps.track_name"))
+                        .desired_width(180.0),
+                )
+                .changed();
+            let trimmed = name.trim().to_string();
+            // A name in use is a replace, and says so: two steps, never one click
+            let in_use = self.laps.tracks.find(&trimmed).is_some();
+            let save = if in_use {
+                components::confirm_button(
+                    ui,
+                    ("replace_track", file_idx),
+                    Kind::Secondary,
+                    None,
+                    t!("laps.replace_track", name = trimmed.as_str()),
+                    t!("laps.replace_track_confirm", name = trimmed.as_str()),
+                )
+            } else {
+                ui.add_enabled(
+                    !trimmed.is_empty(),
+                    egui::Button::new(t!("laps.save_track")),
+                )
                 .on_hover_text(t!("laps.save_track_hint"))
+                .on_disabled_hover_text(t!("laps.save_track_needs_name"))
                 .clicked()
-            {
-                self.save_track(file_idx, &name);
+            };
+            // Only what the user typed is kept: the track's own name is shown, not stored,
+            // so the field follows a track applied from elsewhere (MCP, *Use track*)
+            if edited && let Some(log) = self.laps_mut(file_idx) {
+                log.save_name = name;
             }
-            self.laps.save_name = name;
+            if save {
+                self.save_track(file_idx, &trimmed, in_use);
+            }
         });
 
         if let Some(n) = log.logger_laps {
@@ -1341,6 +1518,7 @@ impl UltraLogApp {
 pub(crate) mod tests {
     use super::*;
     use crate::lap_timing::tests::{circuit, start_gate};
+    use crate::parsers::Channel;
     use crate::parsers::generic::{GenericChannel, GenericMeta};
     use crate::parsers::types::{EcuType, Log, Meta};
     use crate::parsers::{ColumnStore, Value};
@@ -1390,7 +1568,7 @@ pub(crate) mod tests {
         assert_eq!(log.splits.len(), 2);
 
         app.tabs[0].stacked_mode = true;
-        app.set_lap_channels(0, true);
+        app.set_lap_channels(0, true).unwrap();
         // Drawn in a plot, not only listed as a card
         let shown = app.tabs[0].selected_channels.len() - 1;
         assert!(
@@ -1433,13 +1611,68 @@ pub(crate) mod tests {
         );
 
         // Hidden: all three gone, from the file and the tab
-        app.set_lap_channels(0, false);
+        app.set_lap_channels(0, false).unwrap();
         assert!(app.file_computed_channels[&0].is_empty());
         assert!(
             app.tabs[0]
                 .selected_channels
                 .iter()
                 .all(|c| c.channel_index < base)
+        );
+    }
+
+    /// D12: with the chart full, *Show delta* adds nothing and gives the reason; the lap
+    /// channels are not made, so the button still says *Show delta*.
+    #[test]
+    fn show_delta_on_a_full_chart_is_refused_with_the_reason() {
+        let mut app = app_with_circuit(3, Some(1));
+        app.ensure_laps(0);
+        let log_channels = app.files[0].log.channels.len();
+        // Fill the single plot with computed channels (the log has too few of its own)
+        for i in 0..crate::state::MAX_CHANNELS {
+            let template = crate::computed::ComputedChannelTemplate::new(
+                format!("C{i}"),
+                "1".to_string(),
+                String::new(),
+                String::new(),
+            );
+            let mut channel = crate::computed::ComputedChannel::from_template(template);
+            channel.cached_data = Some(vec![0.0; app.files[0].log.times.len()]);
+            app.file_computed_channels
+                .entry(0)
+                .or_default()
+                .push(channel);
+            app.add_computed_to_chart(0, i).unwrap();
+        }
+        assert_eq!(
+            app.tabs[0].selected_channels.len(),
+            crate::state::MAX_CHANNELS
+        );
+
+        let refused = app.set_lap_channels(0, true);
+        assert_eq!(refused, Err(t!("toast.max_channels_reached").to_string()));
+        assert!(
+            !app.lap_channels_shown(0),
+            "the button still says Show delta"
+        );
+        assert_eq!(
+            app.tabs[0].selected_channels.len(),
+            crate::state::MAX_CHANNELS
+        );
+        assert_eq!(
+            app.file_computed_channels[&0].len(),
+            crate::state::MAX_CHANNELS
+        );
+
+        // With room it is added, in a plot area
+        app.remove_channel(0);
+        app.set_lap_channels(0, true).unwrap();
+        assert!(app.lap_channels_shown(0));
+        let delta = app.tabs[0].selected_channels.len() - 1;
+        assert!(app.tabs[0].selected_channels[delta].channel_index >= log_channels);
+        assert!(
+            app.tabs[0].plot_areas.is_empty()
+                || app.tabs[0].plot_areas[0].channel_indices.contains(&delta)
         );
     }
 
@@ -1453,7 +1686,7 @@ pub(crate) mod tests {
         );
         let gate = app.laps_of(0).unwrap().gate;
         let lap_s = app.laps_of(0).unwrap().table.lap(1).unwrap().time_s;
-        app.set_lap_channels(0, true);
+        app.set_lap_channels(0, true).unwrap();
         // Read as milliseconds, every "lap" is 35 ms long: no laps and no stale delta
         assert!(app.set_assumed_time_unit(0, crate::state::TimeUnit::Milliseconds));
         let base = app.files[0].log.channels.len();
@@ -1479,7 +1712,7 @@ pub(crate) mod tests {
     fn a_saved_track_is_offered_to_the_next_log_of_the_same_track() {
         let mut app = app_with_circuit(2, None);
         app.ensure_laps(0);
-        app.save_track(0, "Stadium");
+        app.save_track(0, "Stadium", true);
         assert_eq!(app.laps.tracks.items.len(), 1);
         assert_eq!(
             app.laps_of(0).unwrap().saved_track.as_deref(),
@@ -1492,6 +1725,84 @@ pub(crate) mod tests {
         let log = app.laps_of(1).unwrap();
         assert_eq!(log.saved_track.as_deref(), Some("Stadium"));
         assert!(log.table.full_laps().count() >= 2);
+    }
+
+    /// D10: the Save track name belongs to its log. One shared field put the name typed on
+    /// one log on a log from another circuit, where one click replaced that track.
+    #[test]
+    fn the_save_track_name_is_per_log() {
+        let mut app = app_with_circuit(2, None);
+        app.files.push(circuit_file(3, None));
+        app.ensure_laps(0);
+        app.ensure_laps(1);
+        app.save_track(0, "Stadium", true);
+        // A moved line on log 0 puts its track name back in log 0's field only
+        let gate = app.laps_of(0).unwrap().gate.unwrap();
+        app.set_lap_gate(0, Some(gate));
+        assert_eq!(app.laps_of(0).unwrap().save_name, "Stadium");
+        assert_eq!(app.laps_of(1).unwrap().save_name, "");
+        // A save clears the typed name, so the field follows the track in use
+        app.save_track(0, "Stadium", true);
+        assert_eq!(app.laps_of(0).unwrap().save_name, "");
+
+        // A name in use is refused without the second click, and nothing is replaced
+        let saved = app
+            .laps
+            .tracks
+            .find("Stadium")
+            .map(|t| (t.line, t.path.clone()));
+        app.toast_message = None;
+        app.save_track(1, "Stadium", false);
+        assert_eq!(
+            app.laps
+                .tracks
+                .find("Stadium")
+                .map(|t| (t.line, t.path.clone())),
+            saved
+        );
+        assert!(app.toast_message.is_some());
+        assert_eq!(app.laps_of(1).unwrap().saved_track, None);
+        // A track applied from elsewhere clears a name typed before
+        app.laps_mut(1).unwrap().save_name = "Typed".to_string();
+        app.use_saved_track(1, "Stadium");
+        assert_eq!(app.laps_of(1).unwrap().save_name, "");
+    }
+
+    /// D10: saved tracks can be renamed and deleted, and a rename never replaces a track.
+    #[test]
+    fn saved_tracks_rename_and_delete() {
+        let mut app = app_with_circuit(2, None);
+        app.ensure_laps(0);
+        app.save_track(0, "Stadium", true);
+        app.save_track(0, "Other", true);
+        assert_eq!(app.laps.tracks.items.len(), 2);
+
+        // A name in use, or no name, is refused and changes nothing
+        assert!(app.rename_saved_track("Stadium", "Other").is_err());
+        assert!(app.rename_saved_track("Stadium", "  ").is_err());
+        assert!(app.rename_saved_track("Missing", "New").is_err());
+        assert_eq!(app.laps.tracks.names().len(), 2);
+        assert!(app.laps.tracks.find("Stadium").is_some());
+
+        // The log that uses the track follows the new name
+        assert_eq!(
+            app.laps_of(0).unwrap().saved_track.as_deref(),
+            Some("Other")
+        );
+        app.rename_saved_track("Other", " Ring ").unwrap();
+        assert!(app.laps.tracks.find("Other").is_none());
+        assert_eq!(app.laps.tracks.find("Ring").unwrap().name, "Ring");
+        assert_eq!(app.laps_of(0).unwrap().saved_track.as_deref(), Some("Ring"));
+
+        // Delete: the log keeps its line, without a track name
+        let gate = app.laps_of(0).unwrap().gate;
+        app.delete_saved_track("Ring").unwrap();
+        assert!(app.laps.tracks.find("Ring").is_none());
+        let log = app.laps_of(0).unwrap();
+        assert_eq!(log.saved_track, None);
+        assert_eq!(log.gate, gate);
+        assert!(app.delete_saved_track("Ring").is_err());
+        assert_eq!(app.laps.tracks.items.len(), 1);
     }
 
     #[test]
