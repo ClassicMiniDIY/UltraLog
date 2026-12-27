@@ -434,7 +434,7 @@ pub enum DownsampleViewKey {
 // ============================================================================
 
 /// The currently active tool/view in the application
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ActiveTool {
     /// Standard log viewer with time-series chart
     #[default]

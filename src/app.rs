@@ -3294,6 +3294,15 @@ impl UltraLogApp {
         }
     }
 
+    /// Whether the timeline (transport and scrubber) is on screen: a log with a time range in
+    /// a tool that has a cursor. The playback keys follow this, so they act only where the
+    /// user can see the result.
+    pub(crate) fn timeline_visible(&self) -> bool {
+        self.get_time_range().is_some()
+            && self.active_tool != ActiveTool::ScatterPlot
+            && self.active_tool.generator_kind().is_none()
+    }
+
     /// Stop playback and reset the frame timer
     fn stop_playback(&mut self) {
         self.is_playing = false;
@@ -3412,8 +3421,16 @@ impl UltraLogApp {
                 return;
             }
 
-            // Playback shortcuts (require file loaded with channels selected)
-            if self.files.is_empty() || self.get_selected_channels().is_empty() {
+            // Escape - stop playback, in any tool
+            if i.key_pressed(egui::Key::Escape) {
+                self.stop_playback();
+                return;
+            }
+
+            // Playback and cursor keys need the timeline on screen, not a selected channel:
+            // the Histogram and Health show it with no Log Viewer channel, and Space must
+            // not start a playback that a tool without a timeline cannot show or stop.
+            if !self.timeline_visible() {
                 return;
             }
 
@@ -3476,12 +3493,6 @@ impl UltraLogApp {
                     let record = self.find_record_at_time(max);
                     self.set_cursor_record(record);
                 }
-                return;
-            }
-
-            // Escape - stop playback
-            if i.key_pressed(egui::Key::Escape) {
-                self.stop_playback();
                 return;
             }
 
@@ -3734,9 +3745,7 @@ impl UltraLogApp {
             .width();
 
         // Bottom panel for timeline scrubber (visible in LogViewer and Histogram modes)
-        let show_timeline = self.get_time_range().is_some()
-            && self.active_tool != ActiveTool::ScatterPlot
-            && self.active_tool.generator_kind().is_none();
+        let show_timeline = self.timeline_visible();
 
         if show_timeline {
             egui::Panel::bottom("timeline_panel")
@@ -5357,5 +5366,103 @@ mod side_panel_width_tests {
                 }
             }
         }
+    }
+}
+
+/// Tests for the trust fixes of 4.2.0 (`docs/plans/2026-12-27-ux-audit.md`, D1-D16) that act
+/// on the app as a whole.
+#[cfg(test)]
+mod trust_fix_tests {
+    use super::*;
+
+    const HALTECH: &str = "exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv";
+
+    /// One frame with these key presses.
+    fn press(app: &mut UltraLogApp, keys: &[(egui::Key, egui::Modifiers)]) {
+        let ctx = egui::Context::default();
+        let mut events = vec![egui::Event::ModifiersChanged(
+            keys.first().map(|k| k.1).unwrap_or_default(),
+        )];
+        events.extend(keys.iter().map(|&(key, modifiers)| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }));
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| app.handle_keyboard_shortcuts(ui.ctx()));
+        out.textures_delta.clear();
+    }
+
+    const NONE: egui::Modifiers = egui::Modifiers::NONE;
+
+    /// D6: the cursor keys work wherever the timeline shows, with no Log Viewer channel.
+    #[test]
+    fn cursor_keys_need_a_timeline_not_a_selected_channel() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        assert!(app.get_selected_channels().is_empty());
+        for tool in [
+            ActiveTool::LogViewer,
+            ActiveTool::Histogram,
+            ActiveTool::Health,
+        ] {
+            app.active_tool = tool;
+            assert!(app.timeline_visible(), "{tool:?}");
+            app.set_cursor_time(None);
+            app.set_cursor_record(Some(0));
+            press(&mut app, &[(egui::Key::ArrowRight, NONE)]);
+            assert_eq!(app.get_cursor_record(), Some(1), "{tool:?}");
+            press(&mut app, &[(egui::Key::End, NONE)]);
+            let last = app.files[0].log.times.len() - 1;
+            assert_eq!(app.get_cursor_record(), Some(last), "{tool:?}");
+            press(&mut app, &[(egui::Key::Space, NONE)]);
+            assert!(app.is_playing, "{tool:?}");
+            press(&mut app, &[(egui::Key::Escape, NONE)]);
+            assert!(!app.is_playing, "{tool:?}");
+        }
+    }
+
+    /// D6: a tool without a timeline starts no playback and moves no cursor.
+    #[test]
+    fn playback_keys_do_nothing_without_a_timeline() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        app.add_channel(0, 0);
+        for tool in [ActiveTool::ScatterPlot, ActiveTool::FuelCorrection] {
+            app.active_tool = tool;
+            assert!(!app.timeline_visible(), "{tool:?}");
+            app.set_cursor_record(Some(5));
+            press(
+                &mut app,
+                &[(egui::Key::Space, NONE), (egui::Key::ArrowRight, NONE)],
+            );
+            assert!(!app.is_playing, "{tool:?}");
+            assert_eq!(app.get_cursor_record(), Some(5), "{tool:?}");
+        }
+        // Escape still stops a playback started elsewhere
+        app.is_playing = true;
+        press(&mut app, &[(egui::Key::Escape, NONE)]);
+        assert!(!app.is_playing);
+    }
+
+    /// D6: Cmd+E reaches every tool that exports, with no Log Viewer channel selected.
+    #[test]
+    fn cmd_e_opens_the_export_in_a_tool_without_selected_channels() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        app.active_tool = ActiveTool::Histogram;
+        app.tabs[0].histogram_state.config.x_channel = Some(0);
+        app.tabs[0].histogram_state.config.y_channel = Some(1);
+        press(&mut app, &[(egui::Key::E, egui::Modifiers::COMMAND)]);
+        assert!(app.show_export_dialog);
+
+        // And says why when the tool has nothing to export
+        app.show_export_dialog = false;
+        app.active_tool = ActiveTool::Health;
+        press(&mut app, &[(egui::Key::E, egui::Modifiers::COMMAND)]);
+        assert!(!app.show_export_dialog);
+        assert!(app.toast_message.is_some());
     }
 }
