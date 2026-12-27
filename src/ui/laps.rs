@@ -1164,10 +1164,9 @@ impl UltraLogApp {
             if components::button_sm(ui, Kind::Secondary, Some(icon::TIMER), label)
                 .on_hover_text(t!("laps.delta_hint"))
                 .clicked()
+                && let Err(reason) = self.set_lap_channels(file_idx, !shown)
             {
-                if let Err(reason) = self.set_lap_channels(file_idx, !shown) {
-                    self.show_toast_warning(&reason);
-                }
+                self.show_toast_warning(&reason);
             }
         });
 

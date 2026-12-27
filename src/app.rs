@@ -5629,8 +5629,10 @@ mod trust_fix_tests {
     /// D9: a manual check answers when startup checks are off (no startup check has run).
     #[test]
     fn a_manual_update_check_always_reports() {
-        let mut app = UltraLogApp::default();
-        app.auto_check_updates = false;
+        let mut app = UltraLogApp {
+            auto_check_updates: false,
+            ..Default::default()
+        };
         assert!(!app.startup_check_done);
         assert_eq!(
             update_check(&mut app, true),

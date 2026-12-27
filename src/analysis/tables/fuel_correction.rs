@@ -1505,7 +1505,7 @@ pub fn correction_tsv(
     out.push('\n');
     for r in (0..grid.rows()).rev() {
         out.push_str(&label(&grid.y_axis, r));
-        for c in 0..grid.cols() {
+        for (c, flag) in flags[r].iter().enumerate().take(grid.cols()) {
             out.push('\t');
             let Some(cell) = grid.cell(r, c).filter(|cell| !cell.is_empty()) else {
                 continue;
@@ -1514,7 +1514,7 @@ pub fn correction_tsv(
                 stats.low_kept += 1;
                 continue;
             }
-            let multiplier = if flags[r][c].any() && !opts.include_flagged {
+            let multiplier = if flag.any() && !opts.include_flagged {
                 stats.flagged_kept += 1;
                 1.0
             } else {
