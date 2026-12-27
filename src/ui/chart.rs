@@ -52,6 +52,14 @@ impl UltraLogApp {
             self.render_chart_single_mode(ui);
         }
 
+        // Every plot has read the jump request (min/max, Find step, marker), so clear it here
+        // and not in a plot: the first stacked plot used to clear it, and the others stayed
+        // where they were. Mark the chart as interacted so the initial zoom does not return.
+        if self.get_jump_to_time().is_some() {
+            self.clear_jump_to_time();
+            self.set_chart_interacted(true);
+        }
+
         // Every plot has shown the requested range. Keep it: the initial zoom must not return.
         if self.zoom_to_range.take().is_some() {
             self.set_chart_interacted(true);
@@ -311,13 +319,6 @@ impl UltraLogApp {
             || ui.input(|i| i.smooth_scroll_delta.x != 0.0)
             || (scroll_to_zoom && scroll_delta_y.abs() > 0.1)
         {
-            self.set_chart_interacted(true);
-        }
-
-        // Clear jump-to-time request after it's been processed
-        if self.get_jump_to_time().is_some() {
-            self.clear_jump_to_time();
-            // Mark chart as interacted so future jumps work correctly
             self.set_chart_interacted(true);
         }
 
@@ -664,12 +665,6 @@ impl UltraLogApp {
             || ui.input(|i| i.zoom_delta() != 1.0)
             || ui.input(|i| i.smooth_scroll_delta.x != 0.0)
         {
-            self.set_chart_interacted(true);
-        }
-
-        // Clear jump-to-time
-        if self.get_jump_to_time().is_some() {
-            self.clear_jump_to_time();
             self.set_chart_interacted(true);
         }
 
@@ -1611,6 +1606,46 @@ mod tests {
         app.tabs[0].find.result = None;
         app.find_step(true);
         assert!(matches!(app.tabs[0].find.result, Some(Err(_))));
+    }
+
+    /// D5: a jump moves every stacked plot, not only the first.
+    #[test]
+    fn a_jump_moves_every_stacked_plot() {
+        let mut app = UltraLogApp::default();
+        app.files.push(file("a.csv", 300, |t| t));
+        app.files.push(file("b.csv", 300, |t| 2.0 * t));
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        app.active_tab = Some(0);
+        app.update_tab_time_range(0);
+        app.set_compare_file(0, Some(1));
+        app.cursor_tracking = false;
+        app.add_channel(0, 0);
+        app.toggle_stacked_mode();
+        app.create_plot_area("Plot 2".to_string());
+        let second = app.tabs[0].plot_areas[1].id;
+        // Log A's line in the first plot, log B's in the second
+        assert_eq!(app.tabs[0].selected_channels.len(), 2);
+        app.tabs[0].plot_areas[0].channel_indices = vec![0];
+        app.tabs[0].plot_areas[1].channel_indices = vec![1];
+
+        let ctx = egui::Context::default();
+        app.sync_theme(&ctx);
+        app.sync_fonts(&ctx);
+        for _ in 0..3 {
+            frame(&mut app, &ctx, false, vec![]);
+        }
+        app.set_jump_to_time(Some(250.0));
+        for _ in 0..3 {
+            frame(&mut app, &ctx, false, vec![]);
+        }
+        assert_eq!(app.get_jump_to_time(), None);
+        let first = app.tabs[0].plot_areas[0].id;
+        let (a, b) = (
+            app.chart_last_x_bounds[&first],
+            app.chart_last_x_bounds[&second],
+        );
+        assert!(a.0 < 250.0 && 250.0 < a.1, "the first plot shows it: {a:?}");
+        assert_eq!(a, b, "both plots show the same range");
     }
 
     #[test]
