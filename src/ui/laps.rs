@@ -258,6 +258,7 @@ impl UltraLogApp {
             (Some(track), Some(gate)) => {
                 if resplit {
                     log.splits_moved = false;
+                    log.pending_sectors = None;
                     let plain = lap_timing::laps(&track, &gate, &[]);
                     log.splits = path_of(&track, &plain, None)
                         .map(|r| r.even_splits(&track.frame, log.sectors))
@@ -1192,32 +1193,6 @@ impl UltraLogApp {
             });
         }
 
-        if let Some(n) = log.pending_sectors {
-            let mut answer = None;
-            components::notice_inline(
-                ui,
-                Status::Warning,
-                &t!("laps.resplit_lead"),
-                &t!("laps.resplit_rest"),
-                |ui| {
-                    let confirm = t!("laps.resplit_confirm", count = n);
-                    if components::button_sm(ui, Kind::Danger, None, confirm).clicked() {
-                        answer = Some(true);
-                    }
-                    if components::button_sm(ui, Kind::Ghost, None, t!("laps.resplit_keep"))
-                        .clicked()
-                    {
-                        answer = Some(false);
-                    }
-                },
-            );
-            match answer {
-                Some(true) => self.set_lap_sectors(file_idx, n),
-                Some(false) => self.keep_lap_splits(file_idx),
-                None => {}
-            }
-        }
-
         ui.horizontal_wrapped(|ui| {
             ui.label(t!("laps.sectors"));
             let shown = log.pending_sectors.unwrap_or(log.sectors);
@@ -1251,6 +1226,34 @@ impl UltraLogApp {
                 self.show_chart_full(&reason);
             }
         });
+
+        // Below the row, never above it: a widget drawn before the field would change the
+        // field's id and end the drag or the typing that asked for the count
+        if let Some(n) = log.pending_sectors {
+            let mut answer = None;
+            components::notice_inline(
+                ui,
+                Status::Warning,
+                &t!("laps.resplit_lead"),
+                &t!("laps.resplit_rest"),
+                |ui| {
+                    let confirm = t!("laps.resplit_confirm", count = n);
+                    if components::button_sm(ui, Kind::Danger, None, confirm).clicked() {
+                        answer = Some(true);
+                    }
+                    if components::button_sm(ui, Kind::Ghost, None, t!("laps.resplit_keep"))
+                        .clicked()
+                    {
+                        answer = Some(false);
+                    }
+                },
+            );
+            match answer {
+                Some(true) => self.set_lap_sectors(file_idx, n),
+                Some(false) => self.keep_lap_splits(file_idx),
+                None => {}
+            }
+        }
 
         ui.horizontal_wrapped(|ui| {
             let mut name = if log.save_name.is_empty() {
@@ -1919,5 +1922,14 @@ pub(crate) mod tests {
         assert!(!log.splits_moved && log.pending_sectors.is_none());
         app.request_lap_sectors(0, 3);
         assert_eq!(app.laps_of(0).unwrap().sectors, 3);
+
+        // Splits placed again while a count waits: the question is no longer true
+        let moved = app.laps_of(0).unwrap().splits[0];
+        app.set_lap_split(0, 1, moved);
+        app.request_lap_sectors(0, 2);
+        assert_eq!(app.laps_of(0).unwrap().pending_sectors, Some(2));
+        app.recompute_laps(0, true);
+        let log = app.laps_of(0).unwrap();
+        assert!(!log.splits_moved && log.pending_sectors.is_none());
     }
 }

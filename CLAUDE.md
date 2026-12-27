@@ -1165,7 +1165,9 @@ How the app tells the user what happened. Plan: `docs/plans/2026-12-27-ux-releas
 - **Where a message goes.** Done and nothing to do: a toast. Something the user must answer or
   read twice: `components::notice_inline` where the action is. A failed load: a card at the top of
   the Files panel (`failed_loads`, one per path, with Retry, Copy details, Report issue, Dismiss)
-  plus an error toast whose button opens the panel. A paste: `PasteNotice` under the Paste button
+  plus an error toast whose button opens the panel (`ToastAction::ShowFiles(path)`; the toast
+  goes with the card, through `drop_failed_load`). `note_failed_load` cuts the file's own
+  folder out of the reason: *Copy details* is pasted into public reports. A paste: `PasteNotice` under the Paste button
   of the Histogram (`HistogramState::paste_notice`) and Fuel Correction (`FuelPaste::notice`),
   kept until the next attempt; a refused paste shows the layout that is read and changes nothing.
   *Report issue* opens `FailedLoad::REPORT_URL` with no query: nothing about the file leaves the
@@ -1183,7 +1185,8 @@ How the app tells the user what happened. Plan: `docs/plans/2026-12-27-ux-releas
   (`remap_selections_after_computed_removed`) and the time-unit switch, because a snapshot holds
   file and channel indices. A dropped slot takes the button off its toast: **no Undo button is
   ever dead**. A new field of the tab view that Undo must restore goes in `TabView` **and** in
-  `tab_mark`.
+  `tab_mark` (plot heights and the Track Map colour are in both). Undo brings the tab it
+  changed to the front.
 - **MCP sets no undo slot and shows no undo toast**: `apply_starter_view_to` and
   `apply_plot_layout` are the cores MCP calls; the GUI wrappers (`apply_starter_view`,
   `apply_saved_plot_layout`) add the snapshot.
@@ -1194,7 +1197,9 @@ How the app tells the user what happened. Plan: `docs/plans/2026-12-27-ux-releas
 - **Two clicks where there is no undo**: table *Reset* and *Delete* of a car go through
   `confirm_button` (the armed car label names the open logs that use it). A sector count typed
   while a split was placed by hand (`LogLaps::splits_moved`) waits in `pending_sectors` behind an
-  inline notice; MCP `set_lap_sectors` is direct, as before.
+  inline notice; MCP `set_lap_sectors` is direct, as before. The notice is drawn **below** the
+  field: a widget added above a `DragValue` in the same `Ui` changes its automatic id and ends
+  the drag or the typing in progress (`push_id` does not prevent that).
 - `ComputedChannelLibrary::save` writes nothing under `cfg!(test)`: the path is the user's own
   library, and unit tests create and delete templates through the app's real paths.
 

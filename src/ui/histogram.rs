@@ -1115,7 +1115,16 @@ impl UltraLogApp {
 
         if let Some(notice) = &self.tabs[tab_idx].histogram_state.paste_notice {
             ui.add_space(6.0);
-            paste_notice(ui, notice);
+            // "Pick X and Y" is the next step only until both are picked
+            let config = &self.tabs[tab_idx].histogram_state.config;
+            let picked = config.x_channel.is_some() && config.y_channel.is_some();
+            if picked && notice.rest == t!("histogram.paste_pick_axes") {
+                let mut done = notice.clone();
+                done.rest.clear();
+                paste_notice(ui, &done);
+            } else {
+                paste_notice(ui, notice);
+            }
         }
 
         // Comparison controls (shown when table is pasted)

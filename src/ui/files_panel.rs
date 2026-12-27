@@ -106,7 +106,8 @@ impl UltraLogApp {
                 let _ = open::that(FailedLoad::REPORT_URL);
             }
             Some((index, Act::Dismiss)) => {
-                self.failed_loads.remove(index);
+                let path = self.failed_loads[index].path.clone();
+                self.drop_failed_load(&path);
             }
             None => {}
         }

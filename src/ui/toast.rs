@@ -1,6 +1,6 @@
 //! Toast notifications: a short queue in the bottom right corner (E1).
 //!
-//! Newest at the bottom, at most [`Toast::MAX_SHOWN`]. A plain toast is not interactable, so it
+//! Newest at the bottom, at most `Toast::MAX_SHOWN`. A plain toast is not interactable, so it
 //! never takes Esc or a click from the window under it. A toast with a button, and an error
 //! (which stays until it is dismissed), takes clicks inside its own rectangle only.
 
@@ -30,7 +30,7 @@ impl ToastAction {
         match self {
             ToastAction::Undo(_) => t!("toast.action.undo"),
             ToastAction::UseStackedPlots(_) => t!("toast.action.use_stacked"),
-            ToastAction::ShowFiles => t!("toast.action.show_files"),
+            ToastAction::ShowFiles(_) => t!("toast.action.show_files"),
         }
         .to_string()
     }
@@ -153,7 +153,7 @@ impl UltraLogApp {
         match action {
             ToastAction::Undo(id) => self.undo(id),
             ToastAction::UseStackedPlots(tab_id) => self.use_stacked_plots(tab_id),
-            ToastAction::ShowFiles => self.active_panel = ActivePanel::Files,
+            ToastAction::ShowFiles(_) => self.active_panel = ActivePanel::Files,
         }
     }
 }
@@ -230,7 +230,7 @@ mod tests {
         );
         app.show_toast(&"x".repeat(500));
         assert_eq!(app.toasts[1].lifetime(), Some(Duration::from_secs(10)));
-        app.show_toast_action("short", ToastType::Info, ToastAction::ShowFiles);
+        app.show_toast_action("short", ToastType::Info, ToastAction::ShowFiles("a".into()));
         assert_eq!(app.toasts[2].lifetime(), Some(Duration::from_secs(10)));
         assert!(app.toasts[2].interactable());
         assert!(!app.toasts[0].interactable());
@@ -263,7 +263,7 @@ mod tests {
         assert!(app.toasts.is_empty());
 
         app.active_panel = ActivePanel::Settings;
-        app.run_toast_action(ToastAction::ShowFiles);
+        app.run_toast_action(ToastAction::ShowFiles("a".into()));
         assert!(app.active_panel == ActivePanel::Files);
     }
     /// A long message wraps: the toast stays narrow and grows down.

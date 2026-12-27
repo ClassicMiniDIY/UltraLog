@@ -29,13 +29,16 @@ impl UltraLogApp {
             return;
         };
         let template = self.computed_library.templates.remove(index);
+        // Deleted here but not on disk: not a plain success
+        let mut kind = ToastType::Success;
         if let Err(e) = self.computed_library.save() {
             self.show_toast_error(&t!("toast.library_save_failed", error = e));
+            kind = ToastType::Warning;
         }
         let message = t!("computed.template_deleted", name = template.name.as_str());
         self.toast_with_undo(
             &message,
-            ToastType::Success,
+            kind,
             UndoSnapshot::ComputedTemplate {
                 index,
                 template: Box::new(template),

@@ -47,7 +47,6 @@ pub struct UltraLogApp {
     pub(crate) files: Vec<LoadedFile>,
     /// Currently selected file index (matches active tab's file)
     pub(crate) selected_file: Option<usize>,
-    /// Toast messages for user feedback (message, time, type)
     /// The toast queue, oldest first (E1). Read it in tests through `last_toast`.
     pub(crate) toasts: std::collections::VecDeque<crate::state::Toast>,
     next_toast_id: u64,
@@ -645,7 +644,15 @@ impl UltraLogApp {
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| path.to_string_lossy().to_string());
-        self.failed_loads.retain(|f| f.path != path);
+        self.drop_failed_load(&path);
+        // The reason may quote a sibling file with its folder (Emerald's .lg2): the name is
+        // enough, and *Copy details* is meant for a public report
+        let reason = match path.parent().map(|p| p.to_string_lossy().to_string()) {
+            Some(folder) if !folder.is_empty() => reason
+                .replace(&format!("{folder}{}", std::path::MAIN_SEPARATOR), "")
+                .replace(&format!("{folder}/"), ""),
+            _ => reason,
+        };
         self.show_toast_action(
             &t!(
                 "files.load_failed",
@@ -653,10 +660,17 @@ impl UltraLogApp {
                 reason = reason.as_str()
             ),
             ToastType::Error,
-            ToastAction::ShowFiles,
+            ToastAction::ShowFiles(path.clone()),
         );
         self.failed_loads
             .push(crate::state::FailedLoad { name, reason, path });
+    }
+
+    /// Take the card of this path down, and the toast that pointed at it.
+    pub(crate) fn drop_failed_load(&mut self, path: &std::path::Path) {
+        self.failed_loads.retain(|f| f.path != path);
+        let action = Some(ToastAction::ShowFiles(path.to_path_buf()));
+        self.toasts.retain(|t| t.action != action);
     }
 
     /// *Retry* on a failed-load card: the card goes and the file is loaded again.
@@ -670,7 +684,7 @@ impl UltraLogApp {
     /// Start loading a file in the background
     pub fn start_loading_file(&mut self, path: PathBuf) {
         // A new attempt takes the old card down; a new failure puts a new one up
-        self.failed_loads.retain(|f| f.path != path);
+        self.drop_failed_load(&path);
         // Check for duplicate
         if self.files.iter().any(|f| f.path == path) {
             self.show_toast_warning(&t!("toast.file_already_loaded"));
@@ -1335,6 +1349,11 @@ impl UltraLogApp {
     ) -> bool {
         use crate::state::TimeUnit;
 
+        match self.files.get(file_index).and_then(|f| f.assumed_time_unit) {
+            Some(current) if current != unit => {}
+            _ => return false,
+        }
+        // A snapshot holds times-dependent state; a refused switch above keeps the slot
         self.clear_undo();
         let Some(file) = self.files.get_mut(file_index) else {
             return false;
@@ -1929,6 +1948,8 @@ impl UltraLogApp {
             let tab = &self.tabs[i];
             (!tab.stacked_mode && tab.total_channel_units() >= MAX_CHANNELS).then_some(tab.id)
         });
+        // Only for that cap: "already on the chart" has nothing stacked plots would fix
+        let full_single_plot = full_single_plot.filter(|_| reason == Self::plot_full_text());
         match full_single_plot {
             Some(tab_id) => self.show_toast_action(
                 reason,
@@ -2048,7 +2069,6 @@ impl UltraLogApp {
     // Stacked Plot Area Management
     // ============================================================================
 
-    /// Toggle stacked plot mode for the active tab
     /// Switch the tab with this id to stacked plots (the action on the "plot is full" toast,
     /// E6). Does nothing when the tab is gone or already stacked.
     pub(crate) fn use_stacked_plots(&mut self, tab_id: u64) {
@@ -2063,6 +2083,7 @@ impl UltraLogApp {
         self.active_tab = front;
     }
 
+    /// Toggle stacked plot mode for the active tab
     pub fn toggle_stacked_mode(&mut self) {
         let Some(tab_idx) = self.active_tab else {
             return;
@@ -5769,7 +5790,7 @@ mod trust_fix_tests {
         assert!(!card.reason.is_empty());
         let toast = app.toasts.back().expect("a toast");
         assert_eq!(toast.kind, ToastType::Error);
-        assert_eq!(toast.action, Some(ToastAction::ShowFiles));
+        assert_eq!(toast.action, Some(ToastAction::ShowFiles(tune.clone())));
         assert!(toast.message.contains(&card.reason));
 
         // The details name the file, never its folder
@@ -5778,9 +5799,25 @@ mod trust_fix_tests {
         assert!(!details.contains("not-a-log"));
         assert!(!crate::state::FailedLoad::REPORT_URL.contains('?'));
 
-        // Retry: the card goes while the load runs, and one card comes back
+        // A reason that quotes a sibling file loses the folder (Emerald's missing .lg2)
+        let lg1 = std::path::PathBuf::from("/home/someone/logs/run.lg1");
+        app.note_failed_load(
+            lg1.clone(),
+            "Cannot read LG2 file '/home/someone/logs/run.lg2': not found".to_string(),
+        );
+        let quoted = app.failed_loads.last().unwrap();
+        assert_eq!(quoted.reason, "Cannot read LG2 file 'run.lg2': not found");
+        assert!(!quoted.details().contains("someone"));
+        assert!(!app.toasts.back().unwrap().message.contains("someone"));
+        // Dismissed: its toast goes with the card, the other card stays
+        app.drop_failed_load(&lg1);
+        assert_eq!(app.failed_loads.len(), 1);
+        assert!(app.toasts.iter().all(|t| !t.message.contains("run.lg1")));
+
+        // Retry: the card and its toast go while the load runs, and one card comes back
         app.retry_failed_load(0);
         assert!(app.failed_loads.is_empty());
+        assert!(app.toasts.iter().all(|t| t.action.is_none()));
         finish_loads(&mut app);
         assert_eq!(app.failed_loads, [card]);
 
@@ -5808,6 +5845,9 @@ mod trust_fix_tests {
         assert!(toast.message.contains("10") && toast.message.contains("60"));
         let action = toast.action.expect("a button");
         assert_eq!(action, ToastAction::UseStackedPlots(app.tabs[0].id));
+        // A reason that is not the cap gets no button, on the same full single plot
+        app.show_chart_full("another reason");
+        assert_eq!(app.toasts.back().unwrap().action, None);
 
         app.run_toast_action(action.clone());
         assert!(app.tabs[0].stacked_mode);
@@ -5816,11 +5856,6 @@ mod trust_fix_tests {
         app.run_toast_action(action);
         assert!(app.tabs[0].stacked_mode);
         app.run_toast_action(ToastAction::UseStackedPlots(u64::MAX));
-
-        // A reason that is not the cap gets no button
-        app.toasts.clear();
-        app.show_chart_full("another reason");
-        assert_eq!(app.toasts.back().unwrap().action, None);
     }
 
     /// Cmd+Z restores the undo slot; with no slot it does nothing.

@@ -1440,6 +1440,8 @@ impl UltraLogApp {
                     self.table_generator.fuel.tune_values = None;
                 }
             }
+            // A notice describes a paste; this table did not come from one
+            self.table_generator.fuel.notice = None;
             match filter {
                 Some(f) => {
                     self.table_generator.fuel_filter =

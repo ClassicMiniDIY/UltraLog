@@ -49,6 +49,7 @@ pub(crate) fn last_copied() -> Option<String> {
 impl UltraLogApp {
     /// Put text on the clipboard: `copied` as a success toast, or the failure as an error
     /// toast. Returns whether the text is on the clipboard.
+    #[track_caller]
     pub(crate) fn copy_text_noting(&mut self, text: String, copied: &str) -> bool {
         match write(text) {
             Ok(()) => {

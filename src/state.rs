@@ -276,12 +276,13 @@ impl ToastType {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ToastAction {
     /// Restore the undo slot with this id. Dead once the slot is cleared or replaced, and
-    /// [`crate::app::UltraLogApp::clear_undo`] then takes it off the toast.
+    /// `UltraLogApp::clear_undo` then takes it off the toast.
     Undo(u64),
     /// Switch the tab with this id to stacked plots (E6).
     UseStackedPlots(u64),
-    /// Open the Files panel, where a failed load keeps its card (E2).
-    ShowFiles,
+    /// Open the Files panel, where the failed load of this path keeps its card (E2). The
+    /// toast goes when the card does.
+    ShowFiles(std::path::PathBuf),
 }
 
 /// One message in the toast queue.

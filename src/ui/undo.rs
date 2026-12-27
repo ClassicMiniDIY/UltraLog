@@ -2,7 +2,7 @@
 //!
 //! Undo puts the snapshot back, so anything done to the same object after the action would be
 //! lost. To keep that from happening unseen, the slot is dropped as soon as the object changes
-//! again ([`UltraLogApp::settle_undo`] compares a mark of the object's state every frame), and
+//! again (`UltraLogApp::settle_undo` compares a mark of the object's state every frame), and
 //! the toast then loses its button: no Undo button is ever dead.
 
 use std::collections::HashMap;
@@ -90,7 +90,16 @@ fn tab_mark(tab: &Tab) -> u64 {
     }
     for p in &tab.plot_areas {
         (p.id, &p.name, p.collapsed, p.same_scale, &p.channel_indices).hash(&mut h);
+        p.height_pixels.to_bits().hash(&mut h);
     }
+    // Everything `TabView` restores is in the mark, or Undo would drop a later edit of it
+    let map = &tab.data_panel_state.track_map;
+    (
+        map.color_channel,
+        map.color_min.map(f64::to_bits),
+        map.color_max.map(f64::to_bits),
+    )
+        .hash(&mut h);
     for o in &tab.others {
         (o.file_index, o.role).hash(&mut h);
     }
@@ -207,10 +216,14 @@ impl UltraLogApp {
             .retain(|t| t.action != Some(ToastAction::Undo(id)));
         match pending.snapshot {
             UndoSnapshot::TabView(view) => {
-                let Some(tab) = self.tabs.iter_mut().find(|t| t.id == view.tab_id) else {
+                let Some(at) = self.tabs.iter().position(|t| t.id == view.tab_id) else {
                     return;
                 };
-                view.restore(tab);
+                view.restore(&mut self.tabs[at]);
+                // The slot can belong to a tab that is not in front (Cmd+Z after a tab
+                // switch): show the tab that changed
+                self.active_tab = Some(at);
+                self.selected_file = Some(self.tabs[at].file_index);
             }
             UndoSnapshot::ComputedTemplate { index, template } => {
                 let at = index.min(self.computed_library.templates.len());
@@ -309,6 +322,30 @@ mod tests {
         assert_eq!(view(&app), after, "Cmd+Z with no slot changes nothing");
     }
 
+    /// Undo restores plot heights and the Track Map colour, so an edit of either drops the slot
+    /// too: a restore would lose it.
+    #[test]
+    fn a_resize_or_a_colour_pick_drops_the_slot() {
+        let deleted = || {
+            let mut app = stacked();
+            let second = app.tabs[0].plot_areas[1].id;
+            app.delete_plot_area(second);
+            app.settle_undo();
+            assert!(app.can_undo());
+            app
+        };
+
+        let mut app = deleted();
+        app.tabs[0].plot_areas[0].height_pixels += 40.0;
+        app.settle_undo();
+        assert!(!app.can_undo() && !undo_button(&app));
+
+        let mut app = deleted();
+        app.tabs[0].data_panel_state.track_map.color_min = Some(1.0);
+        app.settle_undo();
+        assert!(!app.can_undo());
+    }
+
     /// F3: a starter view over an existing view can be undone; over an empty view there is
     /// nothing to bring back, so no Undo is offered.
     #[test]
@@ -368,6 +405,8 @@ mod tests {
     #[test]
     fn a_deleted_template_comes_back_in_place() {
         let mut app = UltraLogApp::default();
+        // Not the library `default()` read from this machine
+        app.computed_library = crate::computed::ComputedChannelLibrary::new_with_builtins();
         let ids: Vec<String> = app
             .computed_library
             .templates
@@ -420,8 +459,12 @@ mod tests {
         app.remap_selections_after_computed_removed(0, 0);
         assert!(!app.can_undo());
 
+        // A refused switch (the log states its unit) keeps the slot
         let mut app = slot();
-        app.set_assumed_time_unit(0, crate::state::TimeUnit::Milliseconds);
+        assert!(!app.set_assumed_time_unit(0, crate::state::TimeUnit::Milliseconds));
+        assert!(app.can_undo());
+        app.files[0].assumed_time_unit = Some(crate::state::TimeUnit::Seconds);
+        assert!(app.set_assumed_time_unit(0, crate::state::TimeUnit::Milliseconds));
         assert!(!app.can_undo());
     }
 }
