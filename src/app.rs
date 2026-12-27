@@ -203,6 +203,9 @@ pub struct UltraLogApp {
     pub(crate) auto_check_updates: bool,
     /// Whether the startup check has been performed
     startup_check_done: bool,
+    /// The running update check was asked for by the user, so its result is reported
+    /// whatever it is (the startup check reports only an available update).
+    update_check_manual: bool,
     /// Set to true when the app should exit for an update to be applied
     pub(crate) should_exit_for_update: bool,
     // === Computed Channels ===
@@ -359,6 +362,7 @@ impl Default for UltraLogApp {
             show_update_dialog: false,
             auto_check_updates: true, // Enabled by default
             startup_check_done: false,
+            update_check_manual: false,
             should_exit_for_update: false,
             computed_library: ComputedChannelLibrary::load(),
             file_computed_channels: HashMap::new(),
@@ -3122,8 +3126,22 @@ impl UltraLogApp {
     // Auto-Update System
     // ========================================================================
 
-    /// Start checking for updates in background
+    /// Check for updates because the user asked (menu, Settings, About). Its result is
+    /// always reported, also "up to date" and a failure.
     pub fn start_update_check(&mut self) {
+        self.start_update_check_with(true, crate::updater::check_for_updates);
+    }
+
+    /// Start an update check in the background. `manual` is a check the user asked for; the
+    /// startup check reports only an available update.
+    fn start_update_check_with(
+        &mut self,
+        manual: bool,
+        check: impl FnOnce() -> UpdateCheckResult + Send + 'static,
+    ) {
+        // A manual request while the startup check runs makes that check report
+        self.update_check_manual |= manual;
+
         // Don't start if already checking or downloading
         if matches!(
             self.update_state,
@@ -3138,8 +3156,7 @@ impl UltraLogApp {
         self.update_check_receiver = Some(receiver);
 
         thread::spawn(move || {
-            let result = crate::updater::check_for_updates();
-            let _ = sender.send(result);
+            let _ = sender.send(check());
         });
     }
 
@@ -3172,19 +3189,20 @@ impl UltraLogApp {
                     self.update_state = UpdateState::Idle;
                     analytics::track_update_checked(false);
                     // Only show toast for manual checks (not startup)
-                    if self.startup_check_done {
+                    if self.update_check_manual {
                         self.show_toast_success(&t!("toast.up_to_date"));
                     }
                 }
                 UpdateCheckResult::Error(e) => {
                     self.update_state = UpdateState::Error(e.clone());
                     // Only show error toast for manual checks
-                    if self.startup_check_done {
+                    if self.update_check_manual {
                         self.show_toast_error(&t!("toast.update_check_failed", error = &e));
                     }
                 }
             }
             self.update_check_receiver = None;
+            self.update_check_manual = false;
             self.startup_check_done = true;
         }
 
@@ -3209,7 +3227,7 @@ impl UltraLogApp {
     /// Check for updates on startup (runs once)
     fn check_startup_update(&mut self) {
         if !self.startup_check_done && self.auto_check_updates {
-            self.start_update_check();
+            self.start_update_check_with(false, crate::updater::check_for_updates);
         }
     }
 
@@ -5512,5 +5530,34 @@ mod trust_fix_tests {
         for file in &app.files {
             assert!(file.opened_tune.is_some(), "{}", file.name);
         }
+    }
+
+    /// Run an update check with a fixed answer to its end; the toast it left, if any.
+    fn update_check(app: &mut UltraLogApp, manual: bool) -> Option<String> {
+        app.toast_message = None;
+        app.start_update_check_with(manual, || UpdateCheckResult::UpToDate);
+        let start = std::time::Instant::now();
+        while app.update_check_receiver.is_some() {
+            app.check_update_complete();
+            assert!(start.elapsed().as_secs() < 10);
+            std::thread::yield_now();
+        }
+        app.toast_message.take().map(|(text, _, _)| text)
+    }
+
+    /// D9: a manual check answers when startup checks are off (no startup check has run).
+    #[test]
+    fn a_manual_update_check_always_reports() {
+        let mut app = UltraLogApp::default();
+        app.auto_check_updates = false;
+        assert!(!app.startup_check_done);
+        assert_eq!(
+            update_check(&mut app, true),
+            Some(t!("toast.up_to_date").to_string())
+        );
+        // The startup check stays silent when there is nothing new, before and after
+        assert_eq!(update_check(&mut app, false), None);
+        let mut app = UltraLogApp::default();
+        assert_eq!(update_check(&mut app, false), None);
     }
 }
