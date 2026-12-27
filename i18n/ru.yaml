@@ -43,6 +43,15 @@ files:
   time_unit_switch: "Читать столбец времени в секундах или миллисекундах. Используйте это, если длительность лога выглядит неверной в 1000 раз."
   time_unit_seconds: "секунды"
   time_unit_milliseconds: "миллисекунды"
+  load_failed: "%{name} не загружен. %{reason}"
+  failed:
+    title: "%{name} не загружен."
+    retry: "Повторить"
+    copy: "Копировать подробности"
+    copied: "Подробности скопированы"
+    report: "Сообщить о проблеме"
+    report_hint: "Открывает новую задачу на GitHub. Содержимое файла не отправляется: вставьте туда подробности и приложите файл, если нужна поддержка."
+    dismiss: "Скрыть"
 
 # Channels panel (src/ui/channels_panel.rs)
 channels:
@@ -130,6 +139,8 @@ layouts:
   missing: "Нет в этом логе: %{names}."
   over_capacity: "Пропущено: %{count} (график заполнен)."
   load_problem: "Макеты графиков: %{details}"
+  needs_pick: "Сначала выберите макет."
+  save_needs_name: "Введите имя макета."
 
 # Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
 histogram_templates:
@@ -152,6 +163,8 @@ histogram_templates:
   applied: "Применён «%{name}»: %{matched} из %{total} каналов."
   missing: "Нет в этом логе: %{names}."
   load_problem: "Пресеты гистограммы: %{details}"
+  needs_pick: "Сначала выберите пресет."
+  save_needs_name: "Введите имя пресета."
 
 # Settings panel (src/ui/settings_panel.rs)
 settings:
@@ -241,6 +254,9 @@ formula:
   cancel: "Отмена"
   save: "Сохранить"
   validate: "Проверить"
+  save_needs_name: "Укажите имя канала."
+  save_needs_formula: "Введите формулу."
+  save_fix_error: "Сначала исправьте ошибку в формуле."
 
 # Update dialog (src/ui/update_dialog.rs)
 update:
@@ -308,6 +324,16 @@ toast:
   analyzer_not_found: "Анализатор не найден: %{id}"
   no_file_selected: "Файл не выбран"
   file_not_found: "Файл не найден"
+  undone: "Действие отменено"
+  plot_removed: "График удалён"
+  action:
+    undo: "Отменить"
+    use_stacked: "Использовать наложенные графики"
+    show_files: "Показать в файлах"
+    dismiss: "Скрыть"
+  plot_full: "Этот график вмещает до %{max} каналов. Уберите один или используйте наложенные графики, чтобы вмещать до %{total}."
+  plots_full: "Каждый график вмещает до %{max} каналов. Добавьте график или уберите канал."
+  total_full: "Диаграмма вмещает до %{max} каналов. Уберите один, чтобы добавить другой."
 
 # Common/shared strings
 common:
@@ -397,6 +423,7 @@ computed:
   help_ex_deviation: "Отклонение AFR в %"
   help_ex_zscore: "Z-score"
   help_ex_conditional: "AFR выше 3000 об/мин и 80 % дросселя, иначе 0"
+  template_deleted: "\"%{name}\" удалён из библиотеки"
 
 # Normalization editor (src/ui/normalization_editor.rs)
 normalization:
@@ -418,6 +445,7 @@ normalization:
   source: "Исходное"
   builtin_reference: "Справочник встроенных соответствий"
   builtin_description: "Это соответствия по умолчанию. Вы можете расширить их, добавив новые исходные имена выше."
+  reset_done: "Удалено пользовательских сопоставлений: %{count}"
 
 # Scatter plot (src/ui/scatter_plot.rs)
 scatter:
@@ -475,6 +503,12 @@ histogram:
   no_filters: "Активные фильтры отсутствуют"
   scale_hits: "Количество попаданий"
   scale_average: "Среднее значение"
+  paste_failed: "Не удалось прочитать таблицу."
+  paste_no_text: "В буфере обмена нет текста."
+  pasted: "Вставлена таблица %{cols} × %{rows}."
+  paste_pick_axes: "Выберите X и Y для сравнения."
+  paste_map: "Ось нагрузки и лог, похоже, используют разные базы давления. Используется: %{map}. Проверьте это под вставленной таблицей."
+  paste_example: "Таблице нужны оси: первая строка и первый столбец — точки разбиения, угловая ячейка пустая."
 
 # Chart (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
@@ -488,6 +522,7 @@ find:
   count: "Мест: %{count}"
   position: "Место %{index} из %{count}"
   stats_tooltip: "Показать статистику для этого места"
+  needs_condition: "Сначала введите условие."
 
 # Markers and notes (src/ui/markers.rs)
 markers:
@@ -605,6 +640,7 @@ pulls:
   speed_unit: "Лог не указывает единицу этой скорости. Выберите её."
   none: "Нет"
   csv_note: "Одна строка на каждые 50 RPM: мощность, момент и сравниваемый канал каждого отмеченного заезда."
+  delete_car_used: "Удалить? Используется в: %{logs}"
 
 # Range statistics (src/ui/range_stats.rs)
 range:
@@ -617,6 +653,8 @@ range:
   copy: "Копировать"
   clear: "Сбросить"
   copied: "Статистика диапазона скопирована"
+  needs_channels: "Сначала добавьте канал на график."
+  zoom_follows_cursor: "Отслеживание курсора двигает вид на каждом кадре. Выключите его, чтобы масштабировать."
 
 # Frequency window (src/ui/spectrum.rs)
 spectrum:
@@ -805,6 +843,9 @@ table_gen:
   legend_medium: "средняя уверенность"
   legend_low: "низкая уверенность"
   legend_empty: "нет выборок"
+  run_needs_axes: "Сначала исправьте оси: каждая должна содержать числа по возрастанию."
+  jump_closed: "Лог, из которого получено это событие, закрыт."
+  reset_confirm: "Очистить логи (%{count})?"
 
 # Health: the log health report (src/ui/health.rs)
 health:
@@ -915,6 +956,7 @@ tools:
   pulls: "Заезды"
   health: "Состояние"
   knock_map: "Карта детонации"
+  needs_log: "Сначала откройте лог."
 
 # Activity bar (src/ui/activity_bar.rs)
 activity:
@@ -1065,3 +1107,7 @@ laps:
   overlay_against: "против"
   overlay_delta: "Круг %{a} против круга %{b} (с): + значит отставание"
   overlay_hint: "Наведите на график, чтобы прочитать оба круга; щелчок ставит курсор в эту точку на первом круге"
+  resplit_lead: "Разбиения расставлены вручную."
+  resplit_rest: "Новое число секторов расставит их равномерно заново."
+  resplit_confirm: "Использовать секторов: %{count}"
+  resplit_keep: "Оставить мои разбиения"

@@ -43,6 +43,15 @@ files:
   time_unit_switch: "সময়ের কলাম সেকেন্ড বা মিলিসেকেন্ড হিসেবে পড়ুন। লগের সময়কাল ১০০০ গুণ ভুল দেখালে এটি ব্যবহার করুন।"
   time_unit_seconds: "সেকেন্ড"
   time_unit_milliseconds: "মিলিসেকেন্ড"
+  load_failed: "%{name} লোড হয়নি। %{reason}"
+  failed:
+    title: "%{name} লোড হয়নি।"
+    retry: "আবার চেষ্টা করুন"
+    copy: "বিবরণ কপি করুন"
+    copied: "বিবরণ কপি হয়েছে"
+    report: "সমস্যা জানান"
+    report_hint: "GitHub-এ একটি নতুন ইস্যু খোলে। ফাইলের কোনো তথ্য পাঠানো হয় না: বিবরণ সেখানে পেস্ট করুন এবং সহায়তা চাইলে ফাইলটি সংযুক্ত করুন।"
+    dismiss: "খারিজ করুন"
 
 # Channels panel (src/ui/channels_panel.rs)
 channels:
@@ -130,6 +139,8 @@ layouts:
   missing: "এই লগে নেই: %{names}।"
   over_capacity: "%{count}টি বাদ দেওয়া হয়েছে (প্লট পূর্ণ)।"
   load_problem: "প্লট লেআউট: %{details}"
+  needs_pick: "আগে একটি লেআউট বেছে নিন।"
+  save_needs_name: "লেআউটের জন্য একটি নাম লিখুন।"
 
 # Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
 histogram_templates:
@@ -152,6 +163,8 @@ histogram_templates:
   applied: "\"%{name}\" প্রয়োগ হয়েছে: %{total}টির মধ্যে %{matched}টি চ্যানেল।"
   missing: "এই লগে নেই: %{names}।"
   load_problem: "হিস্টোগ্রাম প্রিসেট: %{details}"
+  needs_pick: "আগে একটি প্রিসেট বেছে নিন।"
+  save_needs_name: "প্রিসেটের জন্য একটি নাম লিখুন।"
 
 # Settings panel (src/ui/settings_panel.rs)
 settings:
@@ -241,6 +254,9 @@ formula:
   cancel: "বাতিল"
   save: "সংরক্ষণ"
   validate: "যাচাই"
+  save_needs_name: "চ্যানেলের একটি নাম দিন।"
+  save_needs_formula: "একটি সূত্র লিখুন।"
+  save_fix_error: "আগে সূত্রের ত্রুটি ঠিক করুন।"
 
 # Update dialog (src/ui/update_dialog.rs)
 update:
@@ -308,6 +324,16 @@ toast:
   analyzer_not_found: "অ্যানালাইজার পাওয়া যায়নি: %{id}"
   no_file_selected: "কোনো ফাইল নির্বাচিত নেই"
   file_not_found: "ফাইল পাওয়া যায়নি"
+  undone: "পূর্বাবস্থায় ফেরানো হয়েছে"
+  plot_removed: "প্লট সরানো হয়েছে"
+  action:
+    undo: "পূর্বাবস্থা"
+    use_stacked: "স্ট্যাক করা প্লট ব্যবহার করুন"
+    show_files: "ফাইলসমূহে দেখুন"
+    dismiss: "খারিজ করুন"
+  plot_full: "এই প্লটে সর্বোচ্চ %{max}টি চ্যানেল থাকে। একটি সরান, অথবা সর্বোচ্চ %{total}টির জন্য স্ট্যাক করা প্লট ব্যবহার করুন।"
+  plots_full: "প্রতিটি প্লটে সর্বোচ্চ %{max}টি চ্যানেল থাকে। একটি প্লট যোগ করুন, অথবা একটি চ্যানেল সরান।"
+  total_full: "চার্টে সর্বোচ্চ %{max}টি চ্যানেল থাকে। অন্য একটি যোগ করতে একটি সরান।"
 
 # Common/shared strings
 common:
@@ -397,6 +423,7 @@ computed:
   help_ex_deviation: "AFR % বিচ্যুতি"
   help_ex_zscore: "Z-score"
   help_ex_conditional: "3000 rpm ও 80 % থ্রটলের উপরে AFR, নইলে 0"
+  template_deleted: "\"%{name}\" লাইব্রেরি থেকে মুছে ফেলা হয়েছে"
 
 # Normalization editor (src/ui/normalization_editor.rs)
 normalization:
@@ -418,6 +445,7 @@ normalization:
   source: "সোর্স"
   builtin_reference: "বিল্ট-ইন ম্যাপিং রেফারেন্স"
   builtin_description: "এগুলি ডিফল্ট ম্যাপিং। আপনি উপরে নতুন সোর্স নাম যোগ করে এগুলি প্রসারিত করতে পারেন।"
+  reset_done: "%{count}টি কাস্টম ম্যাপিং সরানো হয়েছে"
 
 # Scatter plot (src/ui/scatter_plot.rs)
 scatter:
@@ -475,6 +503,12 @@ histogram:
   no_filters: "কোনো সক্রিয় ফিল্টার নেই"
   scale_hits: "হিট গণনা"
   scale_average: "গড় মান"
+  paste_failed: "টেবিলটি পড়া যায়নি।"
+  paste_no_text: "ক্লিপবোর্ডে কোনো টেক্সট নেই।"
+  pasted: "%{cols} × %{rows} টেবিল পেস্ট হয়েছে।"
+  paste_pick_axes: "তুলনার জন্য X ও Y বেছে নিন।"
+  paste_map: "এর লোড অক্ষ ও লগ ভিন্ন চাপের রেফারেন্স ব্যবহার করছে বলে মনে হচ্ছে। ব্যবহৃত: %{map}। পেস্ট করা টেবিলের নিচে এটি দেখুন।"
+  paste_example: "একটি টেবিলের অক্ষ লাগে: প্রথম সারি ও প্রথম কলাম ব্রেকপয়েন্ট, এবং কোণের ঘরটি ফাঁকা।"
 
 # Chart (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
@@ -488,6 +522,7 @@ find:
   count: "%{count}টি জায়গা"
   position: "%{count}টির মধ্যে জায়গা %{index}"
   stats_tooltip: "এই জায়গার পরিসংখ্যান দেখান"
+  needs_condition: "আগে একটি শর্ত লিখুন।"
 
 # Markers and notes (src/ui/markers.rs)
 markers:
@@ -605,6 +640,7 @@ pulls:
   speed_unit: "লগে এই গতির একক নেই। একটি বেছে নিন।"
   none: "কোনোটি নয়"
   csv_note: "প্রতি ৫০ RPM-এ একটি সারি, টিক দেওয়া প্রতিটি পুলের পাওয়ার, টর্ক ও তুলনা করা চ্যানেলসহ।"
+  delete_car_used: "মুছবেন? %{logs}-এ ব্যবহৃত"
 
 # Range statistics (src/ui/range_stats.rs)
 range:
@@ -617,6 +653,8 @@ range:
   copy: "কপি করুন"
   clear: "মুছুন"
   copied: "রেঞ্জ পরিসংখ্যান কপি করা হয়েছে"
+  needs_channels: "আগে চার্টে একটি চ্যানেল যোগ করুন।"
+  zoom_follows_cursor: "কার্সর ট্র্যাকিং প্রতিটি ফ্রেমে ভিউ সরায়। জুম করতে এটি বন্ধ করুন।"
 
 # Frequency window (src/ui/spectrum.rs)
 spectrum:
@@ -805,6 +843,9 @@ table_gen:
   legend_medium: "মাঝারি আত্মবিশ্বাস"
   legend_low: "কম আত্মবিশ্বাস"
   legend_empty: "কোনো নমুনা নেই"
+  run_needs_axes: "আগে অক্ষ ঠিক করুন: প্রতিটিতে ঊর্ধ্বক্রমে সংখ্যা লাগে।"
+  jump_closed: "যে লগ থেকে এই ইভেন্ট এসেছে সেটি বন্ধ।"
+  reset_confirm: "%{count}টি লগ মুছবেন?"
 
 # Health: the log health report (src/ui/health.rs)
 health:
@@ -915,6 +956,7 @@ tools:
   pulls: "পুল"
   health: "স্বাস্থ্য"
   knock_map: "নক ম্যাপ"
+  needs_log: "আগে একটি লগ খুলুন।"
 
 # Activity bar (src/ui/activity_bar.rs)
 activity:
@@ -1065,3 +1107,7 @@ laps:
   overlay_against: "বনাম"
   overlay_delta: "ল্যাপ %{a} বনাম ল্যাপ %{b} (সে): + মানে পিছিয়ে"
   overlay_hint: "দুটি ল্যাপ পড়তে একটি প্লটে নির্দেশ করুন; প্রথম ল্যাপে কার্সর বসাতে ক্লিক করুন"
+  resplit_lead: "স্প্লিটগুলো হাতে বসানো হয়েছে।"
+  resplit_rest: "নতুন সেক্টর সংখ্যা এগুলোকে আবার সমানভাবে বসাবে।"
+  resplit_confirm: "%{count}টি সেক্টর ব্যবহার করুন"
+  resplit_keep: "আমার স্প্লিট রাখুন"

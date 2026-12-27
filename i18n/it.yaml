@@ -43,6 +43,15 @@ files:
   time_unit_switch: "Leggi la colonna del tempo in secondi o millisecondi. Usalo se la durata del log risulta errata di un fattore 1000."
   time_unit_seconds: "secondi"
   time_unit_milliseconds: "millisecondi"
+  load_failed: "%{name} non è stato caricato. %{reason}"
+  failed:
+    title: "%{name} non è stato caricato."
+    retry: "Riprova"
+    copy: "Copia dettagli"
+    copied: "Dettagli copiati"
+    report: "Segnala problema"
+    report_hint: "Apre una nuova segnalazione su GitHub. Del file non viene inviato nulla: incolla lì i dettagli e allega il file se vuoi che venga preso in carico."
+    dismiss: "Ignora"
 
 # Channels panel (src/ui/channels_panel.rs)
 channels:
@@ -130,6 +139,8 @@ layouts:
   missing: "Non presenti in questo log: %{names}."
   over_capacity: "%{count} saltati (grafico pieno)."
   load_problem: "Layout dei grafici: %{details}"
+  needs_pick: "Scegli prima un layout."
+  save_needs_name: "Inserisci un nome per il layout."
 
 # Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
 histogram_templates:
@@ -152,6 +163,8 @@ histogram_templates:
   applied: "“%{name}” applicato: %{matched} canali su %{total}."
   missing: "Non presenti in questo log: %{names}."
   load_problem: "Preset istogramma: %{details}"
+  needs_pick: "Scegli prima un preset."
+  save_needs_name: "Inserisci un nome per il preset."
 
 # Settings panel (src/ui/settings_panel.rs)
 settings:
@@ -241,6 +254,9 @@ formula:
   cancel: "Annulla"
   save: "Salva"
   validate: "Valida"
+  save_needs_name: "Assegna un nome al canale."
+  save_needs_formula: "Inserisci una formula."
+  save_fix_error: "Correggi prima l'errore della formula."
 
 # Update dialog (src/ui/update_dialog.rs)
 update:
@@ -308,6 +324,16 @@ toast:
   analyzer_not_found: "Analizzatore non trovato: %{id}"
   no_file_selected: "Nessun file selezionato"
   file_not_found: "File non trovato"
+  undone: "Annullato"
+  plot_removed: "Grafico rimosso"
+  action:
+    undo: "Annulla"
+    use_stacked: "Usa grafici impilati"
+    show_files: "Mostra in File"
+    dismiss: "Ignora"
+  plot_full: "Questo grafico contiene al massimo %{max} canali. Rimuovine uno o usa grafici impilati per arrivare a %{total}."
+  plots_full: "Ogni grafico contiene al massimo %{max} canali. Aggiungi un grafico o rimuovi un canale."
+  total_full: "Il grafico contiene al massimo %{max} canali. Rimuovine uno per aggiungerne un altro."
 
 # Common/shared strings
 common:
@@ -397,6 +423,7 @@ computed:
   help_ex_deviation: "Deviazione % AFR"
   help_ex_zscore: "Punteggio Z"
   help_ex_conditional: "AFR sopra 3000 giri e 80 % di farfalla, altrimenti 0"
+  template_deleted: "\"%{name}\" eliminato dalla libreria"
 
 # Normalization editor (src/ui/normalization_editor.rs)
 normalization:
@@ -418,6 +445,7 @@ normalization:
   source: "Sorgente"
   builtin_reference: "Riferimento Mappature Predefinite"
   builtin_description: "Queste sono le mappature predefinite. Puoi estenderle aggiungendo nuovi nomi sorgente sopra."
+  reset_done: "Rimosse %{count} mappature personalizzate"
 
 # Scatter plot (src/ui/scatter_plot.rs)
 scatter:
@@ -475,6 +503,12 @@ histogram:
   no_filters: "Nessun filtro attivo"
   scale_hits: "Conteggio Occorrenze"
   scale_average: "Valore medio"
+  paste_failed: "Impossibile leggere la tabella."
+  paste_no_text: "Gli appunti non contengono testo."
+  pasted: "Tabella %{cols} × %{rows} incollata."
+  paste_pick_axes: "Scegli X e Y da confrontare."
+  paste_map: "Il suo asse di carico e il log sembrano usare riferimenti di pressione diversi. In uso: %{map}. Controllalo sotto la tabella incollata."
+  paste_example: "Una tabella ha bisogno dei suoi assi: la prima riga e la prima colonna sono i breakpoint, e la cella d'angolo è vuota."
 
 # Chart (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
@@ -488,6 +522,7 @@ find:
   count: "%{count} punti"
   position: "Punto %{index} di %{count}"
   stats_tooltip: "Mostra le statistiche di questo punto"
+  needs_condition: "Inserisci prima una condizione."
 
 # Markers and notes (src/ui/markers.rs)
 markers:
@@ -605,6 +640,7 @@ pulls:
   speed_unit: "Il log non indica l'unità di questa velocità. Scegline una."
   none: "Nessuno"
   csv_note: "Una riga ogni 50 RPM, con potenza, coppia e canale confrontato di ogni tiro spuntato."
+  delete_car_used: "Eliminare? Usato da %{logs}"
 
 # Range statistics (src/ui/range_stats.rs)
 range:
@@ -617,6 +653,8 @@ range:
   copy: "Copia"
   clear: "Cancella"
   copied: "Statistiche dell'intervallo copiate"
+  needs_channels: "Aggiungi prima un canale al grafico."
+  zoom_follows_cursor: "Il tracciamento del cursore sposta la vista a ogni fotogramma. Disattivalo per fare zoom."
 
 # Frequency window (src/ui/spectrum.rs)
 spectrum:
@@ -805,6 +843,9 @@ table_gen:
   legend_medium: "media confidenza"
   legend_low: "bassa confidenza"
   legend_empty: "nessun campione"
+  run_needs_axes: "Correggi prima gli assi: ognuno richiede numeri in ordine crescente."
+  jump_closed: "Il log da cui proviene questo evento è chiuso."
+  reset_confirm: "Svuotare %{count} log?"
 
 # Health: the log health report (src/ui/health.rs)
 health:
@@ -915,6 +956,7 @@ tools:
   pulls: "Tiri"
   health: "Salute"
   knock_map: "Mappa detonazione"
+  needs_log: "Apri prima un log."
 
 # Activity bar (src/ui/activity_bar.rs)
 activity:
@@ -1065,3 +1107,7 @@ laps:
   overlay_against: "contro"
   overlay_delta: "Giro %{a} contro giro %{b} (s): + è in ritardo"
   overlay_hint: "Punta un grafico per leggere entrambi i giri; clicca per mettere lì il cursore sul primo giro"
+  resplit_lead: "Gli split sono stati posizionati a mano."
+  resplit_rest: "Un nuovo numero di settori li distribuisce di nuovo in modo uniforme."
+  resplit_confirm: "Usa %{count} settori"
+  resplit_keep: "Mantieni i miei split"

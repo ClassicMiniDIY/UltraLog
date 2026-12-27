@@ -43,6 +43,15 @@ files:
   time_unit_switch: "समय कॉलम को सेकंड या मिलीसेकंड में पढ़ें। यदि लॉग की अवधि 1000 गुना गलत दिखे तो इसका उपयोग करें।"
   time_unit_seconds: "सेकंड"
   time_unit_milliseconds: "मिलीसेकंड"
+  load_failed: "%{name} लोड नहीं हुई। %{reason}"
+  failed:
+    title: "%{name} लोड नहीं हुई।"
+    retry: "फिर से कोशिश करें"
+    copy: "विवरण कॉपी करें"
+    copied: "विवरण कॉपी हो गए"
+    report: "समस्या की रिपोर्ट करें"
+    report_hint: "GitHub पर एक नया इश्यू खुलता है। फ़ाइल के बारे में कुछ भी नहीं भेजा जाता: विवरण वहाँ चिपकाएँ और समर्थन चाहिए तो फ़ाइल वहाँ संलग्न करें।"
+    dismiss: "खारिज करें"
 
 # Channels panel (src/ui/channels_panel.rs)
 channels:
@@ -130,6 +139,8 @@ layouts:
   missing: "इस लॉग में नहीं: %{names}।"
   over_capacity: "%{count} छोड़े गए (प्लॉट भरा है)।"
   load_problem: "प्लॉट लेआउट: %{details}"
+  needs_pick: "पहले एक लेआउट चुनें।"
+  save_needs_name: "लेआउट के लिए नाम दर्ज करें।"
 
 # Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
 histogram_templates:
@@ -152,6 +163,8 @@ histogram_templates:
   applied: "\"%{name}\" लागू किया गया: %{total} में से %{matched} चैनल।"
   missing: "इस लॉग में नहीं: %{names}।"
   load_problem: "हिस्टोग्राम प्रीसेट: %{details}"
+  needs_pick: "पहले एक प्रीसेट चुनें।"
+  save_needs_name: "प्रीसेट के लिए नाम दर्ज करें।"
 
 # Settings panel (src/ui/settings_panel.rs)
 settings:
@@ -241,6 +254,9 @@ formula:
   cancel: "रद्द करें"
   save: "सहेजें"
   validate: "मान्य करें"
+  save_needs_name: "चैनल को एक नाम दें।"
+  save_needs_formula: "एक सूत्र लिखें।"
+  save_fix_error: "पहले सूत्र की त्रुटि ठीक करें।"
 
 # Update dialog (src/ui/update_dialog.rs)
 update:
@@ -308,6 +324,16 @@ toast:
   analyzer_not_found: "विश्लेषक नहीं मिला: %{id}"
   no_file_selected: "कोई फ़ाइल चयनित नहीं"
   file_not_found: "फ़ाइल नहीं मिली"
+  undone: "वापस लिया गया"
+  plot_removed: "प्लॉट हटाया गया"
+  action:
+    undo: "पूर्ववत करें"
+    use_stacked: "स्टैक्ड प्लॉट उपयोग करें"
+    show_files: "फ़ाइलों में दिखाएँ"
+    dismiss: "खारिज करें"
+  plot_full: "इस प्लॉट में %{max} चैनल आते हैं। एक हटाएँ, या %{total} तक के लिए स्टैक्ड प्लॉट उपयोग करें।"
+  plots_full: "हर प्लॉट में %{max} चैनल आते हैं। एक प्लॉट जोड़ें, या एक चैनल हटाएँ।"
+  total_full: "चार्ट में %{max} चैनल आते हैं। दूसरा जोड़ने के लिए एक हटाएँ।"
 
 # Common/shared strings
 common:
@@ -397,6 +423,7 @@ computed:
   help_ex_deviation: "AFR % विचलन"
   help_ex_zscore: "Z-score"
   help_ex_conditional: "3000 rpm और 80 % थ्रॉटल से ऊपर AFR, अन्यथा 0"
+  template_deleted: "\"%{name}\" लाइब्रेरी से हटाया गया"
 
 # Normalization editor (src/ui/normalization_editor.rs)
 normalization:
@@ -418,6 +445,7 @@ normalization:
   source: "स्रोत"
   builtin_reference: "अंतर्निर्मित मैपिंग संदर्भ"
   builtin_description: "ये डिफ़ॉल्ट मैपिंग हैं। आप ऊपर नए स्रोत नाम जोड़कर इन्हें विस्तृत कर सकते हैं।"
+  reset_done: "%{count} कस्टम मैपिंग हटाई गईं"
 
 # Scatter plot (src/ui/scatter_plot.rs)
 scatter:
@@ -475,6 +503,12 @@ histogram:
   no_filters: "कोई सक्रिय फ़िल्टर नहीं"
   scale_hits: "हिट गणना"
   scale_average: "औसत मान"
+  paste_failed: "टेबल नहीं पढ़ी जा सकी।"
+  paste_no_text: "क्लिपबोर्ड में कोई टेक्स्ट नहीं है।"
+  pasted: "%{cols} × %{rows} टेबल चिपकाई गई।"
+  paste_pick_axes: "तुलना के लिए X और Y चुनें।"
+  paste_map: "इसकी लोड अक्ष और लॉग अलग-अलग प्रेशर संदर्भ लगते हैं। उपयोग: %{map}। चिपकाई गई टेबल के नीचे जाँचें।"
+  paste_example: "टेबल को उसकी अक्षों की ज़रूरत है: पहली पंक्ति और पहला कॉलम ब्रेकपॉइंट हैं, और कोने का सेल खाली है।"
 
 # Chart (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
@@ -488,6 +522,7 @@ find:
   count: "%{count} जगहें"
   position: "%{count} में से जगह %{index}"
   stats_tooltip: "इस जगह के आँकड़े दिखाएँ"
+  needs_condition: "पहले एक शर्त लिखें।"
 
 # Markers and notes (src/ui/markers.rs)
 markers:
@@ -605,6 +640,7 @@ pulls:
   speed_unit: "लॉग इस गति की इकाई नहीं देता। एक चुनें।"
   none: "कोई नहीं"
   csv_note: "हर 50 RPM पर एक पंक्ति, हर टिक किए गए पुल की पावर, टॉर्क और तुलना किए चैनल के साथ।"
+  delete_car_used: "हटाएँ? %{logs} में उपयोग हो रहा है"
 
 # Range statistics (src/ui/range_stats.rs)
 range:
@@ -617,6 +653,8 @@ range:
   copy: "कॉपी करें"
   clear: "हटाएँ"
   copied: "रेंज आँकड़े कॉपी किए गए"
+  needs_channels: "पहले चार्ट में एक चैनल जोड़ें।"
+  zoom_follows_cursor: "कर्सर ट्रैकिंग हर फ़्रेम पर व्यू को हिलाती है। ज़ूम करने के लिए इसे बंद करें।"
 
 # Frequency window (src/ui/spectrum.rs)
 spectrum:
@@ -805,6 +843,9 @@ table_gen:
   legend_medium: "मध्यम आत्मविश्वास"
   legend_low: "कम आत्मविश्वास"
   legend_empty: "कोई नमूना नहीं"
+  run_needs_axes: "पहले अक्ष ठीक करें: हर एक में बढ़ते क्रम में संख्याएँ होनी चाहिए।"
+  jump_closed: "जिस लॉग से यह इवेंट आया, वह बंद है।"
+  reset_confirm: "%{count} लॉग साफ़ करें?"
 
 # Health: the log health report (src/ui/health.rs)
 health:
@@ -915,6 +956,7 @@ tools:
   pulls: "पुल"
   health: "स्वास्थ्य"
   knock_map: "नॉक मैप"
+  needs_log: "पहले एक लॉग खोलें।"
 
 # Activity bar (src/ui/activity_bar.rs)
 activity:
@@ -1065,3 +1107,7 @@ laps:
   overlay_against: "बनाम"
   overlay_delta: "लैप %{a} बनाम लैप %{b} (सेकंड): + मतलब पीछे"
   overlay_hint: "दोनों लैप पढ़ने के लिए किसी प्लॉट पर इंगित करें; पहले लैप पर वहां कर्सर रखने के लिए क्लिक करें"
+  resplit_lead: "स्प्लिट हाथ से रखे गए थे।"
+  resplit_rest: "सेक्टरों की नई संख्या उन्हें फिर से बराबर बाँट देगी।"
+  resplit_confirm: "%{count} सेक्टर उपयोग करें"
+  resplit_keep: "मेरे स्प्लिट रखें"

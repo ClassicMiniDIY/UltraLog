@@ -43,6 +43,15 @@ files:
   time_unit_switch: "将时间列按秒或毫秒读取。如果日志时长看起来相差 1000 倍，请使用此选项。"
   time_unit_seconds: "秒"
   time_unit_milliseconds: "毫秒"
+  load_failed: "%{name} 未能加载。%{reason}"
+  failed:
+    title: "%{name} 未能加载。"
+    retry: "重试"
+    copy: "复制详情"
+    copied: "详情已复制"
+    report: "报告问题"
+    report_hint: "在 GitHub 上打开新问题。不会发送文件内容：如需支持，请在那里粘贴详情并附上文件。"
+    dismiss: "忽略"
 
 # 通道面板 (src/ui/channels_panel.rs)
 channels:
@@ -107,6 +116,8 @@ layouts:
   missing: "此日志中没有：%{names}。"
   over_capacity: "已跳过 %{count} 个（绘图已满）。"
   load_problem: "绘图布局：%{details}"
+  needs_pick: "请先选择一个布局。"
+  save_needs_name: "请输入布局名称。"
 
 # Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
 histogram_templates:
@@ -129,6 +140,8 @@ histogram_templates:
   applied: "已应用“%{name}”：%{matched}/%{total} 个通道。"
   missing: "此日志中没有：%{names}。"
   load_problem: "直方图预设：%{details}"
+  needs_pick: "请先选择一个预设。"
+  save_needs_name: "请输入预设名称。"
 
 # 设置面板 (src/ui/settings_panel.rs)
 settings:
@@ -218,6 +231,9 @@ formula:
   cancel: "取消"
   save: "保存"
   validate: "验证"
+  save_needs_name: "请为通道命名。"
+  save_needs_formula: "请输入公式。"
+  save_fix_error: "请先修正公式错误。"
 
 # 更新对话框 (src/ui/update_dialog.rs)
 update:
@@ -285,6 +301,16 @@ toast:
   analyzer_not_found: "未找到分析器: %{id}"
   no_file_selected: "未选择文件"
   file_not_found: "未找到文件"
+  undone: "已撤销"
+  plot_removed: "已移除绘图"
+  action:
+    undo: "撤销"
+    use_stacked: "使用堆叠绘图"
+    show_files: "在文件中显示"
+    dismiss: "忽略"
+  plot_full: "此绘图最多容纳 %{max} 个通道。请移除一个，或使用堆叠绘图，最多可容纳 %{total} 个。"
+  plots_full: "每个绘图最多容纳 %{max} 个通道。请添加一个绘图，或移除一个通道。"
+  total_full: "图表最多容纳 %{max} 个通道。请移除一个才能添加其他通道。"
 
 # 通用/共享字符串
 common:
@@ -374,6 +400,7 @@ computed:
   help_ex_deviation: "AFR 百分比偏差"
   help_ex_zscore: "Z 分数"
   help_ex_conditional: "转速高于 3000 rpm 且节气门 80 % 以上时的 AFR，否则为 0"
+  template_deleted: "已从库中删除“%{name}”"
 
 # 字段标准化编辑器 (src/ui/normalization_editor.rs)
 normalization:
@@ -395,6 +422,7 @@ normalization:
   source: "源"
   builtin_reference: "内置映射参考"
   builtin_description: "这些是默认映射。您可以通过上方添加新的源名称来扩展它们。"
+  reset_done: "已移除 %{count} 个自定义映射"
 
 # 散点图 (src/ui/scatter_plot.rs)
 scatter:
@@ -452,6 +480,12 @@ histogram:
   no_filters: "没有活动过滤器"
   scale_hits: "命中次数"
   scale_average: "平均值"
+  paste_failed: "无法读取表格。"
+  paste_no_text: "剪贴板中没有文本。"
+  pasted: "已粘贴 %{cols} × %{rows} 表格。"
+  paste_pick_axes: "请选择 X 和 Y 进行比较。"
+  paste_map: "其负载轴与日志似乎使用了不同的压力基准。当前使用：%{map}。请在粘贴的表格下方检查。"
+  paste_example: "表格需要轴：第一行和第一列为断点，左上角单元格留空。"
 
 # 图表 (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
@@ -465,6 +499,7 @@ find:
   count: "%{count} 处"
   position: "第 %{index} 处,共 %{count} 处"
   stats_tooltip: "显示此处的统计"
+  needs_condition: "请先输入条件。"
 
 # Markers and notes (src/ui/markers.rs)
 markers:
@@ -582,6 +617,7 @@ pulls:
   speed_unit: "日志没有给出此速度的单位。请选择一个。"
   none: "无"
   csv_note: "每 50 RPM 一行，包含每个已勾选加速段的功率、扭矩和比较通道。"
+  delete_car_used: "删除？正在被 %{logs} 使用"
 
 # Range statistics (src/ui/range_stats.rs)
 range:
@@ -594,6 +630,8 @@ range:
   copy: "复制"
   clear: "清除"
   copied: "范围统计已复制"
+  needs_channels: "请先将一个通道添加到图表。"
+  zoom_follows_cursor: "光标跟踪会在每一帧移动视图。请关闭后再缩放。"
 
 # Frequency window (src/ui/spectrum.rs)
 spectrum:
@@ -783,6 +821,9 @@ table_gen:
   legend_medium: "中置信度"
   legend_low: "低置信度"
   legend_empty: "无样本"
+  run_needs_axes: "请先修正轴：每个轴都需要按升序排列的数字。"
+  jump_closed: "产生此事件的日志已关闭。"
+  reset_confirm: "清除 %{count} 个日志？"
 
 # Health: the log health report (src/ui/health.rs)
 health:
@@ -893,6 +934,7 @@ tools:
   pulls: "加速段"
   health: "健康"
   knock_map: "爆震图"
+  needs_log: "请先打开一个日志。"
 
 # 活动栏 (src/ui/activity_bar.rs)
 activity:
@@ -1066,3 +1108,7 @@ laps:
   overlay_against: "对比"
   overlay_delta: "第 %{a} 圈对比第 %{b} 圈（秒）：+ 表示落后"
   overlay_hint: "指向图表可读取两圈数据；点击可在第一圈的该位置放置光标"
+  resplit_lead: "分段是手动设置的。"
+  resplit_rest: "新的扇区数会重新均匀分配分段。"
+  resplit_confirm: "使用 %{count} 个扇区"
+  resplit_keep: "保留我的分段"

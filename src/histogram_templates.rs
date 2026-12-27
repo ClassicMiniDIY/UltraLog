@@ -615,7 +615,7 @@ mod tests {
             keys
         };
         let english = keys(&dir.join("en.yaml"));
-        assert_eq!(english.len(), 19);
+        assert_eq!(english.len(), 21);
         for entry in std::fs::read_dir(&dir).unwrap() {
             let path = entry.unwrap().path();
             assert_eq!(keys(&path), english, "{}", path.display());
