@@ -56,6 +56,9 @@ pub fn icon_button(ui: &mut Ui, icon: &str, hover_text: impl Into<String>) -> Re
 
 /// Seconds an armed [`confirm_button`] waits for its second click.
 const CONFIRM_SECONDS: f64 = 4.0;
+/// Seconds after arming in which a click does not confirm: the second half of a double-click
+/// is not an answer.
+const CONFIRM_GUARD_SECONDS: f64 = 0.4;
 
 /// A two-step button for an action that discards work and has no undo: the first click arms
 /// it (danger outline, `confirm` as its label), a second click within 4 s is the action.
@@ -81,6 +84,10 @@ pub fn confirm_button(
         show(ui, kind, icon, label.into(), HEIGHT_SM)
     };
     if armed {
+        let guarded = armed_at.is_some_and(|at| now - at < CONFIRM_GUARD_SECONDS);
+        if response.clicked() && guarded {
+            return false;
+        }
         if response.clicked() {
             ui.data_mut(|d| d.remove_temp::<f64>(id));
             return true;
@@ -183,8 +190,9 @@ mod tests {
         let ctx = egui::Context::default();
         let (rect, _) = frame(&ctx, 0.0, None);
         let at = rect.center();
-        // One click arms, it does not act
+        // One click arms, it does not act; nor does the second half of a double-click
         assert!(!frame(&ctx, 1.0, Some(at)).1);
+        assert!(!frame(&ctx, 1.1, Some(at)).1);
         // The second click acts
         assert!(frame(&ctx, 2.0, Some(at)).1);
         // And it is disarmed again

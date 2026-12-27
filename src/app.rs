@@ -3370,7 +3370,15 @@ impl UltraLogApp {
         let (tunes, logs): (Vec<PathBuf>, Vec<PathBuf>) =
             dropped_files.into_iter().partition(|p| is_tune_file(p));
         if let Some(tune) = tunes.into_iter().next() {
-            match logs.first() {
+            // A tune dropped by itself while a log loads is for that log (the newest one
+            // dropped), not for the tab that happens to be in front
+            let loading = self
+                .load_receiver
+                .is_some()
+                .then(|| self.pending_loads.last().or(self.loading_path.as_ref()))
+                .flatten()
+                .cloned();
+            match logs.first().or(loading.as_ref()) {
                 None => self.open_tune_file(tune),
                 // The log is open already: attach now, it will not load again
                 Some(log) => match self.files.iter().position(|f| &f.path == log) {
@@ -5614,6 +5622,22 @@ mod trust_fix_tests {
         for file in &app.files {
             assert!(file.opened_tune.is_some(), "{}", file.name);
         }
+    }
+
+    /// A tune dropped by itself while a log loads goes to that log, not to the open tab.
+    #[test]
+    fn a_tune_dropped_during_a_load_waits_for_that_log() {
+        let tune = example("exampleLogs/not-a-log/BaseSpeeduinoMegaSquirt.msq");
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        let log = example("exampleLogs/megasquirt/2026-04-12_12.49.36.mlg");
+        app.accept_dropped_files(vec![log.clone()]);
+        assert!(app.load_receiver.is_some());
+        app.accept_dropped_files(vec![tune]);
+        assert_eq!(app.pending_tunes.len(), 1);
+        assert_eq!(app.pending_tunes[0].0, log);
+        finish_loads(&mut app);
+        assert!(app.files[0].opened_tune.is_none(), "not the open log");
+        assert!(app.files[1].opened_tune.is_some());
     }
 
     /// Run an update check with a fixed answer to its end; the toast it left, if any.

@@ -520,16 +520,22 @@ low cells are never interpolated and export blank.
   multi-log by design, so the active tab only decides which file *Run / Add current file* reads;
   switching tabs or tools does not lose a table.
 - **The table's axes are kept while it holds a log (4.2.0, D1).** `ensure_table_mapping` sets a
-  new active log up on the accumulator's axes when its `AxisBasis` (load kind, units of the RPM
-  and load channels, gauge or absolute MAP by `fuel_correction::reads_gauge`) equals the one
+  new active log up on the accumulator's axes when its `AxisBasis` (what the Y axis is, units of
+  the RPM and load channels, gauge or absolute MAP by `fuel_correction::reads_gauge`) equals the one
   recorded in `TableGeneratorState::basis` when the table started. Until 4.2.0 every log got
   axes from its own data, which differ, so *Add current file* replaced the table.
   `UltraLogApp::table_run_plan` is the one decision: `First`, `Add`, `Rerun` or
   `StartNew { reason, drops }`. The Run button's label and the line under it come from it, and
-  `run_table_generator` replaces the accumulator only on `First` / `StartNew`. A log is never
-  binned on axes in another unit, and a button that replaces a table says so and names the logs
-  that leave it. Anything that inserts an accumulator must also set `basis` (`show_table_run`
-  does); a table with no basis is treated as not matching.
+  `run_table_generator` replaces the accumulator only on `First` / `StartNew`. In the GUI a log is
+  never binned on axes in another unit, and a button that replaces a table says so and names the
+  logs that leave it. (MCP `run_table_generator` bins every file it is given on the first file's
+  axes with no basis check; `show` puts that table in the GUI.) The basis is the Y axis the
+  generator gives the log (`default_axes`: Accel Enrichment's is `TPS rate` or `MAP rate`, not
+  the load), so it is made per generator. It costs a column copy and a sort: it is kept in
+  `MappingState::basis` with its inputs (`ensure_table_basis`) and never made per frame.
+  Anything that inserts an accumulator must also set `basis` (`show_table_run` does); a table
+  with no basis is treated as not matching. When a table holds no log any more, `table_emptied`
+  drops its basis and gives a mapping set up on the table's axes its own log's axes again.
 - **Exports go through the ExportSheet** - `table_export::table_sheet` builds a `GridModel`
   (values, count badges whose fill style shows confidence, edge labels) and `ui::export_sheet`
   draws PNG and PDF from it (see the Export Contract below). Cell values go through
@@ -1524,7 +1530,8 @@ Laps on a start/finish line, sector times and the delta to a reference lap. Desi
   moving a line changes the log at once and the saved track only on *Save track*.
   The name typed for *Save track* is per log (`LogLaps::save_name`); until 4.2.0 it was one field
   for the app, so a name typed on one circuit replaced that track from a log of another. A name
-  in use is a *Replace "X"* `confirm_button` (two clicks). The Laps window lists the saved tracks
+  in use is a *Replace "X"* `confirm_button` (two clicks); `save_track(.., replace)` is true
+  only from that second click, so a name another UltraLog saved meanwhile is refused too. The Laps window lists the saved tracks
   with Rename and Delete (`rename_saved_track` never replaces another track;
   `delete_saved_track` leaves a log's line in place and clears its track name).
 - **Lap overlay** (`ui::lap_overlay`, Q2): two full laps of the same log, both traced
@@ -1609,8 +1616,10 @@ A TunerStudio tune gives the table tools their table without a paste. Design:
   `accept_dropped_files`, so it fires no `file_load_failed`. Dropped with a log it waits in
   `pending_tunes` (one entry per log and tune pair) for that log's path only (attached at once
   when that log is already open), and is attached after the load toast so its own toast is seen.
-  A drop is never thrown away: until 4.2.0 a drop during a load, or within a short time of the
-  last one, was ignored with no message. Files go into the load queue, and `start_loading_file`
+  A tune dropped by itself while a log loads waits for the newest log dropped, not the tab in
+  front. Of several tunes in one drop only the first is used. A dropped log is never thrown
+  away: until 4.2.0 a drop during a load, or within a short time of the last one, was ignored
+  with no message. Files go into the load queue, and `start_loading_file`
   skips only a path that is loading now. `load_file_sync` and `identify_non_log` still refuse it as a log.
 - Fuel Correction keeps the tune table's values (`FuelPaste::tune_values`); a run on a log whose
   tune holds a different table gets a warning (T6).
@@ -1742,7 +1751,8 @@ for a binary file; `text`, `utf16-text` or `empty` otherwise, because the first 
 file are the user's own data, see `magic_summary`) and `file_size_kb`. Never the path, the file name, the error message or more content.
 `failed_load_payload_has_no_path_or_name` pins the key set; adding a property means changing that
 test on purpose. UltraLog has no analytics opt-out setting; every event, this one included, is
-sent unconditionally.
+sent unconditionally. Unit tests send nothing: `capture_event` returns at once under
+`cfg!(test)`, because tests drive the real load, channel and update-check paths.
 
 ### Auto-Update Archive Contract (src/updater.rs, .github/workflows/release.yml)
 

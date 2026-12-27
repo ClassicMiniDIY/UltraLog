@@ -443,26 +443,29 @@ impl UltraLogApp {
     /// or take all three away. When the chart has no room for the delta, nothing is added and
     /// the error is the reason (D12: it used to add the channels, plot nothing and say
     /// nothing, and the button changed to *Hide delta*).
+    /// Whether the file's lap delta channel is selected in the tab.
+    fn lap_delta_plotted(&self, file_idx: usize, tab_idx: usize) -> bool {
+        let base = self.files.get(file_idx).map_or(0, |f| f.log.channels.len());
+        let delta = self.file_computed_channels.get(&file_idx).and_then(|list| {
+            list.iter()
+                .position(|c| matches!(c.source, ComputedSource::Lap(LapChannel::Delta)))
+        });
+        delta.is_some_and(|d| {
+            self.tabs[tab_idx]
+                .selected_channels
+                .iter()
+                .any(|c| c.file_index == file_idx && c.channel_index == base + d)
+        })
+    }
+
     pub(crate) fn set_lap_channels(&mut self, file_idx: usize, show: bool) -> Result<(), String> {
         if show {
             let base = self.files.get(file_idx).map_or(0, |f| f.log.channels.len());
             let tab_idx = self
                 .active_tab
                 .filter(|&t| self.tabs[t].file_index == file_idx);
-            let plotted = |app: &Self, tab_idx: usize| {
-                let delta = app.file_computed_channels.get(&file_idx).and_then(|list| {
-                    list.iter()
-                        .position(|c| matches!(c.source, ComputedSource::Lap(LapChannel::Delta)))
-                });
-                delta.is_some_and(|d| {
-                    app.tabs[tab_idx]
-                        .selected_channels
-                        .iter()
-                        .any(|c| c.file_index == file_idx && c.channel_index == base + d)
-                })
-            };
             // Room on the chart is checked before the channels are written
-            let to_plot = tab_idx.filter(|&t| !plotted(self, t));
+            let to_plot = tab_idx.filter(|&t| !self.lap_delta_plotted(file_idx, t));
             if let Some(tab_idx) = to_plot {
                 self.computed_chart_place(tab_idx)?;
             }
@@ -650,12 +653,16 @@ impl UltraLogApp {
         log.sectors = saved.splits.len() + 1;
         log.saved_track = Some(saved.name.clone());
         log.offer = None;
+        // The field shows the track in use, not a name typed for the one before
+        log.save_name.clear();
         self.recompute_laps(file_idx, false);
     }
 
     /// Save the file's line, splits and the best lap's path as a track (*Save track*).
-    pub(crate) fn save_track(&mut self, file_idx: usize, name: &str) {
-        match self.save_track_as(file_idx, name, true, false) {
+    /// `replace` is the user's second click on *Replace*: without it a name in use is
+    /// refused, also when another UltraLog saved it after this one read the list.
+    pub(crate) fn save_track(&mut self, file_idx: usize, name: &str, replace: bool) {
+        match self.save_track_as(file_idx, name, replace, false) {
             Ok(_) => {
                 // The field follows the track in use again
                 if let Some(log) = self.laps_mut(file_idx) {
@@ -666,6 +673,9 @@ impl UltraLogApp {
             Err(SaveTrackError::NoLap) => self.show_toast_warning(&t!("laps.no_lap_to_save")),
             Err(SaveTrackError::Save(e)) => {
                 self.show_toast_error(&t!("laps.track_save_failed", error = e))
+            }
+            Err(SaveTrackError::Exists) => {
+                self.show_toast_warning(&t!("laps.track_name_in_use", name = name.trim()))
             }
             Err(_) => {}
         }
@@ -876,6 +886,13 @@ impl UltraLogApp {
         if show && log.table.best.is_none() {
             return Err("The log has no full lap to measure the delta against".to_string());
         }
+        // Room is checked before the tab is fronted: a refused call changes nothing
+        if show
+            && let Some(tab_idx) = self.tabs.iter().position(|t| t.file_index == file_idx)
+            && !self.lap_delta_plotted(file_idx, tab_idx)
+        {
+            self.computed_chart_place(tab_idx)?;
+        }
         self.front_tab(file_id)?;
         self.set_lap_channels(file_idx, show)?;
         Ok(self.laps_info(file_idx))
@@ -1032,12 +1049,15 @@ impl UltraLogApp {
             .cloned()
             .ok_or_else(|| t!("laps.track_not_found", name = old).to_string())?;
         track.name = new.to_string();
-        self.laps.tracks.remove(old);
-        self.laps.tracks.upsert(track);
-        self.laps
-            .tracks
-            .save()
-            .map_err(|e| t!("laps.track_save_failed", error = e).to_string())?;
+        let before = self.laps.tracks.items.clone();
+        if let Some(slot) = self.laps.tracks.items.iter_mut().find(|t| t.name == old) {
+            *slot = track;
+        }
+        if let Err(e) = self.laps.tracks.save() {
+            // Not saved: the list is as it was, so the screen and the file agree
+            self.laps.tracks.items = before;
+            return Err(t!("laps.track_save_failed", error = e).to_string());
+        }
         for log in self.laps.logs.values_mut() {
             for slot in [&mut log.saved_track, &mut log.offer] {
                 if slot.as_deref() == Some(old) {
@@ -1054,13 +1074,14 @@ impl UltraLogApp {
     /// Delete a saved track. A log that uses it keeps its line and splits, as placed by hand.
     pub(crate) fn delete_saved_track(&mut self, name: &str) -> Result<(), String> {
         self.laps.tracks.refresh();
+        let before = self.laps.tracks.items.clone();
         if !self.laps.tracks.remove(name) {
             return Err(t!("laps.track_not_found", name = name).to_string());
         }
-        self.laps
-            .tracks
-            .save()
-            .map_err(|e| t!("laps.track_save_failed", error = e).to_string())?;
+        if let Err(e) = self.laps.tracks.save() {
+            self.laps.tracks.items = before;
+            return Err(t!("laps.track_save_failed", error = e).to_string());
+        }
         for log in self.laps.logs.values_mut() {
             for slot in [&mut log.saved_track, &mut log.offer] {
                 if slot.as_deref() == Some(name) {
@@ -1176,14 +1197,17 @@ impl UltraLogApp {
             } else {
                 log.save_name.clone()
             };
-            ui.add(
-                egui::TextEdit::singleline(&mut name)
-                    .hint_text(t!("laps.track_name"))
-                    .desired_width(180.0),
-            );
+            let edited = ui
+                .add(
+                    egui::TextEdit::singleline(&mut name)
+                        .hint_text(t!("laps.track_name"))
+                        .desired_width(180.0),
+                )
+                .changed();
             let trimmed = name.trim().to_string();
             // A name in use is a replace, and says so: two steps, never one click
-            let save = if self.laps.tracks.find(&trimmed).is_some() {
+            let in_use = self.laps.tracks.find(&trimmed).is_some();
+            let save = if in_use {
                 components::confirm_button(
                     ui,
                     ("replace_track", file_idx),
@@ -1201,11 +1225,13 @@ impl UltraLogApp {
                 .on_disabled_hover_text(t!("laps.save_track_needs_name"))
                 .clicked()
             };
-            if let Some(log) = self.laps_mut(file_idx) {
+            // Only what the user typed is kept: the track's own name is shown, not stored,
+            // so the field follows a track applied from elsewhere (MCP, *Use track*)
+            if edited && let Some(log) = self.laps_mut(file_idx) {
                 log.save_name = name;
             }
             if save {
-                self.save_track(file_idx, &trimmed);
+                self.save_track(file_idx, &trimmed, in_use);
             }
         });
 
@@ -1686,7 +1712,7 @@ pub(crate) mod tests {
     fn a_saved_track_is_offered_to_the_next_log_of_the_same_track() {
         let mut app = app_with_circuit(2, None);
         app.ensure_laps(0);
-        app.save_track(0, "Stadium");
+        app.save_track(0, "Stadium", true);
         assert_eq!(app.laps.tracks.items.len(), 1);
         assert_eq!(
             app.laps_of(0).unwrap().saved_track.as_deref(),
@@ -1709,15 +1735,37 @@ pub(crate) mod tests {
         app.files.push(circuit_file(3, None));
         app.ensure_laps(0);
         app.ensure_laps(1);
-        app.save_track(0, "Stadium");
+        app.save_track(0, "Stadium", true);
         // A moved line on log 0 puts its track name back in log 0's field only
         let gate = app.laps_of(0).unwrap().gate.unwrap();
         app.set_lap_gate(0, Some(gate));
         assert_eq!(app.laps_of(0).unwrap().save_name, "Stadium");
         assert_eq!(app.laps_of(1).unwrap().save_name, "");
         // A save clears the typed name, so the field follows the track in use
-        app.save_track(0, "Stadium");
+        app.save_track(0, "Stadium", true);
         assert_eq!(app.laps_of(0).unwrap().save_name, "");
+
+        // A name in use is refused without the second click, and nothing is replaced
+        let saved = app
+            .laps
+            .tracks
+            .find("Stadium")
+            .map(|t| (t.line, t.path.clone()));
+        app.toast_message = None;
+        app.save_track(1, "Stadium", false);
+        assert_eq!(
+            app.laps
+                .tracks
+                .find("Stadium")
+                .map(|t| (t.line, t.path.clone())),
+            saved
+        );
+        assert!(app.toast_message.is_some());
+        assert_eq!(app.laps_of(1).unwrap().saved_track, None);
+        // A track applied from elsewhere clears a name typed before
+        app.laps_mut(1).unwrap().save_name = "Typed".to_string();
+        app.use_saved_track(1, "Stadium");
+        assert_eq!(app.laps_of(1).unwrap().save_name, "");
     }
 
     /// D10: saved tracks can be renamed and deleted, and a rename never replaces a track.
@@ -1725,8 +1773,8 @@ pub(crate) mod tests {
     fn saved_tracks_rename_and_delete() {
         let mut app = app_with_circuit(2, None);
         app.ensure_laps(0);
-        app.save_track(0, "Stadium");
-        app.save_track(0, "Other");
+        app.save_track(0, "Stadium", true);
+        app.save_track(0, "Other", true);
         assert_eq!(app.laps.tracks.items.len(), 2);
 
         // A name in use, or no name, is refused and changes nothing
