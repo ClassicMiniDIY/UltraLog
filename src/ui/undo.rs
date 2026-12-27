@@ -251,7 +251,10 @@ mod tests {
         app
     }
 
-    fn view(app: &UltraLogApp) -> (Vec<(usize, usize)>, Vec<(String, Vec<usize>)>) {
+    /// Channels as (channel, colour slot), plots as (name, channel slots).
+    type View = (Vec<(usize, usize)>, Vec<(String, Vec<usize>)>);
+
+    fn view(app: &UltraLogApp) -> View {
         let tab = &app.tabs[0];
         (
             tab.selected_channels

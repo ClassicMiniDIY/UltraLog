@@ -5823,6 +5823,21 @@ mod trust_fix_tests {
         assert_eq!(app.toasts.back().unwrap().action, None);
     }
 
+    /// Cmd+Z restores the undo slot; with no slot it does nothing.
+    #[test]
+    fn cmd_z_undoes_the_last_action() {
+        let mut app =
+            UltraLogApp::with_logs(&["exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv"]);
+        app.custom_normalizations
+            .insert("a".to_string(), "b".to_string());
+        app.reset_name_mappings();
+        assert!(app.custom_normalizations.is_empty());
+        press(&mut app, &[(egui::Key::Z, egui::Modifiers::COMMAND)]);
+        assert_eq!(app.custom_normalizations.len(), 1);
+        press(&mut app, &[(egui::Key::Z, egui::Modifiers::COMMAND)]);
+        assert_eq!(app.custom_normalizations.len(), 1);
+    }
+
     /// D8: a drop during a load, or right after another drop, is queued, not ignored.
     #[test]
     fn a_second_drop_during_a_load_also_loads() {

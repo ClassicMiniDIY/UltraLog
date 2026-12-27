@@ -157,11 +157,10 @@ impl UltraLogApp {
     /// The *Range stats* button beside the record counter: selects what the plot shows.
     pub(super) fn range_stats_button(&mut self, ui: &mut egui::Ui) {
         let has_channels = !self.get_selected_channels().is_empty();
-        let button = ui
-            .add_enabled_ui(has_channels, |ui| {
+        let button =
+            components::disabled_reason(ui, has_channels, t!("range.needs_channels"), |ui| {
                 components::button_sm(ui, Kind::Ghost, None, t!("range.button"))
             })
-            .inner
             .on_hover_text(t!("range.button_tooltip"));
         if button.clicked()
             && let Some(range) = self.visible_plot_range()
@@ -268,18 +267,18 @@ impl UltraLogApp {
             );
             ui.add_space(space::SPACE_2);
             // Cursor tracking sets the view on every frame, so there is nothing to zoom.
-            let zoom = ui
-                .add_enabled_ui(!self.cursor_tracking, |ui| {
-                    components::button_sm(ui, Kind::Ghost, None, t!("range.zoom"))
-                })
-                .inner;
+            let zoom = components::disabled_reason(
+                ui,
+                !self.cursor_tracking,
+                t!("range.zoom_follows_cursor"),
+                |ui| components::button_sm(ui, Kind::Ghost, None, t!("range.zoom")),
+            );
             if zoom.clicked() {
                 self.zoom_to_range = Some(range);
             }
             if components::button_sm(ui, Kind::Ghost, None, t!("range.copy")).clicked() {
                 let tsv = self.range_stats_tsv(range);
-                ui.ctx().copy_text(tsv);
-                self.show_toast_success(&t!("range.copied"));
+                self.copy_text_noting(tsv, &t!("range.copied"));
             }
             if components::button_sm(ui, Kind::Ghost, None, t!("spectrum.button"))
                 .on_hover_text(t!("spectrum.button_tooltip"))

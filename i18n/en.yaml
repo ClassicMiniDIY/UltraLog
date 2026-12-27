@@ -141,6 +141,8 @@ layouts:
   load_problem: "Plot layouts: %{details}"
 
 # Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+  needs_pick: "Pick a layout first."
+  save_needs_name: "Type a name for the layout."
 histogram_templates:
   title: "Histogram templates"
   none_saved: "No saved templates yet. Set up the histogram, then save it here."
@@ -163,6 +165,8 @@ histogram_templates:
   load_problem: "Histogram templates: %{details}"
 
 # Settings panel (src/ui/settings_panel.rs)
+  needs_pick: "Pick a template first."
+  save_needs_name: "Type a name for the template."
 settings:
   language: "Language"
   language_desc: "Select display language"
@@ -252,6 +256,9 @@ formula:
   validate: "Validate"
 
 # Update dialog (src/ui/update_dialog.rs)
+  save_needs_name: "Give the channel a name."
+  save_needs_formula: "Type a formula."
+  save_fix_error: "Fix the formula error first."
 update:
   update_available: "Update Available"
   new_version_available: "A new version is available!"
@@ -499,6 +506,12 @@ histogram:
 
 # Chart (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
+  paste_failed: "Could not read the table."
+  paste_no_text: "The clipboard holds no text."
+  pasted: "%{cols} × %{rows} table pasted."
+  paste_pick_axes: "Pick X and Y to compare."
+  paste_map: "Its load axis and the log look like different pressure references. Using: %{map}. Check it under the pasted table."
+  paste_example: "A table needs its axes: the first row and the first column are breakpoints, and the corner cell is empty."
 find:
   title: "Find"
   hint: "e.g. RPM > 4000 && TPS > 80"
@@ -511,6 +524,7 @@ find:
   stats_tooltip: "Show statistics for this place"
 
 # Markers and notes (src/ui/markers.rs)
+  needs_condition: "Type a condition first."
 markers:
   title: "Markers"
   add: "Add marker"
@@ -628,6 +642,7 @@ pulls:
   csv_note: "One row for every 50 RPM, with the power, torque and compared channel of each ticked pull."
 
 # Range statistics (src/ui/range_stats.rs)
+  delete_car_used: "Delete? Used by %{logs}"
 range:
   button: "Range stats"
   button_tooltip: "Show statistics for the visible range. Shift+drag on the chart to select another range, Shift+click to clear it."
@@ -640,6 +655,8 @@ range:
   copied: "Range statistics copied"
 
 # Frequency window (src/ui/spectrum.rs)
+  needs_channels: "Add a channel to the chart first."
+  zoom_follows_cursor: "Cursor tracking moves the view on every frame. Turn it off to zoom."
 spectrum:
   title: "Frequency"
   button: "Frequency"
@@ -829,6 +846,9 @@ table_gen:
   legend_empty: "no samples"
 
 # Health: the log health report (src/ui/health.rs)
+  run_needs_axes: "Fix the axes first: each needs numbers in ascending order."
+  jump_closed: "The log this event came from is closed."
+  reset_confirm: "Clear %{count} logs?"
 health:
   name: "Health"
   description: "Checks every log when it opens and lists the places that are worth a look."
@@ -939,6 +959,7 @@ tools:
   knock_map: "Knock Map"
 
 # Activity bar (src/ui/activity_bar.rs)
+  needs_log: "Open a log first."
 activity:
   files_tooltip: "Files"
   channels_tooltip: "Channels"
@@ -1086,3 +1107,7 @@ laps:
   overlay_against: "against"
   overlay_delta: "Lap %{a} against lap %{b} (s): + is behind"
   overlay_hint: "Point at a plot to read both laps; click to put the cursor there on the first lap"
+  resplit_lead: "The splits were placed by hand."
+  resplit_rest: "A new sector count places them evenly again."
+  resplit_confirm: "Use %{count} sectors"
+  resplit_keep: "Keep my splits"

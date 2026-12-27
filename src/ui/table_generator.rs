@@ -33,7 +33,8 @@ use crate::analysis::tables::{
 };
 use crate::analytics;
 use crate::app::UltraLogApp;
-use crate::ui::components::{self, Kind, icon};
+use crate::state::PasteNotice;
+use crate::ui::components::{self, Kind, Status, icon};
 use crate::ui::fonts::{self, style};
 use crate::ui::heatmap::{self, BadgeStyle, MapKind};
 use crate::ui::theme::tokens::space;
@@ -150,6 +151,9 @@ pub struct FuelPaste {
     pub tune_values: Option<(&'static str, Vec<f64>)>,
     pub layout: PastedLayout,
     pub apply: ApplyOptions,
+    /// What the last paste or *From tune* did, shown under the Paste button until the next
+    /// attempt (E3).
+    pub notice: Option<crate::state::PasteNotice>,
 }
 
 /// All table-generator window state, held on `UltraLogApp`.
@@ -587,17 +591,25 @@ impl UltraLogApp {
     /// Paste a fuel table from the clipboard (strict parse), guess its layout and the load
     /// axis unit, and put the tool on its breakpoints.
     fn paste_fuel_table(&mut self, file_index: usize) {
-        let Some(text) = arboard::Clipboard::new()
+        let text = arboard::Clipboard::new()
             .ok()
-            .and_then(|mut c| c.get_text().ok())
-        else {
-            self.show_toast_error(&t!("fuel.clipboard_empty"));
-            return;
-        };
-        let grid = match parse_table(&text) {
-            Ok(g) => g,
-            Err(e) => {
-                self.show_toast_error(&format!("{}: {e}", t!("fuel.paste_failed")));
+            .and_then(|mut c| c.get_text().ok());
+        self.paste_fuel_text(file_index, text.as_deref());
+    }
+
+    /// Read `text` as the fuel table and leave the result under the Paste button (E3). A
+    /// refused table changes nothing else. `None` is a clipboard with no text.
+    pub(crate) fn paste_fuel_text(&mut self, file_index: usize, text: Option<&str>) {
+        let failed = t!("fuel.paste_failed");
+        let grid = match text.map(parse_table) {
+            Some(Ok(g)) => g,
+            Some(Err(e)) => {
+                self.table_generator.fuel.notice = Some(PasteNotice::error(failed, e.to_string()));
+                return;
+            }
+            None => {
+                self.table_generator.fuel.notice =
+                    Some(PasteNotice::error(failed, t!("fuel.clipboard_empty")));
                 return;
             }
         };
@@ -607,15 +619,24 @@ impl UltraLogApp {
         self.table_generator.fuel.tune_values = None;
         let suggestion = self.resuggest_fuel_load_map(file_index);
         self.table_generator.selected_cell = None;
-        match suggestion {
-            Some(map) => self.show_toast_warning(&t!(
+        let lead = match &suggestion {
+            Some(map) => t!(
                 "fuel.pasted_with_map",
                 cols = cols,
                 rows = rows,
                 map = map.label()
-            )),
-            None => self.show_toast_success(&t!("fuel.pasted", cols = cols, rows = rows)),
-        }
+            ),
+            None => t!("fuel.pasted", cols = cols, rows = rows),
+        };
+        self.table_generator.fuel.notice = Some(PasteNotice {
+            status: if suggestion.is_some() {
+                Status::Warning
+            } else {
+                Status::Success
+            },
+            lead: lead.to_string(),
+            rest: String::new(),
+        });
     }
 
     /// Use a table of the log's tune as the fuel table: the same strict parse as a paste, with
@@ -627,7 +648,8 @@ impl UltraLogApp {
         let grid = match tune.grid(table) {
             Ok(g) => g,
             Err(e) => {
-                self.show_toast_error(&format!("{}: {e}", t!("fuel.paste_failed")));
+                self.table_generator.fuel.notice =
+                    Some(PasteNotice::error(t!("fuel.paste_failed"), e.to_string()));
                 return;
             }
         };
@@ -639,14 +661,12 @@ impl UltraLogApp {
             .map(|v| (table.name, v.to_vec()));
         let suggestion = self.resuggest_fuel_load_map(file_index);
         self.table_generator.selected_cell = None;
-        match suggestion {
-            Some(map) => self.show_toast_warning(&format!(
-                "{} · {}",
-                t!("tune.taken", table = label),
-                map.label()
-            )),
-            None => self.show_toast_success(&t!("tune.taken", table = label)),
-        }
+        let taken = t!("tune.taken", table = label);
+        self.table_generator.fuel.notice = Some(PasteNotice::pasted(
+            taken,
+            suggestion.map(|map| map.label().to_string()),
+            String::new(),
+        ));
     }
 
     /// Put the Knock Map on an ignition table's breakpoints: RPM across, load down (Q7).
@@ -831,6 +851,10 @@ impl UltraLogApp {
                 }
             });
             let fuel = &mut self.table_generator.fuel;
+            if let Some(notice) = &fuel.notice {
+                crate::ui::histogram::paste_notice(ui, notice);
+                ui.add_space(4.0);
+            }
             if let Some(grid) = &fuel.grid {
                 let (cols, rows) = grid.size();
                 let size = match &grid.tune_table {
@@ -1044,11 +1068,16 @@ impl UltraLogApp {
             TableRun::StartNew { .. } => t!("table_gen.start_new"),
         };
         ui.horizontal(|ui| {
-            let run = ui
-                .add_enabled_ui(missing.is_empty() && axes_ok, |ui| {
+            let reason = if missing.is_empty() {
+                t!("table_gen.run_needs_axes").to_string()
+            } else {
+                let names: Vec<&str> = missing.iter().map(|r| r.label()).collect();
+                t!("table_gen.missing_roles", roles = names.join(", ")).to_string()
+            };
+            let run =
+                components::disabled_reason(ui, missing.is_empty() && axes_ok, reason, |ui| {
                     components::button(ui, Kind::Primary, None, label.as_ref())
-                })
-                .inner;
+                });
             if run.clicked() {
                 self.run_table_generator(kind, file_index);
             }
@@ -1123,6 +1152,7 @@ impl UltraLogApp {
         } else if fuel_paste {
             self.paste_fuel_table(file_index);
         } else if fuel_clear {
+            self.table_generator.fuel.notice = None;
             self.table_generator.fuel.grid = None;
             self.table_generator.fuel.tune_values = None;
             self.table_generator.last_error.remove(&kind);
@@ -1538,7 +1568,15 @@ impl UltraLogApp {
                         }
                     }
                 });
-            if ui.button(t!("table_gen.reset")).clicked() {
+            // The table can hold many logs and has no undo: two clicks (F4)
+            if components::confirm_button(
+                ui,
+                ("table_reset", kind.id()),
+                Kind::Secondary,
+                None,
+                t!("table_gen.reset"),
+                t!("table_gen.reset_confirm", count = logs.len()),
+            ) {
                 reset = true;
             }
         });
@@ -1791,12 +1829,13 @@ impl UltraLogApp {
                                         .color(self.tokens.ink_subtle),
                                 );
                                 let loaded = self.files.iter().any(|f| f.load_id == e.log_id);
-                                if ui
-                                    .add_enabled(
-                                        loaded,
-                                        egui::Button::new(t!("table_gen.jump")).small(),
-                                    )
-                                    .clicked()
+                                if components::disabled_reason(
+                                    ui,
+                                    loaded,
+                                    t!("table_gen.jump_closed"),
+                                    |ui| ui.add(egui::Button::new(t!("table_gen.jump")).small()),
+                                )
+                                .clicked()
                                 {
                                     jump = Some((e.log_id, e.time));
                                 }
@@ -2397,5 +2436,25 @@ mod tests {
         };
         state.clear_selection();
         assert_eq!(state.selected_cell, None);
+    }
+    /// E3: Fuel Correction reports a paste under its button; a refused table changes nothing.
+    #[test]
+    fn a_fuel_paste_reports_under_the_button() {
+        let mut app = UltraLogApp::with_logs(&[LOG_B]);
+        app.paste_fuel_text(0, Some("1\t2\n3"));
+        let refused = app.table_generator.fuel.notice.clone().unwrap();
+        assert!(refused.failed() && !refused.rest.is_empty());
+        assert!(app.table_generator.fuel.grid.is_none());
+
+        app.paste_fuel_text(0, None);
+        assert!(app.table_generator.fuel.notice.as_ref().unwrap().failed());
+        assert!(app.toasts.is_empty());
+
+        let table = "\t1000\t2000\t3000\n40\t45.0\t47.5\t50.0\n60\t52.0\t55.0\t58.5";
+        app.paste_fuel_text(0, Some(table));
+        let pasted = app.table_generator.fuel.notice.clone().unwrap();
+        assert!(!pasted.failed());
+        assert!(pasted.lead.contains("3 × 2"), "{}", pasted.lead);
+        assert!(app.table_generator.fuel.grid.is_some());
     }
 }

@@ -1038,6 +1038,47 @@ impl HistogramConfig {
 pub struct HistogramState {
     /// Histogram configuration
     pub config: HistogramConfig,
+    /// What the last paste or *From tune* did, shown under the Paste button until the next
+    /// attempt (E3). Session-only.
+    pub paste_notice: Option<PasteNotice>,
+}
+
+/// The result of an attempt to paste a table, kept where the paste was made (E3): an error
+/// stays readable for as long as it takes to fix the table, and a good paste says what is next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PasteNotice {
+    pub status: crate::ui::components::Status,
+    pub lead: String,
+    pub rest: String,
+}
+
+impl PasteNotice {
+    pub fn error(lead: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self {
+            status: crate::ui::components::Status::Danger,
+            lead: lead.into(),
+            rest: reason.into(),
+        }
+    }
+
+    /// A paste that was read. `warning` is something the user must check (a suggested unit
+    /// map); without one, `next` says what to do now.
+    pub fn pasted(lead: impl Into<String>, warning: Option<String>, next: String) -> Self {
+        Self {
+            status: if warning.is_some() {
+                crate::ui::components::Status::Warning
+            } else {
+                crate::ui::components::Status::Success
+            },
+            lead: lead.into(),
+            rest: warning.unwrap_or(next),
+        }
+    }
+
+    /// Whether the table was refused.
+    pub fn failed(&self) -> bool {
+        self.status == crate::ui::components::Status::Danger
+    }
 }
 
 // ============================================================================

@@ -141,8 +141,10 @@ impl UltraLogApp {
             ui.horizontal(|ui| {
                 if winget {
                     if ui.button(t!("update.copy_command")).clicked() {
-                        ui.ctx().copy_text(crate::updater::winget_upgrade_command());
-                        self.show_toast_success(&t!("update.command_copied"));
+                        self.copy_text_noting(
+                            crate::updater::winget_upgrade_command(),
+                            &t!("update.command_copied"),
+                        );
                     }
                 } else if ui.button(t!("update.download_install")).clicked() {
                     self.start_update_download(info.download_url.clone());

@@ -15,8 +15,8 @@ use crate::normalize::sort_channels_by_priority;
 use std::sync::Arc;
 
 use crate::state::{
-    HISTOGRAM_CACHE_MAX_ENTRIES, HistogramCacheKey, HistogramConfig, HistogramMode, PastedTable,
-    SampleFilter, SelectedHistogramCell, TableOperation,
+    HISTOGRAM_CACHE_MAX_ENTRIES, HistogramCacheKey, HistogramConfig, HistogramMode, PasteNotice,
+    PastedTable, SampleFilter, SelectedHistogramCell, TableOperation,
 };
 use crate::ui::components;
 use crate::ui::fonts::{self, style};
@@ -379,6 +379,34 @@ pub(crate) fn bin_histogram(
         z_maxs,
         samples,
     })
+}
+
+/// The layout a pasted table must have, shown with a refused paste (tab-separated in real
+/// life; spaces here so it lines up in any font).
+const PASTE_EXAMPLE: &str =
+    "        1000   2000   3000\n 40     45.0   47.5   50.0\n 60     52.0   55.0   58.5";
+
+/// Draw the result of the last paste under its button (E3), for the Histogram and Fuel
+/// Correction. A refused paste also shows the layout that is read.
+pub(crate) fn paste_notice(ui: &mut egui::Ui, notice: &PasteNotice) {
+    let t = crate::ui::theme::current(ui.ctx());
+    components::notice_inline(ui, notice.status, &notice.lead, &notice.rest, |ui| {
+        if notice.failed() {
+            ui.vertical(|ui| {
+                ui.label(
+                    egui::RichText::new(t!("histogram.paste_example"))
+                        .small()
+                        .color(t.ink_muted),
+                );
+                ui.label(
+                    egui::RichText::new(PASTE_EXAMPLE)
+                        .text_style(egui::TextStyle::Monospace)
+                        .small()
+                        .color(t.ink),
+                );
+            });
+        }
+    });
 }
 
 impl UltraLogApp {
@@ -1085,6 +1113,11 @@ impl UltraLogApp {
             );
         });
 
+        if let Some(notice) = &self.tabs[tab_idx].histogram_state.paste_notice {
+            ui.add_space(6.0);
+            paste_notice(ui, notice);
+        }
+
         // Comparison controls (shown when table is pasted)
         if has_pasted_table {
             ui.add_space(12.0);
@@ -1396,6 +1429,10 @@ impl UltraLogApp {
             config.pasted_table = None;
             config.show_comparison_view = false;
         }
+        if clear_pasted_table {
+            self.tabs[tab_idx].histogram_state.paste_notice = None;
+        }
+        let config = &mut self.tabs[tab_idx].histogram_state.config;
 
         // Apply sample filter updates
         for (idx, updated_filter) in sample_filter_updates {
@@ -2633,27 +2670,45 @@ impl UltraLogApp {
     /// ([`crate::analysis::tables::paste::parse_table`]); a table that cannot be read exactly is
     /// refused with the reason, never half-read.
     fn paste_table_from_clipboard(&mut self, tab_idx: usize) {
-        let Some(text) = arboard::Clipboard::new()
+        let text = arboard::Clipboard::new()
             .ok()
-            .and_then(|mut c| c.get_text().ok())
-        else {
-            self.show_toast_error("The clipboard holds no text");
-            return;
-        };
-        let grid = match parse_table(&text) {
-            Ok(grid) => grid,
-            Err(e) => {
-                self.show_toast_error(&format!("Could not read the table: {e}"));
-                return;
+            .and_then(|mut c| c.get_text().ok());
+        self.paste_histogram_table(tab_idx, text.as_deref());
+    }
+
+    /// Read `text` as the pasted table and leave the result under the Paste button (E3): the
+    /// reason when it is refused, else the size and the next step. `None` is a clipboard with
+    /// no text.
+    pub(crate) fn paste_histogram_table(&mut self, tab_idx: usize, text: Option<&str>) {
+        let failed = t!("histogram.paste_failed");
+        let notice = match text.map(parse_table) {
+            None => PasteNotice::error(failed, t!("histogram.paste_no_text")),
+            Some(Err(e)) => PasteNotice::error(failed, e.to_string()),
+            Some(Ok(grid)) => {
+                let (cols, rows) = grid.size();
+                let lead = t!("histogram.pasted", cols = cols, rows = rows);
+                self.histogram_table_notice(tab_idx, grid, &lead)
             }
         };
-        if let Some(map) = self.set_histogram_table(tab_idx, grid) {
-            self.show_toast_warning(&format!(
-                "The table's load axis and the log look like different pressure references. \
-                 Using: {}. Check it under the pasted table",
-                map.label()
-            ));
-        }
+        self.tabs[tab_idx].histogram_state.paste_notice = Some(notice);
+    }
+
+    /// Put `grid` in the comparison view; the notice for it.
+    fn histogram_table_notice(
+        &mut self,
+        tab_idx: usize,
+        grid: PastedGrid,
+        lead: &str,
+    ) -> PasteNotice {
+        let map = self.set_histogram_table(tab_idx, grid);
+        let config = &self.tabs[tab_idx].histogram_state.config;
+        let next = if config.x_channel.is_some() && config.y_channel.is_some() {
+            String::new()
+        } else {
+            t!("histogram.paste_pick_axes").to_string()
+        };
+        let warning = map.map(|m| t!("histogram.paste_map", map = m.label()).to_string());
+        PasteNotice::pasted(lead, warning, next)
     }
 
     /// Use a table of the log's tune as the pasted table (tune design T3). Its rows are load,
@@ -2667,17 +2722,15 @@ impl UltraLogApp {
         else {
             return;
         };
-        match tune.grid(table) {
+        let notice = match tune.grid(table) {
             Ok(grid) => {
                 let label = grid.tune_table.clone().unwrap_or_default();
                 let used = t!("tune.used", table = label);
-                match self.set_histogram_table(tab_idx, grid) {
-                    Some(map) => self.show_toast_warning(&format!("{used} · {}", map.label())),
-                    None => self.show_toast_success(&used),
-                }
+                self.histogram_table_notice(tab_idx, grid, &used)
             }
-            Err(e) => self.show_toast_error(&format!("Could not read the table: {e}")),
-        }
+            Err(e) => PasteNotice::error(t!("histogram.paste_failed"), e.to_string()),
+        };
+        self.tabs[tab_idx].histogram_state.paste_notice = Some(notice);
     }
 
     /// Put a table in the comparison view; returns the load-axis unit map it suggested.
@@ -3138,5 +3191,42 @@ mod tests {
         assert!(!app.histogram_grid_cache.is_empty());
         app.remove_file(0);
         assert!(app.histogram_grid_cache.is_empty());
+    }
+    /// E3: a refused paste leaves its reason under the button and changes nothing; a good one
+    /// says its size and the next step. Neither is a toast.
+    #[test]
+    fn a_paste_reports_under_the_button() {
+        let mut app =
+            UltraLogApp::with_logs(&["exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv"]);
+        let notice = |app: &UltraLogApp| app.tabs[0].histogram_state.paste_notice.clone().unwrap();
+
+        app.paste_histogram_table(0, Some("1\t2\n3"));
+        let refused = notice(&app);
+        assert!(refused.failed());
+        assert!(!refused.rest.is_empty(), "the parser's reason is shown");
+        assert!(app.tabs[0].histogram_state.config.pasted_table.is_none());
+
+        app.paste_histogram_table(0, None);
+        assert!(notice(&app).failed());
+        assert!(app.toasts.is_empty(), "the result is inline, not a toast");
+
+        let table = "\t1000\t2000\t3000\n40\t45.0\t47.5\t50.0\n60\t52.0\t55.0\t58.5";
+        app.paste_histogram_table(0, Some(table));
+        let pasted = notice(&app);
+        assert_eq!(pasted.status, crate::ui::components::Status::Success);
+        assert!(pasted.lead.contains("3 × 2"), "{}", pasted.lead);
+        assert_eq!(pasted.rest, t!("histogram.paste_pick_axes"));
+        assert!(app.tabs[0].histogram_state.config.pasted_table.is_some());
+
+        // With both axes picked there is no next step to name
+        app.tabs[0].histogram_state.config.x_channel = Some(0);
+        app.tabs[0].histogram_state.config.y_channel = Some(1);
+        app.paste_histogram_table(0, Some(table));
+        assert!(notice(&app).rest != t!("histogram.paste_pick_axes"));
+
+        // The next attempt replaces the notice, and a refused one keeps the table
+        app.paste_histogram_table(0, Some("not a table"));
+        assert!(notice(&app).failed());
+        assert!(app.tabs[0].histogram_state.config.pasted_table.is_some());
     }
 }

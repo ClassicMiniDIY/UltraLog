@@ -279,7 +279,7 @@ impl UltraLogApp {
                 })
         });
 
-        let mut copied = false;
+        let mut copied: Option<String> = None;
         ui.horizontal(|ui| {
             match shown.inner.filter(|f| *f >= 0.0) {
                 Some(f) => {
@@ -313,13 +313,12 @@ impl UltraLogApp {
                     for p in spec.bins() {
                         out.push_str(&format!("{}\t{}\n", p[0], p[1]));
                     }
-                    ui.ctx().copy_text(out);
-                    copied = true;
+                    copied = Some(out);
                 }
             });
         });
-        if copied {
-            self.show_toast_success(&t!("spectrum.copied"));
+        if let Some(text) = copied {
+            self.copy_text_noting(text, &t!("spectrum.copied"));
         }
     }
 

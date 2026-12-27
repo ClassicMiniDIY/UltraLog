@@ -96,7 +96,7 @@ impl UltraLogApp {
                                     );
                                 });
                                 if let Some(action) = &toast.action {
-                                    ui.add_space(f32::from(space::SPACE_2));
+                                    ui.add_space(space::SPACE_2);
                                     if components::button_sm(
                                         ui,
                                         Kind::Secondary,

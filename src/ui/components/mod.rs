@@ -8,7 +8,7 @@ pub mod controls;
 pub mod notice;
 pub mod window;
 
-pub use button::{Kind, button, button_sm, confirm_button, icon_button};
+pub use button::{Kind, button, button_sm, confirm_button, disabled_reason, icon_button};
 pub use controls::{checkbox, intensity_slider, number_field, segmented};
 pub use notice::{Status, ecu_badge, notice, notice_inline, status_badge};
 pub use window::{finish_window, window};
