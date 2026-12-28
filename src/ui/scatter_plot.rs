@@ -11,7 +11,6 @@ use crate::analysis::scatter::{ScatterError, ScatterGrid, ZStat, bin_scatter};
 use crate::analysis::tables::binning::finite_bounds;
 use crate::app::UltraLogApp;
 use crate::colormap::{Colormap, ColormapLut};
-use crate::normalize::sort_channels_by_priority;
 use crate::state::{
     SCATTER_CACHE_MAX_ENTRIES, ScatterCacheKey, ScatterPlotConfig, ScatterZ, SelectedHeatmapPoint,
 };
@@ -686,24 +685,8 @@ impl UltraLogApp {
             return;
         }
 
-        let file = &self.files[file_idx];
-        let base_channel_count = file.log.channels.len();
-        let mut channels = sort_channels_by_priority(
-            base_channel_count,
-            |idx| file.log.channels[idx].name(),
-            self.field_normalization,
-            Some(&self.custom_normalizations),
-        );
-        // Computed channels follow the log's own channels (same indices as `get_channel_data`).
-        if let Some(computed) = self.file_computed_channels.get(&file_idx) {
-            for (i, c) in computed.iter().enumerate() {
-                channels.push((
-                    base_channel_count + i,
-                    format!("{} {}", icon::FUNCTION, c.template.name),
-                    false,
-                ));
-            }
-        }
+        // Computed channels follow the log's own channels (same indices as `get_channel_data`)
+        let channels = self.channel_list(file_idx, true);
 
         for is_left in [true, false] {
             if !is_left {
@@ -722,14 +705,9 @@ impl UltraLogApp {
         tab_idx: usize,
         file_idx: usize,
         is_left: bool,
-        channels: &[(usize, String, bool)],
+        channels: &crate::ui::channel_list::ChannelList,
     ) {
         let side = if is_left { "left" } else { "right" };
-        let name_of = |idx: Option<usize>| -> String {
-            idx.and_then(|i| channels.iter().find(|(c, _, _)| *c == i))
-                .map(|(_, n, _)| n.clone())
-                .unwrap_or_else(|| t!("scatter.select").to_string())
-        };
         let config = self.scatter_config(tab_idx, is_left).clone();
         let mut new = config.clone();
 
@@ -766,54 +744,37 @@ impl UltraLogApp {
                     ),
                 ] {
                     ui.label(egui::RichText::new(label).heading().strong());
-                    egui::ComboBox::from_id_salt(format!("{side}_{salt}_sidebar"))
-                        .selected_text(name_of(current))
-                        .width(ui.available_width())
-                        .truncate()
-                        .show_ui(ui, |ui| {
-                            for (idx, name, _) in channels {
-                                if ui.selectable_label(current == Some(*idx), name).clicked() {
-                                    *target = Some(*idx);
-                                }
-                            }
-                        });
+                    if let Some(Some(idx)) = channels.pick(
+                        ui,
+                        |p| p.placeholder(t!("scatter.select")),
+                        format!("{side}_{salt}_sidebar"),
+                        current,
+                    ) {
+                        *target = Some(idx);
+                    }
                     ui.add_space(8.0);
                 }
 
                 // Z: hit count or a channel
                 ui.add_space(4.0);
                 ui.label(egui::RichText::new(t!("scatter.z_axis")).heading().strong());
-                let z_text = match config.z {
-                    ScatterZ::Hits => t!("scatter.hits").to_string(),
-                    ScatterZ::Channel { index, .. } => name_of(Some(index)),
-                };
-                egui::ComboBox::from_id_salt(format!("{side}_z_sidebar"))
-                    .selected_text(z_text)
-                    .width(ui.available_width())
-                    .truncate()
-                    .show_ui(ui, |ui| {
-                        if ui
-                            .selectable_label(
-                                config.z == ScatterZ::Hits,
-                                t!("scatter.hits").to_string(),
-                            )
-                            .clicked()
-                        {
-                            new.z = ScatterZ::Hits;
+                if let Some(pick) = channels.pick(
+                    ui,
+                    |p| p.none(t!("scatter.hits")),
+                    format!("{side}_z_sidebar"),
+                    config.z.channel(),
+                ) {
+                    new.z = match pick {
+                        None => ScatterZ::Hits,
+                        Some(index) => {
+                            let stat = match config.z {
+                                ScatterZ::Channel { stat, .. } => stat,
+                                ScatterZ::Hits => ZStat::default(),
+                            };
+                            ScatterZ::Channel { index, stat }
                         }
-                        for (idx, name, _) in channels {
-                            if ui
-                                .selectable_label(config.z.channel() == Some(*idx), name)
-                                .clicked()
-                            {
-                                let stat = match config.z {
-                                    ScatterZ::Channel { stat, .. } => stat,
-                                    ScatterZ::Hits => ZStat::default(),
-                                };
-                                new.z = ScatterZ::Channel { index: *idx, stat };
-                            }
-                        }
-                    });
+                    };
+                }
 
                 if let ScatterZ::Channel { index, mut stat } = new.z {
                     ui.add_space(8.0);

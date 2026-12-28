@@ -120,8 +120,6 @@ pub struct PullsState {
     pub(crate) stale: bool,
     /// The channel on the lower plot.
     channel: Option<String>,
-    /// The picker that is searched, and its text.
-    channel_search: (String, String),
     /// The mouse button is down: a dragged number changes on every frame, and is written once
     /// when the button is released.
     hold: bool,
@@ -2263,18 +2261,9 @@ impl UltraLogApp {
         );
         ui.add_space(space::SPACE_1);
         ui.label(t!("pulls.compare_channel"));
-        let mut names = crate::expression::channel_names(&self.files[file_index].log);
-        if let Some(computed) = self.file_computed_channels.get(&file_index) {
-            names.extend(computed.iter().map(|c| c.template.name.clone()));
-        }
+        let options = self.name_list(file_index, true);
         let mut chosen = self.pulls.channel.clone();
-        channel_picker(
-            ui,
-            "pull_compare",
-            &names,
-            &mut chosen,
-            &mut self.pulls.channel_search,
-        );
+        channel_picker(ui, "pull_compare", &options, &mut chosen, Vec::new);
         self.pulls.channel = chosen.filter(|c| !c.is_empty());
 
         ui.add_space(space::SPACE_1);
@@ -2380,7 +2369,8 @@ impl UltraLogApp {
         let speed = mapping.get(ChannelRole::VehicleSpeed);
         let unit_unknown =
             speed.is_some_and(|n| speed_to_mps(file, n, &PullSetup::default()).is_none());
-        let names = crate::expression::channel_names(&file.log);
+        let options = self.name_list(file_index, false);
+        let custom = &self.custom_normalizations;
         let mut changed: Option<(ChannelRole, String)> = None;
         let mut unit = setup.speed_unit_mps;
 
@@ -2390,13 +2380,9 @@ impl UltraLogApp {
                 .on_hover_text(role.hint());
             let mut chosen = mapping.get(role).map(str::to_string);
             let before = chosen.clone();
-            channel_picker(
-                ui,
-                role.label(),
-                &names,
-                &mut chosen,
-                &mut self.pulls.channel_search,
-            );
+            channel_picker(ui, role.label(), &options, &mut chosen, || {
+                candidate_names(&file.log, role, custom)
+            });
             if chosen != before {
                 changed = Some((role, chosen.unwrap_or_default()));
             }
@@ -2517,50 +2503,38 @@ pub(super) fn number(
     components::number_field(ui, field).changed()
 }
 
-/// A channel from a list with a search box. An empty name means none.
+/// The channels whose names fit a role, best first: the picker's *Suggested* group.
+pub(super) fn candidate_names(
+    log: &crate::parsers::types::Log,
+    role: ChannelRole,
+    custom: &HashMap<String, String>,
+) -> Vec<String> {
+    crate::analysis::tables::channel_map::name_candidates(log, role, Some(custom))
+        .into_iter()
+        .take(5)
+        .map(|c| c.channel)
+        .collect()
+}
+
+/// A channel from the picker. `None` means none. `suggest` gives the candidates for this
+/// pick and is called only while the list is open.
 pub(super) fn channel_picker(
     ui: &mut egui::Ui,
     id: &str,
-    names: &[String],
+    options: &[components::ChannelOption],
     chosen: &mut Option<String>,
-    search: &mut (String, String),
+    suggest: impl FnOnce() -> Vec<String>,
 ) {
-    let text = chosen
-        .clone()
-        .filter(|c| !c.is_empty())
-        .unwrap_or_else(|| t!("pulls.none").into());
-    egui::ComboBox::from_id_salt(("pull_channel", id))
-        .selected_text(text)
-        .width(ui.available_width() - space::SPACE_2)
-        .truncate()
-        .show_ui(ui, |ui| {
-            // A search belongs to the list it was typed in
-            if search.0 != id {
-                *search = (id.to_string(), String::new());
-            }
-            let search = &mut search.1;
-            ui.text_edit_singleline(search);
-            if ui
-                .selectable_label(chosen.is_none(), t!("pulls.none"))
-                .clicked()
-            {
-                *chosen = None;
-            }
-            let wanted = search.to_lowercase();
-            for name in names
-                .iter()
-                .filter(|n| n.to_lowercase().contains(&wanted))
-                .take(200)
-            {
-                if ui
-                    .selectable_label(chosen.as_ref() == Some(name), name)
-                    .clicked()
-                {
-                    *chosen = Some(name.clone());
-                    search.clear();
-                }
-            }
-        });
+    let width = ui.available_width() - space::SPACE_2;
+    crate::ui::channel_list::pick_name(
+        ui,
+        ("pull_channel", id),
+        options,
+        chosen,
+        &t!("pulls.none"),
+        Some(width),
+        suggest,
+    );
 }
 
 /// Whether the power of two pulls was worked out with different values: another weight, or

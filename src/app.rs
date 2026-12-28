@@ -64,6 +64,15 @@ pub struct UltraLogApp {
     /// Starting a second load while one is in flight would drop the first
     /// receiver and silently lose its result.
     pending_loads: Vec<PathBuf>,
+    /// Files loaded since the load queue was last empty: the loading tab's "2 of 4".
+    load_batch_done: usize,
+    /// The files the user opened last, newest first (`UserSettings::recent_files`).
+    pub(crate) recent_files: Vec<PathBuf>,
+    /// Which recent files are gone, as a worker thread last found them.
+    pub(crate) recent_missing: crate::ui::empty_state::MissingFiles,
+    /// Loads asked for through MCP: they are not listed as recent, because no MCP tool may
+    /// change `UserSettings`.
+    pub(crate) loads_not_recent: Vec<PathBuf>,
     /// The file the background load is reading, if any.
     loading_path: Option<PathBuf>,
     /// "Open file…" requests from a tab's Compare row: (path, `Tab::id`). When that file
@@ -315,6 +324,10 @@ impl Default for UltraLogApp {
             pending_tunes: Vec::new(),
             load_receiver: None,
             pending_loads: Vec::new(),
+            load_batch_done: 0,
+            recent_files: Vec::new(),
+            recent_missing: Default::default(),
+            loads_not_recent: Vec::new(),
             loading_path: None,
             pending_compare: Vec::new(),
             loading_state: LoadingState::Idle,
@@ -433,6 +446,7 @@ impl UltraLogApp {
             scroll_to_zoom: user_settings.scroll_to_zoom,
             show_grid: user_settings.show_grid,
             hover_readout: user_settings.hover_readout,
+            recent_files: user_settings.recent_files.clone(),
             grid_opacity: user_settings.grid_opacity,
             unit_preferences: user_settings.unit_preferences.clone(),
             font_scale: user_settings.font_scale,
@@ -673,6 +687,16 @@ impl UltraLogApp {
         self.toasts.retain(|t| t.action != action);
     }
 
+    /// The load in progress for the loading tab (A5): file name, its place in the batch and
+    /// the size of the batch (1 and 1 for a single file).
+    pub(crate) fn load_progress(&self) -> Option<(String, usize, usize)> {
+        let LoadingState::Loading(name) = &self.loading_state else {
+            return None;
+        };
+        let at = self.load_batch_done + 1;
+        Some((name.clone(), at, at + self.pending_loads.len()))
+    }
+
     /// *Retry* on a failed-load card: the card goes and the file is loaded again.
     pub(crate) fn retry_failed_load(&mut self, index: usize) {
         if index < self.failed_loads.len() {
@@ -681,8 +705,29 @@ impl UltraLogApp {
         }
     }
 
-    /// Start loading a file in the background
+    /// Start loading a file the user asked for. It is listed as recent when it has loaded,
+    /// also when MCP asked for the same file first.
     pub fn start_loading_file(&mut self, path: PathBuf) {
+        self.loads_not_recent.retain(|p| *p != path);
+        self.begin_load(path);
+    }
+
+    /// MCP `load_file`: load a file without listing it as recent (no MCP tool may change
+    /// `UserSettings`). A file the user is already loading stays the user's.
+    pub(crate) fn start_loading_file_unlisted(&mut self, path: PathBuf) {
+        let users = self.loading_path.as_ref() == Some(&path) || self.pending_loads.contains(&path);
+        if !users && !self.loads_not_recent.contains(&path) {
+            self.loads_not_recent.push(path.clone());
+        }
+        self.begin_load(path.clone());
+        // Refused at once (already open): nothing will come back to clear the mark
+        if self.loading_path.as_ref() != Some(&path) && !self.pending_loads.contains(&path) {
+            self.loads_not_recent.retain(|p| *p != path);
+        }
+    }
+
+    /// Start loading a file in the background, or queue it behind the load in progress.
+    fn begin_load(&mut self, path: PathBuf) {
         // A new attempt takes the old card down; a new failure puts a new one up
         self.drop_failed_load(&path);
         // Check for duplicate
@@ -1190,6 +1235,12 @@ impl UltraLogApp {
                     self.finish_compare_request(file_index);
                     // After the load toast, so the tune's own toast (or its error) is seen
                     let path = self.files[file_index].path.clone();
+                    match self.loads_not_recent.iter().position(|p| *p == path) {
+                        Some(at) => {
+                            self.loads_not_recent.remove(at);
+                        }
+                        None => self.note_recent_file(&path),
+                    }
                     if let Some(tune) = self.take_pending_tune(&path) {
                         self.attach_tune(file_index, tune);
                     }
@@ -1197,6 +1248,7 @@ impl UltraLogApp {
                 LoadResult::Error(e) => {
                     if let Some(path) = self.loading_path.clone() {
                         self.take_pending_tune(&path);
+                        self.loads_not_recent.retain(|p| *p != path);
                     }
                     match self.loading_path.clone() {
                         Some(path) => {
@@ -1210,11 +1262,15 @@ impl UltraLogApp {
             self.loading_path = None;
             self.load_receiver = None;
             self.loading_state = LoadingState::Idle;
+            self.load_batch_done += 1;
+            if self.pending_loads.is_empty() {
+                self.load_batch_done = 0;
+            }
 
             // Start the next queued load, if any
             if !self.pending_loads.is_empty() {
                 let next = self.pending_loads.remove(0);
-                self.start_loading_file(next);
+                self.begin_load(next);
             }
         }
     }
@@ -3856,6 +3912,7 @@ impl eframe::App for UltraLogApp {
             scroll_to_zoom: self.scroll_to_zoom,
             show_grid: self.show_grid,
             hover_readout: self.hover_readout,
+            recent_files: self.recent_files.clone(),
             grid_opacity: self.grid_opacity,
             unit_preferences: self.unit_preferences.clone(),
             font_scale: self.font_scale,
@@ -3940,6 +3997,8 @@ impl eframe::App for UltraLogApp {
         {
             ctx.request_repaint();
         }
+
+        self.render_drop_overlay(ctx);
 
         // Toast notifications
         self.render_toast(ctx);
@@ -4059,6 +4118,12 @@ impl UltraLogApp {
         egui::CentralPanel::default()
             .frame(central_frame)
             .show(ui, |ui| {
+                if self.shows_no_file() {
+                    // The tab bar holds the loading tab
+                    self.render_tab_bar(ui);
+                    self.render_no_file(ui);
+                    return;
+                }
                 match self.active_tool {
                     ActiveTool::LogViewer => {
                         // Tab bar at top (Chrome-style tabs for log files)
@@ -5772,6 +5837,117 @@ mod trust_fix_tests {
 
     fn example(path: &str) -> PathBuf {
         std::env::current_dir().unwrap().join(path)
+    }
+
+    /// A3: a file the user opened is listed as recent when it has loaded; a failed load and a
+    /// load asked for through MCP are not. A5: the loading tab counts the batch.
+    #[test]
+    fn recent_files_and_the_loading_count() {
+        const HALTECH: &str = "exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv";
+        let mut app = UltraLogApp::default();
+        assert_eq!(app.load_progress(), None);
+        let (log, second, bad) = (
+            example(HALTECH),
+            example("exampleLogs/speeduino/speeduino.mlg"),
+            example("exampleLogs/not-a-log/BaseMegaJolt.mjlj"),
+        );
+        app.accept_dropped_files(vec![log.clone(), bad.clone(), second.clone()]);
+        let (name, at, total) = app.load_progress().expect("a load runs");
+        assert_eq!(
+            (name.as_str(), at, total),
+            ("2025-07-18_0221pm_Log1120.csv", 1, 3)
+        );
+        // One done: the second of three
+        let start = std::time::Instant::now();
+        while app.files.is_empty() {
+            app.check_loading_complete();
+            assert!(start.elapsed().as_secs() < 60);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        if let Some((_, at, total)) = app.load_progress() {
+            assert_eq!((at, total), (2, 3));
+        }
+        finish_loads(&mut app);
+        assert_eq!(app.load_progress(), None);
+        assert_eq!(app.files.len(), 2);
+        // Newest first; the refused file is not listed
+        assert_eq!(app.recent_files, vec![second.clone(), log.clone()]);
+
+        // The next batch counts from one again
+        app.remove_file(0);
+        app.start_loading_file(log.clone());
+        assert_eq!(app.load_progress().map(|p| (p.1, p.2)), Some((1, 1)));
+        finish_loads(&mut app);
+        assert_eq!(app.recent_files, vec![log.clone(), second.clone()]);
+
+        // MCP load_file: loaded, not listed
+        let mut app = UltraLogApp::default();
+        let response = app.handle_ipc_command(crate::ipc::commands::IpcCommand::LoadFile {
+            path: log.to_string_lossy().to_string(),
+        });
+        assert!(matches!(response, crate::ipc::commands::IpcResponse::Ok(_)));
+        finish_loads(&mut app);
+        assert_eq!(app.files.len(), 1);
+        assert!(app.recent_files.is_empty() && app.loads_not_recent.is_empty());
+
+        // MCP asks twice, then for a file that is open: no mark is left behind, so the
+        // file is listed when the user opens it later
+        let load = |app: &mut UltraLogApp| {
+            app.handle_ipc_command(crate::ipc::commands::IpcCommand::LoadFile {
+                path: second.to_string_lossy().to_string(),
+            })
+        };
+        load(&mut app);
+        load(&mut app);
+        finish_loads(&mut app);
+        load(&mut app);
+        assert!(app.recent_files.is_empty() && app.loads_not_recent.is_empty());
+        app.remove_file(1);
+        app.start_loading_file(second.clone());
+        finish_loads(&mut app);
+        assert_eq!(app.recent_files, vec![second.clone()]);
+
+        // The user's load of a file stays the user's when MCP asks for it meanwhile, and
+        // a file MCP queued becomes the user's when the user opens it
+        let mut app = UltraLogApp::default();
+        app.start_loading_file(log.clone());
+        app.start_loading_file_unlisted(log.clone());
+        app.start_loading_file_unlisted(second.clone());
+        app.start_loading_file(second.clone());
+        finish_loads(&mut app);
+        assert_eq!(app.recent_files, vec![second.clone(), log.clone()]);
+        assert!(app.loads_not_recent.is_empty());
+    }
+
+    /// A path serde cannot write is not listed: it would stop every setting from saving.
+    #[cfg(unix)]
+    #[test]
+    fn a_recent_file_with_a_name_that_is_not_utf8_is_not_listed() {
+        use std::os::unix::ffi::OsStrExt;
+        let mut app = UltraLogApp::default();
+        let path = PathBuf::from(std::ffi::OsStr::from_bytes(b"/logs/caf\xe9.csv"));
+        app.note_recent_file(&path);
+        assert!(app.recent_files.is_empty());
+        app.note_recent_file(std::path::Path::new("/logs/ok.csv"));
+        let settings = crate::settings::UserSettings {
+            recent_files: app.recent_files.clone(),
+            ..Default::default()
+        };
+        assert!(serde_json::to_string(&settings).is_ok());
+    }
+
+    /// The recent list is a persisted preference: a settings file from before it has none.
+    #[test]
+    fn recent_files_are_saved_in_the_settings() {
+        let old: crate::settings::UserSettings = serde_json::from_str("{}").unwrap();
+        assert!(old.recent_files.is_empty());
+        let settings = crate::settings::UserSettings {
+            recent_files: vec![PathBuf::from("/logs/a.csv")],
+            ..Default::default()
+        };
+        let text = serde_json::to_string(&settings).unwrap();
+        let back: crate::settings::UserSettings = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.recent_files, settings.recent_files);
     }
 
     /// E2: a file that does not load keeps a card with the reason; one card per path; Retry

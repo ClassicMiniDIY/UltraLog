@@ -17,7 +17,7 @@ use crate::markers::Marker;
 use crate::state::{ActiveTool, LoadedFile};
 use crate::ui::components::{self, Kind as Button, Status, icon};
 use crate::ui::markers::MAX_MARK_ALL;
-use crate::ui::pulls::{channel_picker, number, section};
+use crate::ui::pulls::{candidate_names, channel_picker, number, section};
 use crate::ui::theme::tokens::space;
 
 /// Places of one finding in an MCP answer.
@@ -35,7 +35,6 @@ pub struct HealthState {
     place: HashMap<(u64, usize), usize>,
     /// A limit changed, and the reports are from before.
     pub(super) stale: bool,
-    channel_search: (String, String),
 }
 
 impl Default for HealthState {
@@ -47,7 +46,6 @@ impl Default for HealthState {
             setups: HashMap::new(),
             place: HashMap::new(),
             stale: false,
-            channel_search: Default::default(),
         }
     }
 }
@@ -797,7 +795,7 @@ impl UltraLogApp {
         let Some(used) = self.health_report(file_index).map(|r| r.channels.clone()) else {
             return;
         };
-        let names = crate::expression::channel_names(&self.files[file_index].log);
+        let options = self.name_list(file_index, false);
         section(ui, &t!("pulls.channels"));
         ui.label(
             egui::RichText::new(t!("health.channels_hint"))
@@ -811,8 +809,13 @@ impl UltraLogApp {
             // A pick that could not be used is still shown as the pick
             let mut chosen = setup.channels.get(&role).or(used.get(&role)).cloned();
             let before = chosen.clone();
-            let search = &mut self.health.channel_search;
-            channel_picker(ui, role.label(), &names, &mut chosen, search);
+            channel_picker(ui, role.label(), &options, &mut chosen, || {
+                candidate_names(
+                    &self.files[file_index].log,
+                    role,
+                    &self.custom_normalizations,
+                )
+            });
             if chosen != before {
                 changed = Some((role, chosen.unwrap_or_default()));
             }

@@ -40,6 +40,16 @@ impl UltraLogApp {
                     ui.close();
                 }
 
+                // Open recent (A3)
+                ui.add_enabled_ui(!self.recent_files.is_empty(), |ui| {
+                    ui.menu_button(t!("menu.open_recent"), |ui| {
+                        ui.set_min_width(260.0);
+                        self.render_recent_files(ui, true);
+                    })
+                    .response
+                    .on_disabled_hover_text(t!("recent.none"));
+                });
+
                 // Attach a TunerStudio tune to the active tab's log (tune design T7)
                 if ui
                     .add_enabled(

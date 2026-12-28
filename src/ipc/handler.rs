@@ -410,7 +410,8 @@ impl UltraLogApp {
 
         // Start loading - this is async, so we need to return immediately
         // The file will be available on the next GetState call
-        self.start_loading_file(path_buf);
+        // Not a file the user opened: it does not go in the recent list
+        self.start_loading_file_unlisted(path_buf);
 
         IpcResponse::ok_with_data(ResponseData::Ack)
     }

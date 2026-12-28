@@ -43,9 +43,11 @@ pub mod widgets;
 
 // Core UI components
 pub mod analysis_panel;
+pub mod channel_list;
 pub mod channels;
 pub mod chart;
 pub mod computed_channels_manager;
+pub mod empty_state;
 pub mod export;
 pub mod export_dialog;
 pub mod export_sheet;
@@ -68,6 +70,7 @@ pub mod scatter_plot;
 pub mod spectrum;
 pub mod starter_views;
 pub mod tab_bar;
+pub mod table_block;
 pub mod table_export;
 pub mod table_generator;
 pub mod theme;

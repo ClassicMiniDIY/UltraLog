@@ -268,6 +268,8 @@ impl UltraLogApp {
         };
         let file = &self.files[file_idx];
         let names: Vec<String> = file.log.channels.iter().map(|c| c.name()).collect();
+        // Log channels only: the overlay does not read computed channels
+        let list = self.channel_list(file_idx, false);
         let channel = self.laps.overlay.channel.unwrap_or(0);
         let unit = file
             .log
@@ -288,16 +290,14 @@ impl UltraLogApp {
         let mut picked = (None, None, None);
         ui.horizontal_wrapped(|ui| {
             ui.label(t!("laps.overlay_channel"));
-            egui::ComboBox::from_id_salt(("lap_overlay_channel", file_idx))
-                .selected_text(names.get(channel).cloned().unwrap_or_default())
-                .width(200.0)
-                .show_ui(ui, |ui| {
-                    for (i, name) in names.iter().enumerate() {
-                        if ui.selectable_label(i == channel, name).clicked() {
-                            picked.0 = Some(i);
-                        }
-                    }
-                });
+            if let Some(Some(i)) = list.pick(
+                ui,
+                |p| p.width(220.0),
+                ("lap_overlay_channel", file_idx),
+                Some(channel),
+            ) {
+                picked.0 = Some(i);
+            }
             ui.separator();
             for (k, label, current) in [
                 (0, t!("laps.overlay_lap"), self.laps.overlay.lap),

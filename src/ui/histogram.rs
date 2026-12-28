@@ -11,7 +11,6 @@ use crate::analysis::tables::AxisSpec;
 use crate::analysis::tables::binning::finite_bounds;
 use crate::analysis::tables::paste::{AxisUnitMap, PastedGrid, fraction_outside, parse_table};
 use crate::app::UltraLogApp;
-use crate::normalize::sort_channels_by_priority;
 use std::sync::Arc;
 
 use crate::state::{
@@ -515,29 +514,7 @@ impl UltraLogApp {
             return;
         }
 
-        let file = &self.files[file_idx];
-        let base_channel_count = file.log.channels.len();
-
-        // Sort channels for dropdown (including computed channels)
-        let mut sorted_channels = sort_channels_by_priority(
-            base_channel_count,
-            |idx| file.log.channels[idx].name(),
-            self.field_normalization,
-            Some(&self.custom_normalizations),
-        );
-
-        // Add computed channels to the dropdown
-        if let Some(computed_channels) = self.file_computed_channels.get(&file_idx) {
-            for (computed_idx, computed) in computed_channels.iter().enumerate() {
-                let channel_idx = base_channel_count + computed_idx;
-                // Add with is_priority=false (computed channels listed after prioritized channels)
-                sorted_channels.push((
-                    channel_idx,
-                    computed_channel_label(&computed.template.name),
-                    false,
-                ));
-            }
-        }
+        let list = self.channel_list(file_idx, true);
 
         // Get current selections
         let config = &self.tabs[tab_idx].histogram_state.config;
@@ -574,9 +551,18 @@ impl UltraLogApp {
             .unwrap_or((0.0, 100.0));
 
         // Build channel name lookup
-        let channel_names: std::collections::HashMap<usize, String> = sorted_channels
+        let channel_names: std::collections::HashMap<usize, String> = list
+            .indices
             .iter()
-            .map(|(idx, name, _)| (*idx, name.clone()))
+            .zip(&list.options)
+            .map(|(idx, option)| {
+                let name = if option.computed {
+                    computed_channel_label(&option.name)
+                } else {
+                    option.name.clone()
+                };
+                (*idx, name)
+            })
             .collect();
 
         // Track selections for deferred updates
@@ -591,12 +577,12 @@ impl UltraLogApp {
         let mut new_custom_y: Option<Option<(f64, f64)>> = None;
         let mut new_table_op: Option<TableOperation> = None;
         let mut new_show_compare: Option<bool> = None;
-        let mut clear_pasted_table = false;
+        let clear_pasted_table;
         let mut new_table_axes: Option<bool> = None;
         let mut new_y_unit_map: Option<AxisUnitMap> = None;
         let mut new_transpose: Option<bool> = None;
-        let mut do_paste = false;
-        let mut from_tune: Option<crate::tune::TuneTable> = None;
+        let do_paste;
+        let from_tune: Option<crate::tune::TuneTable>;
         let mut sample_filter_updates: Vec<(usize, SampleFilter)> = Vec::new();
         let mut sample_filters_to_remove: Vec<usize> = Vec::new();
         let mut new_sample_filter: Option<SampleFilter> = None;
@@ -612,41 +598,17 @@ impl UltraLogApp {
 
         // X Axis
         ui.label(egui::RichText::new(t!("histogram.x_axis")).text_style(egui::TextStyle::Body));
-        egui::ComboBox::from_id_salt("histogram_x")
-            .selected_text(
-                current_x
-                    .and_then(|i| channel_names.get(&i).map(|n| n.as_str()))
-                    .unwrap_or("Select..."),
-            )
-            .width(ui.available_width())
-            .truncate()
-            .show_ui(ui, |ui| {
-                for (idx, name, _) in &sorted_channels {
-                    if ui.selectable_label(current_x == Some(*idx), name).clicked() {
-                        new_x = Some(*idx);
-                    }
-                }
-            });
+        if let Some(Some(idx)) = list.pick(ui, |p| p, "histogram_x", current_x) {
+            new_x = Some(idx);
+        }
 
         ui.add_space(8.0);
 
         // Y Axis
         ui.label(egui::RichText::new(t!("histogram.y_axis")).text_style(egui::TextStyle::Body));
-        egui::ComboBox::from_id_salt("histogram_y")
-            .selected_text(
-                current_y
-                    .and_then(|i| channel_names.get(&i).map(|n| n.as_str()))
-                    .unwrap_or("Select..."),
-            )
-            .width(ui.available_width())
-            .truncate()
-            .show_ui(ui, |ui| {
-                for (idx, name, _) in &sorted_channels {
-                    if ui.selectable_label(current_y == Some(*idx), name).clicked() {
-                        new_y = Some(*idx);
-                    }
-                }
-            });
+        if let Some(Some(idx)) = list.pick(ui, |p| p, "histogram_y", current_y) {
+            new_y = Some(idx);
+        }
 
         ui.add_space(8.0);
 
@@ -662,21 +624,9 @@ impl UltraLogApp {
                         self.tokens.ink_subtle
                     }),
             );
-            egui::ComboBox::from_id_salt("histogram_z")
-                .selected_text(
-                    current_z
-                        .and_then(|i| channel_names.get(&i).map(|n| n.as_str()))
-                        .unwrap_or("Select..."),
-                )
-                .width(ui.available_width())
-                .truncate()
-                .show_ui(ui, |ui| {
-                    for (idx, name, _) in &sorted_channels {
-                        if ui.selectable_label(current_z == Some(*idx), name).clicked() {
-                            new_z = Some(*idx);
-                        }
-                    }
-                });
+            if let Some(Some(idx)) = list.pick(ui, |p| p, "histogram_z", current_z) {
+                new_z = Some(idx);
+            }
         });
 
         ui.add_space(16.0);
@@ -1017,17 +967,15 @@ impl UltraLogApp {
             ui.label(
                 egui::RichText::new(t!("histogram.add_filter")).text_style(egui::TextStyle::Body),
             );
-            egui::ComboBox::from_id_salt("add_sample_filter")
-                .selected_text(t!("histogram.filter_channel"))
-                .width(ui.available_width())
-                .truncate()
-                .show_ui(ui, |ui| {
-                    for (idx, name, _) in &sorted_channels {
-                        if ui.selectable_label(false, name).clicked() {
-                            new_sample_filter = Some(SampleFilter::new(*idx, name.clone()));
-                        }
-                    }
-                });
+            if let Some(Some(idx)) = list.pick(
+                ui,
+                |p| p.placeholder(t!("histogram.filter_channel")),
+                "add_sample_filter",
+                None,
+            ) {
+                let name = channel_names.get(&idx).cloned().unwrap_or_default();
+                new_sample_filter = Some(SampleFilter::new(idx, name));
+            }
 
             ui.add_space(8.0);
             let mut expression = self.tabs[tab_idx]
@@ -1063,68 +1011,71 @@ impl UltraLogApp {
             let config = &self.tabs[tab_idx].histogram_state.config;
             config.x_channel.is_some() && config.y_channel.is_some()
         };
-        // Copy/Paste buttons; wrapped, so a large font cannot widen the side panel
-        ui.horizontal_wrapped(|ui| {
-            let copy_button = egui::Button::new(
-                egui::RichText::new(format!("📋 {}", t!("histogram.copy")))
-                    .text_style(egui::TextStyle::Body),
-            )
-            .fill(self.tokens.bg_raised)
-            .stroke(egui::Stroke::new(1.0, self.tokens.line))
-            .corner_radius(4);
-
-            // Nothing to copy until both axes are set
-            if ui
-                .add_enabled(has_grid, copy_button)
-                .on_disabled_hover_text(t!("histogram.copy_needs_axes"))
-                .clicked()
-            {
-                self.copy_histogram(tab_idx, false);
+        // One Copy button (G2); the table comes from the block under it (G3)
+        let mut copy: Option<bool> = None;
+        components::copy_menu(ui, "histogram_copy", |menu| {
+            let needs_axes = t!("histogram.copy_needs_axes");
+            if menu.row_if(
+                has_grid,
+                &needs_axes,
+                &t!("copy_menu.table"),
+                &t!("copy_menu.table_hint"),
+            ) {
+                copy = Some(false);
             }
-
-            ui.add_space(6.0);
-
-            let paste_button = egui::Button::new(
-                egui::RichText::new(format!("📥 {}", t!("histogram.paste")))
-                    .text_style(egui::TextStyle::Body),
-            )
-            .fill(self.tokens.bg_raised)
-            .stroke(egui::Stroke::new(1.0, self.tokens.line))
-            .corner_radius(4);
-
-            if ui.add(paste_button).clicked() {
-                do_paste = true;
+            let (enabled, reason) = if has_pasted_table {
+                (has_grid, needs_axes)
+            } else {
+                (false, t!("copy_menu.result_needs_table"))
+            };
+            if menu.row_if(
+                enabled,
+                &reason,
+                &t!("copy_menu.result"),
+                &t!("copy_menu.result_hint"),
+            ) {
+                copy = Some(true);
             }
+        });
+        if let Some(result) = copy {
+            self.copy_histogram(tab_idx, result);
+        }
+        ui.add_space(8.0);
 
-            let tune = self
-                .files
-                .get(self.tabs[tab_idx].file_index)
-                .and_then(|f| f.tune())
-                .map(|t| t.as_ref());
-            from_tune = crate::ui::tune::from_tune_menu(
-                ui,
-                tune,
-                &[
+        {
+            let state = &self.tabs[tab_idx].histogram_state;
+            // "Pick X and Y" is the next step only until both are picked
+            let notice = state.paste_notice.clone().map(|mut notice| {
+                if has_grid && notice.rest == t!("histogram.paste_pick_axes") {
+                    notice.rest.clear();
+                }
+                notice
+            });
+            let source = state.config.pasted_table.as_ref().map(|p| {
+                let (cols, rows) = p.grid.size();
+                crate::ui::table_block::source_line(p.grid.tune_table.as_deref(), cols, rows)
+            });
+            let head = crate::ui::table_block::Block {
+                title: t!("table_block.histogram_title").to_string(),
+                paste: Some((t!("histogram.paste").to_string(), String::new())),
+                tune: self
+                    .files
+                    .get(self.tabs[tab_idx].file_index)
+                    .and_then(|f| f.tune())
+                    .map(|t| t.as_ref()),
+                kinds: &[
                     crate::tune::TableKind::Fuel,
                     crate::tune::TableKind::Target,
                     crate::tune::TableKind::Ignition,
                 ],
-                |_| None,
-            );
-        });
-
-        if let Some(notice) = &self.tabs[tab_idx].histogram_state.paste_notice {
-            ui.add_space(6.0);
-            // "Pick X and Y" is the next step only until both are picked
-            let config = &self.tabs[tab_idx].histogram_state.config;
-            let picked = config.x_channel.is_some() && config.y_channel.is_some();
-            if picked && notice.rest == t!("histogram.paste_pick_axes") {
-                let mut done = notice.clone();
-                done.rest.clear();
-                paste_notice(ui, &done);
-            } else {
-                paste_notice(ui, notice);
+                notice: notice.as_ref(),
+                source,
+                empty: t!("table_block.histogram_empty").to_string(),
             }
+            .show(ui, |_| None);
+            do_paste = head.paste;
+            from_tune = head.from_tune;
+            clear_pasted_table = head.clear;
         }
 
         // Comparison controls (shown when table is pasted)
@@ -1143,26 +1094,15 @@ impl UltraLogApp {
                 new_table_axes = Some(table_axes);
             }
             if current_table_axes {
-                let mut transpose = current_transpose;
-                if ui
-                    .checkbox(&mut transpose, "Swap axes (load across the top)")
-                    .changed()
-                {
-                    new_transpose = Some(transpose);
+                let (mut transpose, mut map) = (current_transpose, current_y_unit_map);
+                if crate::ui::table_block::layout(ui, "histogram", &mut transpose, &mut map) {
+                    if transpose != current_transpose {
+                        new_transpose = Some(transpose);
+                    }
+                    if map != current_y_unit_map {
+                        new_y_unit_map = Some(map);
+                    }
                 }
-                ui.label(egui::RichText::new("Load axis unit").text_style(egui::TextStyle::Body));
-                egui::ComboBox::from_id_salt("histogram_y_unit_map")
-                    .selected_text(current_y_unit_map.label())
-                    .show_ui(ui, |ui| {
-                        for map in AxisUnitMap::ALL {
-                            if ui
-                                .selectable_label(map == current_y_unit_map, map.label())
-                                .clicked()
-                            {
-                                new_y_unit_map = Some(map);
-                            }
-                        }
-                    });
                 if let Some(Err(e)) = &table_axes_state {
                     components::notice(ui, components::Status::Danger, "Table axes", e);
                 }
@@ -1344,38 +1284,6 @@ impl UltraLogApp {
             }
 
             ui.add_space(8.0);
-
-            ui.horizontal(|ui| {
-                let clear_button = egui::Button::new(
-                    egui::RichText::new(format!("❌ {}", t!("histogram.clear")))
-                        .text_style(egui::TextStyle::Body),
-                )
-                .fill(self.tokens.bg_raised)
-                .stroke(egui::Stroke::new(1.0, self.tokens.line))
-                .corner_radius(4);
-
-                if ui.add(clear_button).clicked() {
-                    clear_pasted_table = true;
-                }
-
-                ui.add_space(6.0);
-
-                let copy_result_button = egui::Button::new(
-                    egui::RichText::new(format!("📋 {}", t!("histogram.copy_result")))
-                        .text_style(egui::TextStyle::Body),
-                )
-                .fill(self.tokens.bg_raised)
-                .stroke(egui::Stroke::new(1.0, self.tokens.line))
-                .corner_radius(4);
-
-                if ui
-                    .add_enabled(has_grid, copy_result_button)
-                    .on_disabled_hover_text(t!("histogram.copy_needs_axes"))
-                    .clicked()
-                {
-                    self.copy_histogram(tab_idx, true);
-                }
-            });
         }
         let config = &mut self.tabs[tab_idx].histogram_state.config;
         if let Some(x) = new_x {

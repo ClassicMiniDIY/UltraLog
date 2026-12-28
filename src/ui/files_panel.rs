@@ -45,6 +45,9 @@ impl UltraLogApp {
             ui.add_enabled_ui(!is_loading, |ui| {
                 self.render_add_file_button(ui);
             });
+        } else if self.shows_no_file() {
+            // The central panel shows the drop target; a second one here would only repeat it
+            ui.label(RichText::new(t!("files.none_open")).color(self.tokens.ink_muted));
         } else if !is_loading {
             self.render_drop_zone_card(ui);
         }
@@ -326,7 +329,7 @@ impl UltraLogApp {
     }
 
     /// Render the drop zone card for when no files are loaded
-    fn render_drop_zone_card(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn render_drop_zone_card(&mut self, ui: &mut egui::Ui) {
         let t = self.tokens;
         let dragging = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
 
