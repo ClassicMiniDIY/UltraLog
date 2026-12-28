@@ -8,21 +8,19 @@ menu:
   close_tab: "Закрыть вкладку"
   export: "Экспорт"
   export_ellipsis: "Экспорт..."
+  edit: "Правка"
+  undo: "Отменить"
+  nothing_to_undo: "Нечего отменять"
+  find: "Поиск по условию"
+  find_first: "Сначала введите условие в поле поиска"
+  find_next: "Найти далее"
+  find_previous: "Найти назад"
+  add_marker: "Добавить метку"
   view: "Вид"
   show_grid: "Показывать сетку"
-  tool_mode: "Режим инструмента"
-  log_viewer: "Просмотр логов"
-  scatter_plots: "Диаграммы рассеяния"
-  histogram: "Гистограмма"
-  lambda_delay: "Задержка лямбда"
-  accel_enrich: "Обогащение при ускорении"
-  fuel_correction: "Коррекция топлива"
   side_panel: "Боковая панель"
-  files: "Файлы"
-  channels: "Каналы"
-  tools: "Инструменты"
-  settings: "Настройки"
   help: "Справка"
+  keyboard_shortcuts: "Горячие клавиши"
   documentation: "Документация"
   report_issue: "Сообщить о проблеме"
   support_development: "Поддержать разработку"
@@ -145,7 +143,7 @@ layouts:
   needs_pick: "Сначала выберите макет."
   save_needs_name: "Введите имя макета."
 
-# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+# Histogram templates (src/histogram_templates.rs, Setup > Histogram)
 histogram_templates:
   title: "Пресеты гистограммы"
   none_saved: "Сохранённых пресетов пока нет. Настройте гистограмму и сохраните её здесь."
@@ -173,7 +171,14 @@ histogram_templates:
 settings:
   language: "Язык"
   language_desc: "Выберите язык интерфейса"
-  display: "Отображение"
+  chart: "График"
+  appearance: "Оформление"
+  accessibility: "Доступность"
+  channel_names: "Имена каналов"
+  logs: "Логи"
+  filter_hint: "Найти настройку"
+  no_match: "Нет настройки, подходящей под «%{text}»."
+  turned_off: "Выкл."
   ultra_intensity: "Интенсивность Ultra"
   ultra_intensity_desc: "Насколько сильно приложение использует неоновые эффекты. Никогда не меняет цвета данных и контраст текста."
   ultra_intensity_locked: "Заблокировано, пока включён высокий контраст: без свечения, градиентов и декоративной сетки."
@@ -194,7 +199,6 @@ settings:
   health_auto: "Проверять логи при открытии"
   health_auto_desc: "Ищет бедную смесь, низкое давление топлива, детонацию и другие места, на которые стоит взглянуть. Результат виден на карточке файла и в инструменте «Состояние»."
   grid_opacity: "Прозрачность:"
-  field_names: "Имена полей"
   field_normalization: "Нормализация полей"
   field_normalization_desc: "Стандартизировать имена каналов для разных типов ECU"
   custom_mappings: "%{count} пользовательских соответствий"
@@ -562,7 +566,7 @@ pulls:
   count: "Заездов: %{count}"
   none_found: "Заезд на полном газу не найден"
   never_full: "Нет движения на полном газу: наибольшая удерживаемая дроссельная заслонка — %{value}"
-  no_rpm: "Нет канала RPM. Выберите его в Свойствах инструмента"
+  no_rpm: "Нет канала RPM. Выберите его в Настройке"
   no_throttle: "Дроссель неизвестен: найдено только по RPM"
   mark: "Поставить метку на этот заезд"
   mark_all: "Отметить все"
@@ -586,9 +590,9 @@ pulls:
   too_short_least_hint: "Заезд охватывает слишком мало RPM для значения мощности, даже при минимальном сглаживании. Заезду нужно около 1400 RPM."
   load_file_hint: "Загрузите лог, чтобы найти его заезды"
   needs_gear: "Нужна передача"
-  needs_gear_hint: "Передача неизвестна. Добавьте передачи автомобиля в Свойствах инструмента, затем выберите в списке передачу заезда."
+  needs_gear_hint: "Передача неизвестна. Добавьте передачи автомобиля в Настройке, затем выберите передачу разгона в списке."
   needs_car: "Нужна масса"
-  needs_car_hint: "Выберите или добавьте автомобиль в Свойствах инструмента и введите его массу, чтобы увидеть мощность."
+  needs_car_hint: "Выберите или добавьте автомобиль в Настройке и введите его массу, чтобы увидеть мощность."
   gear_auto: "Автоматически"
   gear_hint: "Передача и скорость в %{unit} на 1000 RPM"
   logged_gear: "Канал передачи в логе показывает %{gear}"
@@ -751,6 +755,7 @@ analysis:
   remove_result_tooltip: "Удалить результат"
   add_to_chart_result: "Добавить на график как канал"
 
+# Fuel Correction tool (src/ui/table_generator.rs)
 fuel:
   table: "Таблица топлива"
   paste: "Вставить таблицу топлива"
@@ -780,7 +785,7 @@ table_gen:
   section_help: "Извлечение записанных событий в таблицы задержки лямбда и обогащения ускорения."
   load_file_hint: "Загрузите файл для создания таблиц"
   status: "%{logs} журнал(ов), %{events} события"
-  configure_hint: "Назначьте каналы в панели Свойства инструмента и нажмите Запустить."
+  configure_hint: "Назначьте каналы в Настройке, затем нажмите Запустить."
   setup_header: "Настройка - %{file}"
   channels: "Каналы"
   auto_detect: "Автоматическое определение"
@@ -862,7 +867,7 @@ health:
   per_second: "показаний/с"
   nothing_found: "Ничего не найдено"
   not_run: "Не удалось выполнить"
-  not_run_hint: "Это ничего не говорит о двигателе. Если в логе канал называется иначе, выберите его в Свойствах инструмента."
+  not_run_hint: "Это ничего не говорит о двигателе. Если в логе канал называется иначе, выберите его в Настройке."
   disclaimer: "Отчёт показывает то, что есть в логе. Он не говорит, что не так с двигателем, и не видит того, что не записано."
   limits: "Пределы"
   limits_hint: "Используются для каждого лога."
@@ -950,19 +955,45 @@ tools:
   health: "Состояние"
   knock_map: "Карта детонации"
   needs_log: "Сначала откройте лог."
+  # Groups of the tool row and the View menu (src/ui/tool_switcher.rs)
+  group:
+    view: "Вид"
+    check: "Проверка"
+    tune: "Тюнинг"
 
-# Activity bar (src/ui/activity_bar.rs)
-activity:
-  files_tooltip: "Файлы"
-  channels_tooltip: "Каналы"
-  tools_tooltip: "Инструменты"
-  settings_tooltip: "Настройки"
+# Side panels (src/state.rs ActivePanel, src/ui/activity_bar.rs, src/ui/side_panel.rs).
+# The second panel is "Channels" in the Log Viewer and "Setup" in every other tool.
+panel:
+  files: "Файлы"
+  channels: "Каналы"
+  setup: "Настройка"
+  analyze: "Анализ"
+  settings: "Настройки"
+  open_setup: "Открыть настройку"
+
+# Help > Keyboard shortcuts (src/ui/shortcuts.rs)
+shortcuts:
+  open: "Открыть файл лога"
+  channels_or_setup: "Каналы или Настройка"
+  playback: "Воспроизведение и курсор"
+  play_pause: "Воспроизвести или пауза"
+  stop_playback: "Остановить воспроизведение"
+  step: "Шаг на одну запись"
+  step_10: "Шаг на 10 записей"
+  start_end: "Начало или конец лога"
+  mouse: "Мышь на графике"
+  mouse_cursor: "Переместить курсор"
+  click: "Щелчок"
+  mouse_range: "Выбрать диапазон для статистики"
+  shift_drag: "Shift + перетаскивание"
+  mouse_clear_range: "Сбросить диапазон"
+  shift_click: "Shift + щелчок"
 
 # Data panel (src/ui/data_panel.rs)
 data_panel:
   title: "Панель данных"
-  expand: "Показать панель данных"
-  hide: "Скрыть панель данных"
+  expand: "Показать %{name}"
+  hide: "Скрыть %{name}"
   no_widgets: "Для этого файла нет виджетов"
   options: "Настройки панели"
   add_widget: "Добавить виджет"
@@ -976,6 +1007,7 @@ data_panel:
 track_map:
   title: "Карта трека"
   no_gps: "В файле нет GPS-данных"
+  needs_gps: "В этом логе нет GPS-каналов."
   color_by: "Цвет по"
   solid: "Сплошной"
   colormap: "Палитра"
@@ -1000,6 +1032,7 @@ track_map:
   tooltip.time: "Время"
   tooltip.position: "Позиция"
 
+# Expression filter (src/ui/expression_filter.rs), Histogram and Fuel Correction
 filter:
   expression: "Фильтр по формуле"
   expression_hint: "Оставлять только выборки, где формула истинна (не 0). Работает вместе с фильтрами диапазонов. Используйте синтаксис формул вычисляемых каналов, например RPM > 2000 && TPS < 80"
@@ -1013,7 +1046,6 @@ filter:
   preset_open_loop: "Разомкнутый контур"
   blocked: "Фильтр по формуле: %{error}. Исправьте или выключите фильтр, чтобы запустить расчёт."
   mixed: "Таблица теперь смешивает фильтры по формуле: в этом логе использовался %{filter}, в одном из предыдущих логов таблицы — другой. Очистите таблицу, чтобы начать заново с одним фильтром."
-
 tune:
   from_tune: "Из калибровки"
   from_tune_hint: "Использовать таблицу из калибровки TunerStudio: из этого лога или открытую через Файл → Открыть калибровку…"
@@ -1033,12 +1065,19 @@ tune:
   open_log_first: "Сначала откройте лог, затем его калибровку"
   open_failed: "Не удалось прочитать калибровку"
   bad_axes: "Оси таблицы тюнинга не могут быть использованы."
-
 laps:
   title: "Круги"
   open: "Круги…"
   open_hint: "Времена кругов и секторов, линия старта/финиша и разница с эталонным кругом"
-  no_gps: "В этом логе нет GPS-широты и долготы, поэтому кругов нет."
+  no_gps: "UltraLog не нашёл GPS-трек в этом логе, поэтому кругов нет."
+  pick_gps: "Если GPS в логе записан под другими именами, выберите два канала."
+  latitude: "Широта"
+  longitude: "Долгота"
+  card_open: "GPS-трек · открыть круги"
+  card_laps: "кругов: %{count}"
+  card_best: "лучший %{time}"
+  card_track: "трек %{name}"
+  card_fits: "подходит к %{name}"
   no_line: "Круги не найдены: автомобиль никогда не возвращается в ту же точку в том же направлении."
   no_line_hint: "Поездка по дороге, одиночный разгон или маршрут «туда и обратно» не содержат кругов."
   line_auto: "Линия поставлена автоматически · перетащите её на настоящую линию старта/финиша"

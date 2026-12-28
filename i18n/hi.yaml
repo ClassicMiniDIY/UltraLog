@@ -8,21 +8,19 @@ menu:
   close_tab: "टैब बंद करें"
   export: "निर्यात"
   export_ellipsis: "निर्यात..."
+  edit: "संपादित करें"
+  undo: "पूर्ववत करें"
+  nothing_to_undo: "पूर्ववत करने के लिए कुछ नहीं"
+  find: "शर्त से खोजें"
+  find_first: "पहले खोज बॉक्स में एक शर्त लिखें"
+  find_next: "अगला खोजें"
+  find_previous: "पिछला खोजें"
+  add_marker: "मार्कर जोड़ें"
   view: "दृश्य"
   show_grid: "ग्रिड दिखाएं"
-  tool_mode: "टूल मोड"
-  log_viewer: "लॉग व्यूअर"
-  scatter_plots: "स्कैटर प्लॉट"
-  histogram: "हिस्टोग्राम"
-  lambda_delay: "लैम्ब्डा विलंब"
-  accel_enrich: "त्वरण संवर्धन"
-  fuel_correction: "ईंधन सुधार"
   side_panel: "साइड पैनल"
-  files: "फ़ाइलें"
-  channels: "चैनल"
-  tools: "टूल्स"
-  settings: "सेटिंग्स"
   help: "सहायता"
+  keyboard_shortcuts: "कीबोर्ड शॉर्टकट"
   documentation: "दस्तावेज़ीकरण"
   report_issue: "समस्या रिपोर्ट करें"
   support_development: "विकास में सहयोग करें"
@@ -145,7 +143,7 @@ layouts:
   needs_pick: "पहले एक लेआउट चुनें।"
   save_needs_name: "लेआउट के लिए नाम दर्ज करें।"
 
-# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+# Histogram templates (src/histogram_templates.rs, Setup > Histogram)
 histogram_templates:
   title: "हिस्टोग्राम प्रीसेट"
   none_saved: "अभी तक कोई सहेजा गया प्रीसेट नहीं। हिस्टोग्राम सेट करें, फिर उसे यहाँ सहेजें।"
@@ -173,7 +171,14 @@ histogram_templates:
 settings:
   language: "भाषा"
   language_desc: "प्रदर्शन भाषा चुनें"
-  display: "प्रदर्शन"
+  chart: "चार्ट"
+  appearance: "दिखावट"
+  accessibility: "सुगम्यता"
+  channel_names: "चैनल के नाम"
+  logs: "लॉग"
+  filter_hint: "कोई सेटिंग खोजें"
+  no_match: "\"%{text}\" से कोई सेटिंग मेल नहीं खाती।"
+  turned_off: "बंद"
   ultra_intensity: "Ultra तीव्रता"
   ultra_intensity_desc: "ऐप पर कितनी नियॉन चमक दिखे। आपके डेटा के रंग या टेक्स्ट का कंट्रास्ट कभी नहीं बदलता।"
   ultra_intensity_locked: "हाई कंट्रास्ट चालू होने पर यह बंद रहता है: कोई ग्लो, ग्रेडिएंट या ग्रिड फ़्लोर नहीं।"
@@ -194,7 +199,6 @@ settings:
   health_auto: "लॉग खुलने पर जाँचें"
   health_auto_desc: "लीन चलने, कम फ़्यूल प्रेशर, नॉक और देखने लायक दूसरी जगहों को खोजता है। नतीजा फ़ाइल कार्ड पर और स्वास्थ्य टूल में दिखता है।"
   grid_opacity: "अस्पष्टता:"
-  field_names: "फ़ील्ड नाम"
   field_normalization: "फ़ील्ड नॉर्मलाइज़ेशन"
   field_normalization_desc: "ECU प्रकारों में चैनल नामों को मानकीकृत करें"
   custom_mappings: "%{count} कस्टम मैपिंग"
@@ -562,7 +566,7 @@ pulls:
   count: "%{count} पुल"
   none_found: "कोई फुल-थ्रॉटल पुल नहीं मिला"
   never_full: "फुल-थ्रॉटल चलाना नहीं मिला: रोका गया सबसे ऊँचा थ्रॉटल %{value} है"
-  no_rpm: "कोई RPM चैनल नहीं है। टूल प्रॉपर्टीज़ में एक चुनें"
+  no_rpm: "कोई RPM चैनल नहीं है। सेटअप में एक चुनें"
   no_throttle: "थ्रॉटल अज्ञात: केवल RPM से मिला"
   mark: "इस पुल पर मार्कर लगाएँ"
   mark_all: "सभी पर निशान"
@@ -586,9 +590,9 @@ pulls:
   too_short_least_hint: "पावर के लिए पुल न्यूनतम स्मूथिंग पर भी बहुत कम RPM कवर करता है। एक पुल को लगभग 1400 RPM चाहिए।"
   load_file_hint: "उसके पुल खोजने के लिए एक लॉग लोड करें"
   needs_gear: "गियर चाहिए"
-  needs_gear_hint: "गियर ज्ञात नहीं है। टूल प्रॉपर्टीज़ में कार के गियर जोड़ें, फिर सूची से पुल का गियर चुनें।"
+  needs_gear_hint: "गियर ज्ञात नहीं है। सेटअप में कार के गियर जोड़ें, फिर सूची में पुल का गियर चुनें।"
   needs_car: "वज़न चाहिए"
-  needs_car_hint: "टूल प्रॉपर्टीज़ में कार चुनें या जोड़ें और पावर देखने के लिए उसका वज़न डालें।"
+  needs_car_hint: "सेटअप में कार चुनें या जोड़ें और पावर देखने के लिए उसका वज़न डालें।"
   gear_auto: "स्वचालित"
   gear_hint: "गियर और गति %{unit} प्रति 1000 RPM में"
   logged_gear: "लॉग का गियर चैनल %{gear} बताता है"
@@ -751,6 +755,7 @@ analysis:
   remove_result_tooltip: "परिणाम हटाएं"
   add_to_chart_result: "चैनल के रूप में चार्ट में जोड़ें"
 
+# Fuel Correction tool (src/ui/table_generator.rs)
 fuel:
   table: "ईंधन टेबल"
   paste: "ईंधन टेबल पेस्ट करें"
@@ -780,7 +785,7 @@ table_gen:
   section_help: "लॉग की गई घटनाओं को लैम्ब्डा विलंब और त्वरण संवर्धन तालिकाओं में खनन करें।"
   load_file_hint: "तालिकाएँ बनाने के लिए एक फ़ाइल लोड करें"
   status: "%{logs} लॉग, %{events} घटनाएँ"
-  configure_hint: "टूल प्रॉपर्टीज़ पैनल में चैनल मैप करें, फिर रन क्लिक करें।"
+  configure_hint: "सेटअप में चैनल मैप करें, फिर रन पर क्लिक करें।"
   setup_header: "सेटअप - %{file}"
   channels: "चैनल"
   auto_detect: "स्वचालित पहचान"
@@ -862,7 +867,7 @@ health:
   per_second: "रीडिंग/s"
   nothing_found: "कुछ नहीं मिला"
   not_run: "नहीं चल सकी"
-  not_run_hint: "ये इंजन के बारे में कुछ नहीं बताते। अगर लॉग में चैनल किसी दूसरे नाम से है, तो उसे टूल प्रॉपर्टीज़ में चुनें।"
+  not_run_hint: "ये इंजन के बारे में कुछ नहीं बताते। अगर लॉग में चैनल किसी और नाम से है, तो उसे सेटअप में चुनें।"
   disclaimer: "रिपोर्ट वही दिखाती है जो लॉग में है। यह नहीं बताती कि इंजन में क्या खराबी है, और जो लॉग नहीं हुआ उसे नहीं देख सकती।"
   limits: "सीमाएँ"
   limits_hint: "हर लॉग के लिए इस्तेमाल होती हैं।"
@@ -950,19 +955,45 @@ tools:
   health: "स्वास्थ्य"
   knock_map: "नॉक मैप"
   needs_log: "पहले एक लॉग खोलें।"
+  # Groups of the tool row and the View menu (src/ui/tool_switcher.rs)
+  group:
+    view: "देखें"
+    check: "जाँचें"
+    tune: "ट्यून"
 
-# Activity bar (src/ui/activity_bar.rs)
-activity:
-  files_tooltip: "फ़ाइलें"
-  channels_tooltip: "चैनल"
-  tools_tooltip: "टूल्स"
-  settings_tooltip: "सेटिंग्स"
+# Side panels (src/state.rs ActivePanel, src/ui/activity_bar.rs, src/ui/side_panel.rs).
+# The second panel is "Channels" in the Log Viewer and "Setup" in every other tool.
+panel:
+  files: "फ़ाइलें"
+  channels: "चैनल"
+  setup: "सेटअप"
+  analyze: "विश्लेषण"
+  settings: "सेटिंग्स"
+  open_setup: "सेटअप खोलें"
+
+# Help > Keyboard shortcuts (src/ui/shortcuts.rs)
+shortcuts:
+  open: "लॉग फ़ाइल खोलें"
+  channels_or_setup: "चैनल या सेटअप"
+  playback: "प्लेबैक और कर्सर"
+  play_pause: "चलाएँ या रोकें"
+  stop_playback: "प्लेबैक रोकें"
+  step: "एक रिकॉर्ड आगे या पीछे"
+  step_10: "10 रिकॉर्ड आगे या पीछे"
+  start_end: "लॉग की शुरुआत या अंत"
+  mouse: "चार्ट पर माउस"
+  mouse_cursor: "कर्सर हिलाएँ"
+  click: "क्लिक"
+  mouse_range: "आँकड़ों के लिए रेंज चुनें"
+  shift_drag: "Shift + खींचें"
+  mouse_clear_range: "रेंज हटाएँ"
+  shift_click: "Shift + क्लिक"
 
 # Data panel (src/ui/data_panel.rs)
 data_panel:
   title: "डेटा पैनल"
-  expand: "डेटा पैनल दिखाएं"
-  hide: "डेटा पैनल छुपाएं"
+  expand: "%{name} दिखाएँ"
+  hide: "%{name} छिपाएँ"
   no_widgets: "इस फ़ाइल के लिए कोई विजेट प्रदर्शित करने के लिए नहीं है"
   options: "डेटा पैनल विकल्प"
   add_widget: "विजेट जोड़ें"
@@ -976,6 +1007,7 @@ data_panel:
 track_map:
   title: "ट्रैक मानचित्र"
   no_gps: "इस फ़ाइल में कोई GPS डेटा नहीं है"
+  needs_gps: "इस लॉग में कोई GPS चैनल नहीं है।"
   color_by: "रंग चुनें"
   solid: "ठोस"
   colormap: "रंग मानचित्र"
@@ -1000,6 +1032,7 @@ track_map:
   tooltip.time: "समय"
   tooltip.position: "स्थिति"
 
+# Expression filter (src/ui/expression_filter.rs), Histogram and Fuel Correction
 filter:
   expression: "फ़ॉर्मूला फ़िल्टर"
   expression_hint: "केवल वही नमूने रखें जहाँ फ़ॉर्मूला सही (0 नहीं) हो। रेंज फ़िल्टर के साथ लागू होता है। कंप्यूटेड चैनल का फ़ॉर्मूला सिंटैक्स उपयोग करें, जैसे RPM > 2000 && TPS < 80"
@@ -1013,7 +1046,6 @@ filter:
   preset_open_loop: "ओपन लूप"
   blocked: "फ़ॉर्मूला फ़िल्टर: %{error}। चलाने के लिए फ़िल्टर ठीक करें या बंद करें।"
   mixed: "इस टेबल में अब अलग-अलग फ़ॉर्मूला फ़िल्टर मिले हैं: इस लॉग ने %{filter} इस्तेमाल किया, टेबल के एक पिछले लॉग ने दूसरा। एक फ़िल्टर से फिर शुरू करने के लिए टेबल साफ़ करें।"
-
 tune:
   from_tune: "ट्यून से"
   from_tune_hint: "TunerStudio ट्यून की एक टेबल उपयोग करें: इस लॉग वाली, या फ़ाइल → ट्यून खोलें… से खोली गई"
@@ -1033,12 +1065,19 @@ tune:
   open_log_first: "पहले एक लॉग खोलें, फिर उसकी ट्यून"
   open_failed: "ट्यून पढ़ी नहीं जा सकी"
   bad_axes: "ट्यून टेबल के अक्ष उपयोग में नहीं आ सकते।"
-
 laps:
   title: "लैप"
   open: "लैप…"
   open_hint: "लैप और सेक्टर समय, स्टार्ट/फिनिश लाइन, और रेफ़रेंस लैप से अंतर"
-  no_gps: "इस लॉग में GPS अक्षांश और देशांतर नहीं है, इसलिए इसमें कोई लैप नहीं है।"
+  no_gps: "UltraLog को इस लॉग में GPS ट्रैक नहीं मिला, इसलिए इसमें कोई लैप नहीं है।"
+  pick_gps: "अगर लॉग में GPS दूसरे नामों से है, तो दो चैनल चुनें।"
+  latitude: "अक्षांश"
+  longitude: "देशांतर"
+  card_open: "GPS ट्रैक · लैप खोलें"
+  card_laps: "%{count} लैप"
+  card_best: "सर्वश्रेष्ठ %{time}"
+  card_track: "ट्रैक %{name}"
+  card_fits: "%{name} से मेल खाता है"
   no_line: "कोई लैप नहीं मिला: कार उसी दिशा में उसी जगह कभी वापस नहीं आती।"
   no_line_hint: "सड़क पर ड्राइव, एक ही पुल या आउट-एंड-बैक कोर्स में कोई लैप नहीं होता।"
   line_auto: "लाइन अपने आप लगाई गई · असली स्टार्ट/फिनिश लाइन तक खींचें"

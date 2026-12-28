@@ -8,21 +8,19 @@ menu:
   close_tab: "إغلاق علامة التبويب"
   export: "تصدير"
   export_ellipsis: "تصدير..."
+  edit: "تحرير"
+  undo: "تراجع"
+  nothing_to_undo: "لا شيء للتراجع عنه"
+  find: "البحث بالشرط"
+  find_first: "اكتب شرطاً في حقل البحث أولاً"
+  find_next: "البحث التالي"
+  find_previous: "البحث السابق"
+  add_marker: "إضافة علامة"
   view: "عرض"
   show_grid: "إظهار الشبكة"
-  tool_mode: "وضع الأداة"
-  log_viewer: "عارض السجل"
-  scatter_plots: "المخططات المبعثرة"
-  histogram: "المدرج التكراري"
-  lambda_delay: "تأخير لامدا"
-  accel_enrich: "إثراء التسارع"
-  fuel_correction: "تصحيح الوقود"
   side_panel: "اللوحة الجانبية"
-  files: "الملفات"
-  channels: "القنوات"
-  tools: "الأدوات"
-  settings: "الإعدادات"
   help: "المساعدة"
+  keyboard_shortcuts: "اختصارات لوحة المفاتيح"
   documentation: "الوثائق"
   report_issue: "الإبلاغ عن مشكلة"
   support_development: "دعم التطوير"
@@ -145,7 +143,7 @@ layouts:
   needs_pick: "اختر تخطيطًا أولًا."
   save_needs_name: "أدخل اسمًا للتخطيط."
 
-# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+# Histogram templates (src/histogram_templates.rs, Setup > Histogram)
 histogram_templates:
   title: "إعدادات المدرج التكراري المحفوظة"
   none_saved: "لا توجد إعدادات محفوظة بعد. اضبط المدرج التكراري ثم احفظه هنا."
@@ -173,7 +171,14 @@ histogram_templates:
 settings:
   language: "اللغة"
   language_desc: "اختر لغة العرض"
-  display: "العرض"
+  chart: "الرسم البياني"
+  appearance: "المظهر"
+  accessibility: "إمكانية الوصول"
+  channel_names: "أسماء القنوات"
+  logs: "السجلات"
+  filter_hint: "ابحث عن إعداد"
+  no_match: "لا يوجد إعداد يطابق \"%{text}\"."
+  turned_off: "إيقاف"
   ultra_intensity: "شدة Ultra"
   ultra_intensity_desc: "مقدار تأثير النيون في مظهر التطبيق. لا يغيّر ألوان البيانات أو تباين النص أبدًا."
   ultra_intensity_locked: "مقفل عند تفعيل التباين العالي: بلا توهج أو تدرجات أو شبكة خلفية."
@@ -194,7 +199,6 @@ settings:
   health_auto: "افحص السجلات عند فتحها"
   health_auto_desc: "يبحث عن التشغيل الفقير وضغط الوقود المنخفض والطرق وأماكن أخرى تستحق النظر. تظهر النتيجة على بطاقة الملف وفي أداة الصحة."
   grid_opacity: "الشفافية:"
-  field_names: "أسماء الحقول"
   field_normalization: "توحيد الحقول"
   field_normalization_desc: "توحيد أسماء القنوات عبر أنواع ECU"
   custom_mappings: "%{count} تعيينات مخصصة"
@@ -562,7 +566,7 @@ pulls:
   count: "%{count} سحبة"
   none_found: "لم يُعثر على سحبة بدواسة وقود كاملة"
   never_full: "لا توجد قيادة بدواسة وقود كاملة: أعلى دواسة وقود مُثبَّتة هي %{value}"
-  no_rpm: "لا توجد قناة RPM. اختر واحدة في خصائص الأداة"
+  no_rpm: "لا توجد قناة RPM. اختر واحدة في الإعداد"
   no_throttle: "دواسة الوقود غير معروفة: عُثر عليها بحسب RPM فقط"
   mark: "ضع علامة على هذه السحبة"
   mark_all: "وضع علامة على الكل"
@@ -586,9 +590,9 @@ pulls:
   too_short_least_hint: "يغطي السحب عددًا قليلًا جدًا من RPM لحساب القدرة، حتى مع أقل تنعيم. يحتاج السحب إلى نحو 1400 RPM."
   load_file_hint: "حمّل سجلًا للعثور على سحباته"
   needs_gear: "الترس مطلوب"
-  needs_gear_hint: "الترس غير معروف. أضف تروس السيارة في خصائص الأداة، ثم اختر ترس السحبة من القائمة."
+  needs_gear_hint: "الترس غير معروف. أضف تروس السيارة في الإعداد، ثم اختر ترس الدفعة في القائمة."
   needs_car: "الوزن مطلوب"
-  needs_car_hint: "اختر سيارة أو أضفها في خصائص الأداة وأدخل وزنها لترى القدرة."
+  needs_car_hint: "اختر سيارة أو أضفها في الإعداد وأدخل وزنها لترى القدرة."
   gear_auto: "تلقائي"
   gear_hint: "الترس والسرعة بوحدة %{unit} لكل 1000 RPM"
   logged_gear: "قناة الترس في السجل تقول %{gear}"
@@ -751,6 +755,7 @@ analysis:
   remove_result_tooltip: "إزالة النتيجة"
   add_to_chart_result: "إضافة إلى الرسم البياني كقناة"
 
+# Fuel Correction tool (src/ui/table_generator.rs)
 fuel:
   table: "جدول الوقود"
   paste: "لصق جدول الوقود"
@@ -780,7 +785,7 @@ table_gen:
   section_help: "استخراج الأحداث المسجلة في جداول تأخير لامدا وإثراء التسارع."
   load_file_hint: "حمّل ملفًا لإنشاء جداول"
   status: "%{logs} سجل(ات)، %{events} أحداث"
-  configure_hint: "عيّن القنوات في لوحة خصائص الأداة ثم انقر تشغيل."
+  configure_hint: "عيّن القنوات في الإعداد ثم انقر تشغيل."
   setup_header: "الإعداد - %{file}"
   channels: "القنوات"
   auto_detect: "الكشف التلقائي"
@@ -862,7 +867,7 @@ health:
   per_second: "قراءة/ث"
   nothing_found: "لم يُعثر على شيء"
   not_run: "تعذر التنفيذ"
-  not_run_hint: "هذه لا تقول شيئاً عن المحرك. إذا كان في السجل القناة باسم آخر، فاخترها في خصائص الأداة."
+  not_run_hint: "هذه لا تقول شيئاً عن المحرك. إذا كانت القناة في السجل باسم آخر، فاخترها في الإعداد."
   disclaimer: "يعرض التقرير ما في السجل. لا يقول ما العطل في المحرك، ولا يرى ما لم يُسجَّل."
   limits: "الحدود"
   limits_hint: "تُستخدم لكل سجل."
@@ -950,19 +955,45 @@ tools:
   health: "الصحة"
   knock_map: "خريطة الاتفجار"
   needs_log: "افتح سجلًا أولًا."
+  # Groups of the tool row and the View menu (src/ui/tool_switcher.rs)
+  group:
+    view: "عرض"
+    check: "فحص"
+    tune: "ضبط"
 
-# Activity bar (src/ui/activity_bar.rs)
-activity:
-  files_tooltip: "الملفات"
-  channels_tooltip: "القنوات"
-  tools_tooltip: "الأدوات"
-  settings_tooltip: "الإعدادات"
+# Side panels (src/state.rs ActivePanel, src/ui/activity_bar.rs, src/ui/side_panel.rs).
+# The second panel is "Channels" in the Log Viewer and "Setup" in every other tool.
+panel:
+  files: "الملفات"
+  channels: "القنوات"
+  setup: "الإعداد"
+  analyze: "التحليل"
+  settings: "الإعدادات"
+  open_setup: "فتح الإعداد"
+
+# Help > Keyboard shortcuts (src/ui/shortcuts.rs)
+shortcuts:
+  open: "فتح ملف سجل"
+  channels_or_setup: "القنوات أو الإعداد"
+  playback: "التشغيل والمؤشر"
+  play_pause: "تشغيل أو إيقاف مؤقت"
+  stop_playback: "إيقاف التشغيل"
+  step: "تقدم سجل واحد"
+  step_10: "تقدم 10 سجلات"
+  start_end: "بداية السجل أو نهايته"
+  mouse: "الفأرة فوق الرسم"
+  mouse_cursor: "تحريك المؤشر"
+  click: "نقرة"
+  mouse_range: "اختيار نطاق للإحصاءات"
+  shift_drag: "Shift + سحب"
+  mouse_clear_range: "مسح النطاق"
+  shift_click: "Shift + نقرة"
 
 # Data panel (src/ui/data_panel.rs)
 data_panel:
   title: "لوحة البيانات"
-  expand: "عرض لوحة البيانات"
-  hide: "إخفاء لوحة البيانات"
+  expand: "عرض %{name}"
+  hide: "إخفاء %{name}"
   no_widgets: "لا توجد عناصر واجهة لعرضها لهذا الملف"
   options: "خيارات لوحة البيانات"
   add_widget: "إضافة عنصر واجهة"
@@ -976,6 +1007,7 @@ data_panel:
 track_map:
   title: "خريطة المسار"
   no_gps: "لا توجد بيانات GPS في هذا الملف"
+  needs_gps: "هذا السجل لا يحتوي على قنوات GPS."
   color_by: "تلوين حسب"
   solid: "صلب"
   colormap: "خريطة الألوان"
@@ -1000,6 +1032,7 @@ track_map:
   tooltip.time: "الوقت"
   tooltip.position: "الموضع"
 
+# Expression filter (src/ui/expression_filter.rs), Histogram and Fuel Correction
 filter:
   expression: "مرشح الصيغة"
   expression_hint: "أبقِ فقط العينات التي تكون فيها الصيغة صحيحة (ليست 0). يُجمع مع مرشحات النطاق. استخدم صياغة صيغ القنوات المحسوبة، مثل RPM > 2000 && TPS < 80"
@@ -1013,7 +1046,6 @@ filter:
   preset_open_loop: "الحلقة المفتوحة"
   blocked: "مرشح الصيغة: %{error}. أصلح المرشح أو أوقفه للتشغيل."
   mixed: "هذا الجدول يخلط الآن مرشحات صيغ: استخدم هذا السجل %{filter}، واستخدم سجل سابق في الجدول مرشحاً آخر. امسح الجدول لتبدأ من جديد بمرشح واحد."
-
 tune:
   from_tune: "من ملف الضبط"
   from_tune_hint: "استخدم جدولاً من ملف ضبط TunerStudio: الجدول الموجود في هذا السجل، أو جدول فُتح عبر ملف ← فتح ملف الضبط…"
@@ -1033,12 +1065,19 @@ tune:
   open_log_first: "افتح سجلاً أولاً، ثم ملف ضبطه"
   open_failed: "تعذر قراءة ملف الضبط"
   bad_axes: "لا يمكن استخدام محاور جدول الضبط."
-
 laps:
   title: "اللفات"
   open: "اللفات…"
   open_hint: "أزمنة اللفات والقطاعات، وخط البداية/النهاية، والفرق عن لفة مرجعية"
-  no_gps: "لا يحتوي هذا السجل على خط عرض وخط طول GPS، لذلك لا توجد لفات فيه."
+  no_gps: "لم يجد UltraLog مسار GPS في هذا السجل، لذلك لا توجد لفات."
+  pick_gps: "إذا كان السجل يحتوي على GPS بأسماء أخرى، فاختر القناتين."
+  latitude: "خط العرض"
+  longitude: "خط الطول"
+  card_open: "مسار GPS · افتح اللفات"
+  card_laps: "%{count} لفات"
+  card_best: "الأفضل %{time}"
+  card_track: "المسار %{name}"
+  card_fits: "يطابق %{name}"
   no_line: "لم يتم العثور على لفات: لا تعود السيارة أبدًا إلى المكان نفسه في الاتجاه نفسه."
   no_line_hint: "القيادة على الطريق العام أو الدفعة الواحدة أو المسار ذهابًا وإيابًا لا تحتوي على لفات."
   line_auto: "تم وضع الخط تلقائيًا · اسحبه إلى خط البداية/النهاية الفعلي"

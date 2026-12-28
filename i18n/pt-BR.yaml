@@ -1,6 +1,6 @@
 # Traduções em Português Brasileiro para UltraLog
 
-# Barra de menu (src/ui/menu.rs)
+# Menu bar (src/ui/menu.rs)
 menu:
   file: "Arquivo"
   open_log_file: "Abrir Arquivo de Log..."
@@ -8,21 +8,19 @@ menu:
   close_tab: "Fechar Aba"
   export: "Exportar"
   export_ellipsis: "Exportar..."
+  edit: "Editar"
+  undo: "Desfazer"
+  nothing_to_undo: "Nada para desfazer"
+  find: "Buscar por condição"
+  find_first: "Digite primeiro uma condição na caixa de busca"
+  find_next: "Buscar próximo"
+  find_previous: "Buscar anterior"
+  add_marker: "Adicionar marcador"
   view: "Visualizar"
   show_grid: "Mostrar Grade"
-  tool_mode: "Modo de Ferramenta"
-  log_viewer: "Visualizador de Logs"
-  scatter_plots: "Gráficos de Dispersão"
-  histogram: "Histograma"
-  lambda_delay: "Atraso Lambda"
-  accel_enrich: "Enriquecimento de Aceleração"
-  fuel_correction: "Correção de combustível"
   side_panel: "Painel Lateral"
-  files: "Arquivos"
-  channels: "Canais"
-  tools: "Ferramentas"
-  settings: "Configurações"
   help: "Ajuda"
+  keyboard_shortcuts: "Atalhos de teclado"
   documentation: "Documentação"
   report_issue: "Reportar Problema"
   support_development: "Apoiar o Desenvolvimento"
@@ -31,7 +29,7 @@ menu:
   about: "Sobre o UltraLog"
   version: "Versão %{version}"
 
-# Painel de arquivos (src/ui/files_panel.rs)
+# Files panel (src/ui/files_panel.rs)
 files:
   loading: "Carregando %{filename}..."
   loading_of: "Carregando %{name}... %{at} de %{total}"
@@ -56,7 +54,7 @@ files:
     report_hint: "Abre uma nova issue no GitHub. Nada sobre o arquivo é enviado: cole os detalhes e anexe o arquivo ali se quiser suporte."
     dismiss: "Dispensar"
 
-# Painel de canais (src/ui/channels_panel.rs)
+# Channels panel (src/ui/channels_panel.rs)
 channels:
   computed_channels: "Canais Calculados"
   computed_channels_tooltip: "Criar canais virtuais a partir de fórmulas matemáticas"
@@ -66,6 +64,29 @@ channels:
   load_file_to_view: "Carregue um arquivo para visualizar os canais"
   with_data: "Com Dados (%{count})"
   empty: "Vazios (%{count})"
+
+# Log compare (src/ui/tool_properties_panel.rs, src/ui/channels.rs, src/ui/menu.rs)
+compare:
+  title: "Comparar"
+  open_file: "Abrir arquivo…"
+  compare_with: "Comparar com…"
+  hint: "Os canais são agrupados pelo nome. O log B é tracejado e o C pontilhado."
+  no_other_files: "Carregue um segundo log para compará-lo com este."
+  remove_group: "Remover de todos os logs"
+  not_in: "não está em %{logs}"
+  add_log: "Adicionar log para comparar…"
+  remove_log: "Parar de comparar com este log"
+  stop: "Parar de comparar"
+  full: "Uma aba compara no máximo %{max} logs."
+  offset_of: "Deslocamento do log %{log}"
+  align_pick_of: "Clique no ponto correspondente do log %{log}."
+  align_hint_of: "Coloque o cursor em um evento do log A, clique aqui e depois clique no mesmo evento do log %{log}."
+  offset_hint: "Segundos somados aos tempos do log B. Arraste ou digite um valor."
+  reset: "Redefinir"
+  align: "Alinhar no cursor"
+  align_no_cursor: "Clique no gráfico para posicionar o cursor primeiro."
+  align_pick_rest: "Esc cancela."
+  align_cancel: "Cancelar"
 
 # Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
 views:
@@ -122,7 +143,7 @@ layouts:
   needs_pick: "Escolha primeiro um layout."
   save_needs_name: "Digite um nome para o layout."
 
-# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+# Histogram templates (src/histogram_templates.rs, Setup > Histogram)
 histogram_templates:
   title: "Predefinições de histograma"
   none_saved: "Nenhuma predefinição salva ainda. Configure o histograma e salve-o aqui."
@@ -146,11 +167,18 @@ histogram_templates:
   needs_pick: "Escolha primeiro uma predefinição."
   save_needs_name: "Digite um nome para a predefinição."
 
-# Painel de configurações (src/ui/settings_panel.rs)
+# Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "Idioma"
   language_desc: "Selecionar idioma de exibição"
-  display: "Exibição"
+  chart: "Gráfico"
+  appearance: "Aparência"
+  accessibility: "Acessibilidade"
+  channel_names: "Nomes dos canais"
+  logs: "Logs"
+  filter_hint: "Buscar uma configuração"
+  no_match: "Nenhuma configuração corresponde a \"%{text}\"."
+  turned_off: "Desligado"
   ultra_intensity: "Intensidade Ultra"
   ultra_intensity_desc: "Quanto de neon o app exibe. Nunca altera as cores dos seus dados nem o contraste do texto."
   ultra_intensity_locked: "Bloqueado enquanto o Alto contraste estiver ativado: sem brilho, gradientes ou grade de fundo."
@@ -171,7 +199,6 @@ settings:
   health_auto: "Verificar os logs ao abrir"
   health_auto_desc: "Procura funcionamento pobre, pressão de combustível baixa, detonação e outros pontos que valem uma olhada. O resultado fica no cartão do arquivo e na ferramenta Saúde."
   grid_opacity: "Opacidade:"
-  field_names: "Nomes dos Campos"
   field_normalization: "Normalização de Campos"
   field_normalization_desc: "Padronizar nomes de canais entre tipos de ECU"
   custom_mappings: "%{count} mapeamentos personalizados"
@@ -196,7 +223,7 @@ settings:
   update_available: "Atualização disponível: v%{version}"
   view_details: "Ver Detalhes"
 
-# Linha do tempo (src/ui/timeline.rs)
+# Timeline (src/ui/timeline.rs)
 timeline:
   speed: "Velocidade:"
   time: "Tempo: %{time}"
@@ -205,7 +232,7 @@ timeline:
   pause: "Pausar"
   stop: "Parar"
 
-# Editor de fórmulas (src/ui/formula_editor.rs)
+# Formula editor (src/ui/formula_editor.rs)
 formula:
   new_computed_channel: "Novo Canal Calculado"
   edit_computed_channel: "Editar Canal Calculado"
@@ -238,7 +265,7 @@ formula:
   save_needs_formula: "Digite uma fórmula."
   save_fix_error: "Corrija primeiro o erro da fórmula."
 
-# Diálogo de atualização (src/ui/update_dialog.rs)
+# Update dialog (src/ui/update_dialog.rs)
 update:
   update_available: "Atualização Disponível"
   new_version_available: "Uma nova versão está disponível!"
@@ -265,7 +292,7 @@ update:
   copy_command: "Copiar comando"
   command_copied: "Comando copiado"
 
-# Mensagens toast (src/app.rs)
+# Toast messages (src/app.rs)
 toast:
   file_already_loaded: "Arquivo já carregado"
   file_loaded: "Arquivo carregado com sucesso"
@@ -315,7 +342,7 @@ toast:
   plots_full: "Cada gráfico comporta %{max} canais. Adicione um gráfico ou remova um canal."
   total_full: "O gráfico comporta %{max} canais. Remova um para adicionar outro."
 
-# Strings comuns/compartilhadas
+# Common/shared strings
 common:
   loading: "Carregando..."
   error: "Erro"
@@ -335,7 +362,7 @@ common:
   cancel: "Cancelar"
   reset: "Redefinir"
 
-# Gerenciador de canais calculados (src/ui/computed_channels_manager.rs)
+# Computed channels manager (src/ui/computed_channels_manager.rs)
 computed:
   title: "Canais Calculados"
   show_help: "Mostrar ajuda de sintaxe de fórmulas"
@@ -405,7 +432,7 @@ computed:
   help_ex_conditional: "AFR acima de 3000 rpm e 80 % de acelerador, senão 0"
   template_deleted: "\"%{name}\" excluído da biblioteca"
 
-# Editor de normalização (src/ui/normalization_editor.rs)
+# Normalization editor (src/ui/normalization_editor.rs)
 normalization:
   title: "Editor de Normalização de Campos"
   field_mappings: "Mapeamentos de Nomes de Campos"
@@ -427,7 +454,7 @@ normalization:
   builtin_description: "Estes são os mapeamentos padrão. Você pode estendê-los adicionando novos nomes de origem acima."
   reset_done: "%{count} mapeamentos personalizados removidos"
 
-# Gráfico de dispersão (src/ui/scatter_plot.rs)
+# Scatter plot (src/ui/scatter_plot.rs)
 scatter:
   no_file_loaded: "Carregue um arquivo de log para usar gráficos de dispersão"
   x_axis: "Eixo X:"
@@ -447,7 +474,7 @@ scatter:
   z_auto_range: "Faixa de cores automática"
   clear_point: "Limpar ponto selecionado"
 
-# Histograma (src/ui/histogram.rs)
+# Histogram (src/ui/histogram.rs)
 histogram:
   no_file_loaded: "Carregue um arquivo de log para usar o histograma"
   x_axis: "Eixo X:"
@@ -487,7 +514,7 @@ histogram:
   paste_map: "O eixo de carga e o log parecem usar referências de pressão diferentes. Usando: %{map}. Verifique abaixo da tabela colada."
   paste_example: "Uma tabela precisa dos seus eixos: a primeira linha e a primeira coluna são pontos de quebra, e a célula do canto fica vazia."
 
-# Gráfico (src/ui/chart.rs)
+# Chart (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
 find:
   title: "Localizar"
@@ -539,7 +566,7 @@ pulls:
   count: "%{count} pulls"
   none_found: "Nenhum pull a fundo encontrado"
   never_full: "Sem aceleração a fundo: o acelerador mais alto mantido é %{value}"
-  no_rpm: "Sem canal de RPM. Escolha um em Propriedades da Ferramenta"
+  no_rpm: "Sem canal de RPM. Escolha um em Ajustes"
   no_throttle: "Acelerador desconhecido: encontrado só pelo RPM"
   mark: "Colocar um marcador neste pull"
   mark_all: "Marcar todos"
@@ -563,9 +590,9 @@ pulls:
   too_short_least_hint: "O pull cobre poucas RPM para dar uma potência, mesmo com a menor suavização. Um pull precisa de cerca de 1400 RPM."
   load_file_hint: "Carregue um log para encontrar os seus pulls"
   needs_gear: "Falta a marcha"
-  needs_gear_hint: "A marcha não é conhecida. Adicione as marchas do carro em Propriedades da Ferramenta e escolha na lista a marcha do pull."
+  needs_gear_hint: "A marcha não é conhecida. Adicione as marchas do carro em Ajustes e depois escolha a marcha da aceleração na lista."
   needs_car: "Falta o peso"
-  needs_car_hint: "Escolha ou adicione um carro em Propriedades da Ferramenta e informe o peso dele para ver a potência."
+  needs_car_hint: "Escolha ou adicione um carro em Ajustes e informe o peso dele para ver a potência."
   gear_auto: "Automática"
   gear_hint: "Marcha e velocidade em %{unit} por 1000 RPM"
   logged_gear: "O canal de marcha do log diz %{gear}"
@@ -704,7 +731,7 @@ about:
   website: "Site"
   source: "Código-fonte"
 
-# Painel de análise (src/ui/analysis_panel.rs)
+# Analysis panel (src/ui/analysis_panel.rs)
 analysis:
   window_title: "Ferramentas de Análise"
   no_file_loaded: "Nenhum arquivo de log carregado"
@@ -728,6 +755,7 @@ analysis:
   remove_result_tooltip: "Remover resultado"
   add_to_chart_result: "Adicionar ao gráfico como canal"
 
+# Fuel Correction tool (src/ui/table_generator.rs)
 fuel:
   table: "Tabela de combustível"
   paste: "Colar tabela de combustível"
@@ -751,14 +779,13 @@ fuel:
   flag_kept: "Esta célula mantém o valor da tabela na cópia corrigida, a menos que as células marcadas sejam incluídas."
   corrected_copied: "Tabela corrigida copiada: %{changed} célula(s) alterada(s), %{flagged} marcada(s) e %{low} célula(s) de baixa confiança mantida(s)"
 
-# Alternador de ferramentas (src/ui/tool_switcher.rs)
 # Table generators (src/ui/table_generator.rs, src/ui/tools_panel.rs)
 table_gen:
   section_title: "Geradores de Tabela"
   section_help: "Minerar eventos registrados em tabelas de enriquecimento de atraso lambda e aceleração."
   load_file_hint: "Carregue um arquivo para gerar tabelas"
   status: "%{logs} registro(s), %{events} eventos"
-  configure_hint: "Mapeie os canais no painel Propriedades da Ferramenta e clique em Executar."
+  configure_hint: "Mapeie os canais em Ajustes e clique em Executar."
   setup_header: "Configuração - %{file}"
   channels: "Canais"
   auto_detect: "Detecção automática"
@@ -840,7 +867,7 @@ health:
   per_second: "leituras/s"
   nothing_found: "Nada encontrado"
   not_run: "Não foi possível fazer"
-  not_run_hint: "Isto não diz nada sobre o motor. Se o log tiver o canal com outro nome, escolha-o em Propriedades da Ferramenta."
+  not_run_hint: "Isto não diz nada sobre o motor. Se o log tiver o canal com outro nome, escolha-o em Ajustes."
   disclaimer: "O relatório mostra o que está no log. Ele não diz o que há de errado com o motor e não vê o que não foi registrado."
   limits: "Limites"
   limits_hint: "Usados para todos os logs."
@@ -928,19 +955,45 @@ tools:
   health: "Saúde"
   knock_map: "Mapa de detonação"
   needs_log: "Abra primeiro um log."
+  # Groups of the tool row and the View menu (src/ui/tool_switcher.rs)
+  group:
+    view: "Exibir"
+    check: "Verificar"
+    tune: "Ajustar"
 
-# Barra de atividades (src/ui/activity_bar.rs)
-activity:
-  files_tooltip: "Arquivos"
-  channels_tooltip: "Canais"
-  tools_tooltip: "Ferramentas"
-  settings_tooltip: "Configurações"
+# Side panels (src/state.rs ActivePanel, src/ui/activity_bar.rs, src/ui/side_panel.rs).
+# The second panel is "Channels" in the Log Viewer and "Setup" in every other tool.
+panel:
+  files: "Arquivos"
+  channels: "Canais"
+  setup: "Ajustes"
+  analyze: "Analisar"
+  settings: "Configurações"
+  open_setup: "Abrir ajustes"
+
+# Help > Keyboard shortcuts (src/ui/shortcuts.rs)
+shortcuts:
+  open: "Abrir um arquivo de log"
+  channels_or_setup: "Canais ou Ajustes"
+  playback: "Reprodução e cursor"
+  play_pause: "Reproduzir ou pausar"
+  stop_playback: "Parar reprodução"
+  step: "Avançar ou voltar um registro"
+  step_10: "Avançar ou voltar 10 registros"
+  start_end: "Início ou fim do log"
+  mouse: "Mouse sobre o gráfico"
+  mouse_cursor: "Mover o cursor"
+  click: "Clique"
+  mouse_range: "Selecionar um intervalo para estatísticas"
+  shift_drag: "Shift + arrastar"
+  mouse_clear_range: "Limpar o intervalo"
+  shift_click: "Shift + clique"
 
 # Data panel (src/ui/data_panel.rs)
 data_panel:
   title: "Painel de dados"
-  expand: "Mostrar painel de dados"
-  hide: "Ocultar painel de dados"
+  expand: "Mostrar %{name}"
+  hide: "Ocultar %{name}"
   no_widgets: "Nenhum widget disponível para este arquivo"
   options: "Opções do painel de dados"
   add_widget: "Adicionar widget"
@@ -954,6 +1007,7 @@ data_panel:
 track_map:
   title: "Mapa de pista"
   no_gps: "Nenhum dado GPS neste arquivo"
+  needs_gps: "Este log não tem canais GPS."
   color_by: "Colorir por"
   solid: "Sólido"
   colormap: "Mapa de cores"
@@ -978,29 +1032,7 @@ track_map:
   tooltip.time: "Tempo"
   tooltip.position: "Posição"
 
-# Log compare (src/ui/tool_properties_panel.rs, src/ui/channels.rs, src/ui/menu.rs)
-compare:
-  title: "Comparar"
-  open_file: "Abrir arquivo…"
-  compare_with: "Comparar com…"
-  hint: "Os canais são agrupados pelo nome. O log B é tracejado e o C pontilhado."
-  no_other_files: "Carregue um segundo log para compará-lo com este."
-  remove_group: "Remover de todos os logs"
-  not_in: "não está em %{logs}"
-  add_log: "Adicionar log para comparar…"
-  remove_log: "Parar de comparar com este log"
-  stop: "Parar de comparar"
-  full: "Uma aba compara no máximo %{max} logs."
-  offset_of: "Deslocamento do log %{log}"
-  align_pick_of: "Clique no ponto correspondente do log %{log}."
-  align_hint_of: "Coloque o cursor em um evento do log A, clique aqui e depois clique no mesmo evento do log %{log}."
-  offset_hint: "Segundos somados aos tempos do log B. Arraste ou digite um valor."
-  reset: "Redefinir"
-  align: "Alinhar no cursor"
-  align_no_cursor: "Clique no gráfico para posicionar o cursor primeiro."
-  align_pick_rest: "Esc cancela."
-  align_cancel: "Cancelar"
-
+# Expression filter (src/ui/expression_filter.rs), Histogram and Fuel Correction
 filter:
   expression: "Filtro de fórmula"
   expression_hint: "Mantém apenas as amostras em que a fórmula é verdadeira (diferente de 0). Combinado com os filtros de faixa. Use a sintaxe de fórmula dos canais calculados, por ex. RPM > 2000 && TPS < 80"
@@ -1014,7 +1046,6 @@ filter:
   preset_open_loop: "Malha aberta"
   blocked: "Filtro de fórmula: %{error}. Corrija ou desative o filtro para executar."
   mixed: "Esta tabela agora mistura filtros de fórmula: este log usou %{filter}, um log anterior da tabela usou outro. Limpe a tabela para recomeçar com um único filtro."
-
 tune:
   from_tune: "Da calibração"
   from_tune_hint: "Use uma tabela da calibração do TunerStudio: a deste log ou uma aberta em Arquivo → Abrir calibração…"
@@ -1034,12 +1065,19 @@ tune:
   open_log_first: "Abra primeiro um log e depois a calibração dele"
   open_failed: "Não foi possível ler a calibração"
   bad_axes: "Não é possível usar os eixos da tabela do tune."
-
 laps:
   title: "Voltas"
   open: "Voltas…"
   open_hint: "Tempos de volta e de setor, a linha de chegada/partida e a diferença para uma volta de referência"
-  no_gps: "Este log não tem latitude e longitude GPS, então não tem voltas."
+  no_gps: "O UltraLog não encontrou um trajeto GPS neste log, então ele não tem voltas."
+  pick_gps: "Se o log tiver GPS com outros nomes, escolha os dois canais."
+  latitude: "Latitude"
+  longitude: "Longitude"
+  card_open: "Trajeto GPS · abrir Voltas"
+  card_laps: "%{count} voltas"
+  card_best: "melhor %{time}"
+  card_track: "trajeto %{name}"
+  card_fits: "combina com %{name}"
   no_line: "Nenhuma volta encontrada: o carro nunca volta ao mesmo ponto no mesmo sentido."
   no_line_hint: "Uma estrada, uma aceleração isolada ou um percurso de ida e volta não têm voltas."
   line_auto: "Linha posicionada automaticamente · arraste até a linha de chegada/partida real"
