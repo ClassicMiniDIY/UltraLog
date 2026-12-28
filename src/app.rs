@@ -68,6 +68,8 @@ pub struct UltraLogApp {
     load_batch_done: usize,
     /// The files the user opened last, newest first (`UserSettings::recent_files`).
     pub(crate) recent_files: Vec<PathBuf>,
+    /// Which recent files are gone, as a worker thread last found them.
+    pub(crate) recent_missing: crate::ui::empty_state::MissingFiles,
     /// Loads asked for through MCP: they are not listed as recent, because no MCP tool may
     /// change `UserSettings`.
     pub(crate) loads_not_recent: Vec<PathBuf>,
@@ -324,6 +326,7 @@ impl Default for UltraLogApp {
             pending_loads: Vec::new(),
             load_batch_done: 0,
             recent_files: Vec::new(),
+            recent_missing: Default::default(),
             loads_not_recent: Vec::new(),
             loading_path: None,
             pending_compare: Vec::new(),
@@ -702,8 +705,29 @@ impl UltraLogApp {
         }
     }
 
-    /// Start loading a file in the background
+    /// Start loading a file the user asked for. It is listed as recent when it has loaded,
+    /// also when MCP asked for the same file first.
     pub fn start_loading_file(&mut self, path: PathBuf) {
+        self.loads_not_recent.retain(|p| *p != path);
+        self.begin_load(path);
+    }
+
+    /// MCP `load_file`: load a file without listing it as recent (no MCP tool may change
+    /// `UserSettings`). A file the user is already loading stays the user's.
+    pub(crate) fn start_loading_file_unlisted(&mut self, path: PathBuf) {
+        let users = self.loading_path.as_ref() == Some(&path) || self.pending_loads.contains(&path);
+        if !users && !self.loads_not_recent.contains(&path) {
+            self.loads_not_recent.push(path.clone());
+        }
+        self.begin_load(path.clone());
+        // Refused at once (already open): nothing will come back to clear the mark
+        if self.loading_path.as_ref() != Some(&path) && !self.pending_loads.contains(&path) {
+            self.loads_not_recent.retain(|p| *p != path);
+        }
+    }
+
+    /// Start loading a file in the background, or queue it behind the load in progress.
+    fn begin_load(&mut self, path: PathBuf) {
         // A new attempt takes the old card down; a new failure puts a new one up
         self.drop_failed_load(&path);
         // Check for duplicate
@@ -1246,7 +1270,7 @@ impl UltraLogApp {
             // Start the next queued load, if any
             if !self.pending_loads.is_empty() {
                 let next = self.pending_loads.remove(0);
-                self.start_loading_file(next);
+                self.begin_load(next);
             }
         }
     }
@@ -5865,6 +5889,51 @@ mod trust_fix_tests {
         finish_loads(&mut app);
         assert_eq!(app.files.len(), 1);
         assert!(app.recent_files.is_empty() && app.loads_not_recent.is_empty());
+
+        // MCP asks twice, then for a file that is open: no mark is left behind, so the
+        // file is listed when the user opens it later
+        let load = |app: &mut UltraLogApp| {
+            app.handle_ipc_command(crate::ipc::commands::IpcCommand::LoadFile {
+                path: second.to_string_lossy().to_string(),
+            })
+        };
+        load(&mut app);
+        load(&mut app);
+        finish_loads(&mut app);
+        load(&mut app);
+        assert!(app.recent_files.is_empty() && app.loads_not_recent.is_empty());
+        app.remove_file(1);
+        app.start_loading_file(second.clone());
+        finish_loads(&mut app);
+        assert_eq!(app.recent_files, vec![second.clone()]);
+
+        // The user's load of a file stays the user's when MCP asks for it meanwhile, and
+        // a file MCP queued becomes the user's when the user opens it
+        let mut app = UltraLogApp::default();
+        app.start_loading_file(log.clone());
+        app.start_loading_file_unlisted(log.clone());
+        app.start_loading_file_unlisted(second.clone());
+        app.start_loading_file(second.clone());
+        finish_loads(&mut app);
+        assert_eq!(app.recent_files, vec![second.clone(), log.clone()]);
+        assert!(app.loads_not_recent.is_empty());
+    }
+
+    /// A path serde cannot write is not listed: it would stop every setting from saving.
+    #[cfg(unix)]
+    #[test]
+    fn a_recent_file_with_a_name_that_is_not_utf8_is_not_listed() {
+        use std::os::unix::ffi::OsStrExt;
+        let mut app = UltraLogApp::default();
+        let path = PathBuf::from(std::ffi::OsStr::from_bytes(b"/logs/caf\xe9.csv"));
+        app.note_recent_file(&path);
+        assert!(app.recent_files.is_empty());
+        app.note_recent_file(std::path::Path::new("/logs/ok.csv"));
+        let settings = crate::settings::UserSettings {
+            recent_files: app.recent_files.clone(),
+            ..Default::default()
+        };
+        assert!(serde_json::to_string(&settings).is_ok());
     }
 
     /// The recent list is a persisted preference: a settings file from before it has none.

@@ -1164,7 +1164,13 @@ One part per job, so every tool behaves the same. Plan: `docs/plans/2026-12-27-u
 - **The picker's state is in egui temp memory** under its popup id and is removed when the
   popup closes. Text typed in the frame the popup opens is put in the search by hand
   (the field has the focus one frame later); do not remove that, or a fast typist loses keys.
-  The list draws at most `MAX_ROWS` rows and says how many more there are.
+  The list draws at most `MAX_ROWS` rows and says how many more there are. The keyboard
+  cursor is kept as a pick (`OpenState::anchor`), not a row number: `pick_name` gives its
+  suggestions one frame after the popup opens, and a row number then pointed at another
+  channel. Enter and the arrows are not read in the opening frame, or the Enter that opened
+  the popup from the keyboard would pick a row. A stored name the log does not have is shown
+  on the closed button (`ChannelPicker::stored`), never as "None". `pick_name_made` is true
+  for any pick, also of the row already chosen (the table tools clear the ⚠ on it).
 - **One Copy button per table** (`components::copy_menu`): each row is a title and one line on
   what is copied and where it is pasted. A row that cannot work is disabled with its reason
   (`row_if`). Controls that change a copy (Fuel Correction's *Apply %* and *Include flagged
@@ -1181,9 +1187,14 @@ One part per job, so every tool behaves the same. Plan: `docs/plans/2026-12-27-u
   `empty_state::needs_setup(ui, title, steps)`; a new tool adds its line to `tool_line_key`.
 - **Recent files** (`UltraLogApp::recent_files`, saved in `UserSettings`, at most
   `MAX_RECENT_FILES`): a file is listed when it has **loaded**, never on a failed load, and
-  never for a load asked through MCP (`loads_not_recent`), because no MCP tool may change
-  `UserSettings`. A missing file is greyed with *Remove*; nothing removes it silently. Paths
-  never go to analytics.
+  never for a load asked through MCP, because no MCP tool may change `UserSettings`. The user
+  loads through `start_loading_file`, MCP through `start_loading_file_unlisted` (its mark is
+  `loads_not_recent`); the queue calls `begin_load`. A file the user also asked for is the
+  user's. A path that is not UTF-8 is not listed: serde cannot write it, and one such entry
+  would stop every setting from saving. A missing file is greyed with *Remove*; nothing
+  removes it silently. Whether a file is missing is checked on a worker thread
+  (`MissingFiles`), never per frame: `exists()` on a network drive that does not answer can
+  block for seconds. Paths never go to analytics.
 - **Drop overlay and loading tab.** `render_drop_overlay` draws over the whole window while a
   file is dragged over it (a non-interactable `Order::Foreground` area: it must never take the
   drop). The tab bar draws the load in progress as a tab from `load_progress()`; the count is

@@ -11,7 +11,6 @@ use crate::analysis::tables::AxisSpec;
 use crate::analysis::tables::binning::finite_bounds;
 use crate::analysis::tables::paste::{AxisUnitMap, PastedGrid, fraction_outside, parse_table};
 use crate::app::UltraLogApp;
-use crate::normalize::sort_channels_by_priority;
 use std::sync::Arc;
 
 use crate::state::{
@@ -515,30 +514,6 @@ impl UltraLogApp {
             return;
         }
 
-        let file = &self.files[file_idx];
-        let base_channel_count = file.log.channels.len();
-
-        // Sort channels for dropdown (including computed channels)
-        let mut sorted_channels = sort_channels_by_priority(
-            base_channel_count,
-            |idx| file.log.channels[idx].name(),
-            self.field_normalization,
-            Some(&self.custom_normalizations),
-        );
-
-        // Add computed channels to the dropdown
-        if let Some(computed_channels) = self.file_computed_channels.get(&file_idx) {
-            for (computed_idx, computed) in computed_channels.iter().enumerate() {
-                let channel_idx = base_channel_count + computed_idx;
-                // Add with is_priority=false (computed channels listed after prioritized channels)
-                sorted_channels.push((
-                    channel_idx,
-                    computed_channel_label(&computed.template.name),
-                    false,
-                ));
-            }
-        }
-
         let list = self.channel_list(file_idx, true);
 
         // Get current selections
@@ -576,9 +551,18 @@ impl UltraLogApp {
             .unwrap_or((0.0, 100.0));
 
         // Build channel name lookup
-        let channel_names: std::collections::HashMap<usize, String> = sorted_channels
+        let channel_names: std::collections::HashMap<usize, String> = list
+            .indices
             .iter()
-            .map(|(idx, name, _)| (*idx, name.clone()))
+            .zip(&list.options)
+            .map(|(idx, option)| {
+                let name = if option.computed {
+                    computed_channel_label(&option.name)
+                } else {
+                    option.name.clone()
+                };
+                (*idx, name)
+            })
             .collect();
 
         // Track selections for deferred updates

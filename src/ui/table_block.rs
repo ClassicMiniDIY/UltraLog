@@ -47,9 +47,11 @@ impl Block<'_> {
         ui.label(egui::RichText::new(&self.title).strong());
         ui.horizontal_wrapped(|ui| {
             if let Some((label, hint)) = &self.paste
-                && components::button_sm(ui, Kind::Secondary, Some(icon::CLIPBOARD_TEXT), label)
-                    .on_hover_text(hint)
-                    .clicked()
+                && hover_if(
+                    components::button_sm(ui, Kind::Secondary, Some(icon::CLIPBOARD_TEXT), label),
+                    hint,
+                )
+                .clicked()
             {
                 head.paste = true;
             }
@@ -103,6 +105,15 @@ pub(crate) fn layout(
             });
     });
     before != (*load_across_top, *load_map)
+}
+
+/// The response with a tooltip, when there is text for one (an empty tooltip draws a box).
+fn hover_if(response: egui::Response, hint: &str) -> egui::Response {
+    if hint.is_empty() {
+        response
+    } else {
+        response.on_hover_text(hint)
+    }
 }
 
 #[cfg(test)]

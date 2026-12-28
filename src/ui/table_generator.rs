@@ -726,7 +726,7 @@ impl UltraLogApp {
                     let mut chosen = current.clone();
                     // A long channel name would otherwise widen the side panel
                     let width = (ui.available_width() - 40.0).clamp(120.0, 320.0);
-                    if crate::ui::channel_list::pick_name(
+                    if crate::ui::channel_list::pick_name_made(
                         ui,
                         ("table_gen_role", kind.id(), spec.role),
                         &channel_options,

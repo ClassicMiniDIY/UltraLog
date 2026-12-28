@@ -161,6 +161,9 @@ struct OpenState {
     search: String,
     /// The keyboard position, counted over the rows that can be picked.
     cursor: usize,
+    /// The pick the cursor is on. The cursor is found from it in every frame, because the
+    /// rows can change under it (suggestions arrive a frame after the popup opens).
+    anchor: Option<Picked>,
     /// The search field has had the focus once.
     focused: bool,
 }
@@ -173,6 +176,7 @@ pub struct ChannelPicker<'a> {
     selected: Option<usize>,
     none: Option<String>,
     placeholder: Option<String>,
+    stored: Option<String>,
     width: Option<f32>,
 }
 
@@ -190,8 +194,16 @@ impl<'a> ChannelPicker<'a> {
             selected,
             none: None,
             placeholder: None,
+            stored: None,
             width: None,
         }
+    }
+
+    /// The name of a stored pick that is not in `options` (a channel this log does not
+    /// have). The closed button shows it, so a pick that is still in use never reads "None".
+    pub fn stored(mut self, name: impl Into<String>) -> Self {
+        self.stored = Some(name.into());
+        self
     }
 
     /// Indices of the options the tool suggests for this pick, best first.
@@ -229,6 +241,7 @@ impl<'a> ChannelPicker<'a> {
         let chosen = self.selected.and_then(|i| self.options.get(i));
         let text = match (chosen, &self.none, &self.placeholder) {
             (Some(option), _, _) => option.label(),
+            _ if self.stored.is_some() => self.stored.clone().unwrap_or_default(),
             (None, Some(none), _) => none.clone(),
             (None, None, Some(placeholder)) => placeholder.clone(),
             (None, None, None) => t!("picker.select").to_string(),
@@ -303,6 +316,7 @@ impl<'a> ChannelPicker<'a> {
             .unwrap_or(0);
         OpenState {
             cursor,
+            anchor: Some(wanted),
             ..OpenState::default()
         }
     }
@@ -312,13 +326,20 @@ impl<'a> ChannelPicker<'a> {
         let t = theme::current(ui.ctx());
         // Taken before the search field sees them: in a one-line field the arrows would move
         // the text cursor and Enter would only drop the focus
-        let (down, up, enter) = ui.input_mut(|i| {
-            (
-                i.consume_key(Modifiers::NONE, Key::ArrowDown),
-                i.consume_key(Modifiers::NONE, Key::ArrowUp),
-                i.consume_key(Modifiers::NONE, Key::Enter),
-            )
-        });
+        // Not in the frame the popup opens: the Enter that opened it from the keyboard is
+        // still in the input, and would pick a row before the list is seen
+        let opening = !state.focused;
+        let (down, up, enter) = if opening {
+            (false, false, false)
+        } else {
+            ui.input_mut(|i| {
+                (
+                    i.consume_key(Modifiers::NONE, Key::ArrowDown),
+                    i.consume_key(Modifiers::NONE, Key::ArrowUp),
+                    i.consume_key(Modifiers::NONE, Key::Enter),
+                )
+            })
+        };
 
         let field = ui.add(
             egui::TextEdit::singleline(&mut state.search)
@@ -346,9 +367,14 @@ impl<'a> ChannelPicker<'a> {
             state.search.push_str(&early);
             field.request_focus();
             state.focused = true;
+        } else if ui.memory(|m| m.focused().is_none()) {
+            // A click on a heading or the scroll bar takes the focus away. Without it the
+            // next keys would go to the app's shortcuts (M adds a marker, Space plays)
+            field.request_focus();
         }
-        if field.changed() || typed_early {
-            state.cursor = 0;
+        let searched = field.changed() || typed_early;
+        if searched {
+            state.anchor = None;
         }
 
         let rows = rows(
@@ -367,14 +393,19 @@ impl<'a> ChannelPicker<'a> {
             return None;
         }
         let last = choices.len() - 1;
-        state.cursor = state.cursor.min(last);
+        state.cursor = match state.anchor {
+            Some(anchor) => choices.iter().position(|p| *p == anchor).unwrap_or(0),
+            None => 0,
+        };
         if down {
             state.cursor = (state.cursor + 1).min(last);
         }
         if up {
             state.cursor = state.cursor.saturating_sub(1);
         }
-        let moved = down || up;
+        state.anchor = Some(choices[state.cursor]);
+        // Bring the cursor row into view when it moves, and when the list opens or changes
+        let moved = down || up || opening || searched;
         let mut picked = enter.then(|| choices[state.cursor]);
 
         ui.add_space(4.0);
@@ -581,5 +612,48 @@ mod tests {
         assert_eq!(frame(vec![], false), None);
         assert_eq!(frame(vec![egui::Event::Text("zzz".into())], true), None);
         assert_eq!(frame(vec![key(Key::Enter)], false), None);
+    }
+
+    /// Review of PR C: the Enter that opens the popup picks nothing; suggestions that arrive
+    /// a frame after it opens do not move the cursor off the chosen channel; a stored name
+    /// that is not in the list is what the closed button shows.
+    #[test]
+    fn opening_keeps_the_cursor_on_the_chosen_channel() {
+        let options = options();
+        let ctx = egui::Context::default();
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        let frame = |events: Vec<egui::Event>, open: bool, suggested: &[usize]| {
+            let mut picked = None;
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                let picker = ChannelPicker::new("late", &options, Some(3))
+                    .none("None")
+                    .suggested(suggested)
+                    .stored("Gone");
+                if open {
+                    egui::Popup::open_id(ui.ctx(), picker.popup_id());
+                }
+                picked = picker.show(ui);
+            });
+            out.textures_delta.clear();
+            picked
+        };
+        // Opened with Enter in the same frame: nothing is picked
+        assert_eq!(frame(vec![key(Key::Enter)], true, &[]), None);
+        // The suggestions come one frame later, as pick_name gives them
+        assert_eq!(frame(vec![], false, &[0, 1]), None);
+        assert_eq!(
+            frame(vec![key(Key::Enter)], false, &[0, 1]),
+            Some(Picked::Channel(3))
+        );
     }
 }

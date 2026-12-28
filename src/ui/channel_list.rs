@@ -52,9 +52,28 @@ pub(crate) fn pick_name(
     width: Option<f32>,
     suggest: impl FnOnce() -> Vec<String>,
 ) -> bool {
+    let before = chosen.clone();
+    pick_name_made(ui, id_salt, options, chosen, none, width, suggest) && *chosen != before
+}
+
+/// [`pick_name`], but returns whether a row was picked at all: true also for the row that
+/// is already chosen (a tool may take that as "the user confirmed this channel").
+pub(crate) fn pick_name_made(
+    ui: &mut eframe::egui::Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug + Copy,
+    options: &[ChannelOption],
+    chosen: &mut Option<String>,
+    none: &str,
+    width: Option<f32>,
+    suggest: impl FnOnce() -> Vec<String>,
+) -> bool {
     let position = |name: &str| options.iter().position(|o| o.name == name);
     let current = chosen.as_deref().and_then(position);
     let mut picker = ChannelPicker::new(id_salt, options, current).none(none);
+    if let (None, Some(name)) = (current, chosen.as_deref().filter(|n| !n.is_empty())) {
+        // A pick this log does not have (Pulls keeps one name for every open log)
+        picker = picker.stored(name);
+    }
     if let Some(width) = width {
         picker = picker.width(width);
     }
@@ -69,9 +88,8 @@ pub(crate) fn pick_name(
         Some(Picked::Channel(i)) => Some(options[i].name.clone()),
         None => return false,
     };
-    let changed = *chosen != picked;
     *chosen = picked;
-    changed
+    true
 }
 
 impl UltraLogApp {

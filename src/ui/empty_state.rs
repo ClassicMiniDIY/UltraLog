@@ -97,6 +97,54 @@ pub fn needs_setup(ui: &mut egui::Ui, title: &str, steps: &[SetupStep]) {
     });
 }
 
+/// Which recent files are missing. The check runs on a worker thread: a file on a network
+/// drive that does not answer can block `exists()` for seconds, and the empty state is the
+/// first screen of the app.
+#[derive(Clone, Default)]
+pub struct MissingFiles {
+    found: std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>,
+    busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    checked: Option<(std::time::Instant, Vec<PathBuf>)>,
+}
+
+impl MissingFiles {
+    /// How long a result is used before the files are looked at again.
+    const EVERY: std::time::Duration = std::time::Duration::from_secs(3);
+
+    /// Start a check when the last one is old or was for another list.
+    fn refresh(&mut self, files: &[PathBuf], ctx: &egui::Context) {
+        use std::sync::atomic::Ordering;
+        let fresh = self
+            .checked
+            .as_ref()
+            .is_some_and(|(at, list)| at.elapsed() < Self::EVERY && list == files);
+        if fresh || self.busy.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        self.checked = Some((std::time::Instant::now(), files.to_vec()));
+        let (found, busy, files, ctx) = (
+            self.found.clone(),
+            self.busy.clone(),
+            files.to_vec(),
+            ctx.clone(),
+        );
+        std::thread::spawn(move || {
+            let missing: Vec<PathBuf> = files.into_iter().filter(|p| !p.exists()).collect();
+            if let Ok(mut found) = found.lock() {
+                *found = missing;
+            }
+            busy.store(false, Ordering::Release);
+            ctx.request_repaint();
+        });
+    }
+
+    fn is_missing(&self, path: &Path) -> bool {
+        self.found
+            .lock()
+            .is_ok_and(|found| found.iter().any(|p| p == path))
+    }
+}
+
 /// What a click in a recent-files list asks for.
 enum RecentAction {
     Open(PathBuf),
@@ -108,6 +156,11 @@ impl UltraLogApp {
     /// Put a file at the top of the recent list. Called when a file the user opened has
     /// loaded; a file opened through MCP is not listed (`loads_not_recent`).
     pub(crate) fn note_recent_file(&mut self, path: &Path) {
+        // serde refuses a path that is not UTF-8, and one such entry would stop every
+        // preference from being saved (a Latin-1 file name on Linux)
+        if path.to_str().is_none() {
+            return;
+        }
         self.recent_files.retain(|p| p != path);
         self.recent_files.insert(0, path.to_path_buf());
         self.recent_files.truncate(MAX_RECENT_FILES);
@@ -177,6 +230,7 @@ impl UltraLogApp {
     pub(crate) fn render_recent_files(&mut self, ui: &mut egui::Ui, in_menu: bool) {
         let t = self.tokens;
         let mut action = None;
+        self.recent_missing.refresh(&self.recent_files, ui.ctx());
         for path in &self.recent_files {
             let name = path
                 .file_name()
@@ -186,8 +240,7 @@ impl UltraLogApp {
                 .parent()
                 .map(|p| p.to_string_lossy().to_string())
                 .unwrap_or_default();
-            // Checked while the list is on screen only: the empty state and an open menu
-            let exists = path.exists();
+            let exists = !self.recent_missing.is_missing(path);
             ui.horizontal(|ui| {
                 let row = egui::Button::new(RichText::new(&name).color(if exists {
                     t.ink
