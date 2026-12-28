@@ -798,60 +798,45 @@ impl UltraLogApp {
                 &self.files[file_index],
             );
             ui.add_space(6.0);
-            ui.label(egui::RichText::new(t!("fuel.table")).strong());
-            ui.horizontal(|ui| {
-                if ui
-                    .button(format!("{} {}", icon::CLIPBOARD_TEXT, t!("fuel.paste")))
-                    .on_hover_text(t!("fuel.paste_hint"))
-                    .clicked()
-                {
-                    ui.ctx()
-                        .data_mut(|d| d.insert_temp(egui::Id::unique("fuel_paste"), true));
-                }
-                let tool_load = state.mapping.load_kind.label();
-                if let Some(table) = crate::ui::tune::from_tune_menu(
-                    ui,
-                    self.files[file_index].tune().map(|t| t.as_ref()),
-                    &[crate::tune::TableKind::Fuel],
-                    |t| crate::ui::tune::load_refusal(t, tool_load),
-                ) {
-                    ui.ctx().data_mut(|d| {
-                        d.insert_temp(egui::Id::unique("fuel_from_tune"), Some(table))
-                    });
-                }
-                if fuel_pasted && ui.small_button(t!("fuel.clear")).clicked() {
-                    ui.ctx()
-                        .data_mut(|d| d.insert_temp(egui::Id::unique("fuel_clear"), true));
-                }
-            });
+            let tool_load = state.mapping.load_kind.label();
             let fuel = &mut self.table_generator.fuel;
-            if let Some(notice) = &fuel.notice {
-                crate::ui::histogram::paste_notice(ui, notice);
-                ui.add_space(4.0);
-            }
-            if let Some(grid) = &fuel.grid {
+            let source = fuel.grid.as_ref().map(|grid| {
                 let (cols, rows) = grid.size();
-                let size = match &grid.tune_table {
-                    Some(table) => t!("tune.used", table = table),
-                    None => t!("fuel.pasted_size", cols = cols, rows = rows),
-                };
-                ui.label(
-                    egui::RichText::new(size)
-                        .small()
-                        .color(self.tokens.ink_subtle),
-                );
+                crate::ui::table_block::source_line(grid.tune_table.as_deref(), cols, rows)
+            });
+            let head = crate::ui::table_block::Block {
+                title: t!("fuel.table").to_string(),
+                paste: Some((
+                    t!("fuel.paste").to_string(),
+                    t!("fuel.paste_hint").to_string(),
+                )),
+                tune: self.files[file_index].tune().map(|t| t.as_ref()),
+                kinds: &[crate::tune::TableKind::Fuel],
+                notice: fuel.notice.as_ref(),
+                source,
+                empty: t!("fuel.no_table").to_string(),
+            }
+            .show(ui, |t| crate::ui::tune::load_refusal(t, tool_load));
+            if head.paste {
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(egui::Id::unique("fuel_paste"), true));
+            }
+            if let Some(table) = head.from_tune {
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(egui::Id::unique("fuel_from_tune"), Some(table)));
+            }
+            if head.clear {
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(egui::Id::unique("fuel_clear"), true));
+            }
+            if fuel.grid.is_some() {
                 let mut layout = fuel.layout;
-                ui.checkbox(&mut layout.load_across_top, t!("fuel.load_across_top"));
-                ui.horizontal(|ui| {
-                    ui.label(t!("fuel.load_unit"));
-                    egui::ComboBox::from_id_salt("fuel_load_unit_map")
-                        .selected_text(layout.load_map.label())
-                        .show_ui(ui, |ui| {
-                            for map in AxisUnitMap::ALL {
-                                ui.selectable_value(&mut layout.load_map, map, map.label());
-                            }
-                        });
-                });
+                crate::ui::table_block::layout(
+                    ui,
+                    "fuel",
+                    &mut layout.load_across_top,
+                    &mut layout.load_map,
+                );
                 if layout.load_across_top != fuel.layout.load_across_top {
                     ui.ctx()
                         .data_mut(|d| d.insert_temp(egui::Id::unique("fuel_resuggest"), true));
@@ -861,12 +846,26 @@ impl UltraLogApp {
                     ui.ctx()
                         .data_mut(|d| d.insert_temp(egui::Id::unique("table_gen_reaxis"), true));
                 }
-            } else {
-                ui.label(
-                    egui::RichText::new(t!("fuel.no_table"))
-                        .small()
-                        .color(self.tokens.ink_subtle),
-                );
+            }
+        }
+
+        // The Knock Map on the ignition table's breakpoints (tune design Q7)
+        if kind == GeneratorKind::KnockMap {
+            ui.add_space(6.0);
+            let tool_load = state.mapping.load_kind.label();
+            let head = crate::ui::table_block::Block {
+                title: t!("table_block.ignition_title").to_string(),
+                paste: None,
+                tune: self.files[file_index].tune().map(|t| t.as_ref()),
+                kinds: &[crate::tune::TableKind::Ignition],
+                notice: None,
+                source: None,
+                empty: t!("table_block.ignition_empty").to_string(),
+            }
+            .show(ui, |t| crate::ui::tune::load_refusal(t, tool_load));
+            if let Some(table) = head.from_tune {
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(egui::Id::unique("knock_from_tune"), Some(table)));
             }
         }
 
@@ -877,20 +876,6 @@ impl UltraLogApp {
             if ui.small_button(t!("table_gen.reset_axes")).clicked() {
                 ui.ctx()
                     .data_mut(|d| d.insert_temp(egui::Id::unique("table_gen_reaxis"), true));
-            }
-            // The Knock Map on the ignition table's breakpoints (tune design Q7)
-            if kind == GeneratorKind::KnockMap {
-                let tool_load = state.mapping.load_kind.label();
-                if let Some(table) = crate::ui::tune::from_tune_menu(
-                    ui,
-                    self.files[file_index].tune().map(|t| t.as_ref()),
-                    &[crate::tune::TableKind::Ignition],
-                    |t| crate::ui::tune::load_refusal(t, tool_load),
-                ) {
-                    ui.ctx().data_mut(|d| {
-                        d.insert_temp(egui::Id::unique("knock_from_tune"), Some(table))
-                    });
-                }
             }
         });
         if fuel_pasted {
@@ -1481,6 +1466,15 @@ impl UltraLogApp {
         let mut reset = false;
         let mut export_csv = false;
         let mut copy = false;
+        let mut copy_correction = false;
+        let mut copy_corrected = false;
+        let mut copy_with_axes = false;
+        let from_tune = self
+            .table_generator
+            .fuel
+            .grid
+            .as_ref()
+            .is_some_and(|g| g.tune_table.is_some());
         ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new(t!("table_gen.results")).strong());
             egui::ComboBox::from_id_salt(format!("table_gen_measure_{}", kind.id()))
@@ -1501,13 +1495,66 @@ impl UltraLogApp {
             if ui.button(t!("table_gen.export_csv")).clicked() {
                 export_csv = true;
             }
-            if ui
-                .button(t!("table_gen.copy"))
-                .on_hover_text(t!("table_gen.copy_hint"))
-                .clicked()
-            {
-                copy = true;
-            }
+            let has_grid = self.table_generator.fuel.grid.is_some();
+            components::copy_menu(ui, ("table_copy", kind.id()), |menu| {
+                if menu.row(&t!("copy_menu.values"), &t!("table_gen.copy_hint")) {
+                    copy = true;
+                }
+                if !is_fuel {
+                    return;
+                }
+                menu.separator();
+                // Above the two copies they change
+                components::copy_menu_heading(menu, &t!("copy_menu.affects"));
+                let apply = &mut self.table_generator.fuel.apply;
+                menu.controls(|ui| {
+                    let mut pct = apply.fraction * 100.0;
+                    ui.label(t!("fuel.apply_fraction"));
+                    // Stored as pct / 100, which does not round-trip for every value (7,
+                    // 28.5): number_field keeps the typed text intact (issue #152).
+                    if components::number_field(
+                        ui,
+                        egui::DragValue::new(&mut pct)
+                            .range(0.0..=100.0)
+                            .speed(1.0)
+                            .suffix(" %"),
+                    )
+                    .on_hover_text(t!("fuel.apply_fraction_hint"))
+                    .changed()
+                    {
+                        apply.fraction = pct / 100.0;
+                    }
+                    ui.checkbox(&mut apply.include_flagged, t!("fuel.include_flagged"))
+                        .on_hover_text(t!("fuel.include_flagged_hint"));
+                });
+                if menu.row(
+                    &t!("copy_menu.correction"),
+                    &t!("fuel.copy_correction_hint"),
+                ) {
+                    copy_correction = true;
+                }
+                let corrected_hint = if from_tune {
+                    t!("tune.copy_values_hint")
+                } else {
+                    t!("fuel.copy_corrected_hint")
+                };
+                if menu.row_if(
+                    has_grid,
+                    &t!("fuel.copy_corrected_needs_table"),
+                    &t!("copy_menu.corrected"),
+                    &corrected_hint,
+                ) {
+                    copy_corrected = true;
+                }
+                if from_tune
+                    && menu.row(
+                        &t!("copy_menu.corrected_with_axes"),
+                        &t!("fuel.copy_corrected_hint"),
+                    )
+                {
+                    copy_with_axes = true;
+                }
+            });
             if kind != GeneratorKind::KnockMap {
                 ui.checkbox(
                     &mut self.table_generator.export.exclude_low,
@@ -1556,67 +1603,6 @@ impl UltraLogApp {
                 reset = true;
             }
         });
-        let mut copy_correction = false;
-        let mut copy_corrected = false;
-        let mut copy_with_axes = false;
-        let from_tune = self
-            .table_generator
-            .fuel
-            .grid
-            .as_ref()
-            .is_some_and(|g| g.tune_table.is_some());
-        if is_fuel {
-            ui.horizontal_wrapped(|ui| {
-                if ui
-                    .button(t!("fuel.copy_correction"))
-                    .on_hover_text(t!("fuel.copy_correction_hint"))
-                    .clicked()
-                {
-                    copy_correction = true;
-                }
-                let has_grid = self.table_generator.fuel.grid.is_some();
-                if ui
-                    .add_enabled(has_grid, egui::Button::new(t!("fuel.copy_corrected")))
-                    .on_hover_text(if from_tune {
-                        t!("tune.copy_values_hint")
-                    } else {
-                        t!("fuel.copy_corrected_hint")
-                    })
-                    .on_disabled_hover_text(t!("fuel.copy_corrected_needs_table"))
-                    .clicked()
-                {
-                    copy_corrected = true;
-                }
-                if from_tune
-                    && ui
-                        .button(t!("tune.copy_with_axes"))
-                        .on_hover_text(t!("fuel.copy_corrected_hint"))
-                        .clicked()
-                {
-                    copy_with_axes = true;
-                }
-                let apply = &mut self.table_generator.fuel.apply;
-                let mut pct = apply.fraction * 100.0;
-                ui.label(t!("fuel.apply_fraction"));
-                // Stored as pct / 100, which does not round-trip for every value (7, 28.5):
-                // number_field keeps the typed text intact (issue #152).
-                if components::number_field(
-                    ui,
-                    egui::DragValue::new(&mut pct)
-                        .range(0.0..=100.0)
-                        .speed(1.0)
-                        .suffix(" %"),
-                )
-                .on_hover_text(t!("fuel.apply_fraction_hint"))
-                .changed()
-                {
-                    apply.fraction = pct / 100.0;
-                }
-                ui.checkbox(&mut apply.include_flagged, t!("fuel.include_flagged"))
-                    .on_hover_text(t!("fuel.include_flagged_hint"));
-            });
-        }
-
         // --- Coverage / report -------------------------------------------
         let (filled, high) = grid.coverage();
         let coverage = if measures[measure_idx].aggregate() != Aggregate::Median {

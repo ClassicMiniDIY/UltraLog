@@ -69,6 +69,7 @@ pub mod scatter_plot;
 pub mod spectrum;
 pub mod starter_views;
 pub mod tab_bar;
+pub mod table_block;
 pub mod table_export;
 pub mod table_generator;
 pub mod theme;

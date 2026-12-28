@@ -1121,3 +1121,28 @@ picker:
   more: "%{count} more. Type to narrow the list."
   no_match: "No channel matches \"%{text}\""
   raw_name: "In the log: %{name}"
+
+# Copy menu (src/ui/components/copy_menu.rs)
+copy_menu:
+  button: "Copy"
+  table: "Table"
+  table_hint: "The grid as shown, with its axes. Paste it into a spreadsheet."
+  result: "Result"
+  result_hint: "The pasted table after the operation, in the layout it was pasted in. Paste it back into the ECU software."
+  result_needs_table: "Paste a table first"
+  values: "Values"
+  correction: "Correction (multipliers)"
+  corrected: "Corrected table"
+  corrected_with_axes: "Corrected table with axes"
+  affects: "Used by the two copies below"
+
+# ECU table block (src/ui/table_block.rs)
+table_block:
+  clear: "Clear"
+  pasted: "%{cols} × %{rows} table pasted"
+  load_across_top: "Load across the top (RPM down the side)"
+  load_unit: "Load axis unit"
+  histogram_title: "ECU table"
+  histogram_empty: "No table: paste one from the ECU software, or take one from the tune, to compare the log with it."
+  ignition_title: "Ignition table"
+  ignition_empty: "Take the ignition table from the tune to map knock on its breakpoints."
