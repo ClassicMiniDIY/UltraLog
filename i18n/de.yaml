@@ -942,7 +942,7 @@ table_gen:
   status_samples: "%{pct} % der laufenden Samples verwendet"
   details: "Details"
   events_found: "%{count} Ereignisse gefunden"
-  most_rejected: "Meist verworfen: %{reason} (%{count}). %{tip}"
+  most_rejected: "Meist verworfen: %{reason}. %{tip}"
   measure_tip:
     lambda_delay:
       dead_time_ms: "Zeit vom Sprung der Einspritzzeit bis zur ersten Bewegung der Breitbandsonde. Das ist die Verzögerung, die in der ECU einzutragen ist."
@@ -970,7 +970,7 @@ table_gen:
       knocks: "Klopfereignisse in der Zelle: Anstiege des Klopfzählers oder Läufe von Zündrücknahme."
       worst_retard: "Größte Zündrücknahme nach einem Klopfereignis in der Zelle."
   reject_tip:
-    unsteady: "Drehzahl oder Last haben sich während der Messung zu stark bewegt. Den Motor in diesem Bereich eine Sekunde oder länger konstant halten."
+    unsteady: "Drehzahl, Drosselklappe, Last oder das Lambda-Ziel haben sich während der Messung zu stark bewegt. Halten Sie den Motor in diesem Bereich eine Sekunde oder länger konstant."
     overlap: "Ein anderes Ereignis begann, bevor dieses endete. Zwischen Gas- oder Kraftstoffschritten mehr Zeit lassen."
     no_response: "Die Breitbandsonde hat sich nicht rechtzeitig weit genug bewegt. Den Lambda-Kanal prüfen oder die Antwortschwelle unter Parameter senken."
     wrong_direction: "Die Breitbandsonde ist zuerst in die falsche Richtung gegangen, daher hat sich gleichzeitig etwas anderes geändert."
@@ -982,7 +982,7 @@ table_gen:
     invalid_samples: "Zu viele Messwerte fehlten oder lagen außerhalb des Bereichs. Sensor und den zugeordneten Kanal prüfen."
     out_of_axis: "Drehzahl oder Last lag außerhalb der Achsen der Tabelle. Die Achsen unter Einrichtung erweitern, wenn dieser Bereich wichtig ist."
     gear_shift: "Die Drehzahl sprang, wie bei einem Gangwechsel."
-    ae_kind_mismatch: "Die Beschleunigungsanreicherung der ECU passte nicht zur Art der Tabelle. Eine Zelle mischt nie beide Arten."
+    ae_kind_mismatch: "Ein Anreicherungskanal ist zugeordnet, aber die Beschleunigungsanreicherung der ECU war bei diesem Tip-in nicht aktiv. Solche Ereignisse werden weggelassen, damit eine Zelle nie beide Arten mischt."
     sensor_not_ready: "Der Motor war gerade gestartet, oder die Breitbandsonde las einen flachen Wert. Das ist nach einem Start üblich."
     cut_active: "Ein Drehzahlbegrenzer, Launch, Flat-Shift oder Traktionseingriff war aktiv."
     ae_active: "Die Beschleunigungsanreicherung der ECU hat Kraftstoff hinzugefügt. Das ist nach einer Gasbewegung üblich."
@@ -1350,7 +1350,7 @@ recent:
 # Show in log: a Histogram or Scatter Plot cell as a Find condition (src/ui/tool_starters.rs)
 cells:
   show_in_log: "Im Log anzeigen"
-  show_in_log_tip: "Findet die Datensätze dieser Zelle im Log-Betrachter. Sie ersetzt die Suchbedingung."
+  show_in_log_tip: "Findet die Datensätze in den X- und Y-Bereichen dieser Zelle im Log-Betrachter. Die Filter des Histogramms werden nicht angewendet. Sie ersetzt die Suchbedingung."
   shown: "Suche ist auf diese Zelle gesetzt: %{count} Stellen"
   computed: "Eine Suchbedingung liest nur die eigenen Kanäle des Logs, und diese Zelle hat einen berechneten Kanal."
   unnamed: "Eine Formel kann den Kanal %{channel} nicht benennen."

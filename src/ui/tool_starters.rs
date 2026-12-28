@@ -96,14 +96,13 @@ pub(crate) struct CellSide {
     pub hi_inclusive: bool,
 }
 
-/// A number as a formula holds it: enough digits for the cell's edge, no trailing zeros.
+/// A number as a formula holds it: the shortest text that reads back as the same value. A
+/// rounded edge left the samples at a channel's minimum or maximum out of the outer cells.
 fn number(v: f64) -> String {
-    let text = format!("{v:.6}");
-    let text = text.trim_end_matches('0').trim_end_matches('.');
-    if text.is_empty() || text == "-" || text == "-0" {
+    if v == 0.0 {
         "0".to_string()
     } else {
-        text.to_string()
+        format!("{v}")
     }
 }
 
@@ -366,7 +365,8 @@ mod tests {
         assert_eq!(number(0.85), "0.85");
         assert_eq!(number(-0.0), "0");
         assert_eq!(number(-12.5), "-12.5");
-        assert_eq!(number(1.0 / 3.0), "0.333333");
+        let third = 1.0_f64 / 3.0;
+        assert_eq!(number(third).parse::<f64>().unwrap(), third);
     }
 
     #[test]

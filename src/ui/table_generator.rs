@@ -173,6 +173,9 @@ pub struct TableGeneratorState {
     /// The setup each log was last run with, by generator and load id (E4): a mark of the
     /// mapping, axes, parameters and filter. A setup that differs offers a re-run.
     run_marks: HashMap<(GeneratorKind, u64), u64>,
+    /// Fuel Correction's measure was set to *Measured lambda* by a run with no target, not
+    /// by the user: a run with a target sets it back.
+    auto_measure: bool,
     pub(crate) fuel: FuelPaste,
     /// Fuel Correction's expression filter (session-only). An invalid one blocks the run.
     pub(crate) fuel_filter: crate::expression::filter::ExpressionFilter,
@@ -196,6 +199,7 @@ impl Default for TableGeneratorState {
             export: ExportOptions::default(),
             show_warnings: false,
             run_marks: HashMap::new(),
+            auto_measure: false,
             fuel: FuelPaste::default(),
             fuel_filter: Default::default(),
         }
@@ -483,12 +487,32 @@ impl UltraLogApp {
                 .then(|| filter.formula.trim().to_string())
                 .hash(&mut h);
         }
+        // These two take their sensor delay from the session's Lambda Delay table
+        if matches!(
+            kind,
+            GeneratorKind::AccelEnrich | GeneratorKind::FuelCorrection
+        ) && let Some(delay) = self.table_generator.table(GeneratorKind::LambdaDelay)
+        {
+            let logs: Vec<u64> = delay.logs.iter().map(|l| l.id).collect();
+            (logs, delay.accepted_count()).hash(&mut h);
+            delay.axes.0.edges_text().hash(&mut h);
+            delay.axes.1.edges_text().hash(&mut h);
+        }
         Some(h.finish())
     }
 
     /// Whether the setup differs from the one this log's events in the table were run with.
     pub(crate) fn table_setup_changed(&self, kind: GeneratorKind, file_index: usize) -> bool {
         let load_id = self.files[file_index].load_id;
+        // The mapping may still be another log's (it is made for the log the Setup shows)
+        if self
+            .table_generator
+            .mappings
+            .get(&kind)
+            .is_none_or(|m| m.load_id != load_id)
+        {
+            return false;
+        }
         let in_table = self
             .table_generator
             .table(kind)
@@ -1503,11 +1527,34 @@ impl UltraLogApp {
                 let summary = report.summary();
                 let measured = acc.measures.iter().position(|m| m.key == "measured_lambda");
                 acc.add_log(load_id, &name, events, report.clone());
+                let only_log = acc.logs.len() == 1;
                 if let Some(mark) = mark {
                     self.table_generator.run_marks.insert((kind, load_id), mark);
                 }
-                if no_target && let Some(measured) = measured {
+                // With no target the correction measures are empty: show measured lambda
+                // in their place, and go back to the correction when a later run has one.
+                // A measure the user picked that has data is left alone.
+                let shown = self
+                    .table_generator
+                    .measure
+                    .get(&kind)
+                    .copied()
+                    .unwrap_or(0);
+                if no_target
+                    && let Some(measured) = measured
+                    && shown < measured
+                    && only_log
+                {
                     self.table_generator.measure.insert(kind, measured);
+                    self.table_generator.auto_measure = true;
+                } else if kind == GeneratorKind::FuelCorrection
+                    && !no_target
+                    && self.table_generator.auto_measure
+                {
+                    self.table_generator.auto_measure = false;
+                    if Some(shown) == measured {
+                        self.table_generator.measure.insert(kind, 0);
+                    }
                 }
                 self.table_generator.last_report.insert(kind, report);
                 self.table_generator.last_error.remove(&kind);
@@ -1660,6 +1707,10 @@ impl UltraLogApp {
             },
         );
         self.table_generator.accumulators.insert(kind, acc);
+        // The table was not run with the GUI's setup: no mark says it was
+        self.table_generator
+            .run_marks
+            .retain(|(k, _), _| *k != kind);
         match report {
             Some(r) => self.table_generator.last_report.insert(kind, r),
             None => self.table_generator.last_report.remove(&kind),
@@ -1867,38 +1918,49 @@ impl UltraLogApp {
                     );
                 }
             }
-            ui.menu_button(icon::DOTS_THREE, |ui| {
-                if kind != GeneratorKind::KnockMap {
-                    ui.checkbox(
-                        &mut self.table_generator.export.exclude_low,
-                        t!("table_gen.exclude_low"),
-                    )
-                    .on_hover_text(t!("table_gen.exclude_low_hint"));
-                    ui.separator();
-                }
-                ui.menu_button(t!("table_gen.remove_log"), |ui| {
+            // The menu stays open on a click inside it: Reset needs two clicks, and the menu
+            // of egui closes on the first (the arm was then lost with the click that opened
+            // the menu again)
+            let more = ui
+                .button(icon::DOTS_THREE)
+                .on_hover_text(t!("table_gen.more"));
+            egui::Popup::menu(&more)
+                .id(egui::Id::unique(("table_more", kind.id())))
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| {
+                    if kind != GeneratorKind::KnockMap {
+                        ui.checkbox(
+                            &mut self.table_generator.export.exclude_low,
+                            t!("table_gen.exclude_low"),
+                        )
+                        .on_hover_text(t!("table_gen.exclude_low_hint"));
+                        ui.separator();
+                    }
+                    ui.label(
+                        egui::RichText::new(t!("table_gen.remove_log"))
+                            .small()
+                            .color(self.tokens.ink_subtle),
+                    );
                     for (id, name) in &logs {
                         if ui.button(name).clicked() {
                             remove_log = Some(*id);
                             ui.close();
                         }
                     }
+                    ui.separator();
+                    // The table can hold many logs and has no undo: two clicks (F4)
+                    if components::confirm_button(
+                        ui,
+                        ("table_reset", kind.id()),
+                        Kind::Ghost,
+                        None,
+                        t!("table_gen.reset"),
+                        t!("table_gen.reset_confirm", count = logs.len()),
+                    ) {
+                        reset = true;
+                        ui.close();
+                    }
                 });
-                // The table can hold many logs and has no undo: two clicks (F4)
-                if components::confirm_button(
-                    ui,
-                    ("table_reset", kind.id()),
-                    Kind::Ghost,
-                    None,
-                    t!("table_gen.reset"),
-                    t!("table_gen.reset_confirm", count = logs.len()),
-                ) {
-                    reset = true;
-                    ui.close();
-                }
-            })
-            .response
-            .on_hover_text(t!("table_gen.more"));
         });
         // --- One status line; the breakdown is in Details ----------------------
         let (filled, _high) = grid.coverage();
@@ -1925,7 +1987,9 @@ impl UltraLogApp {
         // The largest reject reason, with what to do about it (H3)
         let mut rejects: std::collections::BTreeMap<RejectReason, usize> = Default::default();
         for r in &reports {
-            let source = if r.rejected.is_empty() {
+            // A generator that gates per sample (Fuel Correction) rejects most of its data
+            // there; its event rejects are only the visits that were too short
+            let source = if r.samples_running > 0 {
                 &r.sample_rejects
             } else {
                 &r.rejected
@@ -1934,12 +1998,11 @@ impl UltraLogApp {
                 *rejects.entry(*reason).or_insert(0) += n;
             }
         }
-        if let Some((reason, count)) = rejects.iter().max_by_key(|(_, n)| **n) {
+        if let Some((reason, _)) = rejects.iter().max_by_key(|(_, n)| **n) {
             ui.label(
                 egui::RichText::new(t!(
                     "table_gen.most_rejected",
                     reason = reason.label(),
-                    count = count,
                     tip = reject_tip(*reason)
                 ))
                 .small()
@@ -1947,9 +2010,17 @@ impl UltraLogApp {
             );
         }
         // The setup is not the one this log was run with (E4)
-        if let Some(fi) = self.selected_file.filter(|&i| i < self.files.len())
+        // The mapping is one per generator and is the Setup panel's: make it this log's
+        // before it is compared or run (it could still be another tab's log's). A run that
+        // would start a new table is the Setup panel's to offer: it names the logs that go.
+        let active = self.selected_file.filter(|&i| i < self.files.len());
+        if let Some(fi) = active {
+            self.ensure_table_mapping(kind, fi);
+        }
+        if let Some(fi) = active
             && self.table_setup_changed(kind, fi)
         {
+            let plan = self.table_run_plan(kind, fi);
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new(format!(
@@ -1960,6 +2031,10 @@ impl UltraLogApp {
                     .small()
                     .color(self.tokens.warning),
                 );
+                if plan != TableRun::Rerun {
+                    self.open_setup_button(ui);
+                    return;
+                }
                 let block = self.table_run_block(kind);
                 if components::disabled_reason(
                     ui,
@@ -2245,7 +2320,10 @@ impl UltraLogApp {
         if export_image {
             self.request_export();
         }
-        if rerun && let Some(fi) = self.selected_file.filter(|&i| i < self.files.len()) {
+        if rerun
+            && let Some(fi) = active
+            && self.table_run_plan(kind, fi) == TableRun::Rerun
+        {
             self.run_table_generator(kind, fi);
         }
         if copy_correction {
@@ -2716,6 +2794,62 @@ mod tests {
         let shown = acc.measures[app.table_generator.measure_index(kind)].key;
         assert_eq!(shown, "measured_lambda");
         assert_eq!(acc.logs[0].report.attention.len(), 1);
+    }
+
+    /// Review of PR F: the mapping is one per generator. While it is another log's, this
+    /// log's setup is not reported as changed (and is not run with the other's channels).
+    #[test]
+    fn another_logs_mapping_is_not_a_changed_setup() {
+        let kind = GeneratorKind::LambdaDelay;
+        let mut app = UltraLogApp::with_logs(&[LOG_A, LOG_B]);
+        run_on(&mut app, kind, 0);
+        assert!(!app.table_setup_changed(kind, 0));
+        // The Setup panel showed the other log
+        app.table_generator.mappings.get_mut(&kind).unwrap().load_id = app.files[1].load_id;
+        let state = app.table_generator.mappings.get_mut(&kind).unwrap();
+        state
+            .mapping
+            .set(ChannelRole::Clutch, Some("other".to_string()));
+        assert!(!app.table_setup_changed(kind, 0));
+        // Back on this log the mapping is made again, and it is the one of the run
+        app.ensure_table_mapping(kind, 0);
+        assert!(!app.table_setup_changed(kind, 0));
+    }
+
+    /// Review of PR F: a table shown from MCP was not run with the GUI's setup.
+    #[test]
+    fn a_table_put_in_from_outside_has_no_run_mark() {
+        let kind = GeneratorKind::LambdaDelay;
+        let mut app = UltraLogApp::with_logs(&[LOG_A]);
+        run_on(&mut app, kind, 0);
+        let acc = app.table_generator.accumulators.remove(&kind).unwrap();
+        let suggestion = app.mapping_for(kind, 0, None);
+        app.show_table_run(kind, 0, suggestion, acc, None, 0, None, None);
+        assert!(app.table_generator.run_marks.is_empty());
+        assert!(!app.table_setup_changed(kind, 0));
+    }
+
+    /// Review of PR F: the measure goes back to the correction when a target is mapped.
+    #[test]
+    fn the_measure_returns_to_the_correction_when_a_target_is_mapped() {
+        let kind = GeneratorKind::FuelCorrection;
+        let mut app = UltraLogApp::with_logs(&[LOG_A]);
+        app.ensure_table_mapping(kind, 0);
+        let target = app.table_generator.mappings[&kind]
+            .mapping
+            .get(ChannelRole::LambdaTarget)
+            .map(str::to_string);
+        let Some(target) = target else {
+            return;
+        };
+        let state = app.table_generator.mappings.get_mut(&kind).unwrap();
+        state.mapping.set(ChannelRole::LambdaTarget, None);
+        app.run_table_generator(kind, 0);
+        assert_ne!(app.table_generator.measure_index(kind), 0);
+        let state = app.table_generator.mappings.get_mut(&kind).unwrap();
+        state.mapping.set(ChannelRole::LambdaTarget, Some(target));
+        app.run_table_generator(kind, 0);
+        assert_eq!(app.table_generator.measure_index(kind), 0);
     }
 
     /// B2, B6: the setup with its pinned Run, the first-run centre and the results header

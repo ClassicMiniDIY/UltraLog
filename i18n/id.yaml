@@ -942,7 +942,7 @@ table_gen:
   status_samples: "%{pct} % sampel saat berjalan dipakai"
   details: "Rincian"
   events_found: "%{count} peristiwa ditemukan"
-  most_rejected: "Paling banyak ditolak: %{reason} (%{count}). %{tip}"
+  most_rejected: "Paling banyak ditolak: %{reason}. %{tip}"
   measure_tip:
     lambda_delay:
       dead_time_ms: "Waktu dari lonjakan lebar pulsa sampai wideband pertama bergerak. Ini adalah tunda yang dimasukkan ke ECU."
@@ -970,7 +970,7 @@ table_gen:
       knocks: "Peristiwa knocking di sel: kenaikan penghitung knock, atau rangkaian retard pengapian akibat knock."
       worst_retard: "Retard pengapian terbesar setelah peristiwa knock di sel."
   reject_tip:
-    unsteady: "RPM atau beban bergerak terlalu banyak selama pengukuran. Tahan mesin stabil di area ini selama satu detik atau lebih."
+    unsteady: "RPM, throttle, beban, atau target lambda bergerak terlalu banyak selama pengukuran. Tahan mesin tetap stabil di area ini selama satu detik atau lebih."
     overlap: "Peristiwa lain dimulai sebelum yang ini selesai. Beri jeda lebih lama antara langkah throttle atau bahan bakar."
     no_response: "Wideband tidak bergerak cukup jauh tepat waktu. Periksa channel lambda, atau turunkan ambang respons di Parameter."
     wrong_direction: "Wideband bergerak ke arah yang salah lebih dulu, jadi ada hal lain yang berubah bersamaan."
@@ -982,7 +982,7 @@ table_gen:
     invalid_samples: "Terlalu banyak pembacaan yang hilang atau di luar rentang. Periksa sensor dan channel yang dipetakan ke sensor itu."
     out_of_axis: "RPM atau beban berada di luar sumbu tabel. Perlebar sumbu di Konfigurasi jika area ini penting."
     gear_shift: "RPM melonjak seperti saat ganti gigi."
-    ae_kind_mismatch: "Pengayaan akselerasi ECU tidak cocok dengan jenis tabel, dan satu sel tidak pernah mencampur kedua jenis."
+    ae_kind_mismatch: "Kanal pengayaan dipetakan, tetapi pengayaan akselerasi ECU tidak aktif pada tip-in ini. Peristiwa seperti itu dikeluarkan, sehingga satu sel tidak pernah mencampur kedua jenis."
     sensor_not_ready: "Mesin baru saja hidup, atau wideband membaca nilai yang datar. Ini biasa setelah start."
     cut_active: "Rev limiter, launch, flat-shift, atau traction cut sedang aktif."
     ae_active: "Pengayaan akselerasi ECU menambah bahan bakar. Ini biasa setelah throttle digerakkan."
@@ -1350,7 +1350,7 @@ recent:
 # Show in log: a Histogram or Scatter Plot cell as a Find condition (src/ui/tool_starters.rs)
 cells:
   show_in_log: "Tampilkan di log"
-  show_in_log_tip: "Menemukan rekaman sel ini di Penampil Log. Ini menggantikan kondisi Cari."
+  show_in_log_tip: "Menemukan rekaman dalam rentang X dan Y sel ini di Penampil Log. Filter Histogram tidak diterapkan. Ini menggantikan kondisi Cari."
   shown: "Cari diatur ke sel ini: %{count} posisi"
   computed: "Kondisi Cari hanya membaca channel milik log itu, dan sel ini memiliki channel terhitung."
   unnamed: "Rumus tidak dapat menyebut channel %{channel}."

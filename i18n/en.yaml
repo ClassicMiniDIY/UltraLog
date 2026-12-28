@@ -942,7 +942,7 @@ table_gen:
   status_samples: "%{pct} % of running samples used"
   details: "Details"
   events_found: "%{count} events found"
-  most_rejected: "Most rejected: %{reason} (%{count}). %{tip}"
+  most_rejected: "Most rejected: %{reason}. %{tip}"
   measure_tip:
     lambda_delay:
       dead_time_ms: "Time from the injector pulse-width step to the first move of the wideband. This is the delay to enter in the ECU."
@@ -970,7 +970,7 @@ table_gen:
       knocks: "Knock events in the cell: rises of the knock counter, or runs of knock retard."
       worst_retard: "Largest ignition retard after a knock event in the cell."
   reject_tip:
-    unsteady: "RPM or load moved too much during the measurement. Hold the engine steady in this area for a second or more."
+    unsteady: "RPM, throttle, load or the lambda target moved too much during the measurement. Hold the engine steady in this area for a second or more."
     overlap: "Another event started before this one ended. Leave more time between throttle or fuel steps."
     no_response: "The wideband did not move far enough in time. Check the lambda channel, or lower the response threshold in Parameters."
     wrong_direction: "The wideband moved the wrong way first, so something else changed at the same time."
@@ -982,7 +982,7 @@ table_gen:
     invalid_samples: "Too many readings were missing or out of range. Check the sensor and the channel mapped to it."
     out_of_axis: "RPM or load was outside the table's axes. Widen the axes in Setup if this area matters."
     gear_shift: "RPM jumped as it does in a gear change."
-    ae_kind_mismatch: "The ECU's acceleration enrichment did not match the kind of table, and one cell never mixes the two kinds."
+    ae_kind_mismatch: "An enrichment channel is mapped, and the ECU's acceleration enrichment was not active in this tip-in. Such events are left out, so one cell never mixes the two kinds."
     sensor_not_ready: "The engine had just started, or the wideband read a flat value. This is usual after a start."
     cut_active: "A rev limiter, launch, flat-shift or traction cut was active."
     ae_active: "The ECU's acceleration enrichment was adding fuel. This is usual after a throttle move."
@@ -1350,7 +1350,7 @@ recent:
 # Show in log: a Histogram or Scatter Plot cell as a Find condition (src/ui/tool_starters.rs)
 cells:
   show_in_log: "Show in log"
-  show_in_log_tip: "Finds the records of this cell in the Log Viewer. It replaces the Find condition."
+  show_in_log_tip: "Finds the records in this cell's X and Y ranges in the Log Viewer. The Histogram's filters are not applied. It replaces the Find condition."
   shown: "Find is set to this cell: %{count} places"
   computed: "A Find condition reads only the log's own channels, and this cell has a computed channel."
   unnamed: "A formula cannot name the channel %{channel}."

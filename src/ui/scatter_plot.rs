@@ -484,6 +484,7 @@ impl UltraLogApp {
                     grid.y_min + (y_bin + 1) as f64 * h,
                 ),
                 (x_bin + 1 == grid.bins, y_bin + 1 == grid.bins),
+                (x_bin == 0, y_bin == 0),
             );
             Some((pos, x_val, y_val, grid.hits[idx], z, cell))
         });
@@ -566,6 +567,7 @@ impl UltraLogApp {
                         x_cell: cell.0,
                         y_cell: cell.1,
                         last_cell: cell.2,
+                        first_cell: cell.3,
                     });
             }
         }
@@ -609,17 +611,19 @@ impl UltraLogApp {
         // The selected cell as ranges and as a Find condition (G4)
         let cell = selected_point.as_ref().and_then(|sel| {
             let (x, y) = (config.x_channel?, config.y_channel?);
-            let side = |channel: usize, range: (f64, f64), last: bool| {
+            // The outer edge of an outer cell is the channel's own minimum or maximum: it
+            // is left open, so no sample at it is lost to a bound written as text
+            let side = |channel: usize, range: (f64, f64), first: bool, last: bool| {
                 crate::ui::tool_starters::CellSide {
                     channel,
-                    lo: Some(range.0),
-                    hi: Some(range.1),
-                    hi_inclusive: last,
+                    lo: (!first).then_some(range.0),
+                    hi: (!last).then_some(range.1),
+                    hi_inclusive: false,
                 }
             };
             let sides = [
-                side(x, sel.x_cell, sel.last_cell.0),
-                side(y, sel.y_cell, sel.last_cell.1),
+                side(x, sel.x_cell, sel.first_cell.0, sel.last_cell.0),
+                side(y, sel.y_cell, sel.first_cell.1, sel.last_cell.1),
             ];
             let text = format!(
                 "{}  \u{00B7}  {}",

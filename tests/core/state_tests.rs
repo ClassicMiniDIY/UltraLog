@@ -456,6 +456,7 @@ fn test_selected_heatmap_point_clone() {
         x_cell: (1.0, 2.0),
         y_cell: (2.0, 3.0),
         last_cell: (false, false),
+        first_cell: (false, false),
     };
 
     let cloned = point.clone();

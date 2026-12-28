@@ -942,7 +942,7 @@ table_gen:
   status_samples: "%{pct} % de las muestras en marcha usadas"
   details: "Detalles"
   events_found: "%{count} eventos encontrados"
-  most_rejected: "Más rechazado: %{reason} (%{count}). %{tip}"
+  most_rejected: "Más rechazado: %{reason}. %{tip}"
   measure_tip:
     lambda_delay:
       dead_time_ms: "Tiempo desde el salto del ancho de pulso hasta el primer movimiento de la banda ancha. Es el retardo que hay que introducir en la ECU."
@@ -970,7 +970,7 @@ table_gen:
       knocks: "Eventos de picado en la celda: subidas del contador de picado, o series de retardo de encendido por picado."
       worst_retard: "Mayor retardo de encendido tras un evento de picado en la celda."
   reject_tip:
-    unsteady: "Las RPM o la carga se movieron demasiado durante la medición. Mantenga el motor estable en esta zona durante un segundo o más."
+    unsteady: "Las RPM, la mariposa, la carga o el objetivo de lambda se movieron demasiado durante la medición. Mantenga el motor estable en esta zona durante un segundo o más."
     overlap: "Otro evento empezó antes de que terminara este. Deje más tiempo entre los pasos de acelerador o de combustible."
     no_response: "La banda ancha no se movió lo suficiente a tiempo. Revise el canal de lambda o baje el umbral de respuesta en Parámetros."
     wrong_direction: "La banda ancha se movió primero en la dirección equivocada, así que algo más cambió a la vez."
@@ -982,7 +982,7 @@ table_gen:
     invalid_samples: "Faltaban o estaban fuera de rango demasiadas lecturas. Revise el sensor y el canal asignado a él."
     out_of_axis: "Las RPM o la carga estaban fuera de los ejes de la tabla. Amplíe los ejes en Ajustes si esta zona importa."
     gear_shift: "Las RPM subieron de golpe, como ocurre en un cambio de marcha."
-    ae_kind_mismatch: "El enriquecimiento de aceleración de la ECU no coincidía con el tipo de tabla, y una celda nunca mezcla los dos tipos."
+    ae_kind_mismatch: "Hay un canal de enriquecimiento asignado, pero el enriquecimiento de aceleración de la ECU no estaba activo en esta apertura rápida. Estos eventos se excluyen, así que una celda nunca mezcla los dos tipos."
     sensor_not_ready: "El motor acababa de arrancar, o la banda ancha leía un valor plano. Es habitual tras un arranque."
     cut_active: "Un limitador de revoluciones, un arranque, un cambio a fondo o un corte de tracción estaba activo."
     ae_active: "El enriquecimiento de aceleración de la ECU estaba añadiendo combustible. Es habitual tras un movimiento del acelerador."
@@ -1350,7 +1350,7 @@ recent:
 # Show in log: a Histogram or Scatter Plot cell as a Find condition (src/ui/tool_starters.rs)
 cells:
   show_in_log: "Mostrar en el log"
-  show_in_log_tip: "Busca los registros de esta celda en el Visor de Log. Reemplaza la condición de Buscar."
+  show_in_log_tip: "Busca los registros en los rangos X e Y de esta celda en el Visor de Log. No se aplican los filtros del Histograma. Reemplaza la condición de Buscar."
   shown: "Buscar está puesto en esta celda: %{count} lugares"
   computed: "Una condición de Buscar solo lee los canales propios del log, y esta celda tiene un canal calculado."
   unnamed: "Una fórmula no puede nombrar el canal %{channel}."

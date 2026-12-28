@@ -942,7 +942,7 @@ table_gen:
   status_samples: "%{pct} % des échantillons en fonctionnement utilisés"
   details: "Détails"
   events_found: "%{count} événements trouvés"
-  most_rejected: "Le plus rejeté : %{reason} (%{count}). %{tip}"
+  most_rejected: "Le plus rejeté : %{reason}. %{tip}"
   measure_tip:
     lambda_delay:
       dead_time_ms: "Temps entre le saut de largeur d'impulsion de l'injecteur et le premier mouvement de la sonde large bande. C'est le retard à saisir dans l'ECU."
@@ -970,7 +970,7 @@ table_gen:
       knocks: "Événements de cliquetis dans la cellule : hausses du compteur de cliquetis, ou séquences de retard d'allumage."
       worst_retard: "Plus fort retard d'allumage après un événement de cliquetis dans la cellule."
   reject_tip:
-    unsteady: "Le RPM ou la charge ont trop bougé pendant la mesure. Maintenez le moteur stable dans cette zone pendant une seconde ou plus."
+    unsteady: "Le RPM, le papillon, la charge ou la cible lambda ont trop bougé pendant la mesure. Maintenez le moteur stable dans cette zone pendant une seconde ou plus."
     overlap: "Un autre événement a commencé avant la fin de celui-ci. Laissez plus de temps entre les étapes d'accélérateur ou de carburant."
     no_response: "La sonde large bande n'a pas assez bougé à temps. Vérifiez le canal lambda, ou baissez le seuil de réponse dans Paramètres."
     wrong_direction: "La sonde large bande a d'abord bougé dans le mauvais sens, donc autre chose a changé en même temps."
@@ -982,7 +982,7 @@ table_gen:
     invalid_samples: "Trop de mesures manquaient ou étaient hors plage. Vérifiez le capteur et le canal qui lui est associé."
     out_of_axis: "Le RPM ou la charge étaient hors des axes du tableau. Élargissez les axes dans Réglages si cette zone compte."
     gear_shift: "Le RPM a sauté, comme lors d'un changement de rapport."
-    ae_kind_mismatch: "L'enrichissement à l'accélération de l'ECU ne correspondait pas au type de tableau, et une cellule ne mélange jamais les deux types."
+    ae_kind_mismatch: "Un canal d'enrichissement est associé, mais l'enrichissement à l'accélération de l'ECU n'était pas actif lors de cette ouverture rapide. Ces événements sont exclus, afin qu'une cellule ne mélange jamais les deux types."
     sensor_not_ready: "Le moteur venait de démarrer, ou la sonde large bande lisait une valeur plate. C'est normal après un démarrage."
     cut_active: "Un limiteur de régime, un launch, un passage de rapport à plein gaz ou une coupure de traction était actif."
     ae_active: "L'enrichissement à l'accélération de l'ECU ajoutait du carburant. C'est normal après un mouvement de l'accélérateur."
@@ -1350,7 +1350,7 @@ recent:
 # Show in log: a Histogram or Scatter Plot cell as a Find condition (src/ui/tool_starters.rs)
 cells:
   show_in_log: "Afficher dans le journal"
-  show_in_log_tip: "Trouve les enregistrements de cette cellule dans la visionneuse de journaux. Elle remplace la condition de recherche."
+  show_in_log_tip: "Trouve les enregistrements dans les plages X et Y de cette cellule dans la visionneuse de journaux. Les filtres de l'histogramme ne sont pas appliqués. Elle remplace la condition de recherche."
   shown: "La recherche est réglée sur cette cellule : %{count} emplacements"
   computed: "Une condition de recherche ne lit que les canaux propres au journal, et cette cellule a un canal calculé."
   unnamed: "Une formule ne peut pas nommer le canal %{channel}."

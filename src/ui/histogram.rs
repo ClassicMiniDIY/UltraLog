@@ -1302,6 +1302,8 @@ impl UltraLogApp {
         if clear_pasted_table {
             config.pasted_table = None;
             config.show_comparison_view = false;
+            // The axes go back from breakpoints to uniform bins
+            config.selected_cell = None;
         }
         if clear_pasted_table {
             self.tabs[tab_idx].histogram_state.paste_notice = None;
@@ -2142,8 +2144,15 @@ impl UltraLogApp {
             .as_ref();
         // The cell as ranges of X and Y, and as a Find condition (G4). The outer cells of a
         // pasted table's axis take everything beyond them, so they have one side only.
-        let side = |channel: usize, axis: &HistAxis, bin: usize, range: (f64, f64)| {
-            let open = axis.is_breakpoints();
+        // So do the outer cells of an Auto range: their outer edge is the channel's own
+        // minimum or maximum, and a bound written as text could leave those samples out.
+        let config = &self.tabs[tab_idx].histogram_state.config;
+        let (auto_x, auto_y) = (
+            config.custom_x_range.is_none(),
+            config.custom_y_range.is_none(),
+        );
+        let side = |channel: usize, axis: &HistAxis, bin: usize, range: (f64, f64), auto: bool| {
+            let open = axis.is_breakpoints() || auto;
             let last = bin + 1 == axis.n();
             CellSide {
                 channel,
@@ -2154,8 +2163,8 @@ impl UltraLogApp {
         };
         let cell = selected_cell.map(|sel| {
             let sides = [
-                side(x_idx, x_axis, sel.x_bin, sel.x_range),
-                side(y_idx, y_axis, sel.y_bin, sel.y_range),
+                side(x_idx, x_axis, sel.x_bin, sel.x_range, auto_x),
+                side(y_idx, y_axis, sel.y_bin, sel.y_range, auto_y),
             ];
             let text = format!(
                 "{}  \u{00B7}  {}",

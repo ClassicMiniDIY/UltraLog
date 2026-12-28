@@ -942,7 +942,7 @@ table_gen:
   status_samples: "%{pct} % dei campioni in marcia usati"
   details: "Dettagli"
   events_found: "%{count} eventi trovati"
-  most_rejected: "Più scartato: %{reason} (%{count}). %{tip}"
+  most_rejected: "Più scartato: %{reason}. %{tip}"
   measure_tip:
     lambda_delay:
       dead_time_ms: "Tempo dal salto della durata dell'impulso alla prima variazione della sonda wideband. È il ritardo da inserire nella centralina."
@@ -970,7 +970,7 @@ table_gen:
       knocks: "Eventi di detonazione nella cella: salite del contatore di detonazione, o serie di ritardo d'accensione per detonazione."
       worst_retard: "Massimo ritardo d'accensione dopo un evento di detonazione nella cella."
   reject_tip:
-    unsteady: "RPM o carico si sono mossi troppo durante la misura. Mantieni il motore stabile in questa zona per un secondo o più."
+    unsteady: "RPM, gas, carico o obiettivo lambda si sono spostati troppo durante la misura. Mantieni il motore stabile in questa zona per un secondo o più."
     overlap: "Un altro evento è iniziato prima che finisse questo. Lascia più tempo tra i passi di gas o di carburante."
     no_response: "La sonda wideband non si è mossa abbastanza in tempo. Controlla il canale lambda o abbassa la soglia di risposta in Parametri."
     wrong_direction: "La sonda wideband si è mossa prima nel senso sbagliato, quindi è cambiato qualcos'altro nello stesso momento."
@@ -982,7 +982,7 @@ table_gen:
     invalid_samples: "Troppe letture mancavano o erano fuori intervallo. Controlla il sensore e il canale a cui è assegnato."
     out_of_axis: "RPM o carico erano fuori dagli assi della tabella. Allarga gli assi in Configurazione se questa zona conta."
     gear_shift: "I RPM sono saliti di colpo, come in un cambio marcia."
-    ae_kind_mismatch: "L'arricchimento in accelerazione della centralina non corrispondeva al tipo di tabella, e una cella non mescola mai i due tipi."
+    ae_kind_mismatch: "È assegnato un canale di arricchimento, ma l'arricchimento in accelerazione della centralina non era attivo in questa apertura improvvisa. Questi eventi sono esclusi, così una cella non mescola mai i due tipi."
     sensor_not_ready: "Il motore era appena partito, o la sonda wideband leggeva un valore piatto. È normale dopo l'avviamento."
     cut_active: "Era attivo un limitatore di giri, un lancio, un cambio a fondo o un taglio di trazione."
     ae_active: "L'arricchimento in accelerazione della centralina stava aggiungendo carburante. È normale dopo un movimento del gas."
@@ -1350,7 +1350,7 @@ recent:
 # Show in log: a Histogram or Scatter Plot cell as a Find condition (src/ui/tool_starters.rs)
 cells:
   show_in_log: "Mostra nel log"
-  show_in_log_tip: "Trova i record di questa cella nel Visualizzatore Log. Sostituisce la condizione di Trova."
+  show_in_log_tip: "Trova i record negli intervalli X e Y di questa cella nel Visualizzatore Log. I filtri dell'istogramma non vengono applicati. Sostituisce la condizione di Trova."
   shown: "Trova è impostato su questa cella: %{count} posizioni"
   computed: "Una condizione di Trova legge solo i canali propri del log, e questa cella ha un canale calcolato."
   unnamed: "Una formula non può nominare il canale %{channel}."

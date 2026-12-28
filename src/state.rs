@@ -798,6 +798,7 @@ pub struct SelectedHeatmapPoint {
     pub x_cell: (f64, f64),
     pub y_cell: (f64, f64),
     pub last_cell: (bool, bool),
+    pub first_cell: (bool, bool),
 }
 
 /// What colours a scatter plot's cells (issue #114).

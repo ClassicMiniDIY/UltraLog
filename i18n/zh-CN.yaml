@@ -942,7 +942,7 @@ table_gen:
   status_samples: "已使用 %{pct} % 的运行中采样"
   details: "详情"
   events_found: "找到 %{count} 个事件"
-  most_rejected: "最常被拒绝：%{reason}（%{count}）。%{tip}"
+  most_rejected: "最常被拒绝：%{reason}。%{tip}"
   measure_tip:
     lambda_delay:
       dead_time_ms: "从喷油脉宽阶跃到宽带传感器首次移动的时间。这是需要输入 ECU 的延迟。"
@@ -970,7 +970,7 @@ table_gen:
       knocks: "单元格中的爆震事件：爆震计数器的上升，或爆震导致的点火延迟序列。"
       worst_retard: "单元格中爆震事件后的最大点火延迟。"
   reject_tip:
-    unsteady: "测量期间 RPM 或负荷变化过大。请在此区域将发动机稳定保持一秒或更长时间。"
+    unsteady: "测量期间 RPM、节气门、负荷或 Lambda 目标变化过大。请在此区域将发动机稳定保持一秒或更长时间。"
     overlap: "另一个事件在本事件结束前开始。请在节气门或燃油步骤之间留出更多时间。"
     no_response: "宽带传感器没有及时移动足够的幅度。请检查 Lambda 通道，或在参数中降低响应阈值。"
     wrong_direction: "宽带传感器先朝错误方向移动，因此同时有其他因素发生了变化。"
@@ -982,7 +982,7 @@ table_gen:
     invalid_samples: "缺失或超出范围的读数过多。请检查传感器及其映射的通道。"
     out_of_axis: "RPM 或负荷超出表格的轴范围。如果此区域重要，请在配置中扩展轴范围。"
     gear_shift: "RPM 像换挡时一样突然跳变。"
-    ae_kind_mismatch: "ECU 的加速加浓与表格类型不符，单个单元格不会混合两种类型。"
+    ae_kind_mismatch: "已映射加浓通道，但此次急加速时 ECU 的加速加浓未启用。这些事件会被排除，因此单个单元格不会混合两种类型。"
     sensor_not_ready: "发动机刚刚启动，或宽带传感器读到的是平坦值。启动后这很常见。"
     cut_active: "转速限制、起步、平滑换挡或牵引力切断处于激活状态。"
     ae_active: "ECU 的加速加浓正在增加燃油。节气门动作后这很常见。"
@@ -1350,7 +1350,7 @@ recent:
 # Show in log: a Histogram or Scatter Plot cell as a Find condition (src/ui/tool_starters.rs)
 cells:
   show_in_log: "在日志中显示"
-  show_in_log_tip: "在日志查看器中查找此单元格的记录。它会替代查找条件。"
+  show_in_log_tip: "在日志查看器中查找此单元格 X 和 Y 范围内的记录。不应用直方图的筛选器。它会替代查找条件。"
   shown: "查找已设置为此单元格：%{count} 处"
   computed: "查找条件只读取日志自身的通道，而此单元格包含计算通道。"
   unnamed: "公式无法指定通道 %{channel}。"

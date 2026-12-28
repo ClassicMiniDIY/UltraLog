@@ -557,14 +557,25 @@ low cells are never interpolated and export blank.
 - **Stored run setup (E4).** `run_marks` holds `table_setup_mark` (mapping, load kind, axes,
   parameters, Fuel Correction's filter) per generator and `load_id` from the last run.
   `table_setup_changed` compares it; the Run step and the results say "The setup changed
-  since this run" with *Re-run*. A new input of a run must join the mark.
+  since this run" with *Re-run*. A new input of a run must join the mark (the session's
+  Lambda Delay table is in it for the two generators that read it). The mapping is one per
+  generator and is made for the log the Setup shows: the results view calls
+  `ensure_table_mapping` before it compares or runs, and `table_setup_changed` is false while
+  the mapping is another log's. The results' *Re-run* is drawn only when the plan is
+  `Rerun`; a run that would start a new table is the Setup's, which names the logs that go.
+  `show_table_run` (MCP) drops the generator's marks.
 - **Results header (B6).** One row: measure, delay unit, *Copy*, *Export* (CSV, or the
-  ExportDialog), and a "⋯" menu (Blank low-confidence cells, Remove log, Reset). One status
+  ExportDialog), and a "⋯" menu (Blank low-confidence cells, Remove log, Reset). The menu
+  is a `Popup::menu` that closes only on a click outside it: egui's `menu_button` closes on
+  the first click, and the two-click Reset then never confirmed. One status
   line, the largest reject reason with its help text, then *Details* (the breakdown per log,
   each reason with a tooltip, and the notes). `RunReport::attention` holds the notes the
   user must act on (no lambda target, a table from another tune, mixed filters); they are
   drawn open above the grid and are also in `warnings`. A Fuel Correction run with no
-  target shows *Measured lambda*.
+  target shows *Measured lambda* when the table holds that log only and the shown measure
+  is an empty one; `auto_measure` sends it back to the correction at the next run with a
+  target. The "most rejected" reason is read from `sample_rejects` for a generator that
+  gates per sample, else from `rejected`.
 - **Help texts.** `table_gen.measure_tip.<generator id>.<measure key>` and
   `table_gen.reject_tip.<RejectReason::id()>`; `every_measure_and_reject_reason_has_a_tip`
   fails for a new measure or reason without one. `RejectReason::ALL` lists the reasons.
@@ -1753,8 +1764,10 @@ into ECU software, so it is parsed strictly. Design: `docs/plans/2026-12-12-fuel
   re-suggested on *Swap axes* and on a new Y channel.
 - **Cell to Find (4.2.0, `src/ui/tool_starters.rs`).** A selected Histogram or Scatter Plot
   cell shows its X and Y ranges with units and *Show in log*: `cell_condition` builds a Find
-  formula from `CellSide`s (the outer cell of a breakpoint axis has one side only; the last
-  cell of a uniform axis includes its upper edge), and `show_cell_in_log` puts it in the
+  formula from `CellSide`s (the outer cell of a breakpoint axis or of an Auto range has one
+  side only; the last cell of a custom range includes its upper edge; numbers are written
+  in their shortest exact form, because a rounded edge lost the samples at a channel's
+  minimum or maximum), and `show_cell_in_log` puts it in the
   tab's Find, switches to the Log Viewer and steps to the first place. A Find formula sees
   only the log's own channels, so the button is disabled with the reason for a computed
   channel. The formula it replaces goes to the undo slot (`UndoSnapshot::FindFormula`,
