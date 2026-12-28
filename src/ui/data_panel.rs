@@ -62,6 +62,15 @@ impl UltraLogApp {
         registered().iter().any(|w| w.is_available(self))
     }
 
+    /// The panel's name: its widget's while it holds one ("Track Map"), "Data Panel" when a
+    /// second widget is registered (C4).
+    pub(crate) fn data_panel_title(&self) -> String {
+        match registered() {
+            [only] => only.title(self),
+            _ => rust_i18n::t!("data_panel.title").to_string(),
+        }
+    }
+
     /// Render a small expand button anchored at the top of a thin column
     /// on the right edge.
     pub fn render_data_panel_rail(&mut self, ui: &mut egui::Ui) {
@@ -76,7 +85,7 @@ impl UltraLogApp {
             .show(ui, |ui| {
                 ui.add_space(4.0);
                 ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
-                    let label = rust_i18n::t!("data_panel.expand");
+                    let label = rust_i18n::t!("data_panel.expand", name = self.data_panel_title());
                     let resp = icon_button(ui, ICON_BTN, &label, draw_panel_show_icon);
                     if resp.clicked() {
                         self.tabs[ti].data_panel_state.visible = true;
@@ -154,6 +163,16 @@ impl UltraLogApp {
             .auto_shrink([false; 2])
             .show(ui, |ui| {
                 let last = visible_widgets.len().saturating_sub(1);
+                // One widget: the panel's header already has its name, so it is drawn
+                // without a second, collapsing header (C4)
+                if registered().len() == 1 {
+                    let widget = visible_widgets[0];
+                    if !widget.is_enabled(self) {
+                        widget.set_enabled(self, true);
+                    }
+                    widget.render(ui, self);
+                    return;
+                }
                 for (i, widget) in visible_widgets.iter().enumerate() {
                     render_widget_pane(ui, self, *widget);
                     if i != last {
@@ -180,12 +199,13 @@ impl UltraLogApp {
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.add_space(8.0);
-                ui.label(egui::RichText::new(rust_i18n::t!("data_panel.title")).strong());
+                ui.label(egui::RichText::new(panel_title(widget_meta)).strong());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_space(4.0);
 
                     // Collapse panel.
-                    let hide_label = rust_i18n::t!("data_panel.hide");
+                    let hide_label =
+                        rust_i18n::t!("data_panel.hide", name = panel_title(widget_meta));
                     let collapse = icon_button(ui, ICON_BTN, &hide_label, draw_panel_hide_icon);
                     if collapse.clicked() {
                         actions.collapse_panel = true;
@@ -412,6 +432,14 @@ fn draw_plus_icon(painter: &egui::Painter, rect: egui::Rect, color: egui::Color3
         ],
         stroke,
     );
+}
+
+/// The header's title from the widget list the header already has.
+fn panel_title(widget_meta: &[(&'static dyn DataWidget, String, bool, bool)]) -> String {
+    match widget_meta {
+        [(_, title, _, _)] => title.clone(),
+        _ => rust_i18n::t!("data_panel.title").to_string(),
+    }
 }
 
 fn render_widget_pane(ui: &mut egui::Ui, app: &mut UltraLogApp, widget: &'static dyn DataWidget) {

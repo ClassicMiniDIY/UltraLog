@@ -34,6 +34,13 @@ impl UltraLogApp {
         ui.separator();
         ui.add_space(8.0);
 
+        // Laps: one of its three doors (D-6)
+        self.render_tools_laps_section(ui);
+
+        ui.add_space(12.0);
+        ui.separator();
+        ui.add_space(8.0);
+
         // Export Section
         self.render_tools_export_section(ui);
     }
@@ -154,6 +161,37 @@ impl UltraLogApp {
                         .color(self.tokens.ink_subtle)
                         .italics(),
                 );
+            }
+        });
+    }
+
+    /// Laps: opens the Laps window for the active tab's log.
+    fn render_tools_laps_section(&mut self, ui: &mut egui::Ui) {
+        egui::CollapsingHeader::new(
+            egui::RichText::new(format!("{} {}", icon::FLAG_CHECKERED, t!("laps.title")))
+                .heading()
+                .strong(),
+        )
+        .default_open(true)
+        .show(ui, |ui| {
+            ui.label(
+                egui::RichText::new(t!("laps.open_hint"))
+                    .small()
+                    .color(self.tokens.ink_subtle),
+            );
+            ui.add_space(8.0);
+            let file = self.active_tab.map(|tab| self.tabs[tab].file_index);
+            let open =
+                components::disabled_reason(ui, file.is_some(), t!("tools.needs_log"), |ui| {
+                    components::button(
+                        ui,
+                        Kind::Secondary,
+                        Some(icon::FLAG_CHECKERED),
+                        t!("laps.open"),
+                    )
+                });
+            if let (true, Some(file)) = (open.clicked(), file) {
+                self.open_laps(file);
             }
         });
     }

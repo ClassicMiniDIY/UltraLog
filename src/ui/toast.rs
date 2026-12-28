@@ -153,7 +153,7 @@ impl UltraLogApp {
         match action {
             ToastAction::Undo(id) => self.undo(id),
             ToastAction::UseStackedPlots(tab_id) => self.use_stacked_plots(tab_id),
-            ToastAction::ShowFiles(_) => self.active_panel = ActivePanel::Files,
+            ToastAction::ShowFiles(_) => self.open_panel(ActivePanel::Files),
         }
     }
 }

@@ -522,6 +522,42 @@ pub enum DownsampleViewKey {
 // Tool/View Types
 // ============================================================================
 
+/// A group of tools in the tool row and the View menu (4.2.0, C1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolGroup {
+    /// Look at the data: Log Viewer, Scatter Plot, Histogram
+    View,
+    /// What the log says about the car: Health, Pulls
+    Check,
+    /// Tables to take back to the ECU software
+    Tune,
+}
+
+impl ToolGroup {
+    pub const ALL: [ToolGroup; 3] = [ToolGroup::View, ToolGroup::Check, ToolGroup::Tune];
+
+    /// The i18n key of the group's name.
+    pub fn label_key(self) -> &'static str {
+        match self {
+            ToolGroup::View => "tools.group.view",
+            ToolGroup::Check => "tools.group.check",
+            ToolGroup::Tune => "tools.group.tune",
+        }
+    }
+
+    /// The group's name in the user's language.
+    pub fn label(self) -> String {
+        rust_i18n::t!(self.label_key()).to_string()
+    }
+
+    /// The group's tools, in tool-row order.
+    pub fn tools(self) -> impl Iterator<Item = ActiveTool> {
+        ActiveTool::GROUPED
+            .into_iter()
+            .filter(move |t| t.group() == self)
+    }
+}
+
 /// The currently active tool/view in the application
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ActiveTool {
@@ -560,7 +596,60 @@ impl ActiveTool {
         ActiveTool::KnockMap,
     ];
 
-    /// Get the display name for this tool
+    /// Every tool in the order the tool row and the View menu draw it: by group, and inside a
+    /// group by how often it is used. Shortcuts keep the [`ALL`](Self::ALL) order.
+    pub const GROUPED: [ActiveTool; 9] = [
+        ActiveTool::LogViewer,
+        ActiveTool::ScatterPlot,
+        ActiveTool::Histogram,
+        ActiveTool::Health,
+        ActiveTool::Pulls,
+        ActiveTool::FuelCorrection,
+        ActiveTool::KnockMap,
+        ActiveTool::LambdaDelay,
+        ActiveTool::AccelEnrich,
+    ];
+
+    /// The group the tool row puts this tool in.
+    pub fn group(self) -> ToolGroup {
+        match self {
+            ActiveTool::LogViewer | ActiveTool::ScatterPlot | ActiveTool::Histogram => {
+                ToolGroup::View
+            }
+            ActiveTool::Health | ActiveTool::Pulls => ToolGroup::Check,
+            ActiveTool::FuelCorrection
+            | ActiveTool::KnockMap
+            | ActiveTool::LambdaDelay
+            | ActiveTool::AccelEnrich => ToolGroup::Tune,
+        }
+    }
+
+    /// The digit of this tool's shortcut (Cmd/Ctrl+1..9): its place in [`ALL`](Self::ALL).
+    pub fn shortcut_digit(self) -> usize {
+        Self::ALL.iter().position(|t| *t == self).unwrap_or(0) + 1
+    }
+
+    /// The i18n key of the tool's name.
+    pub fn label_key(self) -> &'static str {
+        match self {
+            ActiveTool::LogViewer => "tools.log_viewer",
+            ActiveTool::ScatterPlot => "tools.scatter_plots",
+            ActiveTool::Histogram => "tools.histogram",
+            ActiveTool::LambdaDelay => "tools.lambda_delay",
+            ActiveTool::AccelEnrich => "tools.accel_enrich",
+            ActiveTool::FuelCorrection => "tools.fuel_correction",
+            ActiveTool::Pulls => "tools.pulls",
+            ActiveTool::Health => "tools.health",
+            ActiveTool::KnockMap => "tools.knock_map",
+        }
+    }
+
+    /// The tool's name in the user's language.
+    pub fn label(self) -> String {
+        rust_i18n::t!(self.label_key()).to_string()
+    }
+
+    /// The tool's fixed English name, for analytics
     pub fn name(&self) -> &'static str {
         match self {
             ActiveTool::LogViewer => "Log Viewer",
@@ -602,7 +691,7 @@ impl ActiveTool {
 }
 
 /// The currently active side panel in the activity bar
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ActivePanel {
     /// Files panel - file management, loading, file list
     #[default]
@@ -617,14 +706,30 @@ pub enum ActivePanel {
 }
 
 impl ActivePanel {
-    /// Get the display name for this panel
-    pub fn name(&self) -> &'static str {
+    /// The rail's panels, top to bottom; Settings is pinned to the bottom.
+    pub const ALL: [ActivePanel; 4] = [
+        ActivePanel::Files,
+        ActivePanel::ToolProperties,
+        ActivePanel::Tools,
+        ActivePanel::Settings,
+    ];
+
+    /// The i18n key of the panel's name. The second panel holds the active tool's own
+    /// controls: "Channels" in the Log Viewer, "Setup" in every other tool (4.2.0, C2).
+    /// The third panel is "Analyze". The variant names are the older ones.
+    pub fn label_key(self, tool: ActiveTool) -> &'static str {
         match self {
-            ActivePanel::Files => "Files",
-            ActivePanel::ToolProperties => "Properties",
-            ActivePanel::Tools => "Tools",
-            ActivePanel::Settings => "Settings",
+            ActivePanel::Files => "panel.files",
+            ActivePanel::ToolProperties if tool == ActiveTool::LogViewer => "panel.channels",
+            ActivePanel::ToolProperties => "panel.setup",
+            ActivePanel::Tools => "panel.analyze",
+            ActivePanel::Settings => "panel.settings",
         }
+    }
+
+    /// The panel's name in the user's language.
+    pub fn label(self, tool: ActiveTool) -> String {
+        rust_i18n::t!(self.label_key(tool)).to_string()
     }
 
     /// The Phosphor icon for this panel (activity rail)
@@ -633,7 +738,7 @@ impl ActivePanel {
         match self {
             ActivePanel::Files => icon::FOLDER_SIMPLE,
             ActivePanel::ToolProperties => icon::SLIDERS_HORIZONTAL,
-            ActivePanel::Tools => icon::CHART_LINE_UP,
+            ActivePanel::Tools => icon::FLASK,
             ActivePanel::Settings => icon::GEAR_SIX,
         }
     }

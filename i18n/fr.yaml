@@ -8,21 +8,19 @@ menu:
   close_tab: "Fermer l'onglet"
   export: "Exporter"
   export_ellipsis: "Exporter..."
+  edit: "Édition"
+  undo: "Annuler"
+  nothing_to_undo: "Rien à annuler"
+  find: "Rechercher par condition"
+  find_first: "Saisissez d'abord une condition dans le champ de recherche"
+  find_next: "Rechercher le suivant"
+  find_previous: "Rechercher le précédent"
+  add_marker: "Ajouter un repère"
   view: "Affichage"
   show_grid: "Afficher la grille"
-  tool_mode: "Mode outil"
-  log_viewer: "Visionneuse de journaux"
-  scatter_plots: "Nuages de points"
-  histogram: "Histogramme"
-  lambda_delay: "Délai Lambda"
-  accel_enrich: "Enrichissement d'Accélération"
-  fuel_correction: "Correction carburant"
   side_panel: "Panneau lateral"
-  files: "Fichiers"
-  channels: "Canaux"
-  tools: "Outils"
-  settings: "Parametres"
   help: "Aide"
+  keyboard_shortcuts: "Raccourcis clavier"
   documentation: "Documentation"
   report_issue: "Signaler un probleme"
   support_development: "Soutenir le developpement"
@@ -145,7 +143,7 @@ layouts:
   needs_pick: "Choisissez d'abord une disposition."
   save_needs_name: "Saisissez un nom pour la disposition."
 
-# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+# Histogram templates (src/histogram_templates.rs, Setup > Histogram)
 histogram_templates:
   title: "Préréglages d'histogramme"
   none_saved: "Aucun préréglage enregistré. Configurez l'histogramme, puis enregistrez-le ici."
@@ -173,7 +171,14 @@ histogram_templates:
 settings:
   language: "Langue"
   language_desc: "Selectionnez la langue d'affichage"
-  display: "Affichage"
+  chart: "Graphique"
+  appearance: "Apparence"
+  accessibility: "Accessibilité"
+  channel_names: "Noms des canaux"
+  logs: "Logs"
+  filter_hint: "Rechercher un réglage"
+  no_match: "Aucun réglage ne correspond à « %{text} »."
+  turned_off: "Désactivé"
   ultra_intensity: "Intensité Ultra"
   ultra_intensity_desc: "Quantité de néon affichée par l'application. Ne modifie jamais les couleurs de vos données ni le contraste du texte."
   ultra_intensity_locked: "Verrouillé quand le contraste élevé est activé : pas de lueur, de dégradés ni de grille de fond."
@@ -194,7 +199,6 @@ settings:
   health_auto: "Vérifier les journaux à l'ouverture"
   health_auto_desc: "Cherche un fonctionnement pauvre, une pression d'essence basse, le cliquetis et d'autres endroits à regarder. Le résultat est sur la fiche du fichier et dans l'outil Santé."
   grid_opacity: "Opacité :"
-  field_names: "Noms des champs"
   field_normalization: "Normalisation des champs"
   field_normalization_desc: "Standardiser les noms de canaux entre les types d'ECU"
   custom_mappings: "%{count} correspondances personnalisees"
@@ -562,7 +566,7 @@ pulls:
   count: "%{count} passages"
   none_found: "Aucun passage à pleine charge trouvé"
   never_full: "Aucune conduite à pleine charge : l'accélérateur le plus haut maintenu est %{value}"
-  no_rpm: "Aucun canal RPM. Choisissez-en un dans Propriétés de l'outil"
+  no_rpm: "Aucun canal RPM. Choisissez-en un dans Réglages"
   no_throttle: "Accélérateur inconnu : trouvé par le RPM seul"
   mark: "Placer un repère sur ce passage"
   mark_all: "Tout marquer"
@@ -586,9 +590,9 @@ pulls:
   too_short_least_hint: "Le passage couvre trop peu de RPM pour une puissance, même avec le lissage minimal. Un passage requiert environ 1400 RPM."
   load_file_hint: "Chargez un journal pour trouver ses passages"
   needs_gear: "Rapport requis"
-  needs_gear_hint: "Le rapport est inconnu. Ajoutez les rapports de la voiture dans Propriétés de l'outil, puis choisissez dans la liste le rapport du passage."
+  needs_gear_hint: "Le rapport n'est pas connu. Ajoutez les rapports de la voiture dans Réglages, puis choisissez le rapport du pull dans la liste."
   needs_car: "Poids requis"
-  needs_car_hint: "Choisissez ou ajoutez une voiture dans Propriétés de l'outil et saisissez son poids pour voir la puissance."
+  needs_car_hint: "Choisissez ou ajoutez une voiture dans Réglages et saisissez son poids pour voir la puissance."
   gear_auto: "Automatique"
   gear_hint: "Rapport et vitesse en %{unit} par 1000 RPM"
   logged_gear: "Le canal de rapport du journal indique %{gear}"
@@ -751,6 +755,7 @@ analysis:
   remove_result_tooltip: "Supprimer le resultat"
   add_to_chart_result: "Ajouter au graphique comme canal"
 
+# Fuel Correction tool (src/ui/table_generator.rs)
 fuel:
   table: "Table carburant"
   paste: "Coller la table carburant"
@@ -780,7 +785,7 @@ table_gen:
   section_help: "Exploiter les événements enregistrés dans les tableaux d'enrichissement de retard lambda et d'accélération."
   load_file_hint: "Chargez un fichier pour générer des tableaux"
   status: "%{logs} journal(s), %{events} événements"
-  configure_hint: "Associez les canaux dans le panneau Propriétés de l'outil, puis cliquez sur Exécuter."
+  configure_hint: "Associez les canaux dans Réglages, puis cliquez sur Exécuter."
   setup_header: "Configuration - %{file}"
   channels: "Canaux"
   auto_detect: "Détection automatique"
@@ -862,7 +867,7 @@ health:
   per_second: "mesures/s"
   nothing_found: "Rien trouvé"
   not_run: "Impossible à faire"
-  not_run_hint: "Cela ne dit rien du moteur. Si le journal a le canal sous un autre nom, choisissez-le dans Propriétés de l'outil."
+  not_run_hint: "Cela ne dit rien du moteur. Si le log a le canal sous un autre nom, choisissez-le dans Réglages."
   disclaimer: "Le rapport montre ce qui est dans le journal. Il ne dit pas ce qui ne va pas dans le moteur, et il ne voit pas ce qui n'a pas été enregistré."
   limits: "Limites"
   limits_hint: "Utilisées pour chaque journal."
@@ -950,19 +955,45 @@ tools:
   health: "Santé"
   knock_map: "Carte de cliquetis"
   needs_log: "Ouvrez d'abord un journal."
+  # Groups of the tool row and the View menu (src/ui/tool_switcher.rs)
+  group:
+    view: "Affichage"
+    check: "Contrôle"
+    tune: "Réglage"
 
-# Activity bar (src/ui/activity_bar.rs)
-activity:
-  files_tooltip: "Fichiers"
-  channels_tooltip: "Canaux"
-  tools_tooltip: "Outils"
-  settings_tooltip: "Parametres"
+# Side panels (src/state.rs ActivePanel, src/ui/activity_bar.rs, src/ui/side_panel.rs).
+# The second panel is "Channels" in the Log Viewer and "Setup" in every other tool.
+panel:
+  files: "Fichiers"
+  channels: "Canaux"
+  setup: "Réglages"
+  analyze: "Analyse"
+  settings: "Paramètres"
+  open_setup: "Ouvrir les réglages"
+
+# Help > Keyboard shortcuts (src/ui/shortcuts.rs)
+shortcuts:
+  open: "Ouvrir un fichier de log"
+  channels_or_setup: "Canaux ou Réglages"
+  playback: "Lecture et curseur"
+  play_pause: "Lire ou mettre en pause"
+  stop_playback: "Arrêter la lecture"
+  step: "Avancer ou reculer d'un enregistrement"
+  step_10: "Avancer ou reculer de 10 enregistrements"
+  start_end: "Début ou fin du log"
+  mouse: "Souris sur le graphique"
+  mouse_cursor: "Déplacer le curseur"
+  click: "Clic"
+  mouse_range: "Sélectionner une plage pour les statistiques"
+  shift_drag: "Maj + glisser"
+  mouse_clear_range: "Effacer la plage"
+  shift_click: "Maj + clic"
 
 # Data panel (src/ui/data_panel.rs)
 data_panel:
   title: "Panneau de données"
-  expand: "Afficher le panneau de données"
-  hide: "Masquer le panneau de données"
+  expand: "Afficher %{name}"
+  hide: "Masquer %{name}"
   no_widgets: "Aucun widget disponible pour ce fichier"
   options: "Options du panneau de données"
   add_widget: "Ajouter un widget"
@@ -976,6 +1007,7 @@ data_panel:
 track_map:
   title: "Carte du circuit"
   no_gps: "Aucune donnée GPS dans ce fichier"
+  needs_gps: "Ce log n'a pas de canaux GPS."
   color_by: "Colorer par"
   solid: "Uniforme"
   colormap: "Palette de couleurs"
@@ -1000,6 +1032,7 @@ track_map:
   tooltip.time: "Temps"
   tooltip.position: "Position"
 
+# Expression filter (src/ui/expression_filter.rs), Histogram and Fuel Correction
 filter:
   expression: "Filtre par formule"
   expression_hint: "Ne garder que les échantillons où la formule est vraie (non 0). Combiné aux filtres de plage. Utilisez la syntaxe de formule des canaux calculés, p. ex. RPM > 2000 && TPS < 80"
@@ -1013,7 +1046,6 @@ filter:
   preset_open_loop: "Boucle ouverte"
   blocked: "Filtre par formule : %{error}. Corrigez ou désactivez le filtre pour lancer."
   mixed: "Cette table mélange maintenant des filtres par formule : ce journal a utilisé %{filter}, un journal précédent de la table a utilisé un autre. Effacez la table pour recommencer avec un seul filtre."
-
 tune:
   from_tune: "Depuis la calibration"
   from_tune_hint: "Utiliser une table de la calibration TunerStudio : celle de ce journal, ou une ouverte via Fichier → Ouvrir une calibration…"
@@ -1033,12 +1065,21 @@ tune:
   open_log_first: "Ouvrez d'abord un journal, puis sa calibration"
   open_failed: "Impossible de lire la calibration"
   bad_axes: "Les axes de la table de calibration ne peuvent pas être utilisés."
-
 laps:
   title: "Tours"
   open: "Tours…"
   open_hint: "Temps au tour et par secteur, ligne de départ/arrivée et écart avec un tour de référence"
-  no_gps: "Ce log n'a pas de latitude ni de longitude GPS, il n'a donc pas de tours."
+  no_gps: "UltraLog n'a trouvé aucun tracé GPS dans ce log, il n'a donc pas de tours."
+  pick_gps: "Si le log a le GPS sous d'autres noms, choisissez les deux canaux."
+  use_gps: "Utiliser ces canaux"
+  gps_by_name: "Chercher par nom"
+  latitude: "Latitude"
+  longitude: "Longitude"
+  card_open: "Tracé GPS · ouvrir Tours"
+  card_laps: "Tours : %{count}"
+  card_best: "meilleur %{time}"
+  card_track: "tracé %{name}"
+  card_fits: "correspond à %{name}"
   no_line: "Aucun tour trouvé : la voiture ne revient jamais au même endroit dans le même sens."
   no_line_hint: "Une route, une accélération isolée ou un parcours aller-retour n'ont pas de tours."
   line_auto: "Ligne placée automatiquement · faites-la glisser sur la vraie ligne de départ/arrivée"

@@ -748,6 +748,7 @@ impl UltraLogApp {
         }
         let t = self.tokens;
         let mut action = None;
+        let mut open_setup = false;
         let max_height = (ui.available_height() * 0.36).max(120.0);
         egui::ScrollArea::both()
             .id_salt("pull_list")
@@ -774,6 +775,20 @@ impl UltraLogApp {
                             t!("pulls.count", count = own.len()).to_string()
                         };
                         ui.label(egui::RichText::new(text).small().color(t.ink_subtle));
+                        // The message names the side panel: a door to it (C3)
+                        if log.found.never_full.is_none()
+                            && log.mapping.get(ChannelRole::Rpm).is_none()
+                            && self.active_panel != crate::state::ActivePanel::ToolProperties
+                            && components::button_sm(
+                                ui,
+                                components::Kind::Ghost,
+                                Some(crate::state::ActivePanel::ToolProperties.icon()),
+                                t!("panel.open_setup"),
+                            )
+                            .clicked()
+                        {
+                            open_setup = true;
+                        }
                         if !own.is_empty() && log.found.threshold.is_none() {
                             components::status_badge(ui, Status::Warning, &t!("pulls.no_throttle"));
                         }
@@ -903,6 +918,9 @@ impl UltraLogApp {
                         });
                 }
             });
+        if open_setup {
+            self.open_panel(crate::state::ActivePanel::ToolProperties);
+        }
         match action {
             Some(Action::Tick(load_id, pull, on)) => {
                 if !self.pulls.tick(load_id, pull, on) {

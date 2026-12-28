@@ -575,6 +575,7 @@ impl UltraLogApp {
             return;
         }
         let mut action = None;
+        let mut open_setup = false;
         let file = &self.files[file_index];
         let Some(report) = &file.health else {
             return;
@@ -691,6 +692,18 @@ impl UltraLogApp {
                     .small()
                     .color(t.ink_subtle),
             );
+            // The hint names the side panel: a door to it (C3)
+            if self.active_panel != crate::state::ActivePanel::ToolProperties
+                && components::button_sm(
+                    ui,
+                    components::Kind::Ghost,
+                    Some(crate::state::ActivePanel::ToolProperties.icon()),
+                    t!("panel.open_setup"),
+                )
+                .clicked()
+            {
+                open_setup = true;
+            }
         }
         ui.add_space(space::SPACE_3);
         ui.label(
@@ -700,6 +713,9 @@ impl UltraLogApp {
         );
 
         let load_id = file.load_id;
+        if open_setup {
+            self.open_panel(crate::state::ActivePanel::ToolProperties);
+        }
         match action {
             Some(Action::Place(finding, place)) => {
                 self.health.place.insert((load_id, finding), place);

@@ -15,11 +15,31 @@ pub const SIDE_PANEL_MIN_WIDTH: f32 = 150.0;
 pub const SIDE_PANEL_MAX_FRACTION: f32 = 0.6;
 
 impl UltraLogApp {
+    /// An *Open setup* button, for a message that tells the user to change something in the
+    /// tool's side panel (C3). Hidden while that panel is the one on screen.
+    pub(crate) fn open_setup_button(&mut self, ui: &mut egui::Ui) -> bool {
+        if self.active_panel == ActivePanel::ToolProperties {
+            return false;
+        }
+        let clicked = crate::ui::components::button_sm(
+            ui,
+            crate::ui::components::Kind::Ghost,
+            Some(ActivePanel::ToolProperties.icon()),
+            rust_i18n::t!("panel.open_setup"),
+        )
+        .clicked();
+        if clicked {
+            self.open_panel(ActivePanel::ToolProperties);
+        }
+        clicked
+    }
+
     /// Render the side panel content based on the active panel selection
     pub fn render_side_panel(&mut self, ui: &mut egui::Ui) {
         // Panel header with title
         ui.horizontal(|ui| {
-            ui.heading(self.active_panel.name());
+            // "Channels" in the Log Viewer, "Setup" in every other tool (C2)
+            ui.heading(self.active_panel.label(self.active_tool));
         });
         ui.add_space(8.0);
         ui.separator();

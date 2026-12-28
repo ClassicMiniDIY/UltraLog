@@ -1,5 +1,4 @@
 # English translations for UltraLog
-# اردو ترجمہ برائے UltraLog
 
 # Menu bar (src/ui/menu.rs)
 menu:
@@ -9,21 +8,19 @@ menu:
   close_tab: "ٹیب بند کریں"
   export: "برآمد"
   export_ellipsis: "برآمد..."
+  edit: "ترمیم"
+  undo: "واپس کریں"
+  nothing_to_undo: "واپس کرنے کے لیے کچھ نہیں"
+  find: "شرط کے ذریعے تلاش"
+  find_first: "پہلے تلاش کے خانے میں ایک شرط لکھیں"
+  find_next: "اگلا تلاش کریں"
+  find_previous: "پچھلا تلاش کریں"
+  add_marker: "نشان شامل کریں"
   view: "منظر"
   show_grid: "گرڈ دکھائیں"
-  tool_mode: "ٹول موڈ"
-  log_viewer: "لاگ ویور"
-  scatter_plots: "سکیٹر پلاٹس"
-  histogram: "ہسٹوگرام"
-  lambda_delay: "لیمبڈا تاخیر"
-  accel_enrich: "ایکسلریشن افزودگی"
-  fuel_correction: "ایندھن کی تصحیح"
   side_panel: "سائیڈ پینل"
-  files: "فائلیں"
-  channels: "چینلز"
-  tools: "ٹولز"
-  settings: "ترتیبات"
   help: "مدد"
+  keyboard_shortcuts: "کی بورڈ شارٹ کٹس"
   documentation: "دستاویزات"
   report_issue: "مسئلہ رپورٹ کریں"
   support_development: "ترقی میں مدد کریں"
@@ -146,7 +143,7 @@ layouts:
   needs_pick: "پہلے ایک لے آؤٹ منتخب کریں۔"
   save_needs_name: "لے آؤٹ کا نام درج کریں۔"
 
-# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+# Histogram templates (src/histogram_templates.rs, Setup > Histogram)
 histogram_templates:
   title: "ہسٹوگرام پری سیٹس"
   none_saved: "ابھی کوئی محفوظ پری سیٹ نہیں۔ ہسٹوگرام ترتیب دیں، پھر یہاں محفوظ کریں۔"
@@ -174,7 +171,14 @@ histogram_templates:
 settings:
   language: "زبان"
   language_desc: "ڈسپلے زبان منتخب کریں"
-  display: "ڈسپلے"
+  chart: "چارٹ"
+  appearance: "ظاہری شکل"
+  accessibility: "رسائی"
+  channel_names: "چینل کے نام"
+  logs: "لاگز"
+  filter_hint: "کوئی ترتیب تلاش کریں"
+  no_match: "\"%{text}\" سے کوئی ترتیب مطابقت نہیں رکھتی۔"
+  turned_off: "بند"
   ultra_intensity: "Ultra شدت"
   ultra_intensity_desc: "ایپ پر نیون اثر کتنا نظر آئے۔ آپ کے ڈیٹا کے رنگ یا متن کا کنٹراسٹ کبھی تبدیل نہیں ہوتا۔"
   ultra_intensity_locked: "ہائی کنٹراسٹ آن ہونے پر بند رہتا ہے: کوئی چمک، گریڈینٹ یا پس منظر کا گرڈ نہیں۔"
@@ -195,7 +199,6 @@ settings:
   health_auto: "لاگ کھلنے پر جانچیں"
   health_auto_desc: "لین چلنے، کم فیول پریشر، ناک اور دیکھنے کے قابل دوسری جگہوں کو تلاش کرتا ہے۔ نتیجہ فائل کارڈ پر اور صحت ٹول میں دکھتا ہے۔"
   grid_opacity: "شفافیت:"
-  field_names: "فیلڈ کے نام"
   field_normalization: "فیلڈ نارملائزیشن"
   field_normalization_desc: "ECU اقسام میں چینل ناموں کو معیاری بنائیں"
   custom_mappings: "%{count} اپنی مرضی کی میپنگز"
@@ -563,7 +566,7 @@ pulls:
   count: "%{count} پل"
   none_found: "کوئی فل تھروٹل پل نہیں ملا"
   never_full: "فل تھروٹل ڈرائیونگ نہیں ملی: روکا گیا سب سے اونچا تھروٹل %{value} ہے"
-  no_rpm: "کوئی RPM چینل نہیں ہے۔ ٹول پراپرٹیز میں ایک منتخب کریں"
+  no_rpm: "کوئی RPM چینل نہیں ہے۔ سیٹ اپ میں ایک منتخب کریں"
   no_throttle: "تھروٹل نامعلوم: صرف RPM سے ملا"
   mark: "اس پل پر نشان لگائیں"
   mark_all: "سب پر نشان"
@@ -587,9 +590,9 @@ pulls:
   too_short_least_hint: "پاور کے لیے پل کم سے کم ہموار کرنے پر بھی بہت کم RPM کا احاطہ کرتا ہے۔ ایک پل کو تقریباً 1400 RPM درکار ہیں۔"
   load_file_hint: "اس کے پل تلاش کرنے کے لیے ایک لاگ لوڈ کریں"
   needs_gear: "گیئر درکار"
-  needs_gear_hint: "گیئر معلوم نہیں۔ ٹول پراپرٹیز میں گاڑی کے گیئر شامل کریں، پھر فہرست سے پل کا گیئر منتخب کریں۔"
+  needs_gear_hint: "گیئر معلوم نہیں ہے۔ سیٹ اپ میں کار کے گیئر شامل کریں، پھر فہرست میں پل کا گیئر منتخب کریں۔"
   needs_car: "وزن درکار"
-  needs_car_hint: "ٹول پراپرٹیز میں گاڑی منتخب کریں یا شامل کریں اور پاور دیکھنے کے لیے اس کا وزن درج کریں۔"
+  needs_car_hint: "سیٹ اپ میں گاڑی منتخب کریں یا شامل کریں اور پاور دیکھنے کے لیے اس کا وزن درج کریں۔"
   gear_auto: "خودکار"
   gear_hint: "گیئر اور رفتار %{unit} فی 1000 RPM میں"
   logged_gear: "لاگ کا گیئر چینل %{gear} بتاتا ہے"
@@ -752,6 +755,7 @@ analysis:
   remove_result_tooltip: "نتیجہ ہٹائیں"
   add_to_chart_result: "چینل کے طور پر چارٹ میں شامل کریں"
 
+# Fuel Correction tool (src/ui/table_generator.rs)
 fuel:
   table: "ایندھن کا ٹیبل"
   paste: "ایندھن کا ٹیبل پیسٹ کریں"
@@ -781,7 +785,7 @@ table_gen:
   section_help: "لاگ شدہ واقعات کو lambda تاخیر اور سرعت میں اضافے کی میزیں معدن سے نکالیں۔"
   load_file_hint: "ٹیبل تیار کرنے کے لیے فائل لوڈ کریں"
   status: "%{logs} لاگ، %{events} واقعات"
-  configure_hint: "ٹول پراپرٹیز پینل میں چینلز میپ کریں، پھر رن دبائیں۔"
+  configure_hint: "سیٹ اپ میں چینلز میپ کریں، پھر رن دبائیں۔"
   setup_header: "سیٹ اپ - %{file}"
   channels: "چینلز"
   auto_detect: "خودکار دریافت"
@@ -863,7 +867,7 @@ health:
   per_second: "ریڈنگ/s"
   nothing_found: "کچھ نہیں ملا"
   not_run: "نہیں چل سکی"
-  not_run_hint: "یہ انجن کے بارے میں کچھ نہیں بتاتے۔ اگر لاگ میں چینل کسی اور نام سے ہے تو اسے ٹول پراپرٹیز میں منتخب کریں۔"
+  not_run_hint: "یہ انجن کے بارے میں کچھ نہیں بتاتے۔ اگر لاگ میں چینل کسی اور نام سے ہے تو اسے سیٹ اپ میں منتخب کریں۔"
   disclaimer: "رپورٹ وہی دکھاتی ہے جو لاگ میں ہے۔ یہ نہیں بتاتی کہ انجن میں کیا خرابی ہے، اور جو لاگ نہیں ہوا اسے نہیں دیکھ سکتی۔"
   limits: "حدیں"
   limits_hint: "ہر لاگ کے لیے استعمال ہوتی ہیں۔"
@@ -951,19 +955,45 @@ tools:
   health: "صحت"
   knock_map: "ناک میپ"
   needs_log: "پہلے ایک لاگ کھولیں۔"
+  # Groups of the tool row and the View menu (src/ui/tool_switcher.rs)
+  group:
+    view: "نظارہ"
+    check: "جانچ"
+    tune: "ٹیون"
 
-# Activity bar (src/ui/activity_bar.rs)
-activity:
-  files_tooltip: "فائلیں"
-  channels_tooltip: "چینلز"
-  tools_tooltip: "ٹولز"
-  settings_tooltip: "ترتیبات"
+# Side panels (src/state.rs ActivePanel, src/ui/activity_bar.rs, src/ui/side_panel.rs).
+# The second panel is "Channels" in the Log Viewer and "Setup" in every other tool.
+panel:
+  files: "فائلیں"
+  channels: "چینلز"
+  setup: "سیٹ اپ"
+  analyze: "تجزیہ"
+  settings: "ترتیبات"
+  open_setup: "سیٹ اپ کھولیں"
+
+# Help > Keyboard shortcuts (src/ui/shortcuts.rs)
+shortcuts:
+  open: "لاگ فائل کھولیں"
+  channels_or_setup: "چینلز یا سیٹ اپ"
+  playback: "پلے بیک اور کرسر"
+  play_pause: "چلائیں یا روکیں"
+  stop_playback: "پلے بیک روکیں"
+  step: "ایک ریکارڈ آگے یا پیچھے"
+  step_10: "10 ریکارڈ آگے یا پیچھے"
+  start_end: "لاگ کی شروعات یا اختتام"
+  mouse: "چارٹ پر ماؤس"
+  mouse_cursor: "کرسر منتقل کریں"
+  click: "کلک"
+  mouse_range: "اعدادوشمار کے لیے حد منتخب کریں"
+  shift_drag: "Shift + گھسیٹیں"
+  mouse_clear_range: "حد صاف کریں"
+  shift_click: "Shift + کلک"
 
 # Data panel (src/ui/data_panel.rs)
 data_panel:
   title: "ڈیٹا پینل"
-  expand: "ڈیٹا پینل دکھائیں"
-  hide: "ڈیٹا پینل چھپائیں"
+  expand: "%{name} دکھائیں"
+  hide: "%{name} چھپائیں"
   no_widgets: "اس فائل کے لیے کوئی ونڈجیٹ نہیں ہے"
   options: "ڈیٹا پینل کی ترتیبات"
   add_widget: "ونڈجیٹ شامل کریں"
@@ -977,6 +1007,7 @@ data_panel:
 track_map:
   title: "ٹریک نقشہ"
   no_gps: "اس فائل میں کوئی GPS ڈیٹا نہیں ہے"
+  needs_gps: "اس لاگ میں کوئی GPS چینل نہیں ہے۔"
   color_by: "رنگ کریں"
   solid: "ٹھوس"
   colormap: "رنگ نقشہ"
@@ -1001,6 +1032,7 @@ track_map:
   tooltip.time: "وقت"
   tooltip.position: "مقام"
 
+# Expression filter (src/ui/expression_filter.rs), Histogram and Fuel Correction
 filter:
   expression: "فارمولا فلٹر"
   expression_hint: "صرف وہ نمونے رکھیں جہاں فارمولا درست ہو (صفر نہیں)۔ رینج فلٹرز کے ساتھ لاگو ہوتا ہے۔ حساب شدہ چینلز کی فارمولا نحو استعمال کریں، مثلاً RPM > 2000 && TPS < 80"
@@ -1014,7 +1046,6 @@ filter:
   preset_open_loop: "اوپن لوپ"
   blocked: "فارمولا فلٹر: %{error}۔ چلانے کے لیے فلٹر درست کریں یا بند کریں۔"
   mixed: "اس ٹیبل میں اب فارمولا فلٹرز ملے ہوئے ہیں: اس لاگ نے %{filter} استعمال کیا، ٹیبل کے پہلے لاگ نے دوسرا۔ ایک فلٹر کے ساتھ دوبارہ شروع کرنے کے لیے ٹیبل صاف کریں۔"
-
 tune:
   from_tune: "ٹیون سے"
   from_tune_hint: "TunerStudio ٹیون کی ایک ٹیبل استعمال کریں: جو اس لاگ میں ہے، یا فائل ← ٹیون کھولیں… سے کھولی گئی"
@@ -1034,12 +1065,21 @@ tune:
   open_log_first: "پہلے لاگ کھولیں، پھر اس کی ٹیون"
   open_failed: "ٹیون پڑھی نہیں جا سکی"
   bad_axes: "ٹیون ٹیبل کے محور استعمال نہیں ہو سکتے۔"
-
 laps:
   title: "چکر"
   open: "چکر…"
   open_hint: "چکر اور سیکٹر کے اوقات، اسٹارٹ/فنش لائن، اور حوالہ چکر سے فرق"
-  no_gps: "اس لاگ میں GPS عرض البلد اور طول البلد نہیں ہیں، اس لیے اس میں کوئی چکر نہیں۔"
+  no_gps: "UltraLog کو اس لاگ میں GPS ٹریک نہیں ملا، اس لیے اس میں کوئی لیپ نہیں۔"
+  pick_gps: "اگر لاگ میں GPS دوسرے ناموں سے ہے تو دو چینلز منتخب کریں۔"
+  use_gps: "یہ چینلز استعمال کریں"
+  gps_by_name: "نام سے تلاش کریں"
+  latitude: "عرض البلد"
+  longitude: "طول البلد"
+  card_open: "GPS ٹریک · لیپس کھولیں"
+  card_laps: "لیپس: %{count}"
+  card_best: "بہترین %{time}"
+  card_track: "ٹریک %{name}"
+  card_fits: "%{name} سے مطابقت رکھتا ہے"
   no_line: "کوئی چکر نہیں ملا: گاڑی اسی سمت میں اسی جگہ کبھی واپس نہیں آتی۔"
   no_line_hint: "سڑک پر ڈرائیو، ایک ہی پل یا آؤٹ اینڈ بیک کورس میں کوئی چکر نہیں ہوتا۔"
   line_auto: "لائن خودکار طور پر رکھی گئی · اسے اصل اسٹارٹ/فنش لائن تک گھسیٹیں"

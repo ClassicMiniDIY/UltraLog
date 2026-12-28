@@ -8,21 +8,19 @@ menu:
   close_tab: "Tab schließen"
   export: "Exportieren"
   export_ellipsis: "Exportieren..."
+  edit: "Bearbeiten"
+  undo: "Rückgängig"
+  nothing_to_undo: "Nichts zum Rückgängigmachen"
+  find: "Suche nach Bedingung"
+  find_first: "Geben Sie zuerst eine Bedingung im Suchfeld ein"
+  find_next: "Weitersuchen"
+  find_previous: "Zurücksuchen"
+  add_marker: "Markierung hinzufügen"
   view: "Ansicht"
   show_grid: "Gitter anzeigen"
-  tool_mode: "Werkzeugmodus"
-  log_viewer: "Log-Betrachter"
-  scatter_plots: "Streudiagramme"
-  histogram: "Histogramm"
-  lambda_delay: "Lambda-Verzögerung"
-  accel_enrich: "Beschleunigungsanreicherung"
-  fuel_correction: "Kraftstoffkorrektur"
   side_panel: "Seitenleiste"
-  files: "Dateien"
-  channels: "Kanäle"
-  tools: "Werkzeuge"
-  settings: "Einstellungen"
   help: "Hilfe"
+  keyboard_shortcuts: "Tastenkürzel"
   documentation: "Dokumentation"
   report_issue: "Problem melden"
   support_development: "Entwicklung unterstützen"
@@ -145,7 +143,7 @@ layouts:
   needs_pick: "Wählen Sie zuerst ein Layout."
   save_needs_name: "Geben Sie einen Namen für das Layout ein."
 
-# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+# Histogram templates (src/histogram_templates.rs, Setup > Histogram)
 histogram_templates:
   title: "Histogramm-Voreinstellungen"
   none_saved: "Noch keine gespeicherten Voreinstellungen. Richten Sie das Histogramm ein und speichern Sie es hier."
@@ -173,7 +171,14 @@ histogram_templates:
 settings:
   language: "Sprache"
   language_desc: "Anzeigesprache auswählen"
-  display: "Anzeige"
+  chart: "Diagramm"
+  appearance: "Darstellung"
+  accessibility: "Barrierefreiheit"
+  channel_names: "Kanalnamen"
+  logs: "Logs"
+  filter_hint: "Eine Einstellung suchen"
+  no_match: "Keine Einstellung passt zu »%{text}«."
+  turned_off: "Aus"
   ultra_intensity: "Ultra-Intensität"
   ultra_intensity_desc: "Wie stark die App Neon-Effekte zeigt. Ändert nie Datenfarben oder Textkontrast."
   ultra_intensity_locked: "Gesperrt, solange Hoher Kontrast aktiv ist: kein Leuchten, keine Verläufe und kein Bodengitter."
@@ -194,7 +199,6 @@ settings:
   health_auto: "Logs beim Öffnen prüfen"
   health_auto_desc: "Sucht nach magerem Lauf, niedrigem Kraftstoffdruck, Klopfen und anderen Stellen, die einen Blick wert sind. Das Ergebnis steht auf der Dateikarte und im Werkzeug Zustand."
   grid_opacity: "Deckkraft:"
-  field_names: "Feldnamen"
   field_normalization: "Feldnormalisierung"
   field_normalization_desc: "Kanalnamen über ECU-Typen hinweg standardisieren"
   custom_mappings: "%{count} benutzerdefinierte Zuordnungen"
@@ -562,7 +566,7 @@ pulls:
   count: "%{count} Pulls"
   none_found: "Kein Volllast-Pull gefunden"
   never_full: "Keine Volllastfahrt: Die höchste gehaltene Drosselklappenstellung ist %{value}"
-  no_rpm: "Kein RPM-Kanal. Einen in den Werkzeugeigenschaften wählen"
+  no_rpm: "Kein RPM-Kanal. Einen in der Einrichtung wählen"
   no_throttle: "Drosselklappenstellung unbekannt: nur nach RPM gefunden"
   mark: "Markierung für diesen Pull setzen"
   mark_all: "Alle markieren"
@@ -586,9 +590,9 @@ pulls:
   too_short_least_hint: "Der Pull deckt auch bei der geringsten Glättung zu wenige RPM für einen Leistungswert ab. Ein Pull braucht etwa 1400 RPM."
   load_file_hint: "Lade ein Log, um dessen Pulls zu finden"
   needs_gear: "Gang nötig"
-  needs_gear_hint: "Der Gang ist nicht bekannt. Die Gänge des Fahrzeugs in den Werkzeugeigenschaften hinzufügen, dann in der Liste den Gang des Pulls wählen."
+  needs_gear_hint: "Der Gang ist nicht bekannt. Die Gänge des Fahrzeugs in der Einrichtung hinzufügen, dann in der Liste den Gang des Pulls wählen."
   needs_car: "Gewicht nötig"
-  needs_car_hint: "Ein Fahrzeug in den Werkzeugeigenschaften wählen oder hinzufügen und sein Gewicht eingeben, um die Leistung zu sehen."
+  needs_car_hint: "Ein Fahrzeug in der Einrichtung wählen oder hinzufügen und sein Gewicht eingeben, um die Leistung zu sehen."
   gear_auto: "Automatisch"
   gear_hint: "Gang und Geschwindigkeit in %{unit} pro 1000 RPM"
   logged_gear: "Der Gangkanal des Logs sagt %{gear}"
@@ -751,6 +755,7 @@ analysis:
   remove_result_tooltip: "Ergebnis entfernen"
   add_to_chart_result: "Als Kanal zum Diagramm hinzufügen"
 
+# Fuel Correction tool (src/ui/table_generator.rs)
 fuel:
   table: "Kraftstofftabelle"
   paste: "Kraftstofftabelle einfügen"
@@ -780,7 +785,7 @@ table_gen:
   section_help: "Protokollierte Ereignisse in Lambda-Verzögerungs- und Anreicherungstabellen abbauen."
   load_file_hint: "Laden Sie eine Datei, um Tabellen zu generieren"
   status: "%{logs} Log(s), %{events} Ereignisse"
-  configure_hint: "Kanäle im Werkzeugeigenschaften-Panel zuordnen, dann Ausführen klicken."
+  configure_hint: "Kanäle in der Einrichtung zuordnen, dann auf Ausführen klicken."
   setup_header: "Setup - %{file}"
   channels: "Kanäle"
   auto_detect: "Automatisch erkennen"
@@ -862,7 +867,7 @@ health:
   per_second: "Messwerte/s"
   nothing_found: "Nichts gefunden"
   not_run: "Konnte nicht laufen"
-  not_run_hint: "Diese sagen nichts über den Motor. Hat das Log den Kanal unter einem anderen Namen, wählen Sie ihn in den Werkzeugeigenschaften."
+  not_run_hint: "Diese sagen nichts über den Motor. Hat das Log den Kanal unter einem anderen Namen, wählen Sie ihn in der Einrichtung."
   disclaimer: "Der Bericht zeigt, was im Log steht. Er sagt nicht, was am Motor fehlt, und er sieht nicht, was nicht aufgezeichnet wurde."
   limits: "Grenzwerte"
   limits_hint: "Gilt für jedes Log."
@@ -950,19 +955,45 @@ tools:
   health: "Zustand"
   knock_map: "Klopfkennfeld"
   needs_log: "Öffnen Sie zuerst einen Log."
+  # Groups of the tool row and the View menu (src/ui/tool_switcher.rs)
+  group:
+    view: "Ansicht"
+    check: "Prüfen"
+    tune: "Abstimmen"
 
-# Activity bar (src/ui/activity_bar.rs)
-activity:
-  files_tooltip: "Dateien"
-  channels_tooltip: "Kanäle"
-  tools_tooltip: "Werkzeuge"
-  settings_tooltip: "Einstellungen"
+# Side panels (src/state.rs ActivePanel, src/ui/activity_bar.rs, src/ui/side_panel.rs).
+# The second panel is "Channels" in the Log Viewer and "Setup" in every other tool.
+panel:
+  files: "Dateien"
+  channels: "Kanäle"
+  setup: "Einrichtung"
+  analyze: "Analyse"
+  settings: "Einstellungen"
+  open_setup: "Einrichtung öffnen"
+
+# Help > Keyboard shortcuts (src/ui/shortcuts.rs)
+shortcuts:
+  open: "Log-Datei öffnen"
+  channels_or_setup: "Kanäle oder Einrichtung"
+  playback: "Wiedergabe und Cursor"
+  play_pause: "Abspielen oder Pause"
+  stop_playback: "Wiedergabe stoppen"
+  step: "Einen Datensatz vor oder zurück"
+  step_10: "10 Datensätze vor oder zurück"
+  start_end: "Anfang oder Ende des Logs"
+  mouse: "Maus im Diagramm"
+  mouse_cursor: "Cursor bewegen"
+  click: "Klick"
+  mouse_range: "Bereich für Statistik wählen"
+  shift_drag: "Umschalt + Ziehen"
+  mouse_clear_range: "Bereich aufheben"
+  shift_click: "Umschalt + Klick"
 
 # Data panel (src/ui/data_panel.rs)
 data_panel:
   title: "Datenpanel"
-  expand: "Datenpanel anzeigen"
-  hide: "Datenpanel ausblenden"
+  expand: "%{name} anzeigen"
+  hide: "%{name} ausblenden"
   no_widgets: "Keine Widgets für diese Datei verfügbar"
   options: "Datenpanel-Einstellungen"
   add_widget: "Widget hinzufügen"
@@ -976,6 +1007,7 @@ data_panel:
 track_map:
   title: "Streckenkarte"
   no_gps: "Keine GPS-Daten in dieser Datei"
+  needs_gps: "Dieses Log hat keine GPS-Kanäle."
   color_by: "Farbe nach"
   solid: "Durchgehend"
   colormap: "Farbschema"
@@ -1000,6 +1032,7 @@ track_map:
   tooltip.time: "Zeit"
   tooltip.position: "Position"
 
+# Expression filter (src/ui/expression_filter.rs), Histogram and Fuel Correction
 filter:
   expression: "Formelfilter"
   expression_hint: "Nur Samples behalten, bei denen die Formel wahr ist (nicht 0). Wird mit den Bereichsfiltern kombiniert. Verwenden Sie die Formelsyntax berechneter Kanäle, z. B. RPM > 2000 && TPS < 80"
@@ -1013,7 +1046,6 @@ filter:
   preset_open_loop: "Offener Regelkreis"
   blocked: "Formelfilter: %{error}. Filter korrigieren oder ausschalten, um zu starten."
   mixed: "Diese Tabelle mischt jetzt Formelfilter: Dieses Log nutzte %{filter}, ein früheres Log in der Tabelle nutzte einen anderen. Leeren Sie die Tabelle, um mit einem Filter neu zu beginnen."
-
 tune:
   from_tune: "Aus Tune"
   from_tune_hint: "Eine Tabelle aus dem TunerStudio-Tune verwenden: die aus diesem Log oder eine, die über Datei → Tune öffnen… geöffnet wurde"
@@ -1033,12 +1065,21 @@ tune:
   open_log_first: "Zuerst ein Log öffnen, dann dessen Tune"
   open_failed: "Der Tune konnte nicht gelesen werden"
   bad_axes: "Die Achsen der Tune-Tabelle können nicht verwendet werden."
-
 laps:
   title: "Runden"
   open: "Runden…"
   open_hint: "Rundenzeiten und Sektorzeiten, die Start-/Ziellinie und der Abstand zur Referenzrunde"
-  no_gps: "Dieses Log enthält keine GPS-Breite und -Länge, daher gibt es keine Runden."
+  no_gps: "UltraLog hat in diesem Log keine GPS-Strecke gefunden, daher gibt es keine Runden."
+  pick_gps: "Wenn das Log GPS unter anderen Namen hat, wählen Sie die zwei Kanäle."
+  use_gps: "Diese Kanäle verwenden"
+  gps_by_name: "Nach Namen suchen"
+  latitude: "Breitengrad"
+  longitude: "Längengrad"
+  card_open: "GPS-Strecke · Runden öffnen"
+  card_laps: "Runden: %{count}"
+  card_best: "Bestzeit %{time}"
+  card_track: "Strecke %{name}"
+  card_fits: "passt zu %{name}"
   no_line: "Keine Runden gefunden: Das Auto kehrt nie in derselben Richtung an dieselbe Stelle zurück."
   no_line_hint: "Eine Straßenfahrt, ein einzelner Pull oder eine Strecke als Hin- und Rückweg hat keine Runden."
   line_auto: "Linie automatisch gesetzt · zum echten Start-/Ziel ziehen"

@@ -183,14 +183,15 @@ src/
 │   └── generic.rs                  # Generic delimited-text fallback (last step of text detection)
 └── ui/
     ├── mod.rs                        # UI module exports
-    ├── activity_bar.rs               # VS Code-style vertical icon strip for panel navigation
+    ├── activity_bar.rs               # Rail: Files, Channels / Setup, Analyze, Settings (tooltips with shortcuts)
     ├── side_panel.rs                 # Container that routes to the active panel by activity-bar selection
     ├── files_panel.rs                # File management, loading, and file list (current files panel)
-    ├── tools_panel.rs                # Analysis tools, computed channels library, export options
-    ├── settings_panel.rs             # Consolidated settings (display, units, normalization, updates)
-    ├── tool_properties_panel.rs      # Dynamic panel showing controls for the active tool (channels / histogram / scatter)
+    ├── tools_panel.rs                # The Analyze panel: analysis, table tools, computed channels, Laps, export
+    ├── settings_panel.rs             # Settings in eight sections (SettingsSection) with a filter box
+    ├── shortcuts.rs                  # Shortcut: the one table of keys; menu items, tooltips, Help > Keyboard shortcuts
+    ├── tool_properties_panel.rs      # The second panel ("Channels" in the Log Viewer, "Setup" elsewhere): the active tool's controls
     ├── analysis_panel.rs             # Window for running analysis algorithms (src/analysis) on the active log
-    ├── table_generator.rs            # Table tools: Tool Properties setup + central heatmap / inspector view
+    ├── table_generator.rs            # Table tools: Setup panel + central heatmap / inspector view
     ├── table_export.rs               # ExportSheet model for generated tables (`table_sheet`)
     ├── data_panel.rs                 # Right-side data panel hosting DataWidget panes (rail, header, hide/restore)
     ├── widgets/
@@ -198,11 +199,11 @@ src/
     │   └── track_map.rs              # GPS Track Map widget (polyline, laps, tile backgrounds)
     ├── channels.rs                   # Selected-channel cards
     ├── chart.rs                      # Chart rendering, legends, LTTB algorithm
-    ├── find.rs                       # Find box in Tool Properties, marks on the plots, Cmd+F/G
+    ├── find.rs                       # Find box in the Channels panel, marks on the plots, Cmd+F/G
     ├── health.rs                     # Health tool: report, limits, channel picks, file-card line, MCP data
     ├── pulls.rs                      # Pulls tool: list, plots over RPM, cars, exports, MCP data
     ├── markers.rs                    # Markers list, flags on the plots, save / import / export
-    ├── starter_views.rs              # Starter view buttons (empty chart, Tool Properties), apply
+    ├── starter_views.rs              # Starter view buttons (empty chart, Channels panel), apply
     ├── range_stats.rs                # Shift+drag range selection, its band, the bar above the cards
     ├── timeline.rs                   # Timeline scrubber and playback controls
     ├── menu.rs                       # Menu bar (Units, Tools, Help menus)
@@ -227,7 +228,7 @@ src/
     │   ├── mod.rs                    # Night Drive runtime: tokens_at, series/seq/div, egui Visuals, install/current
     │   ├── tokens.rs                 # GENERATED from design/tokens/tokens.json — never edit by hand
     │   └── codegen.rs                # tokens.json -> tokens.rs generator (cargo run --example gen_theme)
-    ├── tool_switcher.rs              # Switch between the nine tools (ActiveTool::ALL)
+    ├── tool_switcher.rs              # Tool row: the nine tools in three groups (ActiveTool::GROUPED), a menu per group when narrow
     ├── tune.rs                       # From tune menu, Open tune / drop / attach, file card line
     ├── laps.rs                       # Lap state per log, lap channels, saved tracks, Laps window, MCP laps
     ├── lap_overlay.rs                # Lap overlay window: a channel of two laps over distance, and the delta
@@ -514,11 +515,12 @@ low cells are never interpolated and export blank.
   512 KiB response guard. `histogram.rs` now calls `binning::uniform_bin` for its cell math so both
   tools agree on boundaries.
 - **Tools, not a window** - `ActiveTool::LambdaDelay` / `ActiveTool::AccelEnrich` render like
-  Histogram: setup in the Tool Properties panel (`render_table_tool_properties`), results in the
+  Histogram: setup in the Setup panel (`render_table_tool_properties`), results in the
   central panel (`render_table_tool_view`). `ActiveTool::generator_kind()` is the one helper the
-  match sites use, and `ActiveTool::ALL` fixes the switcher / View-menu / Cmd+1..9 order, so a new
-  tool is appended there; the `KEYS` array in `handle_keyboard_shortcuts` (`src/app.rs`) zips
-  with it and must grow by one key too, or the new tool has no shortcut. Tool switches go through `UltraLogApp::set_active_tool`
+  match sites use. `ActiveTool::ALL` fixes the Cmd+1..9 order and `ActiveTool::GROUPED` the
+  order on screen, so a new tool goes in both (Shell Contract). The digits are `DIGITS` in
+  `src/ui/shortcuts.rs`: nine keys, so a tenth tool needs a key of its own there, or
+  `no_two_shortcuts_share_their_keys` fails. Tool switches go through `UltraLogApp::set_active_tool`
   (analytics + table selection reset), not direct assignment.
 - **State is app-level, not per-tab** - unlike `Tab::histogram_state`, `UltraLogApp::table_generator`
   holds the accumulators, mappings and export options for both generators. The tables are
@@ -655,12 +657,13 @@ long as the algorithm made it, so a ragged log yields a pair that is *misaligned
 
 UI rendering is split into focused modules that implement methods on `UltraLogApp`. The layout is a VS Code-style activity bar + side panel:
 
-- **`activity_bar.rs`** - Vertical icon strip on the far left for switching between side-panel sections (Files / Tool Properties / Tools / Settings)
+- **`activity_bar.rs`** - Vertical icon strip on the far left for switching between side panels (Files / Channels or Setup / Analyze / Settings)
 - **`side_panel.rs`** - Container that routes to the panel selected in the activity bar
 - **`files_panel.rs`** - File management, loading, and file list
-- **`tools_panel.rs`** - Analysis tools, computed channels library, and export options, inline in the side panel
-- **`settings_panel.rs`** - Consolidated settings: display, units, normalization, updates
-- **`tool_properties_panel.rs`** - Dynamic panel showing controls for the active tool: channel selection for Log Viewer, axis/grid/filter controls for Histogram, controls for Scatter Plot
+- **`tools_panel.rs`** - The Analyze panel: analysis tools, table tools, computed channels library, Laps and export
+- **`settings_panel.rs`** - Settings in eight sections (Units, Chart, Appearance, Accessibility, Channel names, Logs, Updates, Language) with a filter box
+- **`shortcuts.rs`** - `Shortcut`: every key in one table, with the platform's text for menus and tooltips, and the Help → Keyboard shortcuts window
+- **`tool_properties_panel.rs`** - The second panel, named "Channels" in the Log Viewer and "Setup" in every other tool: channel selection for Log Viewer, axis/grid/filter controls for Histogram, controls for Scatter Plot
 - **`analysis_panel.rs`** - Window for running `src/analysis` algorithms (filters, statistics, AFR, derived metrics) against the active log, with category tabs
 - **`channels.rs`** - Selected-channel cards (`render_selected_channels`); channel picking lives in `tool_properties_panel.rs`
 - **`chart.rs`** - Main chart with egui_plot, min/max legend overlay, LTTB downsampling, normalization
@@ -668,7 +671,7 @@ UI rendering is split into focused modules that implement methods on `UltraLogAp
 - **`menu.rs`** - Top menu bar (File, Edit, View, Help; Units submenu with 8 unit categories)
 - **`toast.rs`** - Toast notification overlay for user feedback
 - **`tab_bar.rs`** - Chrome-style tabs for multi-file support
-- **`tool_switcher.rs`** - Switch between the nine tools in `ActiveTool::ALL` (Log Viewer, Scatter Plot, Histogram, Lambda Delay, Accel Enrichment, Fuel Correction, Pulls, Health, Knock Map)
+- **`tool_switcher.rs`** - The tool row: the nine tools in three groups, in `ActiveTool::GROUPED` order (View: Log Viewer, Scatter Plot, Histogram · Check: Health, Pulls · Tune: Fuel Correction, Knock Map, Lambda Delay, Accel Enrichment). See the Shell Contract
 - **`scatter_plot.rs`** - XY scatter plot for channel correlation analysis. Cells are coloured by hit count or, per plot, by the mean / min / max of a Z channel (issue #114), with an auto or fixed colour range; the X/Y/Z pickers list computed channels too
 - **`histogram.rs`** - 2D histogram/heatmap view of channel distributions, with configurable cell coloring (average Z-value or hit count)
 - **`export.rs`** / **`export_dialog.rs`** / **`export_sheet/`** - the ExportDialog and the one ExportSheet layout every PNG/PDF export uses (see the Export Contract)
@@ -1024,7 +1027,7 @@ from.
 
 ### Settings Persistence Contract
 
-`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `recent_files`, `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_notice_seen` with the older `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format, plus the CSV flag and range), `power_unit` (Pulls tool), `health_auto` and `health_limits` (Health tool).
+`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `recent_files`, `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_notice_seen` with the older `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format, plus the CSV flag and range), `power_unit` (Pulls tool), `health_auto` and `health_limits` (Health tool), `open_sections` (side-panel sections the user opened or closed, by id) and `view_window_seconds` (the follow window; read through `UserSettings::follow_window`, which keeps it in the slider's 5 to 120 s).
 
 - **Load** - `UltraLogApp::new` calls `UserSettings::load()` and copies each field into the corresponding live `UltraLogApp` field (e.g. `app.color_blind_mode = user_settings.color_blind_mode`).
 - **Save** - `UltraLogApp` implements `eframe::App::save`, which eframe calls on its auto-save interval (~30s) and again at shutdown. `save()` rebuilds a `UserSettings` from the current live fields, and only writes to disk if it differs from the last-loaded/saved value.
@@ -1148,6 +1151,64 @@ unless there is an update.
 
 `HistogramConfig::effective_grid_size` resolves columns and rows separately (a custom value above
 0, else the preset), so one custom dimension is not dropped.
+
+### Shell Contract (4.2.0: tool groups, panel names, shortcuts, sections)
+
+How the user gets around. Plan: `docs/plans/2026-12-27-ux-release-plan.md` section 7.
+
+- **Two orders of the tools.** `ActiveTool::GROUPED` is the order on screen (tool row, View
+  menu, shortcuts window), by `ActiveTool::group()` (`ToolGroup::View`, `Check`, `Tune`).
+  `ActiveTool::ALL` is the shortcut order and does not change: Cmd/Ctrl+4 is Lambda Delay
+  whatever the row shows. A new tool is appended to `ALL` (its digit) **and** put in
+  `GROUPED` and `group()`; `every_tool_is_in_one_group_and_the_groups_are_whole` fails
+  otherwise. Tool names come from `ActiveTool::label()` (the `tools.*` strings); `name()` is
+  the fixed English name for analytics only.
+- **The row never loses a tool.** When the tabs do not fit, each group is one menu button that
+  names the active tool when it is in that group (`RowLayout::Menus`,
+  `UltraLogApp::tool_row_layout`).
+- **Panel names depend on the tool.** `ActivePanel::label(tool)`: the second panel
+  (`ActivePanel::ToolProperties`, the old variant name) is "Channels" in the Log Viewer and
+  "Setup" in every other tool; the third (`ActivePanel::Tools`) is "Analyze". Text that
+  sends the user to the second panel says "Setup" and, on screen, has an *Open setup* button
+  (`open_setup_button`, or the same button inline where `self` is borrowed). Every door to a
+  panel calls `UltraLogApp::open_panel`.
+- **One shortcut table** (`src/ui/shortcuts.rs`). `Shortcut::keys()` is the only place a key
+  is written. The key handler tests `Shortcut::pressed`; the playback and cursor keys (Space,
+  arrows, Home, End) take only their key from the table and accept any modifiers, as before
+  (Shift on an arrow is the 10-record step), menu items use
+  `shortcuts::menu_button` / `menu_item`, tooltips use `shortcuts::with_keys`, and Help →
+  Keyboard shortcuts (`?`) draws `shortcuts::groups()`. A new shortcut is a new variant, a
+  row in `groups()` and an entry in the tests' `all()`; `no_two_shortcuts_share_their_keys`
+  and `the_window_lists_every_shortcut` check it. Never write `"\u{2318}W"` in a tooltip
+  again: it was wrong on Windows and Linux. `pressed` compares Cmd/Ctrl, Shift and Alt
+  exactly, so Cmd+F (Find) and Cmd+Shift+F (Files) cannot both fire.
+- **The file tabs are drawn in every tool** (`render_root`, before the tool's view): the
+  active tab is the log a tool reads. `set_active_tool` stops playback when the new tool has
+  no timeline (`timeline_visible`).
+- **Sections** (`components::Section`): a part of a side panel that closes to its title and
+  a one-line summary. The user's choice is kept by section id in egui temp data
+  (`section::load_states` at startup, `take_changed` in `logic`) and saved as
+  `UserSettings::open_sections` (id to open). A section the user never clicked follows its
+  `default_open`. **A section id is saved: never rename one.** `force_open` (a filter
+  matched) draws it open without changing the saved state. The Settings panel uses it
+  (`SettingsSection`); PR E to G use it for the tool panels.
+- **Laps has three doors** (D-6): View → Laps, the Analyze panel, and a line on the file
+  card. The card line (`UltraLogApp::laps_line`) reports laps that are already worked out and
+  **never works them out**; for a log with GPS channels and no laps yet it only offers the
+  window. A log in which UltraLog finds no GPS track gets latitude and longitude pickers in
+  the Laps window; the pick is `LapsState::gps_picks` (by `load_id`, session only) and
+  **every reader of a log's GPS channels calls `UltraLogApp::gps_channels_of`**, never
+  `find_gps_channels` directly, or the Track Map and the laps disagree.
+  `set_gps_channels` / `clear_gps_channels` forget the log's line, splits and laps, clear
+  every tab's cached lookup and re-make the lap channels. The pickers change nothing until
+  *Use these channels*: a pair with one channel changed can still give a track, and a wrong
+  track is not a visible fault. They stay in the Laps window while a pick is in use.
+- **Edit → Find asks for the focus one frame later** (`focus_find_next_frame`). egui gives up
+  the focus of a field the pointer is not on in a frame with a click, so a request in the
+  menu click's own frame is lost and the next key typed runs a shortcut.
+- **The data panel has its widget's name** ("Track Map") while one widget is registered, and
+  draws it without a second header. View → Track Map shows or hides it
+  (`toggle_track_map`); `track_map_block` gives the reason when it cannot.
 
 ### Shared Components Contract (4.2.0: picker, Copy menu, ECU table block, empty state)
 
@@ -1372,7 +1433,7 @@ Named points and ranges on a log, kept for the next time it opens. Design:
 
 ### Starter Views and Same Scale Contract (src/starter_views.rs, src/same_scale.rs)
 
-The empty chart and Tool Properties offer ready-made stacked views (Overview, Fuel, Boost,
+The empty chart and the Channels panel offer ready-made stacked views (Overview, Fuel, Boost,
 Ignition and knock, Temperatures and pressures, Track). Design:
 `docs/plans/2026-12-16-starter-views.md` (S1-S7, C1-C6, V1-V6).
 
@@ -1430,7 +1491,7 @@ power. Design and differences: `docs/plans/2026-12-15-pull-finder-virtual-dyno.m
   markers but a separate file, because marker files are shared. `UltraLogApp::default()` has no
   `dir`, so tests never touch the user's files.
 - **A scan ticks nothing.** `find_all_pulls` only scans; `settle_new_pulls` (called by the Pulls
-  view and its Tool Properties, never by MCP) shows a log's load problem and ticks the default pull
+  view and its Setup panel, never by MCP) shows a log's load problem and ticks the default pull
   the first time the view draws that log (`LogPulls::unseen`). An MCP read must not change the
   screen.
 - **MCP setup (4.1.0):** `save_vehicle`, `delete_vehicle` and `set_pull_setup` go through
@@ -1472,7 +1533,7 @@ The eighth tool (`ActiveTool::Health`, Cmd+8): checks that run on the loading th
 
 A saved plot layout (`src/layouts.rs`, applied by `UltraLogApp::apply_plot_layout` in
 `src/app.rs`) records the Log Viewer's plot mode, plot areas (name, pixel height, collapsed) and
-channels. Design: `docs/plans/2026-12-08-plot-layouts.md` (decisions D1-D8). UI: Tool Properties
+channels. Design: `docs/plans/2026-12-08-plot-layouts.md` (decisions D1-D8). UI: Channels panel
 → Log Viewer → *Plot layouts*.
 
 - **Channels are stored by raw name, never by index.** A layout is applied to other logs.
@@ -1510,7 +1571,7 @@ channels. Design: `docs/plans/2026-12-08-plot-layouts.md` (decisions D1-D8). UI:
 
 A saved histogram template (`src/histogram_templates.rs`) records the Histogram setup so it can
 be applied to the next log. Design: `docs/plans/2026-12-13-histogram-templates.md` (D1-D8). UI:
-Tool Properties → Histogram → *Histogram templates* (the same `saved_library_section` widget as
+Setup → Histogram → *Histogram templates* (the same `saved_library_section` widget as
 *Plot layouts*, in `src/ui/tool_properties_panel.rs`).
 
 - **What it holds:** X, Y and Z by raw channel name (with the `computed` flag, plot layouts D3),
@@ -2141,6 +2202,8 @@ ColorScale, and the footer (ultralog.co · version · export date).
 Mouse on the chart: **Shift+drag** selects a range for the statistics, **Shift+click** clears it.
 
 Handled in `UltraLogApp::handle_keyboard_shortcuts` (`src/app.rs`); ignored while a text field has focus.
+The keys themselves are in `src/ui/shortcuts.rs` (`Shortcut::keys`), which the menus, the
+tooltips and Help → Keyboard shortcuts also read (see the Shell Contract).
 The playback and cursor keys (Space, arrows, Home/End) act only while the timeline is on screen
 (`UltraLogApp::timeline_visible`, the same test the bottom panel uses): in a tool without a
 timeline they used to move a cursor nobody could see. Escape and Cmd/Ctrl+E are handled before
@@ -2152,13 +2215,14 @@ that gate. A new tool with a timeline changes `timeline_visible`, not the key ha
 - **M** - Add a marker at the cursor or on the selected range (Log Viewer)
 - **Cmd/Ctrl+F** - Find by condition; **Cmd/Ctrl+G** / **Cmd/Ctrl+Shift+G** - next / previous place
 - **Cmd/Ctrl+,** - Open Settings panel
-- **Cmd/Ctrl+1..9** - Switch tool, in `ActiveTool::ALL` order (Log Viewer / Scatter Plot / Histogram / Lambda Delay / Accel Enrichment / Fuel Correction / Pulls / Health / Knock Map)
-- **Cmd/Ctrl+Shift+F/C/T** - Switch side panel (Files / Tool Properties / Tools)
+- **Cmd/Ctrl+1..9** - Switch tool, in `ActiveTool::ALL` order (Log Viewer / Scatter Plot / Histogram / Lambda Delay / Accel Enrichment / Fuel Correction / Pulls / Health / Knock Map), not the order of the grouped tool row
+- **Cmd/Ctrl+Shift+F/C/T** - Switch side panel (Files / Channels or Setup / Analyze)
 - **Arrow Left/Right** - Step cursor one record (Shift = 10 records)
 - **Home/End** - Jump cursor to start/end of log
 - **Escape** - Stop playback
 - **Cmd/Ctrl+E** - Open the ExportDialog for the current view
 - **Space** - Toggle play/pause
+- **?** - Help → Keyboard shortcuts
 
 ## Key Dependencies
 

@@ -8,21 +8,19 @@ menu:
   close_tab: "タブを閉じる"
   export: "エクスポート"
   export_ellipsis: "エクスポート..."
+  edit: "編集"
+  undo: "元に戻す"
+  nothing_to_undo: "元に戻す操作がありません"
+  find: "条件で検索"
+  find_first: "先に検索欄に条件を入力してください"
+  find_next: "次を検索"
+  find_previous: "前を検索"
+  add_marker: "マーカーを追加"
   view: "表示"
   show_grid: "グリッドを表示"
-  tool_mode: "ツールモード"
-  log_viewer: "ログビューア"
-  scatter_plots: "散布図"
-  histogram: "ヒストグラム"
-  lambda_delay: "ラムダ遅延"
-  accel_enrich: "加速増量"
-  fuel_correction: "燃料補正"
   side_panel: "サイドパネル"
-  files: "ファイル"
-  channels: "チャンネル"
-  tools: "ツール"
-  settings: "設定"
   help: "ヘルプ"
+  keyboard_shortcuts: "キーボードショートカット"
   documentation: "ドキュメント"
   report_issue: "問題を報告"
   support_development: "開発を支援"
@@ -145,7 +143,7 @@ layouts:
   needs_pick: "先にレイアウトを選択してください。"
   save_needs_name: "レイアウト名を入力してください。"
 
-# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+# Histogram templates (src/histogram_templates.rs, Setup > Histogram)
 histogram_templates:
   title: "ヒストグラムのプリセット"
   none_saved: "保存されたプリセットはまだありません。ヒストグラムを設定してここで保存してください。"
@@ -173,7 +171,14 @@ histogram_templates:
 settings:
   language: "言語"
   language_desc: "表示言語を選択"
-  display: "表示"
+  chart: "グラフ"
+  appearance: "外観"
+  accessibility: "アクセシビリティ"
+  channel_names: "チャンネル名"
+  logs: "ログ"
+  filter_hint: "設定を検索"
+  no_match: "\"%{text}\" に一致する設定はありません。"
+  turned_off: "オフ"
   ultra_intensity: "Ultra 強度"
   ultra_intensity_desc: "アプリにネオンの装飾をどれだけ表示するかを決めます。データの色や文字のコントラストは変わりません。"
   ultra_intensity_locked: "ハイコントラストが有効な間はロックされます。グロー、グラデーション、背景グリッドは表示されません。"
@@ -194,7 +199,6 @@ settings:
   health_auto: "ログを開いたときにチェックする"
   health_auto_desc: "リーンな運転、低い燃圧、ノッキングなど、見ておく価値のある箇所を探します。結果はファイルカードとヘルスツールに表示されます。"
   grid_opacity: "不透明度:"
-  field_names: "フィールド名"
   field_normalization: "フィールド正規化"
   field_normalization_desc: "ECUタイプ間でチャンネル名を標準化"
   custom_mappings: "カスタムマッピング %{count} 件"
@@ -562,7 +566,7 @@ pulls:
   count: "プル %{count} 件"
   none_found: "スロット全開のプルが見つかりません"
   never_full: "全開走行がありません: 保持された最大スロットルは %{value} です"
-  no_rpm: "RPMチャンネルがありません。ツールプロパティで選んでください"
+  no_rpm: "RPM チャンネルがありません。セットアップで選んでください"
   no_throttle: "スロットル不明: RPMだけで検出しました"
   mark: "このプルにマーカーを付ける"
   mark_all: "すべてに印"
@@ -586,9 +590,9 @@ pulls:
   too_short_least_hint: "このプルは、最も弱いスムージングでも出力を出すにはRPMの範囲が狭すぎます。プルには約1400 RPMが必要です。"
   load_file_hint: "ログを読み込むと、そのプルが表示されます"
   needs_gear: "ギア必要"
-  needs_gear_hint: "ギアが分かりません。ツールプロパティで車のギアを追加し、リストからプルのギアを選んでください。"
+  needs_gear_hint: "ギアが不明です。セットアップで車のギアを追加し、一覧でプルのギアを選んでください。"
   needs_car: "車重必要"
-  needs_car_hint: "ツールプロパティで車を選ぶか追加し、車重を入力すると出力が見られます。"
+  needs_car_hint: "セットアップで車を選ぶか追加し、車重を入力すると出力が見られます。"
   gear_auto: "自動"
   gear_hint: "ギアと速度 (%{unit} / 1000 RPM)"
   logged_gear: "ログのギアチャンネルは %{gear} です"
@@ -751,6 +755,7 @@ analysis:
   remove_result_tooltip: "結果を削除"
   add_to_chart_result: "チャンネルとしてチャートに追加"
 
+# Fuel Correction tool (src/ui/table_generator.rs)
 fuel:
   table: "燃料テーブル"
   paste: "燃料テーブルを貼り付け"
@@ -780,7 +785,7 @@ table_gen:
   section_help: "ログされたイベントをラムダ遅延と加速エンリッチメントテーブルに分類します。"
   load_file_hint: "ファイルを読み込んでテーブルを生成します"
   status: "%{logs}個のログ、%{events}個のイベント"
-  configure_hint: "ツールプロパティパネルでチャンネルを割り当て、実行をクリックしてください。"
+  configure_hint: "セットアップでチャンネルを割り当て、実行をクリックしてください。"
   setup_header: "セットアップ - %{file}"
   channels: "チャンネル"
   auto_detect: "自動検出"
@@ -862,7 +867,7 @@ health:
   per_second: "回/s"
   nothing_found: "何も見つかりません"
   not_run: "実行できませんでした"
-  not_run_hint: "これはエンジンについて何も示しません。ログにそのチャンネルが別の名前である場合は、ツールプロパティで選んでください。"
+  not_run_hint: "これはエンジンについて何も示しません。ログでそのチャンネルが別の名前の場合は、セットアップで選んでください。"
   disclaimer: "このレポートはログにある内容を示します。エンジンのどこが悪いかは示さず、記録されていないものは見えません。"
   limits: "しきい値"
   limits_hint: "すべてのログに使います。"
@@ -950,19 +955,45 @@ tools:
   health: "ヘルス"
   knock_map: "ノックマップ"
   needs_log: "先にログを開いてください。"
+  # Groups of the tool row and the View menu (src/ui/tool_switcher.rs)
+  group:
+    view: "表示"
+    check: "確認"
+    tune: "チューン"
 
-# Activity bar (src/ui/activity_bar.rs)
-activity:
-  files_tooltip: "ファイル"
-  channels_tooltip: "チャンネル"
-  tools_tooltip: "ツール"
-  settings_tooltip: "設定"
+# Side panels (src/state.rs ActivePanel, src/ui/activity_bar.rs, src/ui/side_panel.rs).
+# The second panel is "Channels" in the Log Viewer and "Setup" in every other tool.
+panel:
+  files: "ファイル"
+  channels: "チャンネル"
+  setup: "セットアップ"
+  analyze: "解析"
+  settings: "設定"
+  open_setup: "セットアップを開く"
+
+# Help > Keyboard shortcuts (src/ui/shortcuts.rs)
+shortcuts:
+  open: "ログファイルを開く"
+  channels_or_setup: "チャンネルまたはセットアップ"
+  playback: "再生とカーソル"
+  play_pause: "再生または一時停止"
+  stop_playback: "再生を停止"
+  step: "1 レコード進む/戻る"
+  step_10: "10 レコード進む/戻る"
+  start_end: "ログの先頭または末尾"
+  mouse: "グラフ上のマウス"
+  mouse_cursor: "カーソルを動かす"
+  click: "クリック"
+  mouse_range: "統計用の範囲を選択"
+  shift_drag: "Shift + ドラッグ"
+  mouse_clear_range: "範囲を解除"
+  shift_click: "Shift + クリック"
 
 # Data panel (src/ui/data_panel.rs)
 data_panel:
   title: "データパネル"
-  expand: "データパネルを表示"
-  hide: "データパネルを非表示"
+  expand: "%{name}を表示"
+  hide: "%{name}を非表示"
   no_widgets: "このファイルに表示するウィジェットがありません"
   options: "データパネルのオプション"
   add_widget: "ウィジェットを追加"
@@ -976,6 +1007,7 @@ data_panel:
 track_map:
   title: "トラックマップ"
   no_gps: "このファイルにGPSデータがありません"
+  needs_gps: "このログには GPS チャンネルがありません。"
   color_by: "色分け方法"
   solid: "ベタ塗り"
   colormap: "カラーマップ"
@@ -1000,6 +1032,7 @@ track_map:
   tooltip.time: "時間"
   tooltip.position: "位置"
 
+# Expression filter (src/ui/expression_filter.rs), Histogram and Fuel Correction
 filter:
   expression: "数式フィルター"
   expression_hint: "数式が真（0以外）のサンプルだけを残します。範囲フィルターと組み合わせられます。計算チャンネルと同じ数式構文を使用してください。例: RPM > 2000 && TPS < 80"
@@ -1013,7 +1046,6 @@ filter:
   preset_open_loop: "オープンループ"
   blocked: "数式フィルター: %{error}。実行するにはフィルターを修正するか無効にしてください。"
   mixed: "このテーブルには数式フィルターが混在しています: このログは %{filter} を使用し、テーブル内の以前のログは別のフィルターを使用しました。1つのフィルターで始め直すにはテーブルをクリアしてください。"
-
 tune:
   from_tune: "チューンから"
   from_tune_hint: "TunerStudioのチューンにあるテーブルを使用します。このログのもの、または「ファイル → チューンを開く…」で開いたものです"
@@ -1033,12 +1065,21 @@ tune:
   open_log_first: "先にログを開いてから、そのチューンを開いてください"
   open_failed: "チューンを読み込めませんでした"
   bad_axes: "チューンテーブルの軸は使用できません。"
-
 laps:
   title: "ラップ"
   open: "ラップ…"
   open_hint: "ラップタイムとセクタータイム、スタート/フィニッシュライン、基準ラップとの差"
-  no_gps: "このログには GPS の緯度・経度がないため、ラップはありません。"
+  no_gps: "このログには GPS トラックが見つからなかったため、ラップはありません。"
+  pick_gps: "ログに GPS が別の名前で入っている場合は、2 つのチャンネルを選んでください。"
+  use_gps: "これらのチャンネルを使う"
+  gps_by_name: "名前で探す"
+  latitude: "緯度"
+  longitude: "経度"
+  card_open: "GPS トラック · ラップを開く"
+  card_laps: "ラップ: %{count}"
+  card_best: "ベスト %{time}"
+  card_track: "トラック %{name}"
+  card_fits: "%{name} に一致"
   no_line: "ラップが見つかりません：車両が同じ方向で同じ場所に戻ってきていません。"
   no_line_hint: "公道走行、単発の加速、往復のコースにはラップがありません。"
   line_auto: "ラインを自動配置しました · 実際のスタート/フィニッシュラインまでドラッグしてください"

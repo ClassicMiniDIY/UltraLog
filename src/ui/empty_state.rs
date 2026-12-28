@@ -45,7 +45,7 @@ const ECU_NAMES: [&str; 17] = [
 ];
 
 /// The locale key of the one line that says what a tool is for.
-fn tool_line_key(tool: ActiveTool) -> &'static str {
+pub(crate) fn tool_line_key(tool: ActiveTool) -> &'static str {
     match tool {
         ActiveTool::LogViewer => "empty.tool.log_viewer",
         ActiveTool::ScatterPlot => "empty.tool.scatter",

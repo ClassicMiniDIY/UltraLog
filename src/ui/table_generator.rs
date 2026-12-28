@@ -296,6 +296,7 @@ impl UltraLogApp {
                             .color(self.tokens.ink_subtle)
                             .small(),
                     );
+                    self.open_setup_button(ui);
                     if let Some(report) = self.table_generator.last_report.get(&kind) {
                         ui.add_space(12.0);
                         ui.label(

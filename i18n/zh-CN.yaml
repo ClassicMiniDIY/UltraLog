@@ -1,6 +1,6 @@
 # 简体中文翻译 - UltraLog
 
-# 菜单栏 (src/ui/menu.rs)
+# Menu bar (src/ui/menu.rs)
 menu:
   file: "文件"
   open_log_file: "打开日志文件..."
@@ -8,21 +8,19 @@ menu:
   close_tab: "关闭标签页"
   export: "导出"
   export_ellipsis: "导出..."
+  edit: "编辑"
+  undo: "撤销"
+  nothing_to_undo: "没有可撤销的操作"
+  find: "按条件查找"
+  find_first: "请先在查找框中输入条件"
+  find_next: "查找下一个"
+  find_previous: "查找上一个"
+  add_marker: "添加标记"
   view: "视图"
   show_grid: "显示网格"
-  tool_mode: "工具模式"
-  log_viewer: "日志查看器"
-  scatter_plots: "散点图"
-  histogram: "直方图"
-  lambda_delay: "Lambda 延迟"
-  accel_enrich: "加速加浓"
-  fuel_correction: "燃油修正"
   side_panel: "侧边栏"
-  files: "文件"
-  channels: "通道"
-  tools: "工具"
-  settings: "设置"
   help: "帮助"
+  keyboard_shortcuts: "键盘快捷键"
   documentation: "文档"
   report_issue: "报告问题"
   support_development: "支持开发"
@@ -31,7 +29,7 @@ menu:
   about: "关于 UltraLog"
   version: "版本 %{version}"
 
-# 文件面板 (src/ui/files_panel.rs)
+# Files panel (src/ui/files_panel.rs)
 files:
   loading: "正在加载 %{filename}..."
   loading_of: "正在加载 %{name}... %{at} / %{total}"
@@ -56,7 +54,7 @@ files:
     report_hint: "在 GitHub 上打开新问题。不会发送文件内容：如需支持，请在那里粘贴详情并附上文件。"
     dismiss: "忽略"
 
-# 通道面板 (src/ui/channels_panel.rs)
+# Channels panel (src/ui/channels_panel.rs)
 channels:
   computed_channels: "计算通道"
   computed_channels_tooltip: "使用数学公式创建虚拟通道"
@@ -66,6 +64,29 @@ channels:
   load_file_to_view: "加载文件以查看通道"
   with_data: "有数据 (%{count})"
   empty: "无数据 (%{count})"
+
+# Log compare (src/ui/tool_properties_panel.rs, src/ui/channels.rs, src/ui/menu.rs)
+compare:
+  title: "对比"
+  open_file: "打开文件…"
+  compare_with: "对比…"
+  hint: "通道按名称分组。日志 B 为虚线，日志 C 为点线。"
+  no_other_files: "加载第二个日志以与此日志对比。"
+  remove_group: "从所有日志中移除"
+  not_in: "%{logs} 中没有"
+  add_log: "添加要对比的日志…"
+  remove_log: "停止与此日志对比"
+  stop: "停止对比"
+  full: "一个标签页最多对比 %{max} 个日志。"
+  offset_of: "日志 %{log} 偏移"
+  align_pick_of: "点击日志 %{log} 中对应的点。"
+  align_hint_of: "将光标放在日志 A 的某个事件上，点击此处，然后点击日志 %{log} 中的同一事件。"
+  offset_hint: "加到日志 B 时间上的秒数。拖动或输入数值。"
+  reset: "重置"
+  align: "在光标处对齐"
+  align_no_cursor: "请先点击图表放置光标。"
+  align_pick_rest: "按 Esc 取消。"
+  align_cancel: "取消"
 
 # Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
 views:
@@ -122,7 +143,7 @@ layouts:
   needs_pick: "请先选择一个布局。"
   save_needs_name: "请输入布局名称。"
 
-# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+# Histogram templates (src/histogram_templates.rs, Setup > Histogram)
 histogram_templates:
   title: "直方图预设"
   none_saved: "尚无已保存的预设。设置好直方图后在此保存。"
@@ -146,11 +167,18 @@ histogram_templates:
   needs_pick: "请先选择一个预设。"
   save_needs_name: "请输入预设名称。"
 
-# 设置面板 (src/ui/settings_panel.rs)
+# Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "语言"
   language_desc: "选择显示语言"
-  display: "显示"
+  chart: "图表"
+  appearance: "外观"
+  accessibility: "无障碍"
+  channel_names: "通道名称"
+  logs: "日志"
+  filter_hint: "查找设置"
+  no_match: "没有与“%{text}”匹配的设置。"
+  turned_off: "关闭"
   ultra_intensity: "Ultra 强度"
   ultra_intensity_desc: "应用显示多少霓虹效果。不会改变数据颜色或文字对比度。"
   ultra_intensity_locked: "开启高对比度时锁定：无光晕、渐变或背景网格。"
@@ -171,7 +199,6 @@ settings:
   health_auto: "打开日志时检查"
   health_auto_desc: "查找偏稀运行、燃油压力低、爆震以及其他值得一看的地方。结果显示在文件卡片和健康工具中。"
   grid_opacity: "不透明度:"
-  field_names: "字段名称"
   field_normalization: "字段标准化"
   field_normalization_desc: "统一不同 ECU 类型的通道名称"
   custom_mappings: "%{count} 个自定义映射"
@@ -196,7 +223,7 @@ settings:
   update_available: "可用更新: v%{version}"
   view_details: "查看详情"
 
-# 时间轴 (src/ui/timeline.rs)
+# Timeline (src/ui/timeline.rs)
 timeline:
   speed: "速度:"
   time: "时间: %{time}"
@@ -205,7 +232,7 @@ timeline:
   pause: "暂停"
   stop: "停止"
 
-# 公式编辑器 (src/ui/formula_editor.rs)
+# Formula editor (src/ui/formula_editor.rs)
 formula:
   new_computed_channel: "新建计算通道"
   edit_computed_channel: "编辑计算通道"
@@ -238,7 +265,7 @@ formula:
   save_needs_formula: "请输入公式。"
   save_fix_error: "请先修正公式错误。"
 
-# 更新对话框 (src/ui/update_dialog.rs)
+# Update dialog (src/ui/update_dialog.rs)
 update:
   update_available: "有可用更新"
   new_version_available: "发现新版本!"
@@ -265,7 +292,7 @@ update:
   copy_command: "复制命令"
   command_copied: "命令已复制"
 
-# 提示消息 (src/app.rs)
+# Toast messages (src/app.rs)
 toast:
   file_already_loaded: "文件已加载"
   file_loaded: "文件加载成功"
@@ -315,7 +342,7 @@ toast:
   plots_full: "每个绘图最多容纳 %{max} 个通道。请添加一个绘图，或移除一个通道。"
   total_full: "图表最多容纳 %{max} 个通道。请移除一个才能添加其他通道。"
 
-# 通用/共享字符串
+# Common/shared strings
 common:
   loading: "加载中..."
   error: "错误"
@@ -335,7 +362,7 @@ common:
   cancel: "取消"
   reset: "重置"
 
-# 计算通道管理器 (src/ui/computed_channels_manager.rs)
+# Computed channels manager (src/ui/computed_channels_manager.rs)
 computed:
   title: "计算通道"
   show_help: "显示公式语法帮助"
@@ -405,7 +432,7 @@ computed:
   help_ex_conditional: "转速高于 3000 rpm 且节气门 80 % 以上时的 AFR，否则为 0"
   template_deleted: "已从库中删除“%{name}”"
 
-# 字段标准化编辑器 (src/ui/normalization_editor.rs)
+# Normalization editor (src/ui/normalization_editor.rs)
 normalization:
   title: "字段标准化编辑器"
   field_mappings: "字段名称映射"
@@ -427,7 +454,7 @@ normalization:
   builtin_description: "这些是默认映射。您可以通过上方添加新的源名称来扩展它们。"
   reset_done: "已移除 %{count} 个自定义映射"
 
-# 散点图 (src/ui/scatter_plot.rs)
+# Scatter plot (src/ui/scatter_plot.rs)
 scatter:
   no_file_loaded: "加载日志文件以使用散点图"
   x_axis: "X 轴:"
@@ -447,7 +474,7 @@ scatter:
   z_auto_range: "自动颜色范围"
   clear_point: "清除所选点"
 
-# 直方图 (src/ui/histogram.rs)
+# Histogram (src/ui/histogram.rs)
 histogram:
   no_file_loaded: "加载日志文件以使用直方图"
   x_axis: "X 轴:"
@@ -487,7 +514,7 @@ histogram:
   paste_map: "其负载轴与日志似乎使用了不同的压力基准。当前使用：%{map}。请在粘贴的表格下方检查。"
   paste_example: "表格需要轴：第一行和第一列为断点，左上角单元格留空。"
 
-# 图表 (src/ui/chart.rs)
+# Chart (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
 find:
   title: "查找"
@@ -539,7 +566,7 @@ pulls:
   count: "%{count} 个加速段"
   none_found: "未找到全油门加速段"
   never_full: "没有全油门行驶: 持续的最大节气门为 %{value}"
-  no_rpm: "没有 RPM 通道。请在工具属性中选择一个"
+  no_rpm: "没有 RPM 通道。请在配置中选择一个"
   no_throttle: "节气门未知: 仅按 RPM 找到"
   mark: "在此加速段放置标记"
   mark_all: "全部标记"
@@ -563,9 +590,9 @@ pulls:
   too_short_least_hint: "即使使用最小的平滑，该加速段覆盖的 RPM 仍太少，无法给出功率。加速段需要约 1400 RPM。"
   load_file_hint: "加载日志以查找其加速段"
   needs_gear: "需要档位"
-  needs_gear_hint: "档位未知。请在工具属性中添加车辆的档位，然后在列表中选择该加速段的档位。"
+  needs_gear_hint: "挡位未知。请在配置中添加车辆挡位，然后在列表中选择此次加速的挡位。"
   needs_car: "需要车重"
-  needs_car_hint: "请在工具属性中选择或添加车辆，并输入其重量，才能看到功率。"
+  needs_car_hint: "请在配置中选择或添加车辆，并输入其重量，才能看到功率。"
   gear_auto: "自动"
   gear_hint: "档位和速度，单位 %{unit} 每 1000 RPM"
   logged_gear: "日志的档位通道显示 %{gear}"
@@ -704,7 +731,7 @@ about:
   website: "网站"
   source: "源代码"
 
-# 分析面板 (src/ui/analysis_panel.rs)
+# Analysis panel (src/ui/analysis_panel.rs)
 analysis:
   window_title: "分析工具"
   no_file_loaded: "未加载日志文件"
@@ -728,6 +755,7 @@ analysis:
   remove_result_tooltip: "移除结果"
   add_to_chart_result: "作为通道添加到图表"
 
+# Fuel Correction tool (src/ui/table_generator.rs)
 fuel:
   table: "燃油表"
   paste: "粘贴燃油表"
@@ -751,14 +779,13 @@ fuel:
   flag_kept: "除非包含标记的单元格，否则此单元格在修正后的副本中保留其表格值。"
   corrected_copied: "已复制修正后的表格：%{changed} 个单元格已更改，%{flagged} 个已标记，%{low} 个低置信度单元格已保留"
 
-# 工具切换器 (src/ui/tool_switcher.rs)
 # Table generators (src/ui/table_generator.rs, src/ui/tools_panel.rs)
 table_gen:
   section_title: "表格生成器"
   section_help: "将记录的事件挖掘到λ延迟和加速浓缩表中。"
   load_file_hint: "加载文件以生成表格"
   status: "%{logs}个日志，%{events}个事件"
-  configure_hint: "在工具属性面板中映射通道，然后点击运行。"
+  configure_hint: "在配置中映射通道，然后点击运行。"
   setup_header: "设置 - %{file}"
   channels: "通道"
   auto_detect: "自动检测"
@@ -840,7 +867,7 @@ health:
   per_second: "次读数/s"
   nothing_found: "未发现问题"
   not_run: "无法运行"
-  not_run_hint: "这些不说明发动机的任何情况。如果日志中该通道用了其他名称，请在工具属性中选择它。"
+  not_run_hint: "这些不说明发动机的任何情况。如果日志中该通道用了其他名称，请在配置中选择它。"
   disclaimer: "报告显示日志中的内容。它不说明发动机哪里有问题，也看不到没有记录的内容。"
   limits: "限值"
   limits_hint: "用于每个日志。"
@@ -928,19 +955,45 @@ tools:
   health: "健康"
   knock_map: "爆震图"
   needs_log: "请先打开一个日志。"
+  # Groups of the tool row and the View menu (src/ui/tool_switcher.rs)
+  group:
+    view: "查看"
+    check: "检查"
+    tune: "调校"
 
-# 活动栏 (src/ui/activity_bar.rs)
-activity:
-  files_tooltip: "文件"
-  channels_tooltip: "通道"
-  tools_tooltip: "工具"
-  settings_tooltip: "设置"
+# Side panels (src/state.rs ActivePanel, src/ui/activity_bar.rs, src/ui/side_panel.rs).
+# The second panel is "Channels" in the Log Viewer and "Setup" in every other tool.
+panel:
+  files: "文件"
+  channels: "通道"
+  setup: "配置"
+  analyze: "分析"
+  settings: "设置"
+  open_setup: "打开配置"
+
+# Help > Keyboard shortcuts (src/ui/shortcuts.rs)
+shortcuts:
+  open: "打开日志文件"
+  channels_or_setup: "通道或配置"
+  playback: "播放与光标"
+  play_pause: "播放或暂停"
+  stop_playback: "停止播放"
+  step: "前进或后退一条记录"
+  step_10: "前进或后退 10 条记录"
+  start_end: "日志的开头或结尾"
+  mouse: "鼠标在图表上"
+  mouse_cursor: "移动光标"
+  click: "单击"
+  mouse_range: "选择范围以计算统计"
+  shift_drag: "Shift + 拖动"
+  mouse_clear_range: "清除范围"
+  shift_click: "Shift + 单击"
 
 # Data panel (src/ui/data_panel.rs)
 data_panel:
   title: "数据面板"
-  expand: "显示数据面板"
-  hide: "隐藏数据面板"
+  expand: "显示 %{name}"
+  hide: "隐藏 %{name}"
   no_widgets: "此文件没有要显示的小部件"
   options: "数据面板选项"
   add_widget: "添加小部件"
@@ -954,6 +1007,7 @@ data_panel:
 track_map:
   title: "赛道地图"
   no_gps: "此文件中没有GPS数据"
+  needs_gps: "此日志没有 GPS 通道。"
   color_by: "按以下方式着色"
   solid: "实心"
   colormap: "颜色映射"
@@ -978,29 +1032,7 @@ track_map:
   tooltip.time: "时间"
   tooltip.position: "位置"
 
-# Log compare (src/ui/tool_properties_panel.rs, src/ui/channels.rs, src/ui/menu.rs)
-compare:
-  title: "对比"
-  open_file: "打开文件…"
-  compare_with: "对比…"
-  hint: "通道按名称分组。日志 B 为虚线，日志 C 为点线。"
-  no_other_files: "加载第二个日志以与此日志对比。"
-  remove_group: "从所有日志中移除"
-  not_in: "%{logs} 中没有"
-  add_log: "添加要对比的日志…"
-  remove_log: "停止与此日志对比"
-  stop: "停止对比"
-  full: "一个标签页最多对比 %{max} 个日志。"
-  offset_of: "日志 %{log} 偏移"
-  align_pick_of: "点击日志 %{log} 中对应的点。"
-  align_hint_of: "将光标放在日志 A 的某个事件上，点击此处，然后点击日志 %{log} 中的同一事件。"
-  offset_hint: "加到日志 B 时间上的秒数。拖动或输入数值。"
-  reset: "重置"
-  align: "在光标处对齐"
-  align_no_cursor: "请先点击图表放置光标。"
-  align_pick_rest: "按 Esc 取消。"
-  align_cancel: "取消"
-
+# Expression filter (src/ui/expression_filter.rs), Histogram and Fuel Correction
 filter:
   expression: "公式过滤器"
   expression_hint: "仅保留公式为真（非 0）的采样。与范围过滤器结合使用。请使用计算通道的公式语法，例如 RPM > 2000 && TPS < 80"
@@ -1014,7 +1046,6 @@ filter:
   preset_open_loop: "开环"
   blocked: "公式过滤器：%{error}。请修正或关闭过滤器后再运行。"
   mixed: "此表格现在混用了公式过滤器：本日志使用 %{filter}，表格中较早的日志使用了另一个。请清除表格，以便用单一过滤器重新开始。"
-
 tune:
   from_tune: "来自调校文件"
   from_tune_hint: "使用 TunerStudio 调校文件中的表格：本日志中的，或通过 文件 → 打开调校… 打开的"
@@ -1034,12 +1065,21 @@ tune:
   open_log_first: "请先打开日志，再打开其调校"
   open_failed: "无法读取调校文件"
   bad_axes: "无法使用调校表格的轴。"
-
 laps:
   title: "圈速"
   open: "圈速…"
   open_hint: "圈速和分段时间、起终点线，以及与参考圈的差值"
-  no_gps: "此日志没有 GPS 纬度和经度，因此没有圈。"
+  no_gps: "UltraLog 在此日志中未找到 GPS 轨迹，因此没有圈。"
+  pick_gps: "如果日志中 GPS 使用了其他名称，请选择两个通道。"
+  use_gps: "使用这些通道"
+  gps_by_name: "按名称查找"
+  latitude: "纬度"
+  longitude: "经度"
+  card_open: "GPS 轨迹 · 打开圈数"
+  card_laps: "圈数: %{count}"
+  card_best: "最佳 %{time}"
+  card_track: "赛道 %{name}"
+  card_fits: "匹配 %{name}"
   no_line: "未找到圈：车辆从未以相同方向回到同一位置。"
   no_line_hint: "道路行驶、单次加速或往返路线没有圈。"
   line_auto: "起终点线已自动放置 · 拖动到真实的起终点线位置"

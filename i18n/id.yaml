@@ -8,21 +8,19 @@ menu:
   close_tab: "Tutup Tab"
   export: "Ekspor"
   export_ellipsis: "Ekspor..."
+  edit: "Sunting"
+  undo: "Batalkan"
+  nothing_to_undo: "Tidak ada yang dibatalkan"
+  find: "Cari dengan kondisi"
+  find_first: "Ketik kondisi di kotak Cari terlebih dahulu"
+  find_next: "Cari berikutnya"
+  find_previous: "Cari sebelumnya"
+  add_marker: "Tambah penanda"
   view: "Tampilan"
   show_grid: "Tampilkan Kisi"
-  tool_mode: "Mode Alat"
-  log_viewer: "Penampil Log"
-  scatter_plots: "Diagram Sebar"
-  histogram: "Histogram"
-  lambda_delay: "Tunda Lambda"
-  accel_enrich: "Pengayaan Akselerasi"
-  fuel_correction: "Koreksi Bahan Bakar"
   side_panel: "Panel Samping"
-  files: "Berkas"
-  channels: "Kanal"
-  tools: "Alat"
-  settings: "Pengaturan"
   help: "Bantuan"
+  keyboard_shortcuts: "Pintasan keyboard"
   documentation: "Dokumentasi"
   report_issue: "Laporkan Masalah"
   support_development: "Dukung Pengembangan"
@@ -145,7 +143,7 @@ layouts:
   needs_pick: "Pilih tata letak terlebih dahulu."
   save_needs_name: "Masukkan nama untuk tata letak."
 
-# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+# Histogram templates (src/histogram_templates.rs, Setup > Histogram)
 histogram_templates:
   title: "Preset histogram"
   none_saved: "Belum ada preset tersimpan. Atur histogram, lalu simpan di sini."
@@ -173,7 +171,14 @@ histogram_templates:
 settings:
   language: "Bahasa"
   language_desc: "Pilih bahasa tampilan"
-  display: "Tampilan"
+  chart: "Grafik"
+  appearance: "Tampilan"
+  accessibility: "Aksesibilitas"
+  channel_names: "Nama kanal"
+  logs: "Log"
+  filter_hint: "Cari pengaturan"
+  no_match: "Tidak ada pengaturan yang cocok dengan \"%{text}\"."
+  turned_off: "Mati"
   ultra_intensity: "Intensitas Ultra"
   ultra_intensity_desc: "Seberapa banyak efek neon yang ditampilkan aplikasi. Tidak pernah mengubah warna data atau kontras teks."
   ultra_intensity_locked: "Terkunci saat Kontras Tinggi aktif: tanpa efek cahaya, gradien, atau kisi latar."
@@ -194,7 +199,6 @@ settings:
   health_auto: "Periksa log saat dibuka"
   health_auto_desc: "Mencari campuran miskin, tekanan bahan bakar rendah, knocking, dan tempat lain yang layak dilihat. Hasilnya ada di kartu file dan di alat Kesehatan."
   grid_opacity: "Opacity:"
-  field_names: "Nama Field"
   field_normalization: "Normalisasi Field"
   field_normalization_desc: "Standarisasi nama kanal antar jenis ECU"
   custom_mappings: "%{count} pemetaan kustom"
@@ -562,7 +566,7 @@ pulls:
   count: "%{count} pull"
   none_found: "Tidak ada pull gas penuh yang ditemukan"
   never_full: "Tidak ada berkendara gas penuh: throttle tertinggi yang ditahan adalah %{value}"
-  no_rpm: "Tidak ada kanal RPM. Pilih satu di Properti Alat"
+  no_rpm: "Tidak ada kanal RPM. Pilih satu di Konfigurasi"
   no_throttle: "Throttle tidak diketahui: ditemukan hanya dari RPM"
   mark: "Beri penanda pada pull ini"
   mark_all: "Tandai semua"
@@ -586,9 +590,9 @@ pulls:
   too_short_least_hint: "Pull ini mencakup terlalu sedikit RPM untuk angka tenaga, juga pada pemulusan terkecil. Sebuah pull membutuhkan sekitar 1400 RPM."
   load_file_hint: "Muat log untuk menemukan pull-nya"
   needs_gear: "Perlu gigi"
-  needs_gear_hint: "Gigi tidak diketahui. Tambahkan gigi mobil di Properti Alat, lalu pilih gigi pull dari daftar."
+  needs_gear_hint: "Gigi tidak diketahui. Tambahkan gigi mobil di Konfigurasi, lalu pilih gigi tarikan di daftar."
   needs_car: "Perlu bobot mobil"
-  needs_car_hint: "Pilih atau tambahkan mobil di Properti Alat dan masukkan bobotnya untuk melihat tenaga."
+  needs_car_hint: "Pilih atau tambahkan mobil di Konfigurasi dan masukkan bobotnya untuk melihat tenaga."
   gear_auto: "Otomatis"
   gear_hint: "Gigi dan kecepatan dalam %{unit} per 1000 RPM"
   logged_gear: "Kanal gigi pada log menyatakan %{gear}"
@@ -751,6 +755,7 @@ analysis:
   remove_result_tooltip: "Hapus hasil"
   add_to_chart_result: "Tambahkan ke grafik sebagai kanal"
 
+# Fuel Correction tool (src/ui/table_generator.rs)
 fuel:
   table: "Tabel bahan bakar"
   paste: "Tempel tabel bahan bakar"
@@ -780,7 +785,7 @@ table_gen:
   section_help: "Menambang peristiwa yang dicatat menjadi tabel pengayaan penundaan lambda dan akselerasi."
   load_file_hint: "Muat file untuk membuat tabel"
   status: "%{logs} log, %{events} peristiwa"
-  configure_hint: "Petakan kanal di panel Properti Alat, lalu klik Jalankan."
+  configure_hint: "Petakan kanal di Konfigurasi, lalu klik Jalankan."
   setup_header: "Pengaturan - %{file}"
   channels: "Saluran"
   auto_detect: "Deteksi Otomatis"
@@ -862,7 +867,7 @@ health:
   per_second: "pembacaan/s"
   nothing_found: "Tidak ada temuan"
   not_run: "Tidak bisa dijalankan"
-  not_run_hint: "Ini tidak mengatakan apa pun tentang mesin. Jika log memiliki kanal dengan nama lain, pilih kanal itu di Properti Alat."
+  not_run_hint: "Ini tidak mengatakan apa pun tentang mesin. Jika log memiliki kanal dengan nama lain, pilih kanal itu di Konfigurasi."
   disclaimer: "Laporan ini menunjukkan isi log. Laporan ini tidak mengatakan apa yang salah pada mesin, dan tidak bisa melihat apa yang tidak direkam."
   limits: "Batas"
   limits_hint: "Dipakai untuk setiap log."
@@ -950,19 +955,45 @@ tools:
   health: "Kesehatan"
   knock_map: "Peta Knock"
   needs_log: "Buka log terlebih dahulu."
+  # Groups of the tool row and the View menu (src/ui/tool_switcher.rs)
+  group:
+    view: "Lihat"
+    check: "Periksa"
+    tune: "Tune"
 
-# Activity bar (src/ui/activity_bar.rs)
-activity:
-  files_tooltip: "Berkas"
-  channels_tooltip: "Kanal"
-  tools_tooltip: "Alat"
-  settings_tooltip: "Pengaturan"
+# Side panels (src/state.rs ActivePanel, src/ui/activity_bar.rs, src/ui/side_panel.rs).
+# The second panel is "Channels" in the Log Viewer and "Setup" in every other tool.
+panel:
+  files: "Berkas"
+  channels: "Kanal"
+  setup: "Konfigurasi"
+  analyze: "Analisis"
+  settings: "Pengaturan"
+  open_setup: "Buka konfigurasi"
+
+# Help > Keyboard shortcuts (src/ui/shortcuts.rs)
+shortcuts:
+  open: "Buka berkas log"
+  channels_or_setup: "Kanal atau Konfigurasi"
+  playback: "Pemutaran dan kursor"
+  play_pause: "Putar atau jeda"
+  stop_playback: "Hentikan pemutaran"
+  step: "Maju atau mundur satu rekaman"
+  step_10: "Maju atau mundur 10 rekaman"
+  start_end: "Awal atau akhir log"
+  mouse: "Mouse di grafik"
+  mouse_cursor: "Pindahkan kursor"
+  click: "Klik"
+  mouse_range: "Pilih rentang untuk statistik"
+  shift_drag: "Shift + seret"
+  mouse_clear_range: "Hapus rentang"
+  shift_click: "Shift + klik"
 
 # Data panel (src/ui/data_panel.rs)
 data_panel:
   title: "Panel Data"
-  expand: "Tampilkan panel data"
-  hide: "Sembunyikan panel data"
+  expand: "Tampilkan %{name}"
+  hide: "Sembunyikan %{name}"
   no_widgets: "Tidak ada widget untuk ditampilkan untuk file ini"
   options: "Opsi panel data"
   add_widget: "Tambah widget"
@@ -976,6 +1007,7 @@ data_panel:
 track_map:
   title: "Peta Lintasan"
   no_gps: "Tidak ada data GPS di file ini"
+  needs_gps: "Log ini tidak memiliki kanal GPS."
   color_by: "Warna berdasarkan"
   solid: "Padat"
   colormap: "Peta warna"
@@ -1000,6 +1032,7 @@ track_map:
   tooltip.time: "Waktu"
   tooltip.position: "Posisi"
 
+# Expression filter (src/ui/expression_filter.rs), Histogram and Fuel Correction
 filter:
   expression: "Filter rumus"
   expression_hint: "Simpan hanya sampel yang rumusnya benar (bukan 0). Digabung dengan filter rentang. Gunakan sintaks rumus channel terhitung, mis. RPM > 2000 && TPS < 80"
@@ -1013,7 +1046,6 @@ filter:
   preset_open_loop: "Open loop"
   blocked: "Filter rumus: %{error}. Perbaiki atau matikan filter untuk menjalankan."
   mixed: "Tabel ini sekarang mencampur filter rumus: log ini memakai %{filter}, log sebelumnya di tabel memakai yang lain. Kosongkan tabel untuk mulai lagi dengan satu filter."
-
 tune:
   from_tune: "Dari tune"
   from_tune_hint: "Gunakan tabel dari tune TunerStudio: yang ada di log ini, atau yang dibuka lewat File → Buka tune…"
@@ -1033,12 +1065,21 @@ tune:
   open_log_first: "Buka log dulu, lalu tune-nya"
   open_failed: "Tune tidak bisa dibaca"
   bad_axes: "Sumbu tabel tune tidak dapat digunakan."
-
 laps:
   title: "Lap"
   open: "Lap…"
   open_hint: "Waktu lap dan sektor, garis start/finish, dan selisih terhadap lap referensi"
-  no_gps: "Log ini tidak memiliki lintang dan bujur GPS, jadi tidak ada lap."
+  no_gps: "UltraLog tidak menemukan lintasan GPS di log ini, jadi tidak ada lap."
+  pick_gps: "Jika log memiliki GPS dengan nama lain, pilih kedua kanal."
+  use_gps: "Gunakan kanal ini"
+  gps_by_name: "Cari berdasarkan nama"
+  latitude: "Lintang"
+  longitude: "Bujur"
+  card_open: "Lintasan GPS · buka Lap"
+  card_laps: "Lap: %{count}"
+  card_best: "terbaik %{time}"
+  card_track: "lintasan %{name}"
+  card_fits: "cocok dengan %{name}"
   no_line: "Lap tidak ditemukan: mobil tidak pernah kembali ke tempat yang sama dengan arah yang sama."
   no_line_hint: "Berkendara di jalan raya, satu kali pull, atau rute bolak-balik tidak memiliki lap."
   line_auto: "Garis dipasang otomatis · seret ke garis start/finish yang sebenarnya"

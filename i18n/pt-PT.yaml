@@ -8,21 +8,19 @@ menu:
   close_tab: "Fechar Separador"
   export: "Exportar"
   export_ellipsis: "Exportar..."
+  edit: "Editar"
+  undo: "Anular"
+  nothing_to_undo: "Nada para anular"
+  find: "Procurar por condição"
+  find_first: "Escreva primeiro uma condição na caixa de pesquisa"
+  find_next: "Procurar seguinte"
+  find_previous: "Procurar anterior"
+  add_marker: "Adicionar marcador"
   view: "Ver"
   show_grid: "Mostrar Grelha"
-  tool_mode: "Modo de Ferramenta"
-  log_viewer: "Visualizador de Registos"
-  scatter_plots: "Gráficos de Dispersão"
-  histogram: "Histograma"
-  lambda_delay: "Atraso Lambda"
-  accel_enrich: "Enriquecimento de Aceleração"
-  fuel_correction: "Correção de combustível"
   side_panel: "Painel Lateral"
-  files: "Ficheiros"
-  channels: "Canais"
-  tools: "Ferramentas"
-  settings: "Definições"
   help: "Ajuda"
+  keyboard_shortcuts: "Atalhos de teclado"
   documentation: "Documentação"
   report_issue: "Reportar Problema"
   support_development: "Apoiar Desenvolvimento"
@@ -145,7 +143,7 @@ layouts:
   needs_pick: "Escolha primeiro um esquema."
   save_needs_name: "Introduza um nome para o esquema."
 
-# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+# Histogram templates (src/histogram_templates.rs, Setup > Histogram)
 histogram_templates:
   title: "Predefinições de histograma"
   none_saved: "Ainda não há predefinições guardadas. Configure o histograma e guarde-o aqui."
@@ -173,7 +171,14 @@ histogram_templates:
 settings:
   language: "Idioma"
   language_desc: "Selecionar idioma de apresentação"
-  display: "Visualização"
+  chart: "Gráfico"
+  appearance: "Aspeto"
+  accessibility: "Acessibilidade"
+  channel_names: "Nomes dos canais"
+  logs: "Registos"
+  filter_hint: "Procurar uma definição"
+  no_match: "Nenhuma definição corresponde a \"%{text}\"."
+  turned_off: "Desativado"
   ultra_intensity: "Intensidade Ultra"
   ultra_intensity_desc: "Quantidade de néon que a aplicação apresenta. Nunca altera as cores dos dados nem o contraste do texto."
   ultra_intensity_locked: "Bloqueado enquanto o Alto contraste estiver ativado: sem brilho, gradientes nem grelha de fundo."
@@ -194,7 +199,6 @@ settings:
   health_auto: "Verificar os registos ao abrir"
   health_auto_desc: "Procura funcionamento pobre, pressão de combustível baixa, detonação e outros pontos que merecem um olhar. O resultado aparece no cartão do ficheiro e na ferramenta Saúde."
   grid_opacity: "Opacidade:"
-  field_names: "Nomes dos Campos"
   field_normalization: "Normalização de Campos"
   field_normalization_desc: "Uniformizar nomes de canais entre tipos de ECU"
   custom_mappings: "%{count} mapeamentos personalizados"
@@ -562,7 +566,7 @@ pulls:
   count: "%{count} pulls"
   none_found: "Nenhum pull a fundo encontrado"
   never_full: "Sem aceleração a fundo: o acelerador mais alto mantido é %{value}"
-  no_rpm: "Sem canal de RPM. Escolha um em Propriedades da Ferramenta"
+  no_rpm: "Sem canal de RPM. Escolha um em Ajustes"
   no_throttle: "Acelerador desconhecido: encontrado só pelo RPM"
   mark: "Colocar um marcador neste pull"
   mark_all: "Marcar todos"
@@ -586,9 +590,9 @@ pulls:
   too_short_least_hint: "O pull cobre poucas RPM para dar uma potência, mesmo com a menor suavização. Um pull precisa de cerca de 1400 RPM."
   load_file_hint: "Carregue um registo para encontrar os seus pulls"
   needs_gear: "Falta a mudança"
-  needs_gear_hint: "A mudança não é conhecida. Adicione as mudanças do carro em Propriedades da Ferramenta e escolha na lista a mudança do pull."
+  needs_gear_hint: "A mudança não é conhecida. Adicione as mudanças do carro em Ajustes e depois escolha a mudança da aceleração na lista."
   needs_car: "Falta o peso"
-  needs_car_hint: "Escolha ou adicione um carro em Propriedades da Ferramenta e indique o seu peso para ver a potência."
+  needs_car_hint: "Escolha ou adicione um carro em Ajustes e indique o seu peso para ver a potência."
   gear_auto: "Automática"
   gear_hint: "Mudança e velocidade em %{unit} por 1000 RPM"
   logged_gear: "O canal de mudança do registo diz %{gear}"
@@ -751,6 +755,7 @@ analysis:
   remove_result_tooltip: "Remover resultado"
   add_to_chart_result: "Adicionar ao gráfico como canal"
 
+# Fuel Correction tool (src/ui/table_generator.rs)
 fuel:
   table: "Tabela de combustível"
   paste: "Colar tabela de combustível"
@@ -780,7 +785,7 @@ table_gen:
   section_help: "Extrair eventos registados em tabelas de enriquecimento de atraso lambda e aceleração."
   load_file_hint: "Carregue um ficheiro para gerar tabelas"
   status: "%{logs} registo(s), %{events} eventos"
-  configure_hint: "Mapeie os canais no painel Propriedades da Ferramenta e clique em Executar."
+  configure_hint: "Mapeie os canais em Ajustes e clique em Executar."
   setup_header: "Configuração - %{file}"
   channels: "Canais"
   auto_detect: "Detecção automática"
@@ -862,7 +867,7 @@ health:
   per_second: "leituras/s"
   nothing_found: "Nada encontrado"
   not_run: "Não foi possível fazer"
-  not_run_hint: "Isto não diz nada sobre o motor. Se o registo tiver o canal com outro nome, escolha-o em Propriedades da Ferramenta."
+  not_run_hint: "Isto não diz nada sobre o motor. Se o registo tiver o canal com outro nome, escolha-o em Ajustes."
   disclaimer: "O relatório mostra o que está no registo. Não diz o que está mal no motor e não vê o que não foi registado."
   limits: "Limites"
   limits_hint: "Usados para todos os registos."
@@ -950,19 +955,45 @@ tools:
   health: "Saúde"
   knock_map: "Mapa de detonação"
   needs_log: "Abra primeiro um registo."
+  # Groups of the tool row and the View menu (src/ui/tool_switcher.rs)
+  group:
+    view: "Ver"
+    check: "Verificar"
+    tune: "Ajustar"
 
-# Activity bar (src/ui/activity_bar.rs)
-activity:
-  files_tooltip: "Ficheiros"
-  channels_tooltip: "Canais"
-  tools_tooltip: "Ferramentas"
-  settings_tooltip: "Definições"
+# Side panels (src/state.rs ActivePanel, src/ui/activity_bar.rs, src/ui/side_panel.rs).
+# The second panel is "Channels" in the Log Viewer and "Setup" in every other tool.
+panel:
+  files: "Ficheiros"
+  channels: "Canais"
+  setup: "Ajustes"
+  analyze: "Analisar"
+  settings: "Definições"
+  open_setup: "Abrir ajustes"
+
+# Help > Keyboard shortcuts (src/ui/shortcuts.rs)
+shortcuts:
+  open: "Abrir um ficheiro de registo"
+  channels_or_setup: "Canais ou Ajustes"
+  playback: "Reprodução e cursor"
+  play_pause: "Reproduzir ou pausar"
+  stop_playback: "Parar reprodução"
+  step: "Avançar ou recuar um registo"
+  step_10: "Avançar ou recuar 10 registos"
+  start_end: "Início ou fim do registo"
+  mouse: "Rato sobre o gráfico"
+  mouse_cursor: "Mover o cursor"
+  click: "Clique"
+  mouse_range: "Selecionar um intervalo para estatísticas"
+  shift_drag: "Shift + arrastar"
+  mouse_clear_range: "Limpar o intervalo"
+  shift_click: "Shift + clique"
 
 # Data panel (src/ui/data_panel.rs)
 data_panel:
   title: "Painel de dados"
-  expand: "Mostrar painel de dados"
-  hide: "Ocultar painel de dados"
+  expand: "Mostrar %{name}"
+  hide: "Ocultar %{name}"
   no_widgets: "Nenhum widget disponível para este ficheiro"
   options: "Opções do painel de dados"
   add_widget: "Adicionar widget"
@@ -976,6 +1007,7 @@ data_panel:
 track_map:
   title: "Mapa de pista"
   no_gps: "Nenhum dado GPS neste ficheiro"
+  needs_gps: "Este registo não tem canais GPS."
   color_by: "Colorir por"
   solid: "Sólido"
   colormap: "Mapa de cores"
@@ -1000,6 +1032,7 @@ track_map:
   tooltip.time: "Tempo"
   tooltip.position: "Posição"
 
+# Expression filter (src/ui/expression_filter.rs), Histogram and Fuel Correction
 filter:
   expression: "Filtro de fórmula"
   expression_hint: "Mantém apenas as amostras em que a fórmula é verdadeira (diferente de 0). Combinado com os filtros de intervalo. Use a sintaxe de fórmula dos canais calculados, p. ex. RPM > 2000 && TPS < 80"
@@ -1013,7 +1046,6 @@ filter:
   preset_open_loop: "Malha aberta"
   blocked: "Filtro de fórmula: %{error}. Corrija ou desative o filtro para executar."
   mixed: "Esta tabela passou a misturar filtros de fórmula: este registo usou %{filter}, um registo anterior da tabela usou outro. Limpe a tabela para recomeçar com um só filtro."
-
 tune:
   from_tune: "Da calibração"
   from_tune_hint: "Use uma tabela da calibração do TunerStudio: a deste registo ou uma aberta em Ficheiro → Abrir calibração…"
@@ -1033,12 +1065,21 @@ tune:
   open_log_first: "Abra primeiro um registo e depois a respetiva calibração"
   open_failed: "Não foi possível ler a calibração"
   bad_axes: "Não é possível usar os eixos da tabela do tune."
-
 laps:
   title: "Voltas"
   open: "Voltas…"
   open_hint: "Tempos de volta e de sector, a linha de meta/partida e a diferença para uma volta de referência"
-  no_gps: "Este registo não tem latitude nem longitude GPS, por isso não tem voltas."
+  no_gps: "O UltraLog não encontrou um trajeto GPS neste registo, por isso não tem voltas."
+  pick_gps: "Se o registo tiver GPS com outros nomes, escolha os dois canais."
+  use_gps: "Usar estes canais"
+  gps_by_name: "Procurar pelo nome"
+  latitude: "Latitude"
+  longitude: "Longitude"
+  card_open: "Trajeto GPS · abrir Voltas"
+  card_laps: "Voltas: %{count}"
+  card_best: "melhor %{time}"
+  card_track: "trajeto %{name}"
+  card_fits: "corresponde a %{name}"
   no_line: "Não foram encontradas voltas: o carro nunca volta ao mesmo ponto no mesmo sentido."
   no_line_hint: "Uma condução em estrada, um único arranque ou um percurso de ida e volta não têm voltas."
   line_auto: "Linha colocada automaticamente · arraste-a para a linha de meta/partida real"
