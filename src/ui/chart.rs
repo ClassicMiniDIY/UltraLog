@@ -16,8 +16,122 @@ use crate::ui::fonts::{self, style};
 use crate::ui::plot_style::{self, PlotStyle, SeriesRow};
 
 /// Sensitivity multiplier for scroll-to-zoom (higher = faster zoom per scroll tick).
-/// Shared between the cursor-tracking pre-show helper and the post-show closure.
 const SCROLL_ZOOM_SENSITIVITY: f64 = 0.003;
+
+/// Everything that decides the time range one plot shows in one frame.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ViewInput {
+    /// The plot's own range, after egui_plot applied this frame's drag, scroll and pinch.
+    pub own: (f64, f64),
+    /// The tab's range, for a plot that is linked to the others or has not drawn yet.
+    pub shared: Option<(f64, f64)>,
+    /// The pointer is on this plot or drags it: its own range is the new one.
+    pub interacting: bool,
+    /// First frame of this tab: egui's memory holds another tab's range under the same id.
+    pub fresh: bool,
+    /// The tab's chart has never drawn: the plot's own range is egui_plot's default, not a
+    /// view anybody chose.
+    pub first: bool,
+    /// *Zoom to range*, Fit, the zoom buttons, *Show in the Log Viewer*.
+    pub zoom_to: Option<(f64, f64)>,
+    /// A jump (min/max, Find step, marker): centre here.
+    pub jump: Option<f64>,
+    /// Follow: the cursor moved to here and the view goes with it.
+    pub follow: Option<f64>,
+    pub time_range: Option<(f64, f64)>,
+    pub initial_seconds: f64,
+    /// The least width of the view after a jump.
+    pub view_window: f64,
+    /// Scroll-to-zoom: the scroll and the time under the pointer.
+    pub scroll_zoom: Option<(f64, Option<f64>)>,
+}
+
+impl ViewInput {
+    /// The same input for one plot: its own range, whether the pointer works on it, and
+    /// its scroll-to-zoom.
+    fn with_plot(self, plot_ui: &egui_plot::PlotUi<'_>, scroll_y: f32) -> Self {
+        let bounds = plot_ui.plot_bounds();
+        let response = plot_ui.response();
+        let over = response.contains_pointer();
+        Self {
+            own: (bounds.min()[0], bounds.max()[0]),
+            interacting: over || response.dragged(),
+            scroll_zoom: (over && scroll_y.abs() > 0.1).then(|| {
+                (
+                    f64::from(scroll_y),
+                    plot_ui.pointer_coordinate().map(|p| p.x),
+                )
+            }),
+            ..self
+        }
+    }
+}
+
+/// Move `(lo, hi)` into `(min_t, max_t)` without changing its width; a view wider than the
+/// data is the data.
+fn fit_into(lo: f64, hi: f64, min_t: f64, max_t: f64) -> (f64, f64) {
+    let width = hi - lo;
+    if width >= max_t - min_t {
+        (min_t, max_t)
+    } else if lo < min_t {
+        (min_t, min_t + width)
+    } else if hi > max_t {
+        (max_t - width, max_t)
+    } else {
+        (lo, hi)
+    }
+}
+
+/// The time range a plot shows this frame. One function for single and stacked plots, so
+/// they cannot disagree (until 4.2.0 each had a copy, and scroll-to-zoom worked in one).
+///
+/// Order: a requested range, a jump, Follow, then the plot's own or the tab's range kept
+/// inside the data. Follow keeps the width of the view and only moves its centre.
+pub(crate) fn resolve_view(v: &ViewInput) -> (f64, f64) {
+    let (mut lo, mut hi) = match (v.shared, v.time_range) {
+        (Some(shared), _) if !v.interacting || v.fresh => shared,
+        (None, Some(full)) if v.first => full,
+        _ => v.own,
+    };
+    // A long log opens on its first part. Only the first draw: after it the tab's range is
+    // kept (`Tab::x_bounds`), so nothing has to remember whether the user moved the view.
+    let initial = |min_t: f64, max_t: f64| {
+        (v.first && max_t - min_t > v.initial_seconds).then_some(v.initial_seconds)
+    };
+    if let Some((start, end)) = v.zoom_to {
+        (lo, hi) = (start, end);
+    } else if let (Some(jump), Some((min_t, max_t))) = (v.jump, v.time_range) {
+        let width = (hi - lo).max(v.view_window);
+        (lo, hi) = fit_into(jump - width / 2.0, jump + width / 2.0, min_t, max_t);
+    } else if let (Some(cursor), Some((min_t, max_t))) = (v.follow, v.time_range) {
+        let width = initial(min_t, max_t).unwrap_or(hi - lo);
+        (lo, hi) = fit_into(cursor - width / 2.0, cursor + width / 2.0, min_t, max_t);
+    } else if let Some((min_t, max_t)) = v.time_range {
+        (lo, hi) = match initial(min_t, max_t) {
+            Some(width) => (min_t, min_t + width),
+            None => fit_into(lo, hi, min_t, max_t),
+        };
+    }
+    if let (Some((scroll, pointer)), Some((min_t, max_t))) = (v.scroll_zoom, v.time_range) {
+        let factor = (1.0 - scroll * SCROLL_ZOOM_SENSITIVITY).clamp(0.8, 1.25);
+        let width = hi - lo;
+        let new_width = (width * factor).clamp(0.01, max_t - min_t);
+        // Zoom about the pointer, or the centre
+        let center = pointer.map_or((lo + hi) / 2.0, |x| x.clamp(lo, hi));
+        let ratio = if width > 0.0 {
+            (center - lo) / width
+        } else {
+            0.5
+        };
+        (lo, hi) = fit_into(
+            center - new_width * ratio,
+            center + new_width * (1.0 - ratio),
+            min_t,
+            max_t,
+        );
+    }
+    (lo, hi)
+}
 
 impl UltraLogApp {
     /// Render the main chart with cached downsampled data
@@ -40,11 +154,18 @@ impl UltraLogApp {
             self.range_drag = None;
         }
 
+        self.begin_follow_frame();
+
         // Check if stacked mode is enabled
         let stacked_mode = self
             .active_tab
             .map(|idx| self.tabs[idx].stacked_mode)
             .unwrap_or(false);
+
+        if !self.get_selected_channels().is_empty() {
+            self.render_chart_toolbar(ui);
+        }
+        self.chart_top = ui.cursor().top();
 
         if stacked_mode {
             self.render_chart_stacked_mode(ui);
@@ -65,53 +186,256 @@ impl UltraLogApp {
             self.set_chart_interacted(true);
             ui.ctx().request_repaint();
         }
+        self.end_follow_frame();
     }
 
-    /// Translate pinch / cmd+wheel (and scroll if `scroll_to_zoom` is on) into
-    /// changes of `current_view_window` while in cursor-tracking mode. Without
-    /// this, the cursor-tracking branch in the plot closure forces bounds to a
-    /// fixed-width window every frame and any zoom is immediately overridden.
-    /// The persistent `view_window_seconds` (Settings slider) is intentionally
-    /// not touched here — that's the user-set default; the slider write-path
-    /// resets `current_view_window` back to it on every change.
-    fn apply_zoom_to_view_window_if_tracking(&mut self, ui: &egui::Ui) {
-        if !self.cursor_tracking {
-            return;
-        }
-        // Don't react to scroll/pinch happening over other UI (Settings
-        // panel, right-side data panel with the Track Map). `ui.input` is
-        // global, so without this guard a wheel event over the data panel
-        // would still resize the cursor-tracking window even though the
-        // pointer is nowhere near the chart. `max_rect()` was used here
-        // historically but it spans the entire central area *including*
-        // any side panels carved out before us; `available_rect_before_wrap`
-        // is exactly the chart's slot at this point in the layout pass.
-        if !ui.rect_contains_pointer(ui.available_rect_before_wrap()) {
-            return;
-        }
-        let Some((min_t, max_t)) = self.get_time_range() else {
+    /// The row above the plots (D-1): Select range, zoom out, zoom in, Fit and Follow. Every
+    /// one of them was a gesture or a setting only until 4.2.0.
+    fn render_chart_toolbar(&mut self, ui: &mut egui::Ui) {
+        use crate::ui::components::Kind;
+        let Some(tab_idx) = self.active_tab else {
             return;
         };
-        let zoom_delta = ui.input(|i| i.zoom_delta()) as f64;
-        let mut new_window = self.current_view_window;
-        if zoom_delta != 1.0 {
-            new_window /= zoom_delta;
+        let (visible, full) = (self.visible_plot_range(), self.get_time_range());
+        let paused = self.tabs[tab_idx].follow_paused;
+        let mut zoom: Option<(f64, f64)> = None;
+        // Inside a row: a right-to-left layout by itself takes all the height that is left
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // Follow: on, off, or paused by a pan
+                let (label, tip) = if self.cursor_tracking && paused {
+                    (t!("chart.follow_paused"), t!("chart.follow_paused_tip"))
+                } else {
+                    (t!("chart.follow"), t!("chart.follow_tip"))
+                };
+                let on = self.cursor_tracking && !paused;
+                let follow = ui
+                    .add(egui::Button::selectable(
+                        on,
+                        egui::RichText::new(format!("{} {label}", icon::CROSSHAIR))
+                            .text_style(egui::TextStyle::Small),
+                    ))
+                    .on_hover_text(tip);
+                if follow.clicked() {
+                    if self.cursor_tracking && paused {
+                        // Back to the cursor
+                        self.tabs[tab_idx].follow_paused = false;
+                        self.tabs[tab_idx].follow_seen = None;
+                    } else {
+                        self.cursor_tracking = !self.cursor_tracking;
+                        self.tabs[tab_idx].follow_seen = None;
+                    }
+                }
+                if components::button_sm(ui, Kind::Ghost, None, t!("chart.fit"))
+                    .on_hover_text(t!("chart.fit_tip"))
+                    .clicked()
+                {
+                    zoom = full;
+                }
+                if let (Some((lo, hi)), Some((min_t, max_t))) = (visible, full) {
+                    let (mid, width) = ((lo + hi) / 2.0, hi - lo);
+                    if components::icon_button(ui, icon::PLUS, t!("chart.zoom_in")).clicked() {
+                        zoom = Some((mid - width / 4.0, mid + width / 4.0));
+                    }
+                    if components::icon_button(ui, icon::MINUS, t!("chart.zoom_out")).clicked() {
+                        zoom = Some(fit_into(mid - width, mid + width, min_t, max_t));
+                    }
+                }
+                let select = ui
+                    .add(egui::Button::selectable(
+                        self.range_armed,
+                        egui::RichText::new(t!("chart.select_range"))
+                            .text_style(egui::TextStyle::Small),
+                    ))
+                    .on_hover_text(t!("chart.select_range_tip"));
+                if select.clicked() {
+                    self.range_armed = !self.range_armed;
+                }
+            });
+        });
+        if let Some(range) = zoom {
+            // A zoom does not pause Follow; Fit shows the cursor too
+            self.zoom_to_range = Some(range);
         }
-        if self.scroll_to_zoom {
-            let scroll_y = ui.input(|i| i.smooth_scroll_delta.y) as f64;
-            if scroll_y.abs() > 0.1 {
-                let factor = (1.0 - scroll_y * SCROLL_ZOOM_SENSITIVITY).clamp(0.8, 1.25);
-                new_window *= factor;
+        // Escape takes back an armed selection that was not started
+        if self.range_armed && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.range_armed = false;
+        }
+    }
+
+    /// Right-click on a plot (D-2): the things a time on the chart can start.
+    fn plot_context_menu(
+        &mut self,
+        response: &egui::Response,
+        pointer: Option<egui_plot::PlotPoint>,
+    ) {
+        if response.secondary_clicked() {
+            self.plot_menu_time = pointer.map(|p| p.x);
+        }
+        let Some(time) = self.plot_menu_time else {
+            return;
+        };
+        let full = self.get_time_range();
+        let range = self.stats_range();
+        let anchor = self.range_anchor;
+        response.context_menu(|ui| {
+            if ui.button(t!("chart.menu_add_marker")).clicked() {
+                self.add_marker_at(time);
+                ui.close();
             }
+            match anchor {
+                Some(start) => {
+                    if ui.button(t!("chart.menu_end_range")).clicked() {
+                        self.set_stats_range(Some((start, time)));
+                        self.range_anchor = None;
+                        ui.close();
+                    }
+                }
+                None => {
+                    if ui.button(t!("chart.menu_start_range")).clicked() {
+                        self.range_anchor = Some(time);
+                        ui.close();
+                    }
+                }
+            }
+            ui.separator();
+            let needs_range = t!("chart.menu_needs_range");
+            if ui
+                .add_enabled(range.is_some(), egui::Button::new(t!("range.zoom")))
+                .on_disabled_hover_text(needs_range.clone())
+                .clicked()
+            {
+                if let Some(range) = range {
+                    self.zoom_to(range);
+                }
+                ui.close();
+            }
+            if ui
+                .add_enabled(range.is_some(), egui::Button::new(t!("spectrum.button")))
+                .on_disabled_hover_text(needs_range)
+                .clicked()
+            {
+                self.spectrum.open = true;
+                ui.close();
+            }
+            if ui.button(t!("chart.fit")).clicked() {
+                self.zoom_to_range = full;
+                ui.close();
+            }
+        });
+    }
+
+    /// Before the plots: is the cursor somewhere the view has not followed yet, and does a
+    /// pause end? Playback ticks never end a pause, so the user can pan away during playback
+    /// and stay there; a new Play and every other cursor move (scrub, step, jump, MCP) do.
+    fn begin_follow_frame(&mut self) {
+        let started = self.is_playing && !self.was_playing;
+        self.was_playing = self.is_playing;
+        let playing = self.is_playing;
+        let Some(tab) = self.active_tab.and_then(|i| self.tabs.get_mut(i)) else {
+            self.follow_now = false;
+            return;
+        };
+        // Another tab's plots are in egui's memory under the same ids
+        self.chart_fresh_tab = self.chart_drawn_tab != Some(tab.id);
+        self.chart_drawn_tab = Some(tab.id);
+        let cursor = tab.cursor_time.map(f64::to_bits);
+        let moved = cursor != tab.follow_seen;
+        if started || (moved && !playing) {
+            tab.follow_paused = false;
         }
-        let max_window = (max_t - min_t).max(0.1);
-        self.current_view_window = new_window.clamp(0.1, max_window);
+        self.follow_now =
+            self.cursor_tracking && !tab.follow_paused && cursor.is_some() && (moved || started);
+    }
+
+    /// After the plots and the click on them: the view is where the cursor is, or the cursor
+    /// was put where the user clicked, which must not move the view.
+    fn end_follow_frame(&mut self) {
+        if let Some(tab) = self.active_tab.and_then(|i| self.tabs.get_mut(i)) {
+            tab.follow_seen = tab.cursor_time.map(f64::to_bits);
+        }
+    }
+
+    /// What every plot of this frame needs to place its view (`resolve_view`).
+    fn view_input(&self, linked: bool, plot_area_id: usize) -> ViewInput {
+        let tab = self.active_tab.and_then(|i| self.tabs.get(i));
+        // A plot with its own time still starts from the tab's range: on its first draw, and
+        // on the first frame of a tab (egui's memory holds another tab's plot)
+        let own_known =
+            !self.chart_fresh_tab && self.chart_last_x_bounds.contains_key(&plot_area_id);
+        ViewInput {
+            own: (0.0, 1.0),
+            shared: tab
+                .filter(|_| linked || !own_known)
+                .and_then(|t| t.x_bounds)
+                .filter(|(a, b)| b > a),
+            interacting: false,
+            fresh: self.chart_fresh_tab,
+            first: tab.is_none_or(|t| t.x_bounds.is_none()),
+            zoom_to: self.zoom_to_range,
+            jump: self.get_jump_to_time(),
+            follow: self.follow_now.then(|| self.get_cursor_time()).flatten(),
+            time_range: self.get_time_range(),
+            initial_seconds: self.initial_view_seconds,
+            view_window: self.current_view_window,
+            scroll_zoom: None,
+        }
+    }
+
+    /// Keep what a plot showed: its own range for the next frame's downsampling, and the
+    /// tab's range, which linked plots, the export and *Range stats* read. With independent
+    /// time the tab's range is the first open plot's.
+    fn note_plot_bounds(&mut self, plot_area_id: usize, bounds: (f64, f64), linked: bool) {
+        self.chart_last_x_bounds.insert(plot_area_id, bounds);
+        let Some(tab) = self.active_tab.and_then(|i| self.tabs.get_mut(i)) else {
+            return;
+        };
+        let first = !tab.stacked_mode
+            || tab
+                .plot_areas
+                .iter()
+                .find(|p| !p.collapsed && !p.channel_indices.is_empty())
+                .is_some_and(|p| p.id == plot_area_id);
+        if linked || first {
+            tab.x_bounds = Some(bounds);
+        }
+    }
+
+    /// A drag, zoom or scroll on a plot: the initial zoom does not return, and a pan pauses
+    /// Follow. Only this plot's own response counts, so a scroll over a side panel does
+    /// neither.
+    fn note_plot_interaction(
+        &mut self,
+        ui: &egui::Ui,
+        response: &egui::Response,
+        scroll_zoom: f32,
+    ) {
+        let over = response.contains_pointer();
+        let panned = self.range_drag.is_none()
+            && !self.picking_alignment()
+            && (response.dragged() || response.drag_started());
+        let scrolled = over && ui.input(|i| i.smooth_scroll_delta.x != 0.0);
+        let zoomed = over
+            && (ui.input(|i| i.zoom_delta() != 1.0)
+                || (self.scroll_to_zoom && scroll_zoom.abs() > 0.1));
+        if panned || scrolled || zoomed {
+            self.set_chart_interacted(true);
+        }
+        // A scroll is a zoom, not a pan, when scroll-to-zoom is on
+        if (panned || (scrolled && !self.scroll_to_zoom)) && self.cursor_tracking {
+            self.pause_follow();
+        }
+    }
+
+    /// Stop following until the cursor is moved by something other than playback.
+    pub(crate) fn pause_follow(&mut self) {
+        if let Some(tab) = self.active_tab.and_then(|i| self.tabs.get_mut(i)) {
+            tab.follow_paused = true;
+        }
     }
 
     /// Render single-plot mode chart (original implementation)
     fn render_chart_single_mode(&mut self, ui: &mut egui::Ui) {
-        self.apply_zoom_to_view_window_if_tracking(ui);
-
         // Get selected channels from active tab
         let selected_channels = self.get_selected_channels().to_vec();
         self.starter.chart_height = ui.available_height();
@@ -135,13 +459,7 @@ impl UltraLogApp {
         // Prepare data for the plot closure (can't borrow self mutably inside)
         let chart_points = &chart_points;
         let cursor_time = self.get_cursor_time();
-        let cursor_tracking = self.cursor_tracking;
-        let view_window = self.current_view_window;
-        let time_range = self.get_time_range();
-        let chart_interacted = self.get_chart_interacted();
-        let initial_view_seconds = self.initial_view_seconds;
-        let jump_to_time = self.get_jump_to_time();
-        let zoom_to_range = self.zoom_to_range;
+        let view = self.view_input(true, 0);
         // Shift+drag selects a range for the statistics, so it must not pan
         let selecting = self.selecting_range(ui);
         let scroll_to_zoom = self.scroll_to_zoom;
@@ -156,7 +474,7 @@ impl UltraLogApp {
         };
 
         // Read scroll input before plot consumes it (for scroll-to-zoom mode)
-        let scroll_delta_y = if scroll_to_zoom && !cursor_tracking {
+        let scroll_delta_y = if scroll_to_zoom {
             ui.input(|i| i.smooth_scroll_delta.y)
         } else {
             0.0
@@ -181,104 +499,12 @@ impl UltraLogApp {
             .show_grid([show_grid, show_grid])
             .grid_color(grid_color)
             .allow_zoom([true, false]) // Only allow X-axis zoom
-            .allow_drag([!cursor_tracking && !selecting, false]) // Only allow X-axis drag, never Y
-            .allow_scroll([!cursor_tracking && !scroll_to_zoom, false]); // Disable scroll-pan when scroll-to-zoom enabled
+            .allow_drag([!selecting, false]) // Only allow X-axis drag, never Y
+            .allow_scroll([!scroll_to_zoom, false]); // Disable scroll-pan when scroll-to-zoom enabled
 
         let response = with_plot_bg(ui, tokens.plot_bg, |ui| {
             plot.show(ui, |plot_ui| {
-                // Get current bounds
-                let current_bounds = plot_ui.plot_bounds();
-                let mut x_min = current_bounds.min()[0];
-                let mut x_max = current_bounds.max()[0];
-
-                // Handle jump-to-time request (from min/max jump buttons)
-                if let Some((start, end)) = zoom_to_range {
-                    (x_min, x_max) = (start, end);
-                } else if let (Some(jump_time), Some((min_t, max_t))) = (jump_to_time, time_range) {
-                    // Center the view on the jump target time
-                    let current_width = (x_max - x_min).max(view_window);
-                    let half_width = current_width / 2.0;
-                    x_min = (jump_time - half_width).max(min_t);
-                    x_max = (jump_time + half_width).min(max_t);
-                    // Adjust if we hit a boundary
-                    if x_max - x_min < current_width {
-                        if x_min == min_t {
-                            x_max = (min_t + current_width).min(max_t);
-                        } else {
-                            x_min = (max_t - current_width).max(min_t);
-                        }
-                    }
-                } else if cursor_tracking {
-                    // In cursor tracking mode, center on cursor
-                    if let (Some(cursor), Some((min_t, max_t))) = (cursor_time, time_range) {
-                        let half_window = view_window / 2.0;
-                        x_min = (cursor - half_window).max(min_t);
-                        x_max = (cursor + half_window).min(max_t);
-                    }
-                } else if let Some((min_t, max_t)) = time_range {
-                    let data_width = max_t - min_t;
-
-                    // If chart hasn't been interacted with yet, use initial zoomed view
-                    if !chart_interacted && data_width > initial_view_seconds {
-                        // Show initial view window starting from the beginning
-                        x_min = min_t;
-                        x_max = min_t + initial_view_seconds;
-                    } else {
-                        // Clamp X bounds to data range - prevent zooming out beyond data
-                        let current_width = x_max - x_min;
-
-                        // Don't allow view wider than data range
-                        if current_width > data_width {
-                            x_min = min_t;
-                            x_max = max_t;
-                        } else {
-                            // Keep view within data bounds
-                            if x_min < min_t {
-                                x_min = min_t;
-                                x_max = min_t + current_width;
-                            }
-                            if x_max > max_t {
-                                x_max = max_t;
-                                x_min = max_t - current_width;
-                            }
-                        }
-                    }
-                }
-
-                // Apply scroll-to-zoom: use scroll delta to zoom centered on pointer
-                if scroll_to_zoom
-                    && scroll_delta_y.abs() > 0.1
-                    && let Some((min_t, max_t)) = time_range
-                {
-                    let zoom_factor =
-                        (1.0 - scroll_delta_y as f64 * SCROLL_ZOOM_SENSITIVITY).clamp(0.8, 1.25);
-                    let width = x_max - x_min;
-                    let new_width = (width * zoom_factor).clamp(0.01, max_t - min_t);
-
-                    // Zoom around pointer position if hovering, otherwise center
-                    let center = plot_ui
-                        .pointer_coordinate()
-                        .map(|p| p.x.clamp(x_min, x_max))
-                        .unwrap_or((x_min + x_max) / 2.0);
-                    let ratio = if width > 0.0 {
-                        (center - x_min) / width
-                    } else {
-                        0.5
-                    };
-
-                    x_min = center - new_width * ratio;
-                    x_max = center + new_width * (1.0 - ratio);
-
-                    // Clamp to data range
-                    if x_min < min_t {
-                        x_min = min_t;
-                        x_max = (min_t + new_width).min(max_t);
-                    }
-                    if x_max > max_t {
-                        x_max = max_t;
-                        x_min = (max_t - new_width).max(min_t);
-                    }
-                }
+                let (x_min, x_max) = resolve_view(&view.with_plot(plot_ui, scroll_delta_y));
 
                 // Always enforce bounds: X clamped to data, Y fixed to normalized range
                 let new_bounds = PlotBounds::from_min_max([x_min, Y_MIN], [x_max, Y_MAX]);
@@ -294,8 +520,7 @@ impl UltraLogApp {
         // Remember the X-axis bounds we just rendered so the next frame can
         // slice raw data to this viewport before LTTB-downsampling.
         let final_bounds = response.transform.bounds();
-        self.chart_last_x_bounds
-            .insert(0, (final_bounds.min()[0], final_bounds.max()[0]));
+        self.note_plot_bounds(0, (final_bounds.min()[0], final_bounds.max()[0]), true);
         self.handle_range_select(ui, &response, 0);
         self.paint_markers(ui, &response.transform, 0);
         self.paint_find_places(ui, &response.transform);
@@ -313,16 +538,10 @@ impl UltraLogApp {
         // Detect user interaction with chart (drag, zoom, scroll)
         // This marks the chart as "interacted" so we stop using the initial zoomed view
         // A range selection is a drag too, but it leaves the view alone.
-        if (self.range_drag.is_none()
-            && (response.response.dragged() || response.response.drag_started()))
-            || ui.input(|i| i.zoom_delta() != 1.0)
-            || ui.input(|i| i.smooth_scroll_delta.x != 0.0)
-            || (scroll_to_zoom && scroll_delta_y.abs() > 0.1)
-        {
-            self.set_chart_interacted(true);
-        }
+        self.note_plot_interaction(ui, &response.response, scroll_delta_y);
 
         self.handle_chart_click(ui, &response.response, response.inner);
+        self.plot_context_menu(&response.response, response.inner);
     }
 
     /// A click on a plot (single or stacked mode): finishes "Align at cursor" while it waits,
@@ -373,8 +592,6 @@ impl UltraLogApp {
 
     /// Render stacked plot areas
     fn render_chart_stacked_mode(&mut self, ui: &mut egui::Ui) {
-        self.apply_zoom_to_view_window_if_tracking(ui);
-
         let Some(tab_idx) = self.active_tab else {
             ui.centered_and_justified(|ui| {
                 ui.label(
@@ -534,13 +751,10 @@ impl UltraLogApp {
         // Prepare data for plot
         let chart_points = &chart_points;
         let cursor_time = self.get_cursor_time();
-        let cursor_tracking = self.cursor_tracking;
-        let view_window = self.current_view_window;
-        let time_range = self.get_time_range();
-        let chart_interacted = self.get_chart_interacted();
-        let initial_view_seconds = self.initial_view_seconds;
-        let jump_to_time = self.get_jump_to_time();
-        let zoom_to_range = self.zoom_to_range;
+        let linked = self
+            .active_tab
+            .is_some_and(|i| !self.tabs[i].independent_time);
+        let view = self.view_input(linked, plot_area_id);
         // Shift+drag selects a range for the statistics, so it must not pan
         let selecting = self.selecting_range(ui);
 
@@ -573,61 +787,12 @@ impl UltraLogApp {
             .show_grid([show_grid, show_grid])
             .grid_color(grid_color)
             .allow_zoom([true, false])
-            .allow_drag([!cursor_tracking && !selecting, false])
-            .allow_scroll([!cursor_tracking, false]);
+            .allow_drag([!selecting, false])
+            .allow_scroll([true, false]);
 
         let response = with_plot_bg(ui, tokens.plot_bg, |ui| {
             plot.show(ui, |plot_ui| {
-                // Get current bounds
-                let current_bounds = plot_ui.plot_bounds();
-                let mut x_min = current_bounds.min()[0];
-                let mut x_max = current_bounds.max()[0];
-
-                // Handle jump-to-time request
-                if let Some((start, end)) = zoom_to_range {
-                    (x_min, x_max) = (start, end);
-                } else if let (Some(jump_time), Some((min_t, max_t))) = (jump_to_time, time_range) {
-                    let current_width = (x_max - x_min).max(view_window);
-                    let half_width = current_width / 2.0;
-                    x_min = (jump_time - half_width).max(min_t);
-                    x_max = (jump_time + half_width).min(max_t);
-                    if x_max - x_min < current_width {
-                        if x_min == min_t {
-                            x_max = (min_t + current_width).min(max_t);
-                        } else {
-                            x_min = (max_t - current_width).max(min_t);
-                        }
-                    }
-                } else if cursor_tracking {
-                    if let (Some(cursor), Some((min_t, max_t))) = (cursor_time, time_range) {
-                        let half_window = view_window / 2.0;
-                        x_min = (cursor - half_window).max(min_t);
-                        x_max = (cursor + half_window).min(max_t);
-                    }
-                } else if let Some((min_t, max_t)) = time_range {
-                    let data_width = max_t - min_t;
-
-                    if !chart_interacted && data_width > initial_view_seconds {
-                        x_min = min_t;
-                        x_max = min_t + initial_view_seconds;
-                    } else {
-                        let current_width = x_max - x_min;
-
-                        if current_width > data_width {
-                            x_min = min_t;
-                            x_max = max_t;
-                        } else {
-                            if x_min < min_t {
-                                x_min = min_t;
-                                x_max = min_t + current_width;
-                            }
-                            if x_max > max_t {
-                                x_max = max_t;
-                                x_min = max_t - current_width;
-                            }
-                        }
-                    }
-                }
+                let (x_min, x_max) = resolve_view(&view.with_plot(plot_ui, 0.0));
 
                 // Set bounds
                 let new_bounds = PlotBounds::from_min_max([x_min, Y_MIN], [x_max, Y_MAX]);
@@ -642,8 +807,11 @@ impl UltraLogApp {
         // Save the bounds we just rendered so the next frame's downsample
         // matches the visible viewport.
         let final_bounds = response.transform.bounds();
-        self.chart_last_x_bounds
-            .insert(plot_area_id, (final_bounds.min()[0], final_bounds.max()[0]));
+        self.note_plot_bounds(
+            plot_area_id,
+            (final_bounds.min()[0], final_bounds.max()[0]),
+            linked,
+        );
         self.handle_range_select(ui, &response, plot_area_id);
         self.paint_markers(ui, &response.transform, plot_area_id);
         self.paint_find_places(ui, &response.transform);
@@ -660,15 +828,10 @@ impl UltraLogApp {
 
         // Detect interaction
         // A range selection is a drag too, but it leaves the view alone.
-        if (self.range_drag.is_none()
-            && (response.response.dragged() || response.response.drag_started()))
-            || ui.input(|i| i.zoom_delta() != 1.0)
-            || ui.input(|i| i.smooth_scroll_delta.x != 0.0)
-        {
-            self.set_chart_interacted(true);
-        }
+        self.note_plot_interaction(ui, &response.response, 0.0);
 
         self.handle_chart_click(ui, &response.response, response.inner);
+        self.plot_context_menu(&response.response, response.inner);
 
         // Handle dropped channel on the plot
         if let Some(payload) = response.response.dnd_release_payload::<(usize, usize)>() {
@@ -1513,6 +1676,206 @@ mod tests {
         }
     }
 
+    fn view(own: (f64, f64)) -> super::ViewInput {
+        super::ViewInput {
+            own,
+            shared: None,
+            interacting: false,
+            fresh: false,
+            first: false,
+            zoom_to: None,
+            jump: None,
+            follow: None,
+            time_range: Some((0.0, 200.0)),
+            initial_seconds: 60.0,
+            view_window: 30.0,
+            scroll_zoom: None,
+        }
+    }
+
+    #[test]
+    fn follow_keeps_the_width_of_the_view_and_moves_its_centre() {
+        use super::resolve_view;
+        // 20 s wide, the cursor goes to 100 s
+        let v = super::ViewInput {
+            follow: Some(100.0),
+            ..view((10.0, 30.0))
+        };
+        assert_eq!(resolve_view(&v), (90.0, 110.0));
+        // At the ends the view stops and keeps its width
+        let v = super::ViewInput {
+            follow: Some(2.0),
+            ..view((10.0, 30.0))
+        };
+        assert_eq!(resolve_view(&v), (0.0, 20.0));
+        let v = super::ViewInput {
+            follow: Some(199.0),
+            ..view((10.0, 30.0))
+        };
+        assert_eq!(resolve_view(&v), (180.0, 200.0));
+        // Before the user has moved the view, the first Play keeps the initial 60 s
+        let v = super::ViewInput {
+            follow: Some(0.0),
+            first: true,
+            ..view((-1.0, 1.0))
+        };
+        assert_eq!(resolve_view(&v), (0.0, 60.0));
+        // No follow: the view stays, inside the data
+        assert_eq!(resolve_view(&view((10.0, 30.0))), (10.0, 30.0));
+        assert_eq!(resolve_view(&view((-5.0, 15.0))), (0.0, 20.0));
+        assert_eq!(resolve_view(&view((-50.0, 500.0))), (0.0, 200.0));
+    }
+
+    #[test]
+    fn a_linked_plot_takes_the_tabs_range_unless_the_pointer_works_on_it() {
+        use super::resolve_view;
+        let linked = super::ViewInput {
+            shared: Some((40.0, 80.0)),
+            ..view((10.0, 30.0))
+        };
+        assert_eq!(resolve_view(&linked), (40.0, 80.0));
+        let working = super::ViewInput {
+            interacting: true,
+            ..linked
+        };
+        assert_eq!(resolve_view(&working), (10.0, 30.0));
+        // The first frame of another tab: egui's memory is the other tab's range
+        let fresh = super::ViewInput {
+            fresh: true,
+            ..working
+        };
+        assert_eq!(resolve_view(&fresh), (40.0, 80.0));
+        // A requested range wins over all of it
+        let zoom = super::ViewInput {
+            zoom_to: Some((5.0, 6.0)),
+            follow: Some(100.0),
+            ..working
+        };
+        assert_eq!(resolve_view(&zoom), (5.0, 6.0));
+    }
+
+    /// A long log with one channel on the chart, drawn until the view is steady.
+    fn long_app(stacked: bool) -> (UltraLogApp, egui::Context) {
+        let mut app = UltraLogApp::default();
+        app.files.push(file("long.csv", 300, |t| t.sin()));
+        app.tabs.push(Tab::new(0, "long.csv".to_string()));
+        app.active_tab = Some(0);
+        app.update_tab_time_range(0);
+        app.tabs[0].stacked_mode = stacked;
+        app.add_channel(0, 0);
+        app.set_cursor_time(Some(0.0));
+        app.set_cursor_record(Some(0));
+        let ctx = egui::Context::default();
+        app.sync_theme(&ctx);
+        app.sync_fonts(&ctx);
+        for _ in 0..3 {
+            frame(&mut app, &ctx, false, vec![]);
+        }
+        (app, ctx)
+    }
+
+    /// Q3 / D-3: the view goes with a cursor that moves, a click on the chart does not move
+    /// it, a pan pauses it, playback does not end the pause and a step does.
+    #[test]
+    fn follow_goes_with_the_cursor_and_a_pan_pauses_it() {
+        for stacked in [false, true] {
+            let (mut app, ctx) = long_app(stacked);
+            assert_eq!(app.tabs[0].x_bounds, Some((0.0, 60.0)), "the initial view");
+
+            // A scrub or a step: the cursor moves, the view goes with it at the same width
+            app.set_cursor_time(Some(150.0));
+            frame(&mut app, &ctx, false, vec![]);
+            frame(&mut app, &ctx, false, vec![]);
+            assert_eq!(
+                app.tabs[0].x_bounds,
+                Some((120.0, 180.0)),
+                "stacked {stacked}"
+            );
+
+            // A click on the chart moves the cursor and not the view
+            let at = egui::pos2(300.0, 200.0);
+            frame(&mut app, &ctx, false, vec![egui::Event::PointerMoved(at)]);
+            frame(&mut app, &ctx, false, vec![press(at.x, at.y, true, false)]);
+            frame(&mut app, &ctx, false, vec![press(at.x, at.y, false, false)]);
+            frame(&mut app, &ctx, false, vec![]);
+            assert_ne!(app.get_cursor_time(), Some(150.0));
+            assert_eq!(
+                app.tabs[0].x_bounds,
+                Some((120.0, 180.0)),
+                "stacked {stacked}"
+            );
+            assert!(!app.tabs[0].follow_paused);
+
+            // A pan during playback pauses Follow
+            app.is_playing = true;
+            frame(&mut app, &ctx, false, vec![]);
+            frame(&mut app, &ctx, false, vec![]);
+            let before = app.tabs[0].x_bounds.unwrap();
+            drag(&mut app, &ctx, false, 600.0, 400.0);
+            assert!(app.tabs[0].follow_paused, "stacked {stacked}");
+            let panned = app.tabs[0].x_bounds.unwrap();
+            assert!(panned.0 > before.0, "{panned:?} {before:?}");
+
+            // Playback ticks move the cursor and leave the view where the user put it
+            let cursor = app.get_cursor_time().unwrap();
+            app.set_cursor_time(Some(cursor + 20.0));
+            frame(&mut app, &ctx, false, vec![]);
+            assert!(app.tabs[0].follow_paused);
+            assert_eq!(app.tabs[0].x_bounds, Some(panned));
+            app.is_playing = false;
+            frame(&mut app, &ctx, false, vec![]);
+
+            // A step (any cursor move that is not playback) ends the pause
+            app.set_cursor_time(Some(30.0));
+            frame(&mut app, &ctx, false, vec![]);
+            frame(&mut app, &ctx, false, vec![]);
+            assert!(!app.tabs[0].follow_paused);
+            let (lo, hi) = app.tabs[0].x_bounds.unwrap();
+            assert!((lo + hi) / 2.0 - 30.0 < 1e-6 && lo >= 0.0, "{lo} {hi}");
+
+            // A new Play ends a pause too
+            app.pause_follow();
+            app.is_playing = true;
+            frame(&mut app, &ctx, false, vec![]);
+            assert!(!app.tabs[0].follow_paused);
+        }
+    }
+
+    /// D-4: stacked plots show one time range; with independent time each keeps its own and
+    /// the tab's range is the first plot's.
+    #[test]
+    fn stacked_plots_share_one_time_range() {
+        let (mut app, ctx) = long_app(true);
+        app.cursor_tracking = false;
+        let channel = app.files[0].log.channels[0].clone();
+        app.files[0].log.channels.push(channel);
+        let column = app.files[0].log.channel(0).unwrap().to_vec();
+        app.files[0].log.columns.push_column(column);
+        app.create_plot_area("Plot 2".to_string());
+        let second = app.tabs[0].plot_areas[1].id;
+        app.add_channel_to_plot(0, 1, second);
+        for _ in 0..3 {
+            frame(&mut app, &ctx, false, vec![]);
+        }
+        let first = app.tabs[0].plot_areas[0].id;
+        // Pan the first plot: the second shows the same range
+        drag(&mut app, &ctx, false, 600.0, 400.0);
+        frame(&mut app, &ctx, false, vec![]);
+        let shared = app.tabs[0].x_bounds.unwrap();
+        assert!(shared.0 > 0.0);
+        assert_eq!(app.chart_last_x_bounds[&first], shared);
+        assert_eq!(app.chart_last_x_bounds[&second], shared);
+
+        // Independent: the first plot moves alone, and the tab's range is the first plot's
+        app.tabs[0].independent_time = true;
+        frame(&mut app, &ctx, false, vec![]);
+        drag(&mut app, &ctx, false, 600.0, 400.0);
+        frame(&mut app, &ctx, false, vec![]);
+        assert_eq!(app.chart_last_x_bounds[&second], shared);
+        assert_ne!(app.chart_last_x_bounds[&first], shared);
+        assert_eq!(app.tabs[0].x_bounds, Some(app.chart_last_x_bounds[&first]));
+    }
+
     #[test]
     fn a_click_on_a_flag_moves_the_cursor_to_its_marker() {
         for compare in [false, true] {
@@ -1537,13 +1900,15 @@ mod tests {
             let rect = frame(&mut app, &ctx, false, vec![]);
             frame(&mut app, &ctx, false, vec![]);
             let (t0, t1) = app.chart_last_x_bounds[&0];
+            let toolbar = app.chart_top - rect.top();
             // The plot's frame is the chart rect less the axis, so search along the flag row
             let mut hits = 0;
             for dx in 0..40 {
                 let x = rect.left()
                     + ((time - t0) / (t1 - t0)) as f32 * rect.width()
                     + (dx - 20) as f32 * 2.0;
-                let pos = egui::pos2(x, rect.top() + 12.0);
+                // Below the chart toolbar, in the flag row of the plot
+                let pos = egui::pos2(x, rect.top() + 12.0 + toolbar);
                 app.set_cursor_time(Some(0.0));
                 app.set_cursor_record(Some(0));
                 frame(&mut app, &ctx, false, vec![egui::Event::PointerMoved(pos)]);

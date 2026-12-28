@@ -1246,10 +1246,10 @@ impl UltraLogApp {
         self.set_cursor_record(Some(first));
         self.is_playing = false;
         self.last_frame_time = None;
-        if !self.cursor_tracking {
-            let margin = (0.1 * (range.1 - range.0)).max(min_margin);
-            self.zoom_to_range = Some((range.0 - margin, range.1 + margin));
-        }
+        // Always: until 4.2.0 this was skipped while the view followed the cursor, and the
+        // user was sent to a view that did not show the pull
+        let margin = (0.1 * (range.1 - range.0)).max(min_margin);
+        self.zoom_to((range.0 - margin, range.1 + margin));
     }
 
     /// Put a range marker on one pull, or on every pull of a log.

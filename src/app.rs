@@ -74,6 +74,21 @@ pub struct UltraLogApp {
     pub(crate) tool_row_layout: Option<crate::ui::tool_switcher::RowLayout>,
     /// Help → Keyboard shortcuts is open
     pub(crate) show_shortcuts: bool,
+    /// Follow: the view goes with the cursor in this frame (`begin_follow_frame`)
+    pub(crate) follow_now: bool,
+    /// Playback was running in the last chart frame (a new Play ends a Follow pause)
+    pub(crate) was_playing: bool,
+    /// The tab whose chart was drawn last, and whether this frame is its first
+    pub(crate) chart_drawn_tab: Option<u64>,
+    pub(crate) chart_fresh_tab: bool,
+    /// Where the plots start, below the chart toolbar (screen y)
+    pub(crate) chart_top: f32,
+    /// *Select range*: the next drag on a plot selects a range without Shift
+    pub(crate) range_armed: bool,
+    /// Right-click on a plot: the time under the pointer, for the menu's items
+    pub(crate) plot_menu_time: Option<f64>,
+    /// *Start range here* was chosen at this time; *End range here* closes the range
+    pub(crate) range_anchor: Option<f64>,
     /// What a log the user opens shows first (Settings → Logs)
     pub(crate) open_with: crate::settings::OpenWith,
     /// Starred channels, by the log's own channel name
@@ -348,6 +363,14 @@ impl Default for UltraLogApp {
             recent_missing: Default::default(),
             tool_row_layout: None,
             show_shortcuts: false,
+            follow_now: false,
+            was_playing: false,
+            chart_drawn_tab: None,
+            chart_fresh_tab: false,
+            chart_top: 0.0,
+            range_armed: false,
+            plot_menu_time: None,
+            range_anchor: None,
             open_with: Default::default(),
             favourite_channels: Default::default(),
             compact_cards: true,
@@ -1555,6 +1578,12 @@ impl UltraLogApp {
         self.scatter_histogram_cache.clear();
         self.histogram_grid_cache.clear();
         self.chart_last_x_bounds.clear();
+        // The visible range is in the old unit
+        for tab in &mut self.tabs {
+            if tab.accepts_file(file_index) {
+                tab.x_bounds = None;
+            }
+        }
 
         for tab_idx in 0..self.tabs.len() {
             let tab = &self.tabs[tab_idx];

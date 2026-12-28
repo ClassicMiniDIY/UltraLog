@@ -486,6 +486,15 @@ impl UltraLogApp {
             });
             if window_resp.is_some_and(|r| r.changed()) {
                 self.current_view_window = self.view_window_seconds;
+                // Follow keeps the width of the view, so the slider sets that width now
+                if let (Some(cursor), Some((min_t, max_t))) =
+                    (self.get_cursor_time(), self.get_time_range())
+                {
+                    let half = self.view_window_seconds / 2.0;
+                    let (lo, hi) = (cursor - half, cursor + half);
+                    let shift = (min_t - lo).max(0.0) - (hi - max_t).max(0.0);
+                    self.zoom_to_range = Some(((lo + shift).max(min_t), (hi + shift).min(max_t)));
+                }
             }
         }
     }

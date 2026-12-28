@@ -184,6 +184,27 @@ impl UltraLogApp {
             (last >= first).then_some((first, Some(last)))
         });
         let place = range.or_else(|| Some((super::find::cursor_record(tab, times)?, None)));
+        self.add_marker_place(place);
+    }
+
+    /// *Add marker here* (right-click on a plot): a point marker at tab time `time`.
+    pub(crate) fn add_marker_at(&mut self, time: f64) {
+        let record = self.find_record_at_time(time);
+        self.add_marker_place(record.map(|r| (r, None)));
+    }
+
+    /// Add a marker on log A at these records and open its text field.
+    fn add_marker_place(&mut self, place: Option<(usize, Option<usize>)>) {
+        let Some(file_index) = self
+            .active_tab
+            .and_then(|i| self.tabs.get(i))
+            .map(|t| t.file_index)
+        else {
+            return;
+        };
+        let Some(file) = self.files.get(file_index) else {
+            return;
+        };
         let Some(marker) = place.and_then(|(first, last)| Marker::new(file, first, last, ""))
         else {
             self.show_toast_warning(&t!("markers.no_cursor"));
