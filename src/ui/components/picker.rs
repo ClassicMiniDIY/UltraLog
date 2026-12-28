@@ -329,11 +329,25 @@ impl<'a> ChannelPicker<'a> {
                 ))
                 .desired_width(f32::INFINITY),
         );
+        let mut typed_early = false;
         if !state.focused {
+            // The field has the focus from the next frame. Text typed in this one (a fast
+            // typist, a key held with the click) would be lost, so it is put in the search here
+            let early: String = ui.input(|i| {
+                i.events
+                    .iter()
+                    .filter_map(|e| match e {
+                        egui::Event::Text(text) => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect()
+            });
+            typed_early = !early.is_empty();
+            state.search.push_str(&early);
             field.request_focus();
             state.focused = true;
         }
-        if field.changed() {
+        if field.changed() || typed_early {
             state.cursor = 0;
         }
 
@@ -561,5 +575,11 @@ mod tests {
             frame(vec![key(Key::Enter)], false),
             Some(Picked::Channel(2))
         );
+
+        // Text typed in the frame the popup opens is in the search: Enter finds no row. Were
+        // it lost, Enter would take the chosen row
+        assert_eq!(frame(vec![], false), None);
+        assert_eq!(frame(vec![egui::Event::Text("zzz".into())], true), None);
+        assert_eq!(frame(vec![key(Key::Enter)], false), None);
     }
 }

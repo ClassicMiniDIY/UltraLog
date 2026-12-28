@@ -152,7 +152,7 @@ impl UltraLogApp {
                             ui.add_space(space::SPACE_4);
                             ui.label(RichText::new(t!("recent.title")).strong().color(t.ink));
                             ui.add_space(space::SPACE_1);
-                            self.render_recent_files(ui);
+                            self.render_recent_files(ui, false);
                         }
                         ui.add_space(space::SPACE_4);
                         ui.label(
@@ -172,8 +172,9 @@ impl UltraLogApp {
     }
 
     /// The recent files as rows, with *Clear* under them. Used by the empty state and by
-    /// File → Open recent. A file that is gone is greyed and can only be removed.
-    pub(crate) fn render_recent_files(&mut self, ui: &mut egui::Ui) {
+    /// File → Open recent (`in_menu`: a pick closes the menu). A file that is gone is greyed
+    /// and can only be removed.
+    pub(crate) fn render_recent_files(&mut self, ui: &mut egui::Ui, in_menu: bool) {
         let t = self.tokens;
         let mut action = None;
         for path in &self.recent_files {
@@ -216,12 +217,16 @@ impl UltraLogApp {
         }
         match action {
             Some(RecentAction::Open(path)) => {
-                ui.close();
+                if in_menu {
+                    ui.close();
+                }
                 self.start_loading_file(path);
             }
             Some(RecentAction::Remove(path)) => self.remove_recent_file(&path),
             Some(RecentAction::Clear) => {
-                ui.close();
+                if in_menu {
+                    ui.close();
+                }
                 self.recent_files.clear();
             }
             None => {}

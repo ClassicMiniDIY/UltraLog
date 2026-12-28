@@ -3,7 +3,7 @@
 //! One block for Histogram, Fuel Correction and Knock Map: *Paste*, *From tune*, *Clear*, the
 //! result of the last paste, the source line, and the layout (*Load across the top*, the load
 //! axis unit). It only draws and reports: parsing and rendering stay with the tool (Pasted
-//! Table Contract), and the tool applies what [`Head`] and [`layout`] return.
+//! Table Contract), and the tool applies what `Head` and `layout` return.
 
 use eframe::egui;
 use rust_i18n::t;

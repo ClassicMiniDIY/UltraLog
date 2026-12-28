@@ -207,7 +207,10 @@ src/
     ├── timeline.rs                   # Timeline scrubber and playback controls
     ├── menu.rs                       # Menu bar (Units, Tools, Help menus)
     ├── toast.rs                      # Toast notification system
-    ├── tab_bar.rs                    # Multi-file tab interface
+    ├── tab_bar.rs                    # Multi-file tab interface, with the loading tab
+    ├── channel_list.rs               # ChannelList / pick_name: a file's channels as picker options
+    ├── table_block.rs                # ECU table block: Paste, From tune, source line, Clear, layout
+    ├── empty_state.rs                # No-file empty state, needs_setup, recent files, drop overlay
     ├── fonts.rs                      # Font families (per weight), script/CJK fallbacks, the type scale as TextStyles
     ├── formula_syntax.rs             # Formula tokenizer + LayoutJob colouring (editor, help window)
     ├── plot_style.rs                 # Chart chrome: series strokes, bloom, Ultra floor, cursor, custom legend, direct labels
@@ -217,6 +220,8 @@ src/
     │   ├── button.rs                 # primary / secondary / ghost / danger / sm / icon buttons
     │   ├── controls.rs               # segmented, checkbox, Ultra intensity slider
     │   ├── notice.rs                 # Status (icon + word), notice, status and ECU badges
+    │   ├── picker.rs                 # ChannelPicker: the one searchable channel list
+    │   ├── copy_menu.rs              # copy_menu: one Copy button with a menu of rows
     │   └── window.rs                 # window(): Saira title; finish_window(): redline + Esc
     ├── theme/
     │   ├── mod.rs                    # Night Drive runtime: tokens_at, series/seq/div, egui Visuals, install/current
@@ -1019,7 +1024,7 @@ from.
 
 ### Settings Persistence Contract
 
-`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_notice_seen` with the older `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format, plus the CSV flag and range), `power_unit` (Pulls tool), `health_auto` and `health_limits` (Health tool).
+`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `recent_files`, `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_notice_seen` with the older `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format, plus the CSV flag and range), `power_unit` (Pulls tool), `health_auto` and `health_limits` (Health tool).
 
 - **Load** - `UltraLogApp::new` calls `UserSettings::load()` and copies each field into the corresponding live `UltraLogApp` field (e.g. `app.color_blind_mode = user_settings.color_blind_mode`).
 - **Save** - `UltraLogApp` implements `eframe::App::save`, which eframe calls on its auto-save interval (~30s) and again at shutdown. `save()` rebuilds a `UserSettings` from the current live fields, and only writes to disk if it differs from the last-loaded/saved value.
@@ -1143,6 +1148,46 @@ unless there is an update.
 
 `HistogramConfig::effective_grid_size` resolves columns and rows separately (a custom value above
 0, else the preset), so one custom dimension is not dropped.
+
+### Shared Components Contract (4.2.0: picker, Copy menu, ECU table block, empty state)
+
+One part per job, so every tool behaves the same. Plan: `docs/plans/2026-12-27-ux-release-plan.md` section 6.
+
+- **Never add a channel `ComboBox`.** A channel is picked with `components::ChannelPicker`
+  (search field focused on open, *Suggested* and *All channels*, unit on the right, the log's
+  own name in the tooltip when normalization renamed it, ƒ for a computed channel, arrows and
+  Enter). Callers use the helpers in `src/ui/channel_list.rs`: `UltraLogApp::channel_list(file,
+  computed)` and `ChannelList::pick` for a pick stored as a channel index; `name_list` and
+  `pick_name` for a pick stored by raw name (table roles, Pulls, Health). `pick_name` calls its
+  `suggest` closure only while the popup is open: a suggestion copies and sorts columns. The one
+  channel `ComboBox` left is in the Analysis window (PR H).
+- **The picker's state is in egui temp memory** under its popup id and is removed when the
+  popup closes. Text typed in the frame the popup opens is put in the search by hand
+  (the field has the focus one frame later); do not remove that, or a fast typist loses keys.
+  The list draws at most `MAX_ROWS` rows and says how many more there are.
+- **One Copy button per table** (`components::copy_menu`): each row is a title and one line on
+  what is copied and where it is pasted. A row that cannot work is disabled with its reason
+  (`row_if`). Controls that change a copy (Fuel Correction's *Apply %* and *Include flagged
+  cells*) are inside the menu, above the rows they change (`CopyMenu::controls`). A new copy is
+  a new row, never a second button.
+- **One ECU table block** (`ui::table_block::Block`, `table_block::layout`): *Paste*, *From
+  tune*, the notice, the source line, *Clear*, *Load across the top* and the load unit map.
+  Histogram, Fuel Correction and Knock Map use it; it only draws and reports clicks
+  (`Head`), so parsing and rendering stay in each tool (Pasted Table and Tune File contracts).
+  The layout switch has one name in every tool; the Histogram stores it as `transpose`.
+- **Empty states.** With no log open the central panel shows `render_no_file` for every tool
+  (`shows_no_file`; a table tool that still holds a table is not empty). The Files panel then
+  shows one line, not a second drop target. A tool with a log that cannot draw yet uses
+  `empty_state::needs_setup(ui, title, steps)`; a new tool adds its line to `tool_line_key`.
+- **Recent files** (`UltraLogApp::recent_files`, saved in `UserSettings`, at most
+  `MAX_RECENT_FILES`): a file is listed when it has **loaded**, never on a failed load, and
+  never for a load asked through MCP (`loads_not_recent`), because no MCP tool may change
+  `UserSettings`. A missing file is greyed with *Remove*; nothing removes it silently. Paths
+  never go to analytics.
+- **Drop overlay and loading tab.** `render_drop_overlay` draws over the whole window while a
+  file is dragged over it (a non-interactable `Order::Foreground` area: it must never take the
+  drop). The tab bar draws the load in progress as a tab from `load_progress()`; the count is
+  `load_batch_done + 1` of that plus `pending_loads`, and the batch ends when the queue is empty.
 
 ### Feedback Contract (4.2.0: src/ui/toast.rs, src/ui/undo.rs, src/state.rs `Toast`)
 
@@ -2075,6 +2120,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Markers** - Points and ranges with a note, saved per log, also in PDF/PNG exports and MCP (`list_markers`, `add_marker`, `delete_marker`)
 - **Initial Zoom** - Charts start zoomed to first 60 seconds for better initial view
 - **Multi-File Tabs** - Chrome-style tabs for working with multiple log files simultaneously
+- **Recent files** - File → Open recent and the empty state list the last ten logs opened (see the Shared Components Contract)
 - **Internationalization** - `rust-i18n`-backed language selection (`src/i18n.rs`)
 - **Settings Persistence** - Unit/display/theme/normalization/export preferences survive restarts (see [Settings Persistence Contract](#settings-persistence-contract))
 - **Auto-Update** - Automatic update checking and installation
