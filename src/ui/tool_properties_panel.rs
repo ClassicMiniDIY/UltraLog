@@ -1147,6 +1147,7 @@ fn saved_library_section(
             ui.add_enabled_ui(picked.is_some(), |ui| {
                 if components::button_sm(ui, Kind::Secondary, None, text("apply"))
                     .on_hover_text(text("apply_hint"))
+                    .on_disabled_hover_text(text("needs_pick"))
                     .clicked()
                 {
                     apply = picked.clone();
@@ -1197,6 +1198,7 @@ fn saved_library_section(
         let button = ui.add_enabled_ui(has_name, |ui| {
             components::button_sm(ui, Kind::Secondary, Some(icon::FLOPPY_DISK), text("save"))
                 .on_hover_text(text("save_hint"))
+                .on_disabled_hover_text(text("save_needs_name"))
         });
         ui.ctx()
             .data_mut(|d| d.insert_temp(button_w_id, button.inner.rect.width()));

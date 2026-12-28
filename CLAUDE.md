@@ -1144,6 +1144,65 @@ unless there is an update.
 `HistogramConfig::effective_grid_size` resolves columns and rows separately (a custom value above
 0, else the preset), so one custom dimension is not dropped.
 
+### Feedback Contract (4.2.0: src/ui/toast.rs, src/ui/undo.rs, src/state.rs `Toast`)
+
+How the app tells the user what happened. Plan: `docs/plans/2026-12-27-ux-release-plan.md` section 5.
+
+- **Toasts are a queue** (`UltraLogApp::toasts`, newest last and drawn at the bottom, at most
+  `Toast::MAX_SHOWN` = 3). Time on screen is 3 s + 40 ms per character, at most 10 s; 10 s with a
+  button. The same message is shown once (the older copy goes). Over the cap, the oldest toast
+  that is not sticky goes. Tests read `last_toast()` or `toasts`; there is no `toast_message`.
+- **An error toast is sticky**: it stays until its × is clicked, until newer toasts push it out,
+  or until the next error **from the same call site** replaces it. The call site is
+  `#[track_caller]` on every `show_toast*` function, so a new wrapper around them needs
+  `#[track_caller]` too, or every error it raises counts as one source.
+- **Only a toast with a button or a × takes the pointer** (`Toast::interactable`), and only inside
+  its own rectangle. A plain toast is a non-interactable `Area`, so it never takes Esc or a click
+  from the window under it. All are `Order::Tooltip`; `finish_window` compares layers of the
+  window's own order, so a toast does not change which window Esc closes.
+- **Buttons are `ToastAction`** (`Undo`, `UseStackedPlots`, `ShowFiles`), run by
+  `run_toast_action`. A new action is a new variant there, never a closure in the toast.
+- **Where a message goes.** Done and nothing to do: a toast. Something the user must answer or
+  read twice: `components::notice_inline` where the action is. A failed load: a card at the top of
+  the Files panel (`failed_loads`, one per path, with Retry, Copy details, Report issue, Dismiss)
+  plus an error toast whose button opens the panel (`ToastAction::ShowFiles(path)`; the toast
+  goes with the card, through `drop_failed_load`). `note_failed_load` cuts the file's own
+  folder out of the reason: *Copy details* is pasted into public reports. A paste: `PasteNotice` under the Paste button
+  of the Histogram (`HistogramState::paste_notice`) and Fuel Correction (`FuelPaste::notice`),
+  kept until the next attempt; a refused paste shows the layout that is read and changes nothing.
+  *Report issue* opens `FailedLoad::REPORT_URL` with no query: nothing about the file leaves the
+  machine. `file_load_failed` analytics is unchanged.
+- **One undo slot** (`UltraLogApp::undo`, `ui::undo`). `toast_with_undo(message, kind, snapshot)`
+  reports an action and offers Undo; the snapshot is taken **before** the action and the call is
+  made **after** it. Used by: plot delete, apply plot layout, apply starter view (those three
+  snapshot the tab's view, `TabView`, keyed by `Tab::id`), delete computed template, reset name
+  mappings. Cmd/Ctrl+Z restores the slot when no text field has the focus.
+- **Undo restores a snapshot, so a later edit of the same object would be lost.** The slot is
+  therefore dropped when the object changes again: `settle_undo` (once per frame, in `logic`)
+  compares a mark (a hash of the tab's channels, plots, mode and compared logs; of the template
+  list; of the mappings) with the mark taken right after the action. A closed tab has no mark.
+  `clear_undo` is also called by file removal, computed-channel removal
+  (`remap_selections_after_computed_removed`) and the time-unit switch, because a snapshot holds
+  file and channel indices. A dropped slot takes the button off its toast: **no Undo button is
+  ever dead**. A new field of the tab view that Undo must restore goes in `TabView` **and** in
+  `tab_mark` (plot heights and the Track Map colour are in both). Undo brings the tab it
+  changed to the front.
+- **MCP sets no undo slot and shows no undo toast**: `apply_starter_view_to` and
+  `apply_plot_layout` are the cores MCP calls; the GUI wrappers (`apply_starter_view`,
+  `apply_saved_plot_layout`) add the snapshot.
+- **A disabled control says why**: `components::disabled_reason(ui, enabled, reason, add)`.
+- **Caps give the next step.** A full single plot says so with a *Use stacked plots* button
+  (`show_chart_full`; the button only when the reason is that cap). The texts are
+  `toast.plot_full`, `plots_full`, `total_full`.
+- **Two clicks where there is no undo**: table *Reset* and *Delete* of a car go through
+  `confirm_button` (the armed car label names the open logs that use it). A sector count typed
+  while a split was placed by hand (`LogLaps::splits_moved`) waits in `pending_sectors` behind an
+  inline notice; MCP `set_lap_sectors` is direct, as before. The notice is drawn **below** the
+  field: a widget added above a `DragValue` in the same `Ui` changes its automatic id and ends
+  the drag or the typing in progress (`push_id` does not prevent that).
+- `ComputedChannelLibrary::save` writes nothing under `cfg!(test)`: the path is the user's own
+  library, and unit tests create and delete templates through the app's real paths.
+
 ### Log Compare Contract (issue #98, 4.0 item 11)
 
 A tab can overlay up to two more logs: `Tab::others: Vec<CompareLog>` (file, offset, `LogRole`
@@ -1877,8 +1936,8 @@ the tokens, and the CI colour gate keeps it that way.
   An action that discards work and has no undo goes through `components::confirm_button` (first
   click arms it for 4 s, second click acts, a click elsewhere disarms). A message the user has
   to answer, or may need to read twice, is a `components::notice_inline` with its buttons, not
-  a toast. A disabled control gives its reason with `on_disabled_hover_text`: egui never shows
-  `on_hover_text` on a disabled widget.
+  a toast. A disabled control gives its reason through `components::disabled_reason` (or
+  `on_disabled_hover_text`): egui never shows `on_hover_text` on a disabled widget.
 - **Clipboard writes go through `UltraLogApp::copy_text_noting`** (`src/ui/clipboard.rs`): it
   reports success or the failure as a toast and returns the result. A copy that cannot be made
   (no axes, no pasted table) says why. Tests read `clipboard::last_copied()` and force a
@@ -2032,6 +2091,7 @@ that gate. A new tool with a timeline changes `timeline_visible`, not the key ha
 
 - **Cmd/Ctrl+O** - Open file
 - **Cmd/Ctrl+W** - Close current tab
+- **Cmd/Ctrl+Z** - Undo the last undoable action (see the Feedback Contract)
 - **M** - Add a marker at the cursor or on the selected range (Log Viewer)
 - **Cmd/Ctrl+F** - Find by condition; **Cmd/Ctrl+G** / **Cmd/Ctrl+Shift+G** - next / previous place
 - **Cmd/Ctrl+,** - Open Settings panel

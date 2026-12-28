@@ -43,6 +43,15 @@ files:
   time_unit_switch: "اقرأ عمود الوقت بالثواني أو بالميلي ثانية. استخدم هذا الخيار إذا بدت مدة السجل خاطئة بمقدار 1000 ضعف."
   time_unit_seconds: "ثوانٍ"
   time_unit_milliseconds: "ميلي ثانية"
+  load_failed: "تعذّر تحميل %{name}. %{reason}"
+  failed:
+    title: "تعذّر تحميل %{name}."
+    retry: "إعادة المحاولة"
+    copy: "نسخ التفاصيل"
+    copied: "تم نسخ التفاصيل"
+    report: "الإبلاغ عن مشكلة"
+    report_hint: "يفتح مشكلة جديدة على GitHub. لا يُرسل أي شيء عن الملف: الصق التفاصيل وأرفق الملف هناك إذا أردت الدعم."
+    dismiss: "تجاهل"
 
 # Channels panel (src/ui/channels_panel.rs)
 channels:
@@ -130,6 +139,8 @@ layouts:
   missing: "غير موجودة في هذا السجل: %{names}."
   over_capacity: "تم تخطي %{count} (الرسم ممتلئ)."
   load_problem: "تخطيطات الرسوم: %{details}"
+  needs_pick: "اختر تخطيطًا أولًا."
+  save_needs_name: "أدخل اسمًا للتخطيط."
 
 # Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
 histogram_templates:
@@ -152,6 +163,8 @@ histogram_templates:
   applied: "تم تطبيق «%{name}»: %{matched} من %{total} قناة."
   missing: "غير موجودة في هذا السجل: %{names}."
   load_problem: "إعدادات المدرج التكراري: %{details}"
+  needs_pick: "اختر إعدادًا أولًا."
+  save_needs_name: "أدخل اسمًا للإعداد."
 
 # Settings panel (src/ui/settings_panel.rs)
 settings:
@@ -241,6 +254,9 @@ formula:
   cancel: "إلغاء"
   save: "حفظ"
   validate: "تحقق"
+  save_needs_name: "أعطِ القناة اسمًا."
+  save_needs_formula: "أدخل صيغة."
+  save_fix_error: "صحّح خطأ الصيغة أولًا."
 
 # Update dialog (src/ui/update_dialog.rs)
 update:
@@ -274,7 +290,6 @@ toast:
   file_already_loaded: "الملف محمّل مسبقًا"
   file_loaded: "تم تحميل الملف بنجاح"
   time_unit_assumed: "تم تحميل الملف. لا يحدد الملف وحدة زمنية، لذلك قُرئ الوقت على أنه %{unit}. غيّر ذلك من لوحة الملفات إذا بدت المدة خاطئة."
-  max_channels: "تم الوصول للحد الأقصى 10 قنوات"
   channel_already_selected: "القناة محددة مسبقًا"
   channel_from_active_tab: "يجب أن تكون القناة من ملف علامة التبويب النشطة"
   no_active_tab: "لا توجد علامة تبويب نشطة"
@@ -304,12 +319,21 @@ toast:
   applied_template: "تم تطبيق '%{name}'"
   added_to_chart: "تمت إضافة '%{name}' إلى الرسم البياني"
   channel_already_on_chart: "القناة موجودة في الرسم البياني"
-  max_channels_reached: "تم الوصول للحد الأقصى 10 قنوات"
   analysis_complete: "اكتمل التحليل: %{name}"
   analysis_failed: "فشل التحليل: %{error}"
   analyzer_not_found: "المحلل غير موجود: %{id}"
   no_file_selected: "لم يتم تحديد ملف"
   file_not_found: "الملف غير موجود"
+  undone: "تم التراجع"
+  plot_removed: "تمت إزالة الرسم"
+  action:
+    undo: "تراجع"
+    use_stacked: "استخدم الرسوم المكدّسة"
+    show_files: "عرض في الملفات"
+    dismiss: "تجاهل"
+  plot_full: "يتّسع هذا الرسم لـ %{max} قنوات. أزل واحدة، أو استخدم الرسوم المكدّسة لما يصل إلى %{total}."
+  plots_full: "يتّسع كل رسم لـ %{max} قنوات. أضف رسمًا أو أزل قناة."
+  total_full: "يتّسع المخطط لـ %{max} قنوات. أزل واحدة لإضافة أخرى."
 
 # Common/shared strings
 common:
@@ -399,6 +423,7 @@ computed:
   help_ex_deviation: "انحراف AFR %"
   help_ex_zscore: "Z-score"
   help_ex_conditional: "AFR فوق 3000 دورة و80 % خانق، وإلا 0"
+  template_deleted: "تم حذف \"%{name}\" من المكتبة"
 
 # Normalization editor (src/ui/normalization_editor.rs)
 normalization:
@@ -420,6 +445,7 @@ normalization:
   source: "المصدر"
   builtin_reference: "مرجع التعيينات المدمجة"
   builtin_description: "هذه هي التعيينات الافتراضية. يمكنك توسيعها بإضافة أسماء مصدر جديدة أعلاه."
+  reset_done: "تمت إزالة %{count} من التعيينات المخصصة"
 
 # Scatter plot (src/ui/scatter_plot.rs)
 scatter:
@@ -477,6 +503,12 @@ histogram:
   no_filters: "لا توجد مرشحات نشطة"
   scale_hits: "عدد الإصابات"
   scale_average: "متوسط القيمة"
+  paste_failed: "تعذّرت قراءة الجدول."
+  paste_no_text: "الحافظة لا تحتوي على نص."
+  pasted: "تم لصق جدول بحجم %{cols} × %{rows}."
+  paste_pick_axes: "اختر X و Y للمقارنة."
+  paste_map: "يبدو أن محور التحميل والسجل يستخدمان مرجعيات ضغط مختلفة. المستخدم: %{map}. تحقق منه أسفل الجدول الملصوق."
+  paste_example: "يحتاج الجدول إلى محاوره: الصف الأول والعمود الأول هما نقاط الكسر، والخلية الركنية فارغة."
 
 # Chart (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
@@ -490,6 +522,7 @@ find:
   count: "عدد المواضع: %{count}"
   position: "الموضع %{index} من %{count}"
   stats_tooltip: "عرض إحصاءات هذا الموضع"
+  needs_condition: "أدخل شرطًا أولًا."
 
 # Markers and notes (src/ui/markers.rs)
 markers:
@@ -607,6 +640,7 @@ pulls:
   speed_unit: "لا يحدد السجل وحدة هذه السرعة. اختر واحدة."
   none: "لا شيء"
   csv_note: "صف لكل 50 RPM، مع القدرة والعزم والقناة المقارَنة لكل سحبة محدّدة."
+  delete_car_used: "حذف؟ مستخدم في %{logs}"
 
 # Range statistics (src/ui/range_stats.rs)
 range:
@@ -619,6 +653,8 @@ range:
   copy: "نسخ"
   clear: "مسح"
   copied: "تم نسخ إحصاءات النطاق"
+  needs_channels: "أضف قناة إلى الرسم أولًا."
+  zoom_follows_cursor: "يحرّك تتبع المؤشر العرض في كل إطار. أوقفه لتكبير الرسم."
 
 # Frequency window (src/ui/spectrum.rs)
 spectrum:
@@ -807,6 +843,9 @@ table_gen:
   legend_medium: "ثقة متوسطة"
   legend_low: "ثقة منخفضة"
   legend_empty: "لا توجد عينات"
+  run_needs_axes: "صحّح المحاور أولًا: كل محور يحتاج أرقامًا مرتبة تصاعديًا."
+  jump_closed: "السجل الذي جاء منه هذا الحدث مغلق."
+  reset_confirm: "مسح %{count} سجلات؟"
 
 # Health: the log health report (src/ui/health.rs)
 health:
@@ -917,6 +956,7 @@ tools:
   pulls: "السحبات"
   health: "الصحة"
   knock_map: "خريطة الاتفجار"
+  needs_log: "افتح سجلًا أولًا."
 
 # Activity bar (src/ui/activity_bar.rs)
 activity:
@@ -1067,3 +1107,7 @@ laps:
   overlay_against: "مقابل"
   overlay_delta: "اللفة %{a} مقابل اللفة %{b} (ث): + يعني التأخر"
   overlay_hint: "أشر إلى رسم لقراءة اللفتين؛ انقر لوضع المؤشر هناك على اللفة الأولى"
+  resplit_lead: "تم وضع التقسيمات يدويًا."
+  resplit_rest: "عدد قطاعات جديد سيوزعها بالتساوي من جديد."
+  resplit_confirm: "استخدم %{count} قطاعات"
+  resplit_keep: "احتفظ بتقسيماتي"

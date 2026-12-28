@@ -20,7 +20,7 @@ use crate::computed::{ComputedChannel, ComputedChannelTemplate, ComputedSource, 
 use crate::ipc::commands::{LapRow, LapsInfo};
 use crate::json_library::{JsonLibrary, LibraryItem};
 use crate::lap_timing::{self, Gate, Lap, LapKind, LapTable, RefPath, Track};
-use crate::ui::components::{self, Kind, icon};
+use crate::ui::components::{self, Kind, Status, icon};
 
 /// A track saved by the user: its line, splits and path (D10).
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -81,6 +81,11 @@ pub struct LogLaps {
     /// Name typed for *Save track* on this log. Per log: one shared field put the last typed
     /// name on a log from another circuit, where one click replaced that track (D10).
     pub save_name: String,
+    /// A split was placed by hand or came from a saved track. A new sector count places the
+    /// splits evenly again, so the Laps window asks first (F6).
+    pub splits_moved: bool,
+    /// The sector count the user asked for while `splits_moved`, waiting for the answer.
+    pub pending_sectors: Option<usize>,
 }
 
 /// Lap timing state of the app.
@@ -252,6 +257,8 @@ impl UltraLogApp {
         match (log.track.clone(), log.gate) {
             (Some(track), Some(gate)) => {
                 if resplit {
+                    log.splits_moved = false;
+                    log.pending_sectors = None;
                     let plain = lap_timing::laps(&track, &gate, &[]);
                     log.splits = path_of(&track, &plain, None)
                         .map(|r| r.even_splits(&track.frame, log.sectors))
@@ -614,6 +621,7 @@ impl UltraLogApp {
         };
         if let Some(s) = log.splits.get_mut(i) {
             *s = gate;
+            log.splits_moved = true;
             if let Some(name) = log.saved_track.take()
                 && log.save_name.is_empty()
             {
@@ -628,7 +636,28 @@ impl UltraLogApp {
             return;
         };
         log.sectors = n.clamp(1, MAX_SECTORS);
+        log.pending_sectors = None;
         self.recompute_laps(file_idx, true);
+    }
+
+    /// The Laps window's sector count field. Splits placed by hand would be replaced by even
+    /// ones, so that change waits for an answer; with even splits it is made at once.
+    pub(crate) fn request_lap_sectors(&mut self, file_idx: usize, n: usize) {
+        let Some(log) = self.laps_mut(file_idx) else {
+            return;
+        };
+        if log.splits_moved && !log.splits.is_empty() {
+            log.pending_sectors = Some(n.clamp(1, MAX_SECTORS));
+        } else {
+            self.set_lap_sectors(file_idx, n);
+        }
+    }
+
+    /// *Keep my splits*: drop the waiting sector count.
+    pub(crate) fn keep_lap_splits(&mut self, file_idx: usize) {
+        if let Some(log) = self.laps_mut(file_idx) {
+            log.pending_sectors = None;
+        }
     }
 
     pub(crate) fn set_lap_reference(&mut self, file_idx: usize, reference: Reference) {
@@ -651,6 +680,8 @@ impl UltraLogApp {
         log.gate_auto = false;
         log.splits = saved.splits.clone();
         log.sectors = saved.splits.len() + 1;
+        log.splits_moved = !log.splits.is_empty();
+        log.pending_sectors = None;
         log.saved_track = Some(saved.name.clone());
         log.offer = None;
         // The field shows the track in use, not a name typed for the one before
@@ -1164,13 +1195,18 @@ impl UltraLogApp {
 
         ui.horizontal_wrapped(|ui| {
             ui.label(t!("laps.sectors"));
-            let mut n = log.sectors;
+            let shown = log.pending_sectors.unwrap_or(log.sectors);
+            let mut n = shown;
             if ui
                 .add(egui::DragValue::new(&mut n).range(1..=MAX_SECTORS))
                 .changed()
-                && n != log.sectors
+                && n != shown
             {
-                self.set_lap_sectors(file_idx, n);
+                if n == log.sectors {
+                    self.keep_lap_splits(file_idx);
+                } else {
+                    self.request_lap_sectors(file_idx, n);
+                }
             }
             ui.separator();
             ui.label(t!("laps.reference"));
@@ -1187,9 +1223,37 @@ impl UltraLogApp {
                 .clicked()
                 && let Err(reason) = self.set_lap_channels(file_idx, !shown)
             {
-                self.show_toast_warning(&reason);
+                self.show_chart_full(&reason);
             }
         });
+
+        // Below the row, never above it: a widget drawn before the field would change the
+        // field's id and end the drag or the typing that asked for the count
+        if let Some(n) = log.pending_sectors {
+            let mut answer = None;
+            components::notice_inline(
+                ui,
+                Status::Warning,
+                &t!("laps.resplit_lead"),
+                &t!("laps.resplit_rest"),
+                |ui| {
+                    let confirm = t!("laps.resplit_confirm", count = n);
+                    if components::button_sm(ui, Kind::Danger, None, confirm).clicked() {
+                        answer = Some(true);
+                    }
+                    if components::button_sm(ui, Kind::Ghost, None, t!("laps.resplit_keep"))
+                        .clicked()
+                    {
+                        answer = Some(false);
+                    }
+                },
+            );
+            match answer {
+                Some(true) => self.set_lap_sectors(file_idx, n),
+                Some(false) => self.keep_lap_splits(file_idx),
+                None => {}
+            }
+        }
 
         ui.horizontal_wrapped(|ui| {
             let mut name = if log.save_name.is_empty() {
@@ -1650,7 +1714,7 @@ pub(crate) mod tests {
         );
 
         let refused = app.set_lap_channels(0, true);
-        assert_eq!(refused, Err(t!("toast.max_channels_reached").to_string()));
+        assert_eq!(refused, Err(UltraLogApp::plot_full_text()));
         assert!(
             !app.lap_channels_shown(0),
             "the button still says Show delta"
@@ -1751,7 +1815,7 @@ pub(crate) mod tests {
             .tracks
             .find("Stadium")
             .map(|t| (t.line, t.path.clone()));
-        app.toast_message = None;
+        app.toasts.clear();
         app.save_track(1, "Stadium", false);
         assert_eq!(
             app.laps
@@ -1760,7 +1824,7 @@ pub(crate) mod tests {
                 .map(|t| (t.line, t.path.clone())),
             saved
         );
-        assert!(app.toast_message.is_some());
+        assert!(app.last_toast().is_some());
         assert_eq!(app.laps_of(1).unwrap().saved_track, None);
         // A track applied from elsewhere clears a name typed before
         app.laps_mut(1).unwrap().save_name = "Typed".to_string();
@@ -1813,5 +1877,59 @@ pub(crate) mod tests {
         assert!(info.laps.iter().any(|l| l.kind == "full"));
         assert!(!info.notes.is_empty());
         assert!(info.best_lap.is_some());
+    }
+    /// F6: with a split placed by hand, a new sector count waits for an answer; with even
+    /// splits it is made at once.
+    #[test]
+    fn a_sector_count_asks_before_it_drops_moved_splits() {
+        let mut app = app_with_circuit(3, Some(2));
+        let log = app.ensure_laps(0).unwrap().clone();
+        assert!(!log.splits_moved);
+        assert_eq!(log.sectors, 3);
+
+        // Even splits: nothing to lose
+        app.request_lap_sectors(0, 4);
+        let log = app.laps_of(0).unwrap().clone();
+        assert_eq!(
+            (log.sectors, log.splits.len(), log.pending_sectors),
+            (4, 3, None)
+        );
+
+        // A moved split
+        let moved = log.splits[0];
+        app.set_lap_split(0, 1, moved);
+        let placed = app.laps_of(0).unwrap().splits.clone();
+        assert!(app.laps_of(0).unwrap().splits_moved);
+        app.request_lap_sectors(0, 2);
+        let log = app.laps_of(0).unwrap().clone();
+        assert_eq!(log.pending_sectors, Some(2));
+        assert_eq!(
+            (log.sectors, &log.splits),
+            (4, &placed),
+            "nothing changed yet"
+        );
+
+        // Keep: the request goes, the splits stay
+        app.keep_lap_splits(0);
+        let log = app.laps_of(0).unwrap().clone();
+        assert_eq!((log.pending_sectors, &log.splits), (None, &placed));
+
+        // Confirm: even splits again, and the next change needs no answer
+        app.request_lap_sectors(0, 2);
+        app.set_lap_sectors(0, 2);
+        let log = app.laps_of(0).unwrap().clone();
+        assert_eq!((log.sectors, log.splits.len()), (2, 1));
+        assert!(!log.splits_moved && log.pending_sectors.is_none());
+        app.request_lap_sectors(0, 3);
+        assert_eq!(app.laps_of(0).unwrap().sectors, 3);
+
+        // Splits placed again while a count waits: the question is no longer true
+        let moved = app.laps_of(0).unwrap().splits[0];
+        app.set_lap_split(0, 1, moved);
+        app.request_lap_sectors(0, 2);
+        assert_eq!(app.laps_of(0).unwrap().pending_sectors, Some(2));
+        app.recompute_laps(0, true);
+        let log = app.laps_of(0).unwrap();
+        assert!(!log.splits_moved && log.pending_sectors.is_none());
     }
 }

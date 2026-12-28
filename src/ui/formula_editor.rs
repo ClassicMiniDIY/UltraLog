@@ -347,12 +347,20 @@ impl UltraLogApp {
                         && !self.formula_editor_state.formula.is_empty()
                         && self.formula_editor_state.validation_error.is_none();
 
-                    ui.add_enabled_ui(can_save, |ui| {
-                        if components::button(ui, Kind::Primary, None, t!("formula.save")).clicked()
-                        {
-                            should_save = true;
-                        }
-                    });
+                    let reason = if self.formula_editor_state.name.is_empty() {
+                        t!("formula.save_needs_name")
+                    } else if self.formula_editor_state.formula.is_empty() {
+                        t!("formula.save_needs_formula")
+                    } else {
+                        t!("formula.save_fix_error")
+                    };
+                    if components::disabled_reason(ui, can_save, reason, |ui| {
+                        components::button(ui, Kind::Primary, None, t!("formula.save"))
+                    })
+                    .clicked()
+                    {
+                        should_save = true;
+                    }
                     if components::button(ui, Kind::Secondary, None, t!("formula.validate"))
                         .clicked()
                     {

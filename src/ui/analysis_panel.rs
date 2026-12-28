@@ -726,7 +726,7 @@ impl UltraLogApp {
             return;
         }
         if let Err(reason) = self.computed_chart_place(tab_idx) {
-            self.show_toast_warning(&reason);
+            self.show_chart_full(&reason);
             return;
         }
 
@@ -748,7 +748,7 @@ impl UltraLogApp {
         let computed_idx = computed_channels.len() - 1;
         match self.add_computed_to_chart(file_idx, computed_idx) {
             Ok(()) => self.show_toast_success(&t!("toast.added_to_chart", name = result.name)),
-            Err(reason) => self.show_toast_warning(&reason),
+            Err(reason) => self.show_chart_full(&reason),
         }
     }
 

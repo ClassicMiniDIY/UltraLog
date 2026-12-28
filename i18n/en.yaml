@@ -43,6 +43,15 @@ files:
   time_unit_switch: "Read the time column as seconds or milliseconds. Use this if the log's duration looks wrong by a factor of 1000."
   time_unit_seconds: "seconds"
   time_unit_milliseconds: "milliseconds"
+  load_failed: "%{name} did not load. %{reason}"
+  failed:
+    title: "%{name} did not load."
+    retry: "Retry"
+    copy: "Copy details"
+    copied: "Details copied"
+    report: "Report issue"
+    report_hint: "Opens a new issue on GitHub. Nothing about the file is sent: paste the details and attach the file there if you want it supported."
+    dismiss: "Dismiss"
 
 # Channels panel (src/ui/channels_panel.rs)
 channels:
@@ -130,6 +139,8 @@ layouts:
   missing: "Not in this log: %{names}."
   over_capacity: "%{count} skipped (plot full)."
   load_problem: "Plot layouts: %{details}"
+  needs_pick: "Pick a layout first."
+  save_needs_name: "Type a name for the layout."
 
 # Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
 histogram_templates:
@@ -152,6 +163,8 @@ histogram_templates:
   applied: "Applied “%{name}”: %{matched} of %{total} channels."
   missing: "Not in this log: %{names}."
   load_problem: "Histogram templates: %{details}"
+  needs_pick: "Pick a template first."
+  save_needs_name: "Type a name for the template."
 
 # Settings panel (src/ui/settings_panel.rs)
 settings:
@@ -241,6 +254,9 @@ formula:
   cancel: "Cancel"
   save: "Save"
   validate: "Validate"
+  save_needs_name: "Give the channel a name."
+  save_needs_formula: "Type a formula."
+  save_fix_error: "Fix the formula error first."
 
 # Update dialog (src/ui/update_dialog.rs)
 update:
@@ -274,7 +290,6 @@ toast:
   file_already_loaded: "File already loaded"
   file_loaded: "File loaded successfully"
   time_unit_assumed: "File loaded. It names no time unit, so time was read as %{unit}. Switch it in the Files panel if the duration looks wrong."
-  max_channels: "Maximum 10 channels reached"
   channel_already_selected: "Channel already selected"
   channel_from_active_tab: "Channel must be from the active tab's file"
   no_active_tab: "No active tab"
@@ -304,12 +319,21 @@ toast:
   applied_template: "Applied '%{name}'"
   added_to_chart: "'%{name}' added to chart"
   channel_already_on_chart: "Channel already on chart"
-  max_channels_reached: "Maximum 10 channels reached"
   analysis_complete: "Analysis complete: %{name}"
   analysis_failed: "Analysis failed: %{error}"
   analyzer_not_found: "Analyzer not found: %{id}"
   no_file_selected: "No file selected"
   file_not_found: "File not found"
+  undone: "Undone"
+  plot_removed: "Plot removed"
+  action:
+    undo: "Undo"
+    use_stacked: "Use stacked plots"
+    show_files: "Show in Files"
+    dismiss: "Dismiss"
+  plot_full: "This plot holds %{max} channels. Remove one, or use stacked plots for up to %{total}."
+  plots_full: "Every plot holds %{max} channels. Add a plot, or remove a channel."
+  total_full: "The chart holds %{max} channels. Remove one to add another."
 
 # Common/shared strings
 common:
@@ -399,6 +423,7 @@ computed:
   help_ex_deviation: "AFR % deviation"
   help_ex_zscore: "Z-score"
   help_ex_conditional: "AFR above 3000 rpm and 80 % throttle, else 0"
+  template_deleted: "\"%{name}\" deleted from the library"
 
 # Normalization editor (src/ui/normalization_editor.rs)
 normalization:
@@ -420,6 +445,7 @@ normalization:
   source: "Source"
   builtin_reference: "Built-in Mappings Reference"
   builtin_description: "These are the default mappings. You can extend them by adding new source names above."
+  reset_done: "%{count} custom mappings removed"
 
 # Scatter plot (src/ui/scatter_plot.rs)
 scatter:
@@ -477,6 +503,12 @@ histogram:
   no_filters: "No filters active"
   scale_hits: "Hit count"
   scale_average: "Average value"
+  paste_failed: "Could not read the table."
+  paste_no_text: "The clipboard holds no text."
+  pasted: "%{cols} × %{rows} table pasted."
+  paste_pick_axes: "Pick X and Y to compare."
+  paste_map: "Its load axis and the log look like different pressure references. Using: %{map}. Check it under the pasted table."
+  paste_example: "A table needs its axes: the first row and the first column are breakpoints, and the corner cell is empty."
 
 # Chart (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
@@ -490,6 +522,7 @@ find:
   count: "%{count} places"
   position: "Place %{index} of %{count}"
   stats_tooltip: "Show statistics for this place"
+  needs_condition: "Type a condition first."
 
 # Markers and notes (src/ui/markers.rs)
 markers:
@@ -607,6 +640,7 @@ pulls:
   speed_unit: "The log gives no unit for this speed. Choose one."
   none: "None"
   csv_note: "One row for every 50 RPM, with the power, torque and compared channel of each ticked pull."
+  delete_car_used: "Delete? Used by %{logs}"
 
 # Range statistics (src/ui/range_stats.rs)
 range:
@@ -619,6 +653,8 @@ range:
   copy: "Copy"
   clear: "Clear"
   copied: "Range statistics copied"
+  needs_channels: "Add a channel to the chart first."
+  zoom_follows_cursor: "Cursor tracking moves the view on every frame. Turn it off to zoom."
 
 # Frequency window (src/ui/spectrum.rs)
 spectrum:
@@ -808,6 +844,9 @@ table_gen:
   legend_medium: "medium"
   legend_low: "low"
   legend_empty: "no samples"
+  run_needs_axes: "Fix the axes first: each needs numbers in ascending order."
+  jump_closed: "The log this event came from is closed."
+  reset_confirm: "Clear %{count} logs?"
 
 # Health: the log health report (src/ui/health.rs)
 health:
@@ -918,6 +957,7 @@ tools:
   pulls: "Pulls"
   health: "Health"
   knock_map: "Knock Map"
+  needs_log: "Open a log first."
 
 # Activity bar (src/ui/activity_bar.rs)
 activity:
@@ -1067,3 +1107,7 @@ laps:
   overlay_against: "against"
   overlay_delta: "Lap %{a} against lap %{b} (s): + is behind"
   overlay_hint: "Point at a plot to read both laps; click to put the cursor there on the first lap"
+  resplit_lead: "The splits were placed by hand."
+  resplit_rest: "A new sector count places them evenly again."
+  resplit_confirm: "Use %{count} sectors"
+  resplit_keep: "Keep my splits"

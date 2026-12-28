@@ -128,7 +128,11 @@ impl UltraLogApp {
                     let tool = ActiveTool::for_generator(kind);
                     let btn = egui::Button::new(egui::RichText::new(name).small())
                         .selected(self.active_tool == tool);
-                    if ui.add_enabled(enabled, btn).clicked() {
+                    if components::disabled_reason(ui, enabled, t!("tools.needs_log"), |ui| {
+                        ui.add(btn)
+                    })
+                    .clicked()
+                    {
                         self.set_active_tool(tool);
                     }
                     if let Some(status) = status {
@@ -269,17 +273,21 @@ impl UltraLogApp {
             ui.add_space(8.0);
 
             let available = self.export_availability();
-            ui.add_enabled_ui(available.is_ok(), |ui| {
-                let export = components::button(
+            let reason = available
+                .err()
+                .map(|block| block.text())
+                .unwrap_or_default();
+            let export = components::disabled_reason(ui, available.is_ok(), reason, |ui| {
+                components::button(
                     ui,
                     Kind::Secondary,
                     Some(icon::DOWNLOAD_SIMPLE),
                     t!("export.open"),
-                );
-                if export.clicked() {
-                    self.show_export_dialog = true;
-                }
+                )
             });
+            if export.clicked() {
+                self.show_export_dialog = true;
+            }
 
             // The reason, where the button is
             if let Err(block) = available {

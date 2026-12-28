@@ -75,4 +75,5 @@ pub mod timeline;
 pub mod toast;
 pub mod tool_switcher;
 pub mod tune;
+pub mod undo;
 pub mod update_dialog;

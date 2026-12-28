@@ -347,6 +347,11 @@ impl ComputedChannelLibrary {
 
     /// Save the library to disk
     pub fn save(&self) -> Result<(), String> {
+        // The path is the user's own library. Unit tests create and delete templates through
+        // the app's real paths, so they must not write it.
+        if cfg!(test) {
+            return Ok(());
+        }
         let path = Self::get_library_path()
             .ok_or_else(|| "Could not determine config directory".to_string())?;
 

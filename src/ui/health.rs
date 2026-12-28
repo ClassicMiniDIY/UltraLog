@@ -712,8 +712,7 @@ impl UltraLogApp {
             Some(Action::Mark(finding)) => self.mark_finding(file_index, finding),
             Some(Action::Copy) => {
                 if let Some(text) = self.health_text(file_index) {
-                    ui.ctx().copy_text(text);
-                    self.show_toast_success(&t!("health.copied"));
+                    self.copy_text_noting(text, &t!("health.copied"));
                 }
             }
             None => {}

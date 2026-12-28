@@ -114,10 +114,16 @@ impl UltraLogApp {
         ui.horizontal_wrapped(|ui| {
             let ready = !tab.find.formula.trim().is_empty();
             ui.add_enabled_ui(ready, |ui| {
-                if components::icon_button(ui, icon::CARET_LEFT, t!("find.previous")).clicked() {
+                if components::icon_button(ui, icon::CARET_LEFT, t!("find.previous"))
+                    .on_disabled_hover_text(t!("find.needs_condition"))
+                    .clicked()
+                {
                     step = Some(false);
                 }
-                if components::icon_button(ui, icon::CARET_RIGHT, t!("find.next")).clicked() {
+                if components::icon_button(ui, icon::CARET_RIGHT, t!("find.next"))
+                    .on_disabled_hover_text(t!("find.needs_condition"))
+                    .clicked()
+                {
                     step = Some(true);
                 }
             });

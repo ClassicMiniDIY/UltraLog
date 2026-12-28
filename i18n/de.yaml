@@ -43,6 +43,15 @@ files:
   time_unit_switch: "Die Zeitspalte als Sekunden oder Millisekunden lesen. Verwenden Sie dies, wenn die Dauer des Logs um den Faktor 1000 falsch aussieht."
   time_unit_seconds: "Sekunden"
   time_unit_milliseconds: "Millisekunden"
+  load_failed: "%{name} konnte nicht geladen werden. %{reason}"
+  failed:
+    title: "%{name} konnte nicht geladen werden."
+    retry: "Wiederholen"
+    copy: "Details kopieren"
+    copied: "Details kopiert"
+    report: "Problem melden"
+    report_hint: "Öffnet ein neues Issue auf GitHub. Über die Datei wird nichts gesendet: Fügen Sie dort die Details ein und hängen Sie die Datei an, wenn Sie Unterstützung wünschen."
+    dismiss: "Ausblenden"
 
 # Channels panel (src/ui/channels_panel.rs)
 channels:
@@ -130,6 +139,8 @@ layouts:
   missing: "Nicht in diesem Log: %{names}."
   over_capacity: "%{count} übersprungen (Plot voll)."
   load_problem: "Plot-Layouts: %{details}"
+  needs_pick: "Wählen Sie zuerst ein Layout."
+  save_needs_name: "Geben Sie einen Namen für das Layout ein."
 
 # Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
 histogram_templates:
@@ -152,6 +163,8 @@ histogram_templates:
   applied: "„%{name}“ angewendet: %{matched} von %{total} Kanälen."
   missing: "Nicht in diesem Log: %{names}."
   load_problem: "Histogramm-Voreinstellungen: %{details}"
+  needs_pick: "Wählen Sie zuerst eine Vorlage."
+  save_needs_name: "Geben Sie einen Namen für die Vorlage ein."
 
 # Settings panel (src/ui/settings_panel.rs)
 settings:
@@ -241,6 +254,9 @@ formula:
   cancel: "Abbrechen"
   save: "Speichern"
   validate: "Validieren"
+  save_needs_name: "Geben Sie dem Kanal einen Namen."
+  save_needs_formula: "Geben Sie eine Formel ein."
+  save_fix_error: "Beheben Sie zuerst den Formelfehler."
 
 # Update dialog (src/ui/update_dialog.rs)
 update:
@@ -274,7 +290,6 @@ toast:
   file_already_loaded: "Datei bereits geladen"
   file_loaded: "Datei erfolgreich geladen"
   time_unit_assumed: "Datei geladen. Sie nennt keine Zeiteinheit, daher wurde die Zeit als %{unit} gelesen. Ändern Sie dies im Dateien-Bereich, wenn die Dauer falsch aussieht."
-  max_channels: "Maximal 10 Kanäle erreicht"
   channel_already_selected: "Kanal bereits ausgewählt"
   channel_from_active_tab: "Kanal muss vom aktiven Tab stammen"
   no_active_tab: "Kein aktiver Tab"
@@ -304,12 +319,21 @@ toast:
   applied_template: "'%{name}' angewendet"
   added_to_chart: "'%{name}' zum Diagramm hinzugefügt"
   channel_already_on_chart: "Kanal bereits im Diagramm"
-  max_channels_reached: "Maximal 10 Kanäle erreicht"
   analysis_complete: "Analyse abgeschlossen: %{name}"
   analysis_failed: "Analyse fehlgeschlagen: %{error}"
   analyzer_not_found: "Analysator nicht gefunden: %{id}"
   no_file_selected: "Keine Datei ausgewählt"
   file_not_found: "Datei nicht gefunden"
+  undone: "Rückgängig gemacht"
+  plot_removed: "Plot entfernt"
+  action:
+    undo: "Rückgängig"
+    use_stacked: "Gestapelte Plots verwenden"
+    show_files: "In Dateien anzeigen"
+    dismiss: "Ausblenden"
+  plot_full: "Dieser Plot hält %{max} Kanäle. Entfernen Sie einen oder verwenden Sie gestapelte Plots für bis zu %{total}."
+  plots_full: "Jeder Plot hält %{max} Kanäle. Fügen Sie einen Plot hinzu oder entfernen Sie einen Kanal."
+  total_full: "Das Diagramm hält %{max} Kanäle. Entfernen Sie einen, um einen anderen hinzuzufügen."
 
 # Common/shared strings
 common:
@@ -399,6 +423,7 @@ computed:
   help_ex_deviation: "AFR-Abweichung in %"
   help_ex_zscore: "Z-Score"
   help_ex_conditional: "AFR über 3000 U/min und 80 % Drosselklappe, sonst 0"
+  template_deleted: "\"%{name}\" aus der Bibliothek gelöscht"
 
 # Normalization editor (src/ui/normalization_editor.rs)
 normalization:
@@ -420,6 +445,7 @@ normalization:
   source: "Quelle"
   builtin_reference: "Referenz der integrierten Zuordnungen"
   builtin_description: "Dies sind die Standardzuordnungen. Sie können sie erweitern, indem Sie oben neue Quellnamen hinzufügen."
+  reset_done: "%{count} benutzerdefinierte Zuordnungen entfernt"
 
 # Scatter plot (src/ui/scatter_plot.rs)
 scatter:
@@ -477,6 +503,12 @@ histogram:
   no_filters: "Keine Filter aktiv"
   scale_hits: "Trefferanzahl"
   scale_average: "Durchschnittswert"
+  paste_failed: "Die Tabelle konnte nicht gelesen werden."
+  paste_no_text: "Die Zwischenablage enthält keinen Text."
+  pasted: "%{cols} × %{rows} Tabelle eingefügt."
+  paste_pick_axes: "Wählen Sie X und Y zum Vergleichen."
+  paste_map: "Die Lastachse und der Log scheinen unterschiedliche Druckbezüge zu verwenden. Verwendet: %{map}. Prüfen Sie dies unter der eingefügten Tabelle."
+  paste_example: "Eine Tabelle braucht ihre Achsen: Die erste Zeile und die erste Spalte sind Stützstellen, und die Eckzelle ist leer."
 
 # Chart (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
@@ -490,6 +522,7 @@ find:
   count: "%{count} Stellen"
   position: "Stelle %{index} von %{count}"
   stats_tooltip: "Statistik für diese Stelle anzeigen"
+  needs_condition: "Geben Sie zuerst eine Bedingung ein."
 
 # Markers and notes (src/ui/markers.rs)
 markers:
@@ -607,6 +640,7 @@ pulls:
   speed_unit: "Das Log nennt keine Einheit für diese Geschwindigkeit. Eine wählen."
   none: "Keine"
   csv_note: "Eine Zeile je 50 RPM, mit Leistung, Drehmoment und verglichenem Kanal jedes angehakten Pulls."
+  delete_car_used: "Löschen? Verwendet von %{logs}"
 
 # Range statistics (src/ui/range_stats.rs)
 range:
@@ -619,6 +653,8 @@ range:
   copy: "Kopieren"
   clear: "Löschen"
   copied: "Bereichsstatistik kopiert"
+  needs_channels: "Fügen Sie zuerst einen Kanal zum Diagramm hinzu."
+  zoom_follows_cursor: "Die Cursor-Verfolgung verschiebt die Ansicht bei jedem Bild. Schalten Sie sie aus, um zu zoomen."
 
 # Frequency window (src/ui/spectrum.rs)
 spectrum:
@@ -807,6 +843,9 @@ table_gen:
   legend_medium: "mittlere Konfidenz"
   legend_low: "niedrige Konfidenz"
   legend_empty: "keine Messwerte"
+  run_needs_axes: "Korrigieren Sie zuerst die Achsen: Jede braucht Zahlen in aufsteigender Reihenfolge."
+  jump_closed: "Der Log, aus dem dieses Ereignis stammt, ist geschlossen."
+  reset_confirm: "%{count} Logs leeren?"
 
 # Health: the log health report (src/ui/health.rs)
 health:
@@ -917,6 +956,7 @@ tools:
   pulls: "Pulls"
   health: "Zustand"
   knock_map: "Klopfkennfeld"
+  needs_log: "Öffnen Sie zuerst einen Log."
 
 # Activity bar (src/ui/activity_bar.rs)
 activity:
@@ -1067,3 +1107,7 @@ laps:
   overlay_against: "gegen"
   overlay_delta: "Runde %{a} gegen Runde %{b} (s): + heißt zurück"
   overlay_hint: "Auf ein Diagramm zeigen, um beide Runden abzulesen; klicken, um den Cursor dort auf der ersten Runde zu setzen"
+  resplit_lead: "Die Splits wurden von Hand gesetzt."
+  resplit_rest: "Eine neue Sektorenanzahl verteilt sie wieder gleichmäßig."
+  resplit_confirm: "%{count} Sektoren verwenden"
+  resplit_keep: "Meine Splits behalten"

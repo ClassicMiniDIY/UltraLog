@@ -43,6 +43,15 @@ files:
   time_unit_switch: "Lire la colonne de temps en secondes ou en millisecondes. À utiliser si la durée du log semble fausse d'un facteur 1000."
   time_unit_seconds: "secondes"
   time_unit_milliseconds: "millisecondes"
+  load_failed: "%{name} n'a pas pu être chargé. %{reason}"
+  failed:
+    title: "%{name} n'a pas pu être chargé."
+    retry: "Réessayer"
+    copy: "Copier les détails"
+    copied: "Détails copiés"
+    report: "Signaler le problème"
+    report_hint: "Ouvre un nouveau ticket sur GitHub. Rien du fichier n'est envoyé : collez-y les détails et joignez le fichier si vous souhaitez une prise en charge."
+    dismiss: "Ignorer"
 
 # Channels panel (src/ui/channels_panel.rs)
 channels:
@@ -130,6 +139,8 @@ layouts:
   missing: "Absents de ce journal : %{names}."
   over_capacity: "%{count} ignorés (graphique plein)."
   load_problem: "Dispositions de graphiques : %{details}"
+  needs_pick: "Choisissez d'abord une disposition."
+  save_needs_name: "Saisissez un nom pour la disposition."
 
 # Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
 histogram_templates:
@@ -152,6 +163,8 @@ histogram_templates:
   applied: "« %{name} » appliqué : %{matched} canaux sur %{total}."
   missing: "Absents de ce journal : %{names}."
   load_problem: "Préréglages d'histogramme : %{details}"
+  needs_pick: "Choisissez d'abord un préréglage."
+  save_needs_name: "Saisissez un nom pour le préréglage."
 
 # Settings panel (src/ui/settings_panel.rs)
 settings:
@@ -241,6 +254,9 @@ formula:
   cancel: "Annuler"
   save: "Enregistrer"
   validate: "Valider"
+  save_needs_name: "Donnez un nom au canal."
+  save_needs_formula: "Saisissez une formule."
+  save_fix_error: "Corrigez d'abord l'erreur de formule."
 
 # Update dialog (src/ui/update_dialog.rs)
 update:
@@ -274,7 +290,6 @@ toast:
   file_already_loaded: "Fichier deja charge"
   file_loaded: "Fichier charge avec succes"
   time_unit_assumed: "Fichier chargé. Il n'indique aucune unité de temps, le temps a donc été lu en %{unit}. Modifiez-le dans le panneau Fichiers si la durée semble fausse."
-  max_channels: "Maximum de 10 canaux atteint"
   channel_already_selected: "Canal deja selectionne"
   channel_from_active_tab: "Le canal doit provenir du fichier de l'onglet actif"
   no_active_tab: "Aucun onglet actif"
@@ -304,12 +319,21 @@ toast:
   applied_template: "Modele '%{name}' applique"
   added_to_chart: "'%{name}' ajoute au graphique"
   channel_already_on_chart: "Canal deja sur le graphique"
-  max_channels_reached: "Maximum de 10 canaux atteint"
   analysis_complete: "Analyse terminee : %{name}"
   analysis_failed: "Echec de l'analyse : %{error}"
   analyzer_not_found: "Analyseur introuvable : %{id}"
   no_file_selected: "Aucun fichier selectionne"
   file_not_found: "Fichier introuvable"
+  undone: "Action annulée"
+  plot_removed: "Graphique supprimé"
+  action:
+    undo: "Annuler"
+    use_stacked: "Utiliser des graphiques empilés"
+    show_files: "Afficher dans Fichiers"
+    dismiss: "Ignorer"
+  plot_full: "Ce graphique contient %{max} canaux. Retirez-en un ou utilisez des graphiques empilés pour jusqu'à %{total}."
+  plots_full: "Chaque graphique contient %{max} canaux. Ajoutez un graphique ou retirez un canal."
+  total_full: "Le diagramme contient %{max} canaux. Retirez-en un pour en ajouter un autre."
 
 # Common/shared strings
 common:
@@ -399,6 +423,7 @@ computed:
   help_ex_deviation: "Ecart en % de AFR"
   help_ex_zscore: "Score Z"
   help_ex_conditional: "AFR au-dessus de 3000 tr/min et 80 % de papillon, sinon 0"
+  template_deleted: "« %{name} » supprimé de la bibliothèque"
 
 # Normalization editor (src/ui/normalization_editor.rs)
 normalization:
@@ -420,6 +445,7 @@ normalization:
   source: "Source"
   builtin_reference: "Reference des correspondances integrees"
   builtin_description: "Ce sont les correspondances par defaut. Vous pouvez les etendre en ajoutant de nouveaux noms sources ci-dessus."
+  reset_done: "%{count} correspondances personnalisées supprimées"
 
 # Scatter plot (src/ui/scatter_plot.rs)
 scatter:
@@ -477,6 +503,12 @@ histogram:
   no_filters: "Aucun filtre actif"
   scale_hits: "Nombre d'occurrences"
   scale_average: "Valeur moyenne"
+  paste_failed: "Impossible de lire la table."
+  paste_no_text: "Le presse-papiers ne contient pas de texte."
+  pasted: "Table de %{cols} × %{rows} collée."
+  paste_pick_axes: "Choisissez X et Y pour comparer."
+  paste_map: "Son axe de charge et le journal semblent utiliser des références de pression différentes. Utilisation : %{map}. Vérifiez-le sous la table collée."
+  paste_example: "Une table a besoin de ses axes : la première ligne et la première colonne sont des points de rupture, et la cellule d'angle est vide."
 
 # Chart (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
@@ -490,6 +522,7 @@ find:
   count: "%{count} endroits"
   position: "Endroit %{index} sur %{count}"
   stats_tooltip: "Afficher les statistiques de cet endroit"
+  needs_condition: "Saisissez d'abord une condition."
 
 # Markers and notes (src/ui/markers.rs)
 markers:
@@ -607,6 +640,7 @@ pulls:
   speed_unit: "Le journal ne donne pas d'unité pour cette vitesse. Choisissez-en une."
   none: "Aucun"
   csv_note: "Une ligne tous les 50 RPM, avec la puissance, le couple et le canal comparé de chaque passage coché."
+  delete_car_used: "Supprimer ? Utilisé par %{logs}"
 
 # Range statistics (src/ui/range_stats.rs)
 range:
@@ -619,6 +653,8 @@ range:
   copy: "Copier"
   clear: "Effacer"
   copied: "Statistiques de plage copiées"
+  needs_channels: "Ajoutez d'abord un canal au graphique."
+  zoom_follows_cursor: "Le suivi du curseur déplace la vue à chaque image. Désactivez-le pour zoomer."
 
 # Frequency window (src/ui/spectrum.rs)
 spectrum:
@@ -807,6 +843,9 @@ table_gen:
   legend_medium: "confiance moyenne"
   legend_low: "faible confiance"
   legend_empty: "aucun échantillon"
+  run_needs_axes: "Corrigez d'abord les axes : chacun doit contenir des nombres en ordre croissant."
+  jump_closed: "Le journal d'où provient cet événement est fermé."
+  reset_confirm: "Vider %{count} journaux ?"
 
 # Health: the log health report (src/ui/health.rs)
 health:
@@ -917,6 +956,7 @@ tools:
   pulls: "Passages"
   health: "Santé"
   knock_map: "Carte de cliquetis"
+  needs_log: "Ouvrez d'abord un journal."
 
 # Activity bar (src/ui/activity_bar.rs)
 activity:
@@ -1067,3 +1107,7 @@ laps:
   overlay_against: "contre"
   overlay_delta: "Tour %{a} contre tour %{b} (s) : + est en retard"
   overlay_hint: "Pointez un graphique pour lire les deux tours ; cliquez pour placer le curseur à cet endroit sur le premier tour"
+  resplit_lead: "Les séparations ont été placées à la main."
+  resplit_rest: "Un nouveau nombre de secteurs les répartit de nouveau uniformément."
+  resplit_confirm: "Utiliser %{count} secteurs"
+  resplit_keep: "Garder mes séparations"

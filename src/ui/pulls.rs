@@ -122,8 +122,6 @@ pub struct PullsState {
     channel: Option<String>,
     /// The picker that is searched, and its text.
     channel_search: (String, String),
-    /// The car whose *Delete* was clicked once.
-    confirm_delete: Option<String>,
     /// The mouse button is down: a dragged number changes on every frame, and is written once
     /// when the button is released.
     hold: bool,
@@ -292,6 +290,31 @@ fn gear_letter(gear: Option<usize>) -> Option<String> {
 }
 
 impl UltraLogApp {
+    /// What the armed *Delete* of a car says: the open logs whose setup uses the car, so the
+    /// user sees what the delete takes away (F8). Logs that are not open are not known here.
+    pub(crate) fn delete_car_confirm_text(&self, id: &str) -> String {
+        const SHOWN: usize = 3;
+        let users: Vec<&str> = self
+            .files
+            .iter()
+            .filter(|f| {
+                self.pulls
+                    .logs
+                    .get(&f.load_id)
+                    .is_some_and(|l| l.setup().vehicle.as_deref() == Some(id))
+            })
+            .map(|f| f.name.as_str())
+            .collect();
+        if users.is_empty() {
+            return t!("layouts.confirm_delete").to_string();
+        }
+        let mut names = users[..users.len().min(SHOWN)].join(", ");
+        if users.len() > SHOWN {
+            names.push_str(&format!(", +{}", users.len() - SHOWN));
+        }
+        t!("pulls.delete_car_used", logs = names).to_string()
+    }
+
     /// Find the pulls of every open log that has none yet.
     pub(crate) fn find_all_pulls(&mut self) {
         for file_index in 0..self.files.len() {
@@ -2046,18 +2069,18 @@ impl UltraLogApp {
                 self.change_pull_setup(file_index, false, |s| s.vehicle = Some(id));
             }
             if let Some(id) = &current {
-                let armed = self.pulls.confirm_delete.as_ref() == Some(id);
-                // Two clicks: it is permanent
-                let (kind, label) = if armed {
-                    (Kind::Danger, t!("layouts.confirm_delete"))
-                } else {
-                    (Kind::Ghost, t!("layouts.delete"))
-                };
-                if components::button_sm(ui, kind, Some(icon::TRASH), label).clicked() {
-                    if armed {
-                        self.change_vehicles(|cars| cars.retain(|c| c.id != *id));
-                    }
-                    self.pulls.confirm_delete = (!armed).then(|| id.clone());
+                // Two clicks: it is permanent. The second label names the open logs that use
+                // the car (F8).
+                let confirm = self.delete_car_confirm_text(id);
+                if components::confirm_button(
+                    ui,
+                    ("delete_car", id),
+                    Kind::Ghost,
+                    Some(icon::TRASH),
+                    t!("layouts.delete"),
+                    confirm,
+                ) {
+                    self.change_vehicles(|cars| cars.retain(|c| c.id != *id));
                 }
             }
         });
@@ -3022,6 +3045,25 @@ mod tests {
         assert_eq!(
             parts(&curve),
             vec![(0..3, true), (2..4, false), (3..5, true)]
+        );
+    }
+    /// F8: the armed *Delete* of a car names the open logs that use it.
+    #[test]
+    fn the_armed_car_delete_names_the_logs_that_use_it() {
+        let mut app = app_with(&[RUSEFI]);
+        with_car(&mut app, 700.0, &[3.6, 2.2]);
+        let id = app.pulls.vehicles.items[0].id.clone();
+        let text = app.delete_car_confirm_text(&id);
+        assert!(text.contains(&app.files[0].name), "{text}");
+
+        // A car no open log uses gets the plain second label
+        let mut spare = Vehicle::new("Spare".into());
+        spare.mass_kg = 800.0;
+        let spare_id = spare.id.clone();
+        app.change_vehicles(|cars| cars.push(spare));
+        assert_eq!(
+            app.delete_car_confirm_text(&spare_id),
+            t!("layouts.confirm_delete")
         );
     }
 }
