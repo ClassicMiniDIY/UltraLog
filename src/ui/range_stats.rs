@@ -53,10 +53,20 @@ impl UltraLogApp {
             .and_then(|(a, b)| crate::state::clamp_range((a.min(b), a.max(b)), tab.time_range));
     }
 
+    /// Show this range on the chart. The view stays there: Follow is paused until the cursor
+    /// is moved by something other than playback.
+    pub(crate) fn zoom_to(&mut self, range: (f64, f64)) {
+        self.zoom_to_range = Some(range);
+        if self.cursor_tracking {
+            self.pause_follow();
+        }
+    }
+
     /// Whether a drag on a plot selects a range now instead of panning: Shift is held or a
     /// selection is in progress. "Align at cursor" has the plot to itself while it waits.
     pub(super) fn selecting_range(&self, ui: &egui::Ui) -> bool {
-        !self.picking_alignment() && (self.range_drag.is_some() || ui.input(|i| i.modifiers.shift))
+        !self.picking_alignment()
+            && (self.range_drag.is_some() || self.range_armed || ui.input(|i| i.modifiers.shift))
     }
 
     /// Follow a Shift+drag on one plot and paint the selected range on it. Call it after the
@@ -97,6 +107,8 @@ impl UltraLogApp {
             if !response.dragged_by(primary) {
                 // Released: the statistics are computed once, for the final range.
                 self.range_drag = None;
+                // *Select range* arms one drag
+                self.range_armed = false;
                 self.set_stats_range(Some((drag.start, drag.end)));
                 ui.ctx().request_repaint();
             }
@@ -136,20 +148,11 @@ impl UltraLogApp {
         }
     }
 
-    /// The part of the log the plot shows: the first open plot in stacked mode, because stacked
-    /// plots zoom on their own.
-    fn visible_plot_range(&self) -> Option<(f64, f64)> {
+    /// The part of the log the chart shows (`Tab::x_bounds`; with independent time, the first
+    /// open plot's range).
+    pub(crate) fn visible_plot_range(&self) -> Option<(f64, f64)> {
         let tab = self.tabs.get(self.active_tab?)?;
-        let area = if tab.stacked_mode {
-            tab.plot_areas
-                .iter()
-                .find(|p| !p.collapsed && !p.channel_indices.is_empty())?
-                .id
-        } else {
-            0
-        };
-        let bounds = self.chart_last_x_bounds.get(&area).copied();
-        bounds.map_or(tab.time_range, |b| {
+        tab.x_bounds.map_or(tab.time_range, |b| {
             crate::state::clamp_range(b, tab.time_range)
         })
     }
@@ -266,15 +269,8 @@ impl UltraLogApp {
                 .color(t.ink),
             );
             ui.add_space(space::SPACE_2);
-            // Cursor tracking sets the view on every frame, so there is nothing to zoom.
-            let zoom = components::disabled_reason(
-                ui,
-                !self.cursor_tracking,
-                t!("range.zoom_follows_cursor"),
-                |ui| components::button_sm(ui, Kind::Ghost, None, t!("range.zoom")),
-            );
-            if zoom.clicked() {
-                self.zoom_to_range = Some(range);
+            if components::button_sm(ui, Kind::Ghost, None, t!("range.zoom")).clicked() {
+                self.zoom_to(range);
             }
             if components::button_sm(ui, Kind::Ghost, None, t!("range.copy")).clicked() {
                 let tsv = self.range_stats_tsv(range);

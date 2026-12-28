@@ -203,7 +203,7 @@ impl UltraLogApp {
                         }
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if components::icon_button(ui, icon::X, "Remove log").clicked() {
+                            if components::icon_button(ui, icon::X, t!("files.unload")).clicked() {
                                 file_to_remove = Some(i);
                             }
                         });

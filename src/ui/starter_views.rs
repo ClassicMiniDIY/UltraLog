@@ -187,8 +187,6 @@ impl UltraLogApp {
 
     /// The Starter views section of the Log Viewer's Tool Properties.
     pub(crate) fn render_starter_views_section(&mut self, ui: &mut egui::Ui) {
-        ui.label(egui::RichText::new(t!("views.title")).heading().strong());
-        ui.add_space(4.0);
         ui.label(
             egui::RichText::new(t!("views.hint"))
                 .small()

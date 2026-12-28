@@ -18,12 +18,17 @@ impl UltraLogApp {
     /// Render selected channel cards
     pub fn render_selected_channels(&mut self, ui: &mut egui::Ui) {
         let t = self.tokens;
-        ui.label(
-            egui::RichText::new("Selected Channels")
-                .text_style(fonts::text_style(style::TITLE))
-                .color(t.ink),
-        );
-        ui.separator();
+        // Compact cards (Q7): one line per channel. The values at the cursor are in the
+        // plot's legend; min and max are in the card's hover card and its menu.
+        let compact = self.compact_cards;
+        if !compact {
+            ui.label(
+                egui::RichText::new(t!("channels.selected_title"))
+                    .text_style(fonts::text_style(style::TITLE))
+                    .color(t.ink),
+            );
+            ui.separator();
+        }
         self.render_range_bar(ui);
 
         let use_normalization = self.field_normalization;
@@ -55,6 +60,13 @@ impl UltraLogApp {
             /// Compared logs this channel's group has no member from ("not in B, C")
             not_in: Vec<&'static str>,
             has_partner: bool,
+            /// The palette slot, for the Colour menu
+            slot: usize,
+        }
+        /// What a card's menu asks for; applied after the cards are drawn.
+        enum CardAction {
+            Colour(usize, usize),
+            Move(usize, usize),
         }
 
         // Cached min/max per card; fills the cache on first sight of a channel.
@@ -117,23 +129,25 @@ impl UltraLogApp {
                 jump: record.and_then(|r| Some((r, *times.get(r)?))),
                 hint,
             };
-            const TO_MIN: &str = "Jump to minimum";
-            const TO_MAX: &str = "Jump to maximum";
+            const TO_MIN: &str = "channels.jump_min";
+            const TO_MAX: &str = "channels.jump_max";
+            let places = self.value_places(selected);
             let mut rows = Vec::new();
             if let Some((stats, unit)) = &range_values[idx] {
                 card_unit = unit.clone();
                 // A channel with no sample in the range shows a dash, never 0
-                let text = |v: Option<f64>| v.map_or("\u{2013}".to_string(), |v| format!("{v:.1}"));
+                let text =
+                    |v: Option<f64>| v.map_or("\u{2013}".to_string(), |v| format!("{v:.places$}"));
                 let at =
                     |f: fn(&crate::range_stats::RangeStats) -> f64| text(stats.as_ref().map(f));
                 let min = row(
-                    "Min".into(),
+                    t!("channels.min"),
                     at(|s| s.min),
                     stats.map(|s| s.min_index),
                     TO_MIN,
                 );
                 let max = row(
-                    "Max".into(),
+                    t!("channels.max"),
                     at(|s| s.max),
                     stats.map(|s| s.max_index),
                     TO_MAX,
@@ -152,14 +166,14 @@ impl UltraLogApp {
                 let (max, _) = self.unit_preferences.convert_value(e.max, source_unit);
                 card_unit = unit.to_string();
                 rows.push(row(
-                    "Min".into(),
-                    format!("{min:.1}"),
+                    t!("channels.min"),
+                    format!("{min:.places$}"),
                     Some(e.min_index),
                     TO_MIN,
                 ));
                 rows.push(row(
-                    "Max".into(),
-                    format!("{max:.1}"),
+                    t!("channels.max"),
+                    format!("{max:.places$}"),
                     Some(e.max_index),
                     TO_MAX,
                 ));
@@ -177,8 +191,25 @@ impl UltraLogApp {
                 source,
                 not_in,
                 has_partner,
+                slot: selected.color_index,
             });
         }
+        // The plots a channel can move to (stacked mode with more than one plot)
+        let plots: Vec<(usize, String)> = match tab {
+            Some(t) if t.stacked_mode && t.plot_areas.len() > 1 => t
+                .plot_areas
+                .iter()
+                .map(|p| (p.id, p.name.clone()))
+                .collect(),
+            _ => Vec::new(),
+        };
+        let palette: Vec<egui::Color32> =
+            (0..crate::ui::theme::series_count(self.color_blind_mode || self.high_contrast))
+                .map(|slot| self.series_style(slot).0)
+                .collect();
+        let mut card_action: Option<CardAction> = None;
+        // On a compact card the values show while a range is selected
+        let show_rows = !compact || range.is_some();
 
         let mut channel_to_remove: Option<usize> = None;
         let mut pair_to_remove: Option<usize> = None;
@@ -192,11 +223,20 @@ impl UltraLogApp {
                         .fill(t.bg_raised)
                         .stroke(egui::Stroke::new(stroke::STROKE_HAIRLINE, t.line))
                         .corner_radius(egui::CornerRadius::same(radius::RADIUS_MD))
-                        .inner_margin(egui::Margin {
-                            left: 12,
-                            right: 6,
-                            top: 10,
-                            bottom: 8,
+                        .inner_margin(if compact {
+                            egui::Margin {
+                                left: 8,
+                                right: 2,
+                                top: 4,
+                                bottom: 2,
+                            }
+                        } else {
+                            egui::Margin {
+                                left: 12,
+                                right: 6,
+                                top: 10,
+                                bottom: 8,
+                            }
                         })
                         .show(ui, |ui| {
                             ui.vertical(|ui| {
@@ -221,7 +261,7 @@ impl UltraLogApp {
                                                 ))
                                                 .color(t.magenta),
                                         )
-                                        .on_hover_text("Computed channel (formula-based)");
+                                        .on_hover_text(t!("channels.computed_badge"));
                                     }
                                     if let Some(tag) = card.tag {
                                         ui.label(
@@ -233,13 +273,121 @@ impl UltraLogApp {
                                             card.source.as_deref().unwrap_or(&card.display_name),
                                         );
                                     }
-                                    ui.label(
+                                    let name = ui.label(
                                         egui::RichText::new(&card.display_name)
-                                            .text_style(egui::TextStyle::Heading)
+                                            .text_style(if compact {
+                                                egui::TextStyle::Body
+                                            } else {
+                                                egui::TextStyle::Heading
+                                            })
                                             .color(t.ink),
                                     );
-                                    ui.add_space(space::SPACE_4);
-                                    if card.has_partner
+                                    // The hover card: what the compact card leaves out
+                                    if !show_rows && !card.rows.is_empty() {
+                                        name.on_hover_ui(|ui| {
+                                            for stat in &card.rows {
+                                                ui.horizontal(|ui| {
+                                                    ui.label(
+                                                        egui::RichText::new(stat.label.as_ref())
+                                                            .text_style(fonts::text_style(
+                                                                style::LABEL,
+                                                            ))
+                                                            .color(t.ink_subtle),
+                                                    );
+                                                    ui.label(
+                                                        egui::RichText::new(format!(
+                                                            "{} {}",
+                                                            stat.value, card.unit
+                                                        ))
+                                                        .text_style(egui::TextStyle::Monospace)
+                                                        .color(t.ink),
+                                                    );
+                                                });
+                                            }
+                                        });
+                                    }
+                                    ui.add_space(if compact {
+                                        space::SPACE_1
+                                    } else {
+                                        space::SPACE_4
+                                    });
+                                    // The card's menu: Colour, Move to plot, the jumps, Remove
+                                    ui.menu_button(
+                                        egui::RichText::new(icon::DOTS_THREE).color(t.ink_muted),
+                                        |ui| {
+                                            ui.menu_button(t!("channels.colour"), |ui| {
+                                                ui.horizontal_wrapped(|ui| {
+                                                    ui.set_max_width(5.0 * 26.0);
+                                                    for (slot, &colour) in
+                                                        palette.iter().enumerate()
+                                                    {
+                                                        let (rect, response) = ui
+                                                            .allocate_exact_size(
+                                                                egui::vec2(20.0, 20.0),
+                                                                egui::Sense::click(),
+                                                            );
+                                                        ui.painter().rect_filled(
+                                                            rect.shrink(2.0),
+                                                            egui::CornerRadius::same(
+                                                                radius::RADIUS_XS,
+                                                            ),
+                                                            colour,
+                                                        );
+                                                        if slot == card.slot || response.hovered() {
+                                                            ui.painter().rect_stroke(
+                                                                rect,
+                                                                egui::CornerRadius::same(
+                                                                    radius::RADIUS_XS + 1,
+                                                                ),
+                                                                egui::Stroke::new(
+                                                                    stroke::STROKE_HAIRLINE,
+                                                                    t.ink,
+                                                                ),
+                                                                egui::StrokeKind::Inside,
+                                                            );
+                                                        }
+                                                        if response.clicked() {
+                                                            card_action =
+                                                                Some(CardAction::Colour(i, slot));
+                                                            ui.close();
+                                                        }
+                                                    }
+                                                });
+                                            });
+                                            if !plots.is_empty() {
+                                                ui.menu_button(t!("channels.move_to_plot"), |ui| {
+                                                    for (plot, name) in &plots {
+                                                        if ui.button(name).clicked() {
+                                                            card_action =
+                                                                Some(CardAction::Move(i, *plot));
+                                                            ui.close();
+                                                        }
+                                                    }
+                                                });
+                                            }
+                                            for stat in &card.rows {
+                                                if let Some((record, time)) = stat.jump
+                                                    && ui.button(t!(stat.hint)).clicked()
+                                                {
+                                                    jump_to = Some((card.file_index, record, time));
+                                                    ui.close();
+                                                }
+                                            }
+                                            ui.separator();
+                                            if card.has_partner
+                                                && ui.button(t!("compare.remove_group")).clicked()
+                                            {
+                                                pair_to_remove = Some(i);
+                                                ui.close();
+                                            }
+                                            if ui.button(t!("channels.remove")).clicked() {
+                                                channel_to_remove = Some(i);
+                                                ui.close();
+                                            }
+                                        },
+                                    );
+                                    if !compact
+                                        && card.has_partner
                                         && components::icon_button(
                                             ui,
                                             icon::TRASH,
@@ -249,7 +397,7 @@ impl UltraLogApp {
                                     {
                                         pair_to_remove = Some(i);
                                     }
-                                    if components::icon_button(ui, icon::X, "Remove channel")
+                                    if components::icon_button(ui, icon::X, t!("channels.remove"))
                                         .clicked()
                                     {
                                         channel_to_remove = Some(i);
@@ -272,7 +420,7 @@ impl UltraLogApp {
                                     );
                                 }
 
-                                for stat in &card.rows {
+                                for stat in card.rows.iter().filter(|_| show_rows) {
                                     ui.horizontal(|ui| {
                                         ui.label(
                                             egui::RichText::new(stat.label.as_ref())
@@ -295,7 +443,7 @@ impl UltraLogApp {
                                             && components::icon_button(
                                                 ui,
                                                 icon::CARET_RIGHT,
-                                                stat.hint,
+                                                t!(stat.hint),
                                             )
                                             .clicked()
                                         {
@@ -339,6 +487,11 @@ impl UltraLogApp {
             self.last_frame_time = None;
         }
 
+        match card_action {
+            Some(CardAction::Colour(index, slot)) => self.set_channel_colour(index, slot),
+            Some(CardAction::Move(index, plot)) => self.move_channel_to_plot(index, plot),
+            None => {}
+        }
         if let Some(index) = pair_to_remove {
             self.remove_pair(index);
         } else if let Some(index) = channel_to_remove {
@@ -347,7 +500,7 @@ impl UltraLogApp {
 
         if selected_channels.is_empty() {
             ui.label(
-                egui::RichText::new("Click channels to add them to the chart")
+                egui::RichText::new(t!("channels.click_to_add"))
                     .italics()
                     .color(t.ink_subtle),
             );

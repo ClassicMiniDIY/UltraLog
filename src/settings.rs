@@ -113,6 +113,17 @@ pub struct UserSettings {
     /// Until 4.2.0 it went back to 30 s on every start.
     #[serde(default = "default_view_window_seconds")]
     pub view_window_seconds: f64,
+    /// What a log opened by the user shows first (Settings → Logs).
+    #[serde(default)]
+    pub open_with: OpenWith,
+    /// Channels the user starred, by the log's own channel name. They are listed first in
+    /// the Channels panel of every log that has them.
+    #[serde(default)]
+    pub favourite_channels: std::collections::BTreeSet<String>,
+    /// Channel cards as one line (colour, name, remove). Off gives the cards of 4.1 and
+    /// before, with min and max on every card.
+    #[serde(default = "default_true")]
+    pub compact_cards: bool,
     /// Whether the one-time "map tiles are downloaded from a third-party
     /// provider" notice has been shown. Set the first time the user
     /// enables the tile background.
@@ -189,10 +200,28 @@ impl Default for UserSettings {
             hidden_widgets: HashSet::new(),
             open_sections: Default::default(),
             view_window_seconds: default_view_window_seconds(),
+            open_with: OpenWith::default(),
+            favourite_channels: Default::default(),
+            compact_cards: default_true(),
             tile_privacy_notice_seen: false,
             tile_notice_seen: Vec::new(),
         }
     }
+}
+
+/// What a log the user opens shows first.
+///
+/// A value this build does not know (written by a newer one) reads as `Empty`: an unknown
+/// variant would otherwise fail the whole settings file and reset every preference.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpenWith {
+    /// The Overview starter view, when the log has one.
+    #[default]
+    Overview,
+    /// An empty chart with the starter view buttons, as before 4.2.0.
+    #[serde(other)]
+    Empty,
 }
 
 /// The follow window of a new install, and of a settings file from before 4.2.0.

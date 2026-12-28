@@ -99,6 +99,7 @@ impl SettingsSection {
                 "settings.grid_opacity",
                 "settings.scroll_to_zoom",
                 "settings.hover_readout",
+                "settings.compact_cards",
                 "settings.cursor_tracking",
                 "settings.window",
             ],
@@ -110,7 +111,12 @@ impl SettingsSection {
                 "settings.field_normalization",
                 "settings.edit_custom_mappings",
             ],
-            SettingsSection::Logs => &["settings.health_auto"],
+            SettingsSection::Logs => &[
+                "settings.health_auto",
+                "settings.open_with",
+                "settings.open_with_overview",
+                "settings.open_with_empty",
+            ],
             SettingsSection::Updates => {
                 &["settings.check_on_startup", "settings.check_for_updates"]
             }
@@ -213,6 +219,7 @@ impl UltraLogApp {
                 (self.show_grid, "settings.show_grid"),
                 (self.scroll_to_zoom, "settings.scroll_to_zoom"),
                 (self.hover_readout, "settings.hover_readout"),
+                (self.compact_cards, "settings.compact_cards"),
                 (self.cursor_tracking, "settings.cursor_tracking"),
             ]),
             SettingsSection::Appearance => format!(
@@ -453,6 +460,15 @@ impl UltraLogApp {
         }
         ui.add_space(8.0);
 
+        // Compact channel cards (saved with the other settings by `eframe::App::save`)
+        components::checkbox(ui, &mut self.compact_cards, t!("settings.compact_cards"));
+        ui.label(
+            egui::RichText::new(t!("settings.compact_cards_desc"))
+                .small()
+                .color(self.tokens.ink_subtle),
+        );
+        ui.add_space(8.0);
+
         // Cursor tracking
         components::checkbox(
             ui,
@@ -481,6 +497,24 @@ impl UltraLogApp {
             });
             if window_resp.is_some_and(|r| r.changed()) {
                 self.current_view_window = self.view_window_seconds;
+                // Follow keeps the width of the view, so the slider sets that width now
+                if let (Some(cursor), Some((min_t, max_t))) =
+                    (self.get_cursor_time(), self.get_time_range())
+                {
+                    let half = self.view_window_seconds / 2.0;
+                    let (lo, hi) = (cursor - half, cursor + half);
+                    let shift = (min_t - lo).max(0.0) - (hi - max_t).max(0.0);
+                    let range = ((lo + shift).max(min_t), (hi + shift).min(max_t));
+                    // The active tab's view. Not a request left for whichever chart draws
+                    // next: with another tool open that could be another tab's
+                    if let Some(tab) = self.active_tab.and_then(|i| self.tabs.get_mut(i)) {
+                        tab.x_bounds = Some(range);
+                        tab.follow_paused = false;
+                    }
+                    if self.active_tool == crate::state::ActiveTool::LogViewer {
+                        self.zoom_to_range = Some(range);
+                    }
+                }
             }
         }
     }
@@ -538,6 +572,22 @@ impl UltraLogApp {
 
     /// Settings → Logs: what happens when a log opens.
     fn render_logs_settings(&mut self, ui: &mut egui::Ui) {
+        use crate::settings::OpenWith;
+        ui.label(t!("settings.open_with"));
+        components::segmented(
+            ui,
+            &mut self.open_with,
+            &[
+                (OpenWith::Overview, &t!("settings.open_with_overview")),
+                (OpenWith::Empty, &t!("settings.open_with_empty")),
+            ],
+        );
+        ui.label(
+            egui::RichText::new(t!("settings.open_with_desc"))
+                .small()
+                .color(self.tokens.ink_subtle),
+        );
+        ui.add_space(crate::ui::theme::tokens::space::SPACE_2);
         // Health checks after a load
         let old_health_auto = self.health.auto;
         components::checkbox(ui, &mut self.health.auto, t!("settings.health_auto"));

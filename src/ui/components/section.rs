@@ -61,6 +61,14 @@ pub fn is_open(ctx: &egui::Context, id: &str, default_open: bool) -> bool {
         .unwrap_or(default_open)
 }
 
+/// Open a section because something in it was asked for (Cmd+F and the Find field). It
+/// counts as the user's choice and is saved.
+pub fn open(ctx: &egui::Context, id: &str) {
+    if !is_open(ctx, id, false) {
+        set_open(ctx, id, true);
+    }
+}
+
 fn set_open(ctx: &egui::Context, id: &str, open: bool) {
     ctx.data_mut(|d| {
         let store = d.get_temp_mut_or_default::<Store>(store_id());

@@ -20,6 +20,7 @@ use crate::ui::theme::tokens::space;
 pub enum Shortcut {
     Open,
     CloseTab,
+    ReopenTab,
     Export,
     Undo,
     Find,
@@ -70,6 +71,7 @@ impl Shortcut {
         let (modifiers, key) = match self {
             Shortcut::Open => (cmd, Key::O),
             Shortcut::CloseTab => (cmd, Key::W),
+            Shortcut::ReopenTab => (CMD_SHIFT, Key::W),
             Shortcut::Export => (cmd, Key::E),
             Shortcut::Undo => (cmd, Key::Z),
             Shortcut::Find => (cmd, Key::F),
@@ -193,6 +195,7 @@ pub fn groups() -> Vec<(String, Vec<Row>)> {
             vec![
                 key(tr("shortcuts.open"), Shortcut::Open),
                 key(tr("menu.close_tab"), Shortcut::CloseTab),
+                key(tr("menu.reopen_tab"), Shortcut::ReopenTab),
                 key(tr("menu.export"), Shortcut::Export),
             ],
         ),
@@ -310,6 +313,7 @@ mod tests {
         let mut all = vec![
             Shortcut::Open,
             Shortcut::CloseTab,
+            Shortcut::ReopenTab,
             Shortcut::Export,
             Shortcut::Undo,
             Shortcut::Find,

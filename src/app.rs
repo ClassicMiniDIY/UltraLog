@@ -9,7 +9,7 @@ use memmap2::Mmap;
 use rust_i18n::t;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
@@ -27,10 +27,11 @@ use crate::parsers::{
 };
 use crate::settings::UserSettings;
 use crate::state::{
-    ActivePanel, ActiveTool, CacheKey, ChannelExtrema, DownsampleCache, FontScale, LoadResult,
-    LoadedFile, LoadingState, LogRole, MAX_CHANNELS, MAX_CHANNELS_PER_PLOT, MAX_TOTAL_CHANNELS,
-    MIN_PLOT_HEIGHT, PlotArea, ScatterHistogramCache, ScatterPlotConfig, ScatterPlotState,
-    SelectedChannel, Tab, TileProviderId, Toast, ToastAction, ToastType,
+    ActivePanel, ActiveTool, CacheKey, ChannelExtrema, DownsampleCache, FontScale, LoadOrigin,
+    LoadResult, LoadedFile, LoadingState, LogRole, MAX_CHANNELS, MAX_CHANNELS_PER_PLOT,
+    MAX_PLOT_AREAS, MAX_TOTAL_CHANNELS, MIN_PLOT_HEIGHT, PlotArea, ScatterHistogramCache,
+    ScatterPlotConfig, ScatterPlotState, SelectedChannel, Tab, TileProviderId, Toast, ToastAction,
+    ToastType,
 };
 use crate::ui::table_generator::TableGeneratorState;
 use crate::ui::undo::{TabView, UndoSnapshot};
@@ -74,6 +75,39 @@ pub struct UltraLogApp {
     pub(crate) tool_row_layout: Option<crate::ui::tool_switcher::RowLayout>,
     /// Help → Keyboard shortcuts is open
     pub(crate) show_shortcuts: bool,
+    /// Follow: the view goes with the cursor in this frame (`begin_follow_frame`)
+    pub(crate) follow_now: bool,
+    /// Playback was running in the last chart frame (a new Play ends a Follow pause)
+    pub(crate) was_playing: bool,
+    /// The tab whose chart was drawn last, and whether this frame is its first
+    pub(crate) chart_drawn_tab: Option<u64>,
+    pub(crate) chart_fresh_tab: bool,
+    /// Where the plots start, below the chart toolbar (screen y)
+    pub(crate) chart_top: f32,
+    /// *Select range*: the next drag on a plot selects a range without Shift
+    pub(crate) range_armed: bool,
+    /// The last closed tab, for *Reopen closed tab*. It is outside `tabs`, so nothing remaps
+    /// it: it is dropped when a file is removed, a computed channel is removed or a time
+    /// unit is switched.
+    pub(crate) closed_tab: Option<Box<Tab>>,
+    /// Right-click on a plot: the time under the pointer, for the menu's items
+    pub(crate) plot_menu_time: Option<f64>,
+    /// *Start range here* was chosen at this time; *End range here* closes the range
+    /// With the id of its tab: it is in that tab's time.
+    pub(crate) range_anchor: Option<(u64, f64)>,
+    /// The range the plots show in this frame (`zoom_to_range` taken at the frame's start)
+    pub(crate) zoom_now: Option<(f64, f64)>,
+    /// The Follow button asked for the view to go to the cursor in the next frame
+    pub(crate) follow_request: bool,
+    /// What a log the user opens shows first (Settings → Logs)
+    pub(crate) open_with: crate::settings::OpenWith,
+    /// Starred channels, by the log's own channel name
+    pub(crate) favourite_channels: std::collections::BTreeSet<String>,
+    /// One-line channel cards
+    pub(crate) compact_cards: bool,
+    /// Logs of the load batch in progress that opened with the Overview view, and the
+    /// channels and the view before of the last one (for the one toast at the end)
+    pub(crate) overview_batch: Vec<(u64, usize, u64)>,
     /// Edit > Find was clicked: the find box takes the focus on the next frame
     pub(crate) pending_find_focus: bool,
     /// The text in the Settings panel's filter box
@@ -339,6 +373,21 @@ impl Default for UltraLogApp {
             recent_missing: Default::default(),
             tool_row_layout: None,
             show_shortcuts: false,
+            follow_now: false,
+            was_playing: false,
+            chart_drawn_tab: None,
+            chart_fresh_tab: false,
+            chart_top: 0.0,
+            range_armed: false,
+            closed_tab: None,
+            plot_menu_time: None,
+            range_anchor: None,
+            zoom_now: None,
+            follow_request: false,
+            open_with: Default::default(),
+            favourite_channels: Default::default(),
+            compact_cards: true,
+            overview_batch: Vec::new(),
             pending_find_focus: false,
             settings_filter: String::new(),
             open_sections: Default::default(),
@@ -461,6 +510,9 @@ impl UltraLogApp {
             scroll_to_zoom: user_settings.scroll_to_zoom,
             show_grid: user_settings.show_grid,
             hover_readout: user_settings.hover_readout,
+            open_with: user_settings.open_with,
+            favourite_channels: user_settings.favourite_channels.clone(),
+            compact_cards: user_settings.compact_cards,
             recent_files: user_settings.recent_files.clone(),
             grid_opacity: user_settings.grid_opacity,
             unit_preferences: user_settings.unit_preferences.clone(),
@@ -743,6 +795,71 @@ impl UltraLogApp {
         // Refused at once (already open): nothing will come back to clear the mark
         if self.loading_path.as_ref() != Some(&path) && !self.pending_loads.contains(&path) {
             self.loads_not_recent.retain(|p| *p != path);
+        }
+    }
+
+    /// Who asked for the load of `path` that is finishing. MCP loads carry the
+    /// `loads_not_recent` mark and a compare open waits in `pending_compare`, so the queue
+    /// needs no second field.
+    fn load_origin(&self, path: &Path) -> LoadOrigin {
+        if self.loads_not_recent.iter().any(|p| p == path) {
+            LoadOrigin::Mcp
+        } else if self.pending_compare.iter().any(|(p, _)| p == path) {
+            LoadOrigin::Compare
+        } else {
+            LoadOrigin::Gui
+        }
+    }
+
+    /// A log the user opened starts on the Overview starter view (Q2), when the setting
+    /// asks for it and the log has one. The toast waits for the end of the load batch.
+    fn open_with_overview(&mut self, tab_idx: usize) {
+        if self.open_with != crate::settings::OpenWith::Overview {
+            return;
+        }
+        let Some(tab) = self.tabs.get(tab_idx) else {
+            return;
+        };
+        if !tab.selected_channels.is_empty() {
+            return;
+        }
+        let tab_id = tab.id;
+        let kind = crate::starter_views::ViewKind::Overview;
+        if let Some(report) = self.apply_starter_view_to(tab_idx, kind, |id| {
+            t!(format!("views.plot.{id}")).to_string()
+        }) && report.added > 0
+        {
+            let mark = crate::ui::undo::tab_mark(&self.tabs[tab_idx]);
+            self.overview_batch.push((tab_id, report.added, mark));
+        }
+    }
+
+    /// One toast for the logs of a batch that opened on Overview. One log: its channel
+    /// count and Undo (back to the empty chart). Several: the count of logs, no Undo.
+    fn report_overview_batch(&mut self) {
+        let batch = std::mem::take(&mut self.overview_batch);
+        match batch.as_slice() {
+            [] => {}
+            [(tab_id, added, mark)] => {
+                let message = t!("views.opened", count = added).to_string();
+                // The batch can end long after the view went on (a slow second file that
+                // then fails). A tab the user changed meanwhile gets no Undo: it would take
+                // their changes with it.
+                let unchanged = |tab: &&Tab| crate::ui::undo::tab_mark(tab) == *mark;
+                let tab = self.tabs.iter().find(|t| t.id == *tab_id);
+                let empty = tab.filter(unchanged).map(|tab| {
+                    let mut blank = Tab::new(tab.file_index, tab.name.clone());
+                    blank.id = tab.id;
+                    crate::ui::undo::UndoSnapshot::TabView(Box::new(crate::ui::undo::TabView::of(
+                        &blank,
+                    )))
+                });
+                match empty {
+                    Some(empty) => self.toast_with_undo(&message, ToastType::Success, empty),
+                    None => self.show_toast_success(&message),
+                }
+            }
+            many => self.show_toast_success(&t!("views.opened_many", count = many.len())),
         }
     }
 
@@ -1252,9 +1369,12 @@ impl UltraLogApp {
                     self.open_panel(ActivePanel::ToolProperties);
 
                     self.load_markers(file_index);
-                    self.finish_compare_request(file_index);
                     // After the load toast, so the tune's own toast (or its error) is seen
                     let path = self.files[file_index].path.clone();
+                    if self.load_origin(&path) == LoadOrigin::Gui {
+                        self.open_with_overview(self.tabs.len() - 1);
+                    }
+                    self.finish_compare_request(file_index);
                     match self.loads_not_recent.iter().position(|p| *p == path) {
                         Some(at) => {
                             self.loads_not_recent.remove(at);
@@ -1285,6 +1405,7 @@ impl UltraLogApp {
             self.load_batch_done += 1;
             if self.pending_loads.is_empty() {
                 self.load_batch_done = 0;
+                self.report_overview_batch();
             }
 
             // Start the next queued load, if any
@@ -1431,6 +1552,9 @@ impl UltraLogApp {
         }
         // A snapshot holds times-dependent state; a refused switch above keeps the slot
         self.clear_undo();
+        self.closed_tab = None;
+        // In the old unit
+        self.range_anchor = None;
         let Some(file) = self.files.get_mut(file_index) else {
             return false;
         };
@@ -1476,6 +1600,12 @@ impl UltraLogApp {
         self.scatter_histogram_cache.clear();
         self.histogram_grid_cache.clear();
         self.chart_last_x_bounds.clear();
+        // The visible range is in the old unit
+        for tab in &mut self.tabs {
+            if tab.accepts_file(file_index) {
+                tab.x_bounds = None;
+            }
+        }
 
         for tab_idx in 0..self.tabs.len() {
             let tab = &self.tabs[tab_idx];
@@ -1887,6 +2017,8 @@ impl UltraLogApp {
             // Reset viewport-bounds memory so the next frame after a file is
             // removed picks fresh bounds from whatever data remains.
             self.chart_last_x_bounds.clear();
+            // A closed tab holds file indices of the old numbering (and may be this file's)
+            self.closed_tab = None;
 
             // File indices shift, so cached downsampled points and scatter
             // histograms are stale.
@@ -2000,9 +2132,10 @@ impl UltraLogApp {
             return;
         }
 
-        // In single-plot mode, the channel also goes into the default plot area
-        let plot_idx = (!tab.plot_areas.is_empty()).then_some(0);
-        self.insert_channel(tab_idx, file_index, channel_index, plot_idx);
+        // In single mode a new channel goes to no plot area (F1); the switch to stacked plots
+        // places it (`Tab::place_unplaced_channels`). A compare mate still joins its group's
+        // area inside `insert_channel`.
+        self.insert_channel(tab_idx, file_index, channel_index, None);
     }
 
     /// E6: what a full single plot says, with the next step in it.
@@ -2056,7 +2189,7 @@ impl UltraLogApp {
         if tab.total_channel_units() >= MAX_CHANNELS {
             return Err(Self::plot_full_text());
         }
-        Ok((!tab.plot_areas.is_empty()).then_some(0))
+        Ok(None)
     }
 
     /// Put computed channel `computed_idx` of `file_idx` on the active tab's chart: the one
@@ -2166,32 +2299,64 @@ impl UltraLogApp {
         };
 
         let tab = &mut self.tabs[tab_idx];
-        tab.stacked_mode = !tab.stacked_mode;
-
         if tab.stacked_mode {
-            // Entering stacked mode
-            if tab.plot_areas.is_empty() {
-                // Create default plot if none exist
-                tab.plot_areas.push(PlotArea::new(0, "Plot 1".to_string()));
-                tab.next_plot_area_id = 1;
+            // To the single plot. The plot areas are kept (F1): until 4.2.0 the switch put
+            // every channel in the first plot and deleted the others, so a look at the single
+            // plot cost the user their stacked view.
+            let units = tab.total_channel_units();
+            if units > MAX_CHANNELS {
+                self.show_toast_warning(&t!(
+                    "toast.single_too_many",
+                    max = MAX_CHANNELS,
+                    count = units
+                ));
+                return;
             }
-
-            // If all channels need to be assigned to a plot
-            if !tab.selected_channels.is_empty() && tab.plot_areas[0].channel_indices.is_empty() {
-                // All channels go to first plot by default
-                tab.plot_areas[0].channel_indices = (0..tab.selected_channels.len()).collect();
-            }
-
-            self.show_toast_success("Stacked plot mode enabled");
-            // TODO: Add analytics tracking for stacked plots
+            tab.stacked_mode = false;
+            self.show_toast_success(&t!("toast.single_mode"));
         } else {
-            // Exiting stacked mode - consolidate to single plot
-            if !tab.plot_areas.is_empty() {
-                tab.plot_areas[0].channel_indices = (0..tab.selected_channels.len()).collect();
-                tab.plot_areas.truncate(1);
-            }
+            tab.stacked_mode = true;
+            tab.place_unplaced_channels();
+            self.show_toast_success(&t!("toast.stacked_mode"));
+        }
+    }
 
-            self.show_toast_success("Stacked plot mode disabled");
+    /// Give selected channel `idx` of the active tab palette slot `slot` (the card's Colour
+    /// menu). A compare group is the channels with one slot, so the whole group moves, and
+    /// channels that had `slot` take the old one: two groups never end up in one slot.
+    pub(crate) fn set_channel_colour(&mut self, idx: usize, slot: usize) {
+        let Some(tab) = self.active_tab.and_then(|i| self.tabs.get_mut(i)) else {
+            return;
+        };
+        let Some(old) = tab.selected_channels.get(idx).map(|c| c.color_index) else {
+            return;
+        };
+        if old == slot {
+            return;
+        }
+        for channel in &mut tab.selected_channels {
+            if channel.color_index == old {
+                channel.color_index = slot;
+            } else if channel.color_index == slot {
+                channel.color_index = old;
+            }
+        }
+    }
+
+    /// A channel clicked in the Channels panel: in stacked mode it goes to the active plot
+    /// (D-7), else where `add_channel` puts it. `add_channel` keeps its own rule (the first
+    /// plot with room) because MCP `select_channel` calls it.
+    pub(crate) fn add_channel_from_list(&mut self, file_index: usize, channel_index: usize) {
+        let active = self.active_tab.and_then(|i| {
+            let tab = &self.tabs[i];
+            tab.stacked_mode
+                .then_some(tab.active_plot)
+                .flatten()
+                .filter(|id| tab.plot_areas.iter().any(|p| p.id == *id))
+        });
+        match active {
+            Some(plot) => self.add_channel_to_plot(file_index, channel_index, plot),
+            None => self.add_channel(file_index, channel_index),
         }
     }
 
@@ -2205,7 +2370,7 @@ impl UltraLogApp {
         let tab = &mut self.tabs[tab_idx];
 
         // Limit number of plot areas (reasonable maximum)
-        if tab.plot_areas.len() >= 10 {
+        if tab.plot_areas.len() >= MAX_PLOT_AREAS {
             self.show_toast_warning("Maximum 10 plot areas allowed");
             return;
         }
@@ -2231,7 +2396,6 @@ impl UltraLogApp {
         channels: &[usize],
         name: String,
     ) -> bool {
-        const MAX_PLOT_AREAS: usize = 10;
         let adds: usize = if self.tabs[tab_idx].others.len() > 1 {
             channels
                 .iter()
@@ -2390,9 +2554,10 @@ impl UltraLogApp {
 
         // Check plot area capacity
         if !free && !tab.plot_has_capacity(plot_area_id) {
-            self.show_toast_warning(&format!(
-                "Plot '{}' is full (max {} channels)",
-                plot.name, MAX_CHANNELS_PER_PLOT
+            self.show_toast_warning(&t!(
+                "toast.plot_area_full",
+                name = plot.name.clone(),
+                max = MAX_CHANNELS_PER_PLOT
             ));
             return;
         }
@@ -2769,7 +2934,12 @@ impl UltraLogApp {
             .iter()
             .any(|p| tab.plot_areas[target_idx].channel_indices.contains(p));
         if !joins_partner && !tab.plot_has_capacity(target_plot_id) {
-            self.show_toast_warning("Target plot is full");
+            let name = tab.plot_areas[target_idx].name.clone();
+            self.show_toast_warning(&t!(
+                "toast.plot_area_full",
+                name = name,
+                max = MAX_CHANNELS_PER_PLOT
+            ));
             return;
         }
 
@@ -2939,7 +3109,6 @@ impl UltraLogApp {
     /// names resolve against the tab's own file (D4); log-B partners are re-added by
     /// `insert_channel` as usual. The caps of D6 apply.
     pub(crate) fn apply_plot_layout(&mut self, tab_idx: usize, layout: &PlotLayout) -> ApplyReport {
-        const MAX_PLOT_AREAS: usize = 10;
         let mut report = ApplyReport::default();
         let file_index = self.tabs[tab_idx].file_index;
 
@@ -3131,7 +3300,9 @@ impl UltraLogApp {
             return;
         }
 
-        self.tabs.remove(tab_index);
+        // Kept for View → Reopen closed tab (F5): the log stays loaded, so the view can
+        // come back. One tab only.
+        self.closed_tab = Some(Box::new(self.tabs.remove(tab_index)));
         self.settle_undo();
 
         // Adjust active_tab if needed
@@ -3149,6 +3320,32 @@ impl UltraLogApp {
                 self.selected_file = Some(self.tabs[tab_idx].file_index);
             }
         }
+    }
+
+    /// View → Reopen closed tab (Cmd/Ctrl+Shift+W): the last closed tab with its channels,
+    /// plots and cursor, while its log is still loaded and has no tab of its own.
+    pub fn reopen_closed_tab(&mut self) {
+        let Some(tab) = self.closed_tab.take() else {
+            return;
+        };
+        // `closed_tab` is dropped wherever file or channel indices change, so its indices
+        // are good; a log that got a new tab meanwhile keeps that one
+        if tab.file_index >= self.files.len()
+            || self.tabs.iter().any(|t| t.file_index == tab.file_index)
+        {
+            return;
+        }
+        self.selected_file = Some(tab.file_index);
+        self.tabs.push(*tab);
+        self.active_tab = Some(self.tabs.len() - 1);
+    }
+
+    /// Whether *Reopen closed tab* has a tab to bring back.
+    pub(crate) fn can_reopen_tab(&self) -> bool {
+        self.closed_tab.as_ref().is_some_and(|tab| {
+            tab.file_index < self.files.len()
+                && !self.tabs.iter().any(|t| t.file_index == tab.file_index)
+        })
     }
 
     /// Switch the active tool. The single entry point for the tool switcher,
@@ -3379,6 +3576,7 @@ impl UltraLogApp {
     ) {
         // An undo snapshot holds channel indices of the old numbering
         self.clear_undo();
+        self.closed_tab = None;
         let Some(file) = self.files.get(file_idx) else {
             return;
         };
@@ -3776,6 +3974,11 @@ impl UltraLogApp {
         }
 
         // ⌘W - Close current tab
+        if pressed(Shortcut::ReopenTab) {
+            self.reopen_closed_tab();
+            return;
+        }
+
         if pressed(Shortcut::CloseTab) {
             if let Some(tab_idx) = self.active_tab {
                 self.close_tab(tab_idx);
@@ -3979,6 +4182,9 @@ impl eframe::App for UltraLogApp {
             hidden_widgets: self.hidden_widgets.clone(),
             open_sections: self.open_sections.clone(),
             view_window_seconds: self.view_window_seconds,
+            open_with: self.open_with,
+            favourite_channels: self.favourite_channels.clone(),
+            compact_cards: self.compact_cards,
         };
         if settings != self.user_settings {
             self.user_settings = settings;
@@ -4852,6 +5058,9 @@ mod tests {
             .map(|c| c.file_index)
             .collect();
         assert_eq!(files, vec![0, 1]);
+        assert!(app.tabs[0].plot_areas[0].channel_indices.is_empty());
+        // Single mode: the channels are in no plot area until the tab goes to stacked plots
+        app.tabs[0].place_unplaced_channels();
         assert_eq!(app.tabs[0].plot_areas[0].channel_indices, vec![0, 1]);
     }
 
@@ -4916,7 +5125,7 @@ mod tests {
         let t = &app.tabs[0];
         assert_eq!((t.file_index, t.compare_file()), (0, None));
         assert_eq!(t.selected_channels.len(), 1);
-        assert_eq!(t.plot_areas[0].channel_indices, vec![0]);
+        assert!(t.plot_areas[0].channel_indices.is_empty(), "single mode");
         assert_eq!(t.time_range, Some((0.0, 5.0)));
     }
 
@@ -4962,6 +5171,173 @@ mod tests {
         app.active_tab = Some(0);
         app.update_tab_time_range(0);
         app
+    }
+
+    fn areas(app: &UltraLogApp) -> Vec<Vec<usize>> {
+        app.tabs[0]
+            .plot_areas
+            .iter()
+            .map(|p| p.channel_indices.clone())
+            .collect()
+    }
+
+    /// F1: a look at the single plot does not cost the stacked view.
+    #[test]
+    fn single_mode_keeps_the_stacked_plots() {
+        let mut app = pairing_app();
+        app.toggle_stacked_mode();
+        app.create_plot_area("P2".to_string());
+        let p2 = app.tabs[0].plot_areas[1].id;
+        app.add_channel(0, 0);
+        app.add_channel_to_plot(0, 1, p2);
+        assert_eq!(areas(&app), vec![vec![0], vec![1]]);
+
+        app.toggle_stacked_mode();
+        assert!(!app.tabs[0].stacked_mode);
+        assert_eq!(areas(&app), vec![vec![0], vec![1]], "the plots are kept");
+
+        // A channel added in single mode is in no plot; one removed leaves its plot
+        app.add_channel(0, 2);
+        assert_eq!(areas(&app), vec![vec![0], vec![1]]);
+        app.remove_channel(0);
+        assert_eq!(areas(&app), vec![vec![], vec![0]]);
+
+        // Back to stacked: only the channel without a plot is placed
+        app.toggle_stacked_mode();
+        assert!(app.tabs[0].stacked_mode);
+        assert_eq!(areas(&app), vec![vec![1], vec![0]]);
+    }
+
+    #[test]
+    fn a_switch_to_single_with_too_many_channels_is_refused() {
+        let names: Vec<String> = (0..12).map(|i| format!("Ch{i}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut app = UltraLogApp::default();
+        app.files.push(file_with_channels("a.csv", &names));
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        app.active_tab = Some(0);
+        app.update_tab_time_range(0);
+        app.toggle_stacked_mode();
+        app.create_plot_area("P2".to_string());
+        let p2 = app.tabs[0].plot_areas[1].id;
+        for channel in 0..12 {
+            if channel < 6 {
+                app.add_channel(0, channel);
+            } else {
+                app.add_channel_to_plot(0, channel, p2);
+            }
+        }
+        let before = areas(&app);
+        app.toggle_stacked_mode();
+        assert!(app.tabs[0].stacked_mode, "12 channels do not fit one plot");
+        assert_eq!(areas(&app), before);
+        let (toast, _) = app.last_toast().expect("the reason is given");
+        assert!(toast.contains("12") && toast.contains("10"), "{toast}");
+    }
+
+    /// D-7: a channel clicked in the list goes to the active plot; MCP's path does not change.
+    #[test]
+    fn a_colour_pick_moves_the_group_and_swaps_with_the_slot_in_use() {
+        let mut app = pairing_app();
+        app.choose_compare_file(0, Some(1));
+        app.add_channel(0, 0); // RPM, with its log-B mate
+        app.add_channel(0, 1); // Boost, with its mate
+        let slots = |app: &UltraLogApp| -> Vec<usize> {
+            app.tabs[0]
+                .selected_channels
+                .iter()
+                .map(|c| c.color_index)
+                .collect()
+        };
+        let before = slots(&app);
+        assert_eq!(before[0], before[1], "a group is one slot");
+        assert_ne!(before[0], before[2]);
+
+        // A free slot: the whole group takes it
+        app.set_channel_colour(0, 7);
+        let after = slots(&app);
+        assert_eq!((after[0], after[1]), (7, 7));
+        assert_eq!(&after[2..], &before[2..]);
+
+        // The slot of another group: the two groups swap, they never merge
+        app.set_channel_colour(2, 7);
+        let swapped = slots(&app);
+        assert_eq!((swapped[2], swapped[3]), (7, 7));
+        assert_eq!((swapped[0], swapped[1]), (before[2], before[2]));
+    }
+
+    /// F5: a closed tab comes back with its view while its log is loaded.
+    #[test]
+    fn a_closed_tab_reopens_with_its_view() {
+        let mut app = pairing_app();
+        app.files.push(file_with_channels("c.csv", &["RPM"]));
+        app.tabs.push(Tab::new(2, "c.csv".to_string()));
+        app.add_channel(0, 0);
+        app.add_channel(0, 2);
+        app.set_cursor_time(Some(0.5));
+        assert!(!app.can_reopen_tab());
+
+        app.close_tab(0);
+        assert_eq!(app.tabs.len(), 1);
+        assert!(app.can_reopen_tab());
+        app.reopen_closed_tab();
+        assert_eq!(app.tabs.len(), 2);
+        assert_eq!(app.active_tab, Some(1));
+        let tab = &app.tabs[1];
+        assert_eq!((tab.file_index, tab.selected_channels.len()), (0, 2));
+        assert_eq!(tab.cursor_time, Some(0.5));
+        assert!(!app.can_reopen_tab(), "one tab, once");
+
+        // A removed file drops the kept tab: its indices are of the old numbering
+        app.active_tab = Some(1);
+        app.close_tab(1);
+        assert!(app.can_reopen_tab());
+        app.remove_file(1);
+        assert!(!app.can_reopen_tab());
+        app.reopen_closed_tab();
+        assert_eq!(app.tabs.len(), 1);
+
+        // A log that has a tab again keeps that tab
+        let mut app = pairing_app();
+        app.close_tab(0);
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        assert!(!app.can_reopen_tab());
+        app.reopen_closed_tab();
+        assert_eq!(app.tabs.len(), 1);
+    }
+
+    #[test]
+    fn a_clicked_channel_goes_to_the_active_plot() {
+        let mut app = pairing_app();
+        app.toggle_stacked_mode();
+        app.create_plot_area("P2".to_string());
+        let p2 = app.tabs[0].plot_areas[1].id;
+
+        app.add_channel_from_list(0, 0);
+        assert_eq!(
+            areas(&app),
+            vec![vec![0], vec![]],
+            "no active plot: the first"
+        );
+        app.tabs[0].active_plot = Some(p2);
+        app.add_channel_from_list(0, 1);
+        assert_eq!(areas(&app), vec![vec![0], vec![1]]);
+        // `add_channel` is what MCP select_channel calls: the first plot with room
+        app.add_channel(0, 2);
+        assert_eq!(areas(&app), vec![vec![0, 2], vec![1]]);
+
+        // A plot that is gone is not a target
+        app.remove_channel(2);
+        app.tabs[0].active_plot = Some(99);
+        app.add_channel_from_list(0, 2);
+        assert_eq!(areas(&app), vec![vec![0, 2], vec![1]]);
+
+        // In single mode the active plot has no effect
+        app.remove_channel(2);
+        app.tabs[0].active_plot = Some(p2);
+        app.toggle_stacked_mode();
+        app.add_channel_from_list(0, 2);
+        assert_eq!(areas(&app), vec![vec![0], vec![1]]);
     }
 
     fn picked(app: &UltraLogApp) -> Vec<(usize, usize, usize)> {
@@ -5094,6 +5470,8 @@ mod tests {
         assert_eq!(picked(&app), vec![(0, 0, 0), (0, 2, 1), (1, 0, 0)]);
         assert_eq!(app.tabs[0].partner(0), Some(2));
         assert_eq!(app.tabs[0].partner(1), None);
+        // Single mode: the channels are in no plot area until the tab goes to stacked plots
+        app.tabs[0].place_unplaced_channels();
         assert_eq!(app.tabs[0].plot_areas[0].channel_indices, vec![0, 1, 2]);
     }
 
@@ -5125,6 +5503,8 @@ mod tests {
         app.add_channel(0, 0);
         app.remove_pair(0);
         assert_eq!(picked(&app), vec![(0, 0, 1), (1, 0, 1)]);
+        // Single mode: the channels are in no plot area until the tab goes to stacked plots
+        app.tabs[0].place_unplaced_channels();
         assert_eq!(app.tabs[0].plot_areas[0].channel_indices, vec![0, 1]);
     }
 
@@ -5963,6 +6343,83 @@ mod trust_fix_tests {
         finish_loads(&mut app);
         assert_eq!(app.recent_files, vec![second.clone(), log.clone()]);
         assert!(app.loads_not_recent.is_empty());
+    }
+
+    /// Q2: a log the user opens starts on the Overview view, with one toast and an Undo back
+    /// to the empty chart. A log opened through MCP starts empty, and so does every log when
+    /// the setting says so.
+    #[test]
+    fn a_log_the_user_opens_starts_on_overview() {
+        let log = example(HALTECH);
+        let mut app = UltraLogApp::default();
+        app.start_loading_file(log.clone());
+        finish_loads(&mut app);
+        assert!(!app.tabs[0].selected_channels.is_empty());
+        assert!(app.tabs[0].stacked_mode);
+        let toast = app
+            .toasts
+            .iter()
+            .find(|t| matches!(t.action, Some(ToastAction::Undo(_))))
+            .expect("a toast with Undo");
+        assert!(toast.message.starts_with("Overview: "), "{}", toast.message);
+        let action = toast.action.clone().unwrap();
+        app.run_toast_action(action);
+        assert!(app.tabs[0].selected_channels.is_empty());
+
+        // Through MCP: no view
+        let mut app = UltraLogApp::default();
+        app.handle_ipc_command(crate::ipc::commands::IpcCommand::LoadFile {
+            path: log.to_string_lossy().to_string(),
+        });
+        finish_loads(&mut app);
+        assert_eq!(app.files.len(), 1);
+        assert!(app.tabs[0].selected_channels.is_empty());
+
+        // Setting: empty chart
+        let mut app = UltraLogApp {
+            open_with: crate::settings::OpenWith::Empty,
+            ..Default::default()
+        };
+        app.start_loading_file(log.clone());
+        finish_loads(&mut app);
+        assert!(app.tabs[0].selected_channels.is_empty());
+
+        // Two logs in one batch: one toast for both, without Undo
+        let mut app = UltraLogApp::default();
+        app.start_loading_file(log);
+        app.start_loading_file(example("exampleLogs/rusefi/rusefilog.mlg"));
+        finish_loads(&mut app);
+        assert!(app.tabs.iter().all(|t| !t.selected_channels.is_empty()));
+        assert!(app.toasts.iter().any(|t| t.message.contains("2 logs")));
+        assert!(app.toasts.iter().all(|t| t.action.is_none()));
+    }
+
+    /// A settings file from a newer build with a value this build does not know still loads.
+    /// Review of PR E: the Overview toast offers Undo only for a tab the user has not
+    /// changed since the view went on (the batch can end much later).
+    #[test]
+    fn the_overview_undo_is_not_offered_for_a_tab_changed_meanwhile() {
+        for edit in [false, true] {
+            let mut app = UltraLogApp::with_logs(&[HALTECH]);
+            app.active_tab = Some(0);
+            app.open_with_overview(0);
+            assert_eq!(app.overview_batch.len(), 1);
+            if edit {
+                app.remove_channel(0);
+            }
+            app.report_overview_batch();
+            let toast = app.toasts.back().expect("a toast");
+            assert_eq!(toast.action.is_some(), !edit, "edit {edit}");
+            assert_eq!(app.undo.is_some(), !edit);
+        }
+    }
+
+    #[test]
+    fn an_unknown_open_with_value_does_not_reset_the_settings() {
+        let json = r#"{"open_with":"something_new","show_grid":false}"#;
+        let settings: crate::settings::UserSettings = serde_json::from_str(json).unwrap();
+        assert_eq!(settings.open_with, crate::settings::OpenWith::Empty);
+        assert!(!settings.show_grid);
     }
 
     /// A path serde cannot write is not listed: it would stop every setting from saving.

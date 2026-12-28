@@ -184,6 +184,32 @@ impl UltraLogApp {
             (last >= first).then_some((first, Some(last)))
         });
         let place = range.or_else(|| Some((super::find::cursor_record(tab, times)?, None)));
+        self.add_marker_place(place);
+    }
+
+    /// *Add marker here* (right-click on a plot): a point marker at tab time `time`.
+    pub(crate) fn add_marker_at(&mut self, time: f64) {
+        // Log A's own record there, and none outside its span (R4): the nearest record
+        // would put the marker at the end of a log that stops earlier
+        let record = self
+            .active_tab
+            .and_then(|i| self.tabs.get(i))
+            .and_then(|tab| self.record_at(tab.file_index, time));
+        self.add_marker_place(record.map(|r| (r, None)));
+    }
+
+    /// Add a marker on log A at these records and open its text field.
+    fn add_marker_place(&mut self, place: Option<(usize, Option<usize>)>) {
+        let Some(file_index) = self
+            .active_tab
+            .and_then(|i| self.tabs.get(i))
+            .map(|t| t.file_index)
+        else {
+            return;
+        };
+        let Some(file) = self.files.get(file_index) else {
+            return;
+        };
         let Some(marker) = place.and_then(|(first, last)| Marker::new(file, first, last, ""))
         else {
             self.show_toast_warning(&t!("markers.no_cursor"));
@@ -431,18 +457,6 @@ impl UltraLogApp {
         };
         let key = marker_key(file).into_owned();
         let count = self.markers(file_index).len();
-
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(t!("markers.title")).heading().strong());
-            if count > 0 {
-                ui.label(
-                    egui::RichText::new(count.to_string())
-                        .small()
-                        .color(t.ink_subtle),
-                );
-            }
-        });
-        ui.add_space(4.0);
 
         ui.horizontal_wrapped(|ui| {
             if components::button_sm(

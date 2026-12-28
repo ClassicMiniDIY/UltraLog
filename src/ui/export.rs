@@ -362,15 +362,16 @@ impl UltraLogApp {
         }
     }
 
-    /// The chart's visible time range on the tab axis: the first plot's last x bounds cut to
+    /// The chart's visible time range on the tab axis: `Tab::x_bounds` (until 4.2.0 plot 0's
+    /// bounds, kept for the app, which were stale after plot 0 was deleted or the tab changed) cut to
     /// the tab range (log A joined with the shifted log B), or the whole tab range before the
     /// chart has drawn. The PDF/PNG chart and the CSV "Visible range" both use it.
     fn chart_visible_range(&self) -> ExportResult<(f64, f64)> {
         let (full0, full1) = self.get_time_range().ok_or("No time range available")?;
         Ok(self
-            .chart_last_x_bounds
-            .get(&0)
-            .map(|&(a, b)| (a.max(full0), b.min(full1)))
+            .active_tab
+            .and_then(|i| self.tabs[i].x_bounds)
+            .map(|(a, b)| (a.max(full0), b.min(full1)))
             .filter(|(a, b)| b > a)
             .unwrap_or((full0, full1)))
     }
@@ -1312,14 +1313,14 @@ mod tests {
     #[test]
     fn csv_visible_range_matches_the_chart() {
         let mut app = csv_app();
-        app.chart_last_x_bounds.insert(0, (2.0, 3.0));
+        app.tabs[0].x_bounds = Some((2.0, 3.0));
         let lines = csv_text(&app, CsvRange::Visible);
         // 2.0..=3.0 s at 10 Hz: 11 records (float times, so compare the ends loosely).
         assert_eq!(lines.len(), 1 + 11);
         assert!(lines[1].starts_with("2,2,"), "{}", lines[1]);
         assert!(lines[11].starts_with("3,3,"), "{}", lines[11]);
         // Before the chart has drawn, the visible range is the whole log.
-        app.chart_last_x_bounds.clear();
+        app.tabs[0].x_bounds = None;
         assert_eq!(csv_text(&app, CsvRange::Visible).len(), 1 + 101);
     }
 
@@ -1356,7 +1357,7 @@ mod tests {
         app.files.push(file("b.csv", 30, |t| t));
         app.choose_compare_file(0, Some(1));
         // Zoomed into the part only log B covers (A ends at 10 s).
-        app.chart_last_x_bounds.insert(0, (15.0, 20.0));
+        app.tabs[0].x_bounds = Some((15.0, 20.0));
         assert!(
             app.write_channels_csv(&mut Vec::new(), CsvRange::Visible)
                 .is_err()

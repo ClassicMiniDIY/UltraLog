@@ -305,6 +305,17 @@ impl UltraLogApp {
                 }
                 if ui
                     .add_enabled(
+                        self.can_reopen_tab(),
+                        shortcuts::menu_button(t!("menu.reopen_tab"), Shortcut::ReopenTab),
+                    )
+                    .on_disabled_hover_text(t!("menu.reopen_tab_none"))
+                    .clicked()
+                {
+                    self.reopen_closed_tab();
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(
                         self.active_tab.is_some(),
                         egui::Button::selectable(self.laps.open, t!("laps.title")),
                     )
