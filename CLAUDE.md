@@ -543,6 +543,31 @@ low cells are never interpolated and export blank.
   Anything that inserts an accumulator must also set `basis` (`show_table_run` does); a table
   with no basis is treated as not matching. When a table holds no log any more, `table_emptied`
   drops its basis and gives a mapping set up on the table's axes its own log's axes again.
+- **Setup in three steps (4.2.0).** `render_table_setup` draws `1 Channels` (the roles a run
+  needs, the roles of a "one of" group, a role with two close candidates and Fuel
+  Correction's target; the others are in the closed `table.optional` section), `2 Table and
+  axes` and *Advanced* (`table.filter`, `table.params`; a dot when a parameter is not at its
+  default, with *Reset to defaults*). `render_table_run` is step 3, pinned at the panel's
+  bottom (the steps scroll in the height it leaves, which is last frame's).
+- **Pre-run checks** (`table_run_block`, the one gate of every Run button): a required role,
+  one role of each `role_groups` entry (Knock Map: count or retard; Accel Enrichment:
+  throttle, rate or MAP; the active load role), valid axes. A new generator that refuses a
+  log without a channel adds its group there, or the user only learns it from the error.
+  MCP `run_table_generator` does not call it; the generator's own refusal answers there.
+- **Stored run setup (E4).** `run_marks` holds `table_setup_mark` (mapping, load kind, axes,
+  parameters, Fuel Correction's filter) per generator and `load_id` from the last run.
+  `table_setup_changed` compares it; the Run step and the results say "The setup changed
+  since this run" with *Re-run*. A new input of a run must join the mark.
+- **Results header (B6).** One row: measure, delay unit, *Copy*, *Export* (CSV, or the
+  ExportDialog), and a "⋯" menu (Blank low-confidence cells, Remove log, Reset). One status
+  line, the largest reject reason with its help text, then *Details* (the breakdown per log,
+  each reason with a tooltip, and the notes). `RunReport::attention` holds the notes the
+  user must act on (no lambda target, a table from another tune, mixed filters); they are
+  drawn open above the grid and are also in `warnings`. A Fuel Correction run with no
+  target shows *Measured lambda*.
+- **Help texts.** `table_gen.measure_tip.<generator id>.<measure key>` and
+  `table_gen.reject_tip.<RejectReason::id()>`; `every_measure_and_reject_reason_has_a_tip`
+  fails for a new measure or reason without one. `RejectReason::ALL` lists the reasons.
 - **Exports go through the ExportSheet** - `table_export::table_sheet` builds a `GridModel`
   (values, count badges whose fill style shows confidence, edge labels) and `ui::export_sheet`
   draws PNG and PDF from it (see the Export Contract below). Cell values go through
@@ -1726,6 +1751,24 @@ into ECU software, so it is parsed strictly. Design: `docs/plans/2026-12-12-fuel
   30 % of the log is outside either pasted axis (`fraction_outside`). A map is suggested only
   when it plainly improves coverage, so RPM rows (load across the top) never get one, and it is
   re-suggested on *Swap axes* and on a new Y channel.
+- **Cell to Find (4.2.0, `src/ui/tool_starters.rs`).** A selected Histogram or Scatter Plot
+  cell shows its X and Y ranges with units and *Show in log*: `cell_condition` builds a Find
+  formula from `CellSide`s (the outer cell of a breakpoint axis has one side only; the last
+  cell of a uniform axis includes its upper edge), and `show_cell_in_log` puts it in the
+  tab's Find, switches to the Log Viewer and steps to the first place. A Find formula sees
+  only the log's own channels, so the button is disabled with the reason for a computed
+  channel. The formula it replaces goes to the undo slot (`UndoSnapshot::FindFormula`,
+  marked by the tab's formula text).
+- **Starter buttons (4.2.0).** With no axes picked the Histogram and the Scatter Plot offer
+  setups from `tool_roles` (RPM, MAP, lambda, ignition, found by `starter_views::find_roles`
+  and kept in `StarterViewsState::roles`, dropped by `forget`). A button is drawn only when
+  its channels resolve.
+- **Comparison view.** The operation is one line, *Result = Histogram (op) Table*. A table
+  from the tune's target sets Subtract. The three panels share one hover: the same cell is
+  ringed in each and one box gives its three values (`mini_plot_rect` is the geometry of a
+  panel; the draw and the hover both use it).
+- **A sample filter's Min and Max start from the channel's own range**, and any filter
+  change clears the selected cell. Data Range and filter fields show the channel's unit.
 - **One binning path.** `UltraLogApp::histogram_bins` (axes from `histogram_axes`, filters,
   custom ranges) feeds the view's cache, both clipboard copies and the export sheet. It calls
   `histogram_bins_for(file, config, keep)`, which MCP `get_histogram` also calls with a temporary
