@@ -229,6 +229,27 @@ type PlotRoles = (&'static str, Vec<Option<usize>>);
 
 /// The views `log` has channels for, in [`ViewKind::ALL`] order. `picks` are the user's
 /// channel picks from the health report (C6): an empty name means none.
+/// The channel of each role in `roles`, found as the starter views find theirs (C2: the best
+/// name only, a Health pick first). For the starter buttons of the Histogram and the Scatter
+/// Plot.
+pub fn find_roles(
+    log: &Log,
+    custom: &HashMap<String, String>,
+    picks: &BTreeMap<ChannelRole, String>,
+    roles: &[ChannelRole],
+) -> HashMap<ChannelRole, usize> {
+    let mut f = Finder {
+        log,
+        custom,
+        picks,
+        found: HashMap::new(),
+    };
+    roles
+        .iter()
+        .filter_map(|role| f.get(*role).map(|index| (*role, index)))
+        .collect()
+}
+
 pub fn find_views(
     log: &Log,
     custom: &HashMap<String, String>,

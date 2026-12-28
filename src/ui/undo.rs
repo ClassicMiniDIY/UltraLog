@@ -65,6 +65,8 @@ pub(crate) enum UndoSnapshot {
     },
     /// The custom name mappings before *Reset to defaults*.
     NameMappings(HashMap<String, String>),
+    /// A tab's Find condition before *Show in log* replaced it (Histogram, Scatter Plot).
+    FindFormula { tab_id: u64, formula: String },
 }
 
 /// The slot.
@@ -124,6 +126,10 @@ impl UltraLogApp {
                 let mut pairs: Vec<_> = self.custom_normalizations.iter().collect();
                 pairs.sort();
                 pairs.hash(&mut h);
+            }
+            UndoSnapshot::FindFormula { tab_id, .. } => {
+                let tab = self.tabs.iter().find(|t| t.id == *tab_id)?;
+                tab.find.formula.hash(&mut h);
             }
         }
         Some(h.finish())
@@ -237,6 +243,15 @@ impl UltraLogApp {
                 self.custom_normalizations = mappings;
                 self.health.stale = true;
                 self.pulls.stale = true;
+            }
+            UndoSnapshot::FindFormula { tab_id, formula } => {
+                let Some(at) = self.tabs.iter().position(|t| t.id == tab_id) else {
+                    return;
+                };
+                self.tabs[at].find.formula = formula;
+                self.tabs[at].find.result = None;
+                self.active_tab = Some(at);
+                self.selected_file = Some(self.tabs[at].file_index);
             }
         }
         self.show_toast(&t!("toast.undone"));

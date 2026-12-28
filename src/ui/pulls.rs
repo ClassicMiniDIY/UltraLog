@@ -622,7 +622,7 @@ impl UltraLogApp {
         views
     }
 
-    fn channel_unit(&self, file_index: usize, channel: usize) -> String {
+    pub(crate) fn channel_unit(&self, file_index: usize, channel: usize) -> String {
         let channels = &self.files[file_index].log.channels;
         match channels.get(channel) {
             Some(c) => c.unit().to_string(),

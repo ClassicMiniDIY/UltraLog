@@ -81,6 +81,41 @@ pub enum RejectReason {
 }
 
 impl RejectReason {
+    pub const ALL: [RejectReason; 19] = [
+        Self::Unsteady,
+        Self::Overlap,
+        Self::NoResponse,
+        Self::WrongDirection,
+        Self::FuelCut,
+        Self::LowPw,
+        Self::ClosedLoopActive,
+        Self::ColdEngine,
+        Self::Clutch,
+        Self::InvalidSamples,
+        Self::OutOfAxis,
+        Self::GearShift,
+        Self::AeKindMismatch,
+        Self::SensorNotReady,
+        Self::CutActive,
+        Self::AeActive,
+        Self::TooShort,
+        Self::Filtered,
+        Self::NotRunning,
+    ];
+
+    /// The variant name in snake case: the id MCP gives and the key of the reason's help text.
+    pub fn id(self) -> String {
+        let name = format!("{self:?}");
+        let mut id = String::with_capacity(name.len() + 4);
+        for (i, c) in name.chars().enumerate() {
+            if c.is_uppercase() && i > 0 {
+                id.push('_');
+            }
+            id.push(c.to_ascii_lowercase());
+        }
+        id
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Unsteady => "unsteady",
@@ -194,6 +229,10 @@ pub struct RunReport {
     /// The expression filter this run used, if any. Logs in one accumulator can differ.
     #[serde(default)]
     pub filter: Option<String>,
+    /// Notes the user has to act on (no lambda target, a table from another tune, mixed
+    /// filters). The table view shows them open above the grid; `warnings` are in Details.
+    #[serde(default)]
+    pub attention: Vec<String>,
 }
 
 impl RunReport {

@@ -793,6 +793,11 @@ pub struct SelectedHeatmapPoint {
     /// The cell's Z statistic and how many Z samples it summarises, when the plot is coloured
     /// by a Z channel and the cell holds one.
     pub z: Option<(f32, u32)>,
+    /// The range of X and of Y the cell holds, and whether it is the last cell of each axis
+    /// (which holds its upper edge too). For the legend and *Show in log*.
+    pub x_cell: (f64, f64),
+    pub y_cell: (f64, f64),
+    pub last_cell: (bool, bool),
 }
 
 /// What colours a scatter plot's cells (issue #114).

@@ -21,6 +21,7 @@ use crate::ui::components;
 use crate::ui::fonts::{self, style};
 use crate::ui::heatmap::{self, MapKind};
 use crate::ui::theme::{self, tokens::radius};
+use crate::ui::tool_starters::CellSide;
 
 /// Margin for axis labels and titles
 const AXIS_LABEL_MARGIN_LEFT: f32 = 75.0;
@@ -550,6 +551,39 @@ impl UltraLogApp {
             .and_then(|y_idx| self.get_channel_min_max(file_idx, y_idx))
             .unwrap_or((0.0, 100.0));
 
+        // The unit of the X and Y channels, beside every number in their units (H5)
+        let suffix = |channel: Option<usize>| {
+            channel
+                .map(|c| self.channel_unit(file_idx, c))
+                .filter(|unit| !unit.is_empty())
+                .map(|unit| format!(" {unit}"))
+                .unwrap_or_default()
+        };
+        let (x_suffix, y_suffix) = (suffix(current_x), suffix(current_y));
+        // A sample filter's Min and Max start from its channel's own range
+        let filter_channels: Vec<usize> = self.tabs[tab_idx]
+            .histogram_state
+            .config
+            .sample_filters
+            .iter()
+            .map(|f| f.channel_idx)
+            .collect();
+        let filter_ranges: Vec<(f64, f64, String)> = filter_channels
+            .into_iter()
+            .map(|c| {
+                let (lo, hi) = self
+                    .get_channel_min_max(file_idx, c)
+                    .unwrap_or((0.0, 100.0));
+                let unit = self.channel_unit(file_idx, c);
+                let unit = if unit.is_empty() {
+                    unit
+                } else {
+                    format!(" {unit}")
+                };
+                (lo, hi, unit)
+            })
+            .collect();
+
         // Build channel name lookup
         let channel_names: std::collections::HashMap<usize, String> = list
             .indices
@@ -815,10 +849,20 @@ impl UltraLogApp {
                 let (mut x_min, mut x_max) =
                     current_custom_x.unwrap_or((dynamic_x_min, dynamic_x_max));
                 ui.horizontal(|ui| {
-                    ui.label("Min:");
-                    components::number_field(ui, egui::DragValue::new(&mut x_min).speed(1.0));
-                    ui.label("Max:");
-                    components::number_field(ui, egui::DragValue::new(&mut x_max).speed(1.0));
+                    ui.label(t!("histogram.range_min"));
+                    components::number_field(
+                        ui,
+                        egui::DragValue::new(&mut x_min)
+                            .speed(1.0)
+                            .suffix(&x_suffix),
+                    );
+                    ui.label(t!("histogram.range_max"));
+                    components::number_field(
+                        ui,
+                        egui::DragValue::new(&mut x_max)
+                            .speed(1.0)
+                            .suffix(&x_suffix),
+                    );
                 });
                 if x_max > x_min {
                     new_custom_x = Some(Some((x_min, x_max)));
@@ -843,10 +887,20 @@ impl UltraLogApp {
                 let (mut y_min, mut y_max) =
                     current_custom_y.unwrap_or((dynamic_y_min, dynamic_y_max));
                 ui.horizontal(|ui| {
-                    ui.label("Min:");
-                    components::number_field(ui, egui::DragValue::new(&mut y_min).speed(1.0));
-                    ui.label("Max:");
-                    components::number_field(ui, egui::DragValue::new(&mut y_max).speed(1.0));
+                    ui.label(t!("histogram.range_min"));
+                    components::number_field(
+                        ui,
+                        egui::DragValue::new(&mut y_min)
+                            .speed(1.0)
+                            .suffix(&y_suffix),
+                    );
+                    ui.label(t!("histogram.range_max"));
+                    components::number_field(
+                        ui,
+                        egui::DragValue::new(&mut y_max)
+                            .speed(1.0)
+                            .suffix(&y_suffix),
+                    );
                 });
                 if y_max > y_min {
                     new_custom_y = Some(Some((y_min, y_max)));
@@ -912,7 +966,12 @@ impl UltraLogApp {
                     if filter.enabled {
                         ui.horizontal(|ui| {
                             ui.add_space(20.0);
-                            let mut min_val = filter.min_value.unwrap_or(f64::NEG_INFINITY);
+                            let (own_lo, own_hi, unit) = filter_ranges
+                                .get(filter_idx)
+                                .cloned()
+                                .unwrap_or((0.0, 100.0, String::new()));
+                            let speed = ((own_hi - own_lo).abs() / 200.0).max(0.001);
+                            let mut min_val = filter.min_value.unwrap_or(own_lo);
                             let mut use_min = filter.min_value.is_some();
                             if ui
                                 .checkbox(&mut use_min, t!("histogram.filter_min"))
@@ -921,8 +980,8 @@ impl UltraLogApp {
                                     && ui
                                         .add(
                                             egui::DragValue::new(&mut min_val)
-                                                .speed(1.0)
-                                                .range(f64::NEG_INFINITY..=f64::INFINITY),
+                                                .speed(speed)
+                                                .suffix(&unit),
                                         )
                                         .changed())
                             {
@@ -935,7 +994,12 @@ impl UltraLogApp {
 
                         ui.horizontal(|ui| {
                             ui.add_space(20.0);
-                            let mut max_val = filter.max_value.unwrap_or(f64::INFINITY);
+                            let (own_lo, own_hi, unit) = filter_ranges
+                                .get(filter_idx)
+                                .cloned()
+                                .unwrap_or((0.0, 100.0, String::new()));
+                            let speed = ((own_hi - own_lo).abs() / 200.0).max(0.001);
+                            let mut max_val = filter.max_value.unwrap_or(own_hi);
                             let mut use_max = filter.max_value.is_some();
                             if ui
                                 .checkbox(&mut use_max, t!("histogram.filter_max"))
@@ -944,8 +1008,8 @@ impl UltraLogApp {
                                     && ui
                                         .add(
                                             egui::DragValue::new(&mut max_val)
-                                                .speed(1.0)
-                                                .range(f64::NEG_INFINITY..=f64::INFINITY),
+                                                .speed(speed)
+                                                .suffix(&unit),
                                         )
                                         .changed())
                             {
@@ -1136,142 +1200,35 @@ impl UltraLogApp {
                 }
             }
 
-            ui.label(
-                egui::RichText::new(t!("histogram.operation"))
-                    .heading()
-                    .strong(),
-            );
-            ui.horizontal(|ui| {
-                // Add button
-                let is_selected = current_table_op == TableOperation::Add;
-                if ui
-                    .add(
-                        egui::Button::new(
-                            egui::RichText::new("+")
-                                .text_style(egui::TextStyle::Body)
-                                .color(if is_selected {
-                                    self.tokens.cyan
-                                } else {
-                                    self.tokens.ink_muted
-                                }),
-                        )
-                        .fill(if is_selected {
-                            self.tokens.cyan_soft
-                        } else {
-                            self.tokens.bg_field
-                        })
-                        .stroke(if is_selected {
-                            egui::Stroke::new(1.0, self.tokens.cyan)
-                        } else {
-                            egui::Stroke::new(1.0, self.tokens.line_control)
-                        })
-                        .corner_radius(egui::CornerRadius::same(radius::RADIUS_SM))
-                        .min_size(egui::vec2(40.0, 28.0)),
-                    )
-                    .clicked()
-                {
-                    new_table_op = Some(TableOperation::Add);
+            // Result = Histogram (op) Table, as one line (G7)
+            ui.horizontal_wrapped(|ui| {
+                ui.label(egui::RichText::new(t!("histogram.result_left")).strong());
+                let mut op = current_table_op;
+                if components::segmented(
+                    ui,
+                    &mut op,
+                    &[
+                        (TableOperation::Add, "+"),
+                        (TableOperation::Subtract, "\u{2212}"),
+                        (TableOperation::Multiply, "\u{00D7}"),
+                        (TableOperation::Divide, "\u{00F7}"),
+                    ],
+                ) {
+                    new_table_op = Some(op);
                 }
-
-                ui.add_space(4.0);
-
-                // Subtract button
-                let is_selected = current_table_op == TableOperation::Subtract;
-                if ui
-                    .add(
-                        egui::Button::new(
-                            egui::RichText::new("−")
-                                .text_style(egui::TextStyle::Body)
-                                .color(if is_selected {
-                                    self.tokens.cyan
-                                } else {
-                                    self.tokens.ink_muted
-                                }),
-                        )
-                        .fill(if is_selected {
-                            self.tokens.cyan_soft
-                        } else {
-                            self.tokens.bg_field
-                        })
-                        .stroke(if is_selected {
-                            egui::Stroke::new(1.0, self.tokens.cyan)
-                        } else {
-                            egui::Stroke::new(1.0, self.tokens.line_control)
-                        })
-                        .corner_radius(egui::CornerRadius::same(radius::RADIUS_SM))
-                        .min_size(egui::vec2(40.0, 28.0)),
-                    )
-                    .clicked()
-                {
-                    new_table_op = Some(TableOperation::Subtract);
-                }
-
-                ui.add_space(4.0);
-
-                // Multiply button
-                let is_selected = current_table_op == TableOperation::Multiply;
-                if ui
-                    .add(
-                        egui::Button::new(
-                            egui::RichText::new("×")
-                                .text_style(egui::TextStyle::Body)
-                                .color(if is_selected {
-                                    self.tokens.cyan
-                                } else {
-                                    self.tokens.ink_muted
-                                }),
-                        )
-                        .fill(if is_selected {
-                            self.tokens.cyan_soft
-                        } else {
-                            self.tokens.bg_field
-                        })
-                        .stroke(if is_selected {
-                            egui::Stroke::new(1.0, self.tokens.cyan)
-                        } else {
-                            egui::Stroke::new(1.0, self.tokens.line_control)
-                        })
-                        .corner_radius(egui::CornerRadius::same(radius::RADIUS_SM))
-                        .min_size(egui::vec2(40.0, 28.0)),
-                    )
-                    .clicked()
-                {
-                    new_table_op = Some(TableOperation::Multiply);
-                }
-
-                ui.add_space(4.0);
-
-                // Divide button
-                let is_selected = current_table_op == TableOperation::Divide;
-                if ui
-                    .add(
-                        egui::Button::new(
-                            egui::RichText::new("÷")
-                                .text_style(egui::TextStyle::Body)
-                                .color(if is_selected {
-                                    self.tokens.cyan
-                                } else {
-                                    self.tokens.ink_muted
-                                }),
-                        )
-                        .fill(if is_selected {
-                            self.tokens.cyan_soft
-                        } else {
-                            self.tokens.bg_field
-                        })
-                        .stroke(if is_selected {
-                            egui::Stroke::new(1.0, self.tokens.cyan)
-                        } else {
-                            egui::Stroke::new(1.0, self.tokens.line_control)
-                        })
-                        .corner_radius(egui::CornerRadius::same(radius::RADIUS_SM))
-                        .min_size(egui::vec2(40.0, 28.0)),
-                    )
-                    .clicked()
-                {
-                    new_table_op = Some(TableOperation::Divide);
-                }
+                ui.label(egui::RichText::new(t!("histogram.result_right")).strong());
             });
+            let op_hint = match current_table_op {
+                TableOperation::Add => t!("histogram.op_hint_add"),
+                TableOperation::Subtract => t!("histogram.op_hint_subtract"),
+                TableOperation::Multiply => t!("histogram.op_hint_multiply"),
+                TableOperation::Divide => t!("histogram.op_hint_divide"),
+            };
+            ui.label(
+                egui::RichText::new(op_hint)
+                    .small()
+                    .color(self.tokens.ink_subtle),
+            );
 
             ui.add_space(8.0);
 
@@ -1351,6 +1308,14 @@ impl UltraLogApp {
         }
         let config = &mut self.tabs[tab_idx].histogram_state.config;
 
+        // A filter change moves samples between cells: the selected cell's numbers are old
+        if !sample_filter_updates.is_empty()
+            || !sample_filters_to_remove.is_empty()
+            || new_sample_filter.is_some()
+        {
+            config.selected_cell = None;
+        }
+
         // Apply sample filter updates
         for (idx, updated_filter) in sample_filter_updates {
             if idx < config.sample_filters.len() {
@@ -1410,15 +1375,7 @@ impl UltraLogApp {
         let (x_idx, y_idx) = match (config.x_channel, config.y_channel) {
             (Some(x), Some(y)) => (x, y),
             _ => {
-                let available = ui.available_size();
-                let (rect, _) = ui.allocate_exact_size(available, egui::Sense::hover());
-                ui.painter().text(
-                    rect.center(),
-                    egui::Align2::CENTER_CENTER,
-                    "Select X and Y axes",
-                    egui::FontId::proportional(font_16),
-                    self.tokens.ink_subtle,
-                );
+                self.render_histogram_start(ui, tab_idx);
                 return;
             }
         };
@@ -1564,9 +1521,14 @@ impl UltraLogApp {
             let chart_height = (available.y - LEGEND_HEIGHT - 40.0).max(200.0);
             let panel_width = (available.x - 20.0) / 3.0;
 
-            let (full_rect, _response) = ui.allocate_exact_size(
+            let (full_rect, compare_response) = ui.allocate_exact_size(
                 egui::vec2(available.x, chart_height + 30.0),
                 egui::Sense::hover(),
+            );
+            let axes_line = format!(
+                "X: {}  \u{00B7}  Y: {}",
+                self.export_channel_name(file_idx, x_idx),
+                self.export_channel_name(file_idx, y_idx)
             );
 
             let painter = ui.painter_at(full_rect);
@@ -1630,6 +1592,86 @@ impl UltraLogApp {
                 None,
                 0,
             );
+
+            // The axes, under each panel, and one hover for the three: the same cell is
+            // ringed in each and its three values are in one box (G7)
+            let panels = [panel1_rect, panel2_rect, panel3_rect];
+            for panel in panels {
+                painter.text(
+                    egui::pos2(panel.center().x, panel.bottom() - 9.0),
+                    egui::Align2::CENTER_CENTER,
+                    &axes_line,
+                    egui::FontId::proportional(font_10),
+                    self.tokens.ink_subtle,
+                );
+            }
+            if let Some(pos) = compare_response.hover_pos()
+                && let Some(panel) = panels
+                    .iter()
+                    .find(|p| Self::mini_plot_rect(**p).contains(pos))
+                && grid_cols > 0
+                && grid_rows > 0
+            {
+                let plot = Self::mini_plot_rect(*panel);
+                let col = ((((pos.x - plot.left()) / plot.width()) * grid_cols as f32) as usize)
+                    .min(grid_cols - 1);
+                let row = ((((plot.bottom() - pos.y) / plot.height()) * grid_rows as f32) as usize)
+                    .min(grid_rows - 1);
+                for panel in panels {
+                    let plot = Self::mini_plot_rect(panel);
+                    let (w, h) = (
+                        plot.width() / grid_cols as f32,
+                        plot.height() / grid_rows as f32,
+                    );
+                    let cell = egui::Rect::from_min_size(
+                        egui::pos2(
+                            plot.left() + col as f32 * w,
+                            plot.bottom() - (row + 1) as f32 * h,
+                        ),
+                        egui::vec2(w, h),
+                    );
+                    painter.rect_stroke(
+                        cell,
+                        0.0,
+                        egui::Stroke::new(1.5, self.tokens.plot_cursor),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                let under_min = min_hits_filter > 0 && hit_counts[row][col] < min_hits_filter;
+                let value = |v: Option<f64>| match v {
+                    Some(v) => format!("{v:.2}"),
+                    None => "\u{2013}".to_string(),
+                };
+                let lines = [
+                    format!(
+                        "{} {}  \u{00B7}  {} {}",
+                        self.export_channel_name(file_idx, x_idx),
+                        x_axis.cell_label(col),
+                        self.export_channel_name(file_idx, y_idx),
+                        y_axis.cell_label(row)
+                    ),
+                    format!(
+                        "{}: {}",
+                        t!("histogram.comparison_histogram"),
+                        value(cell_values[row][col].filter(|_| !under_min))
+                    ),
+                    format!(
+                        "{}: {}",
+                        t!("histogram.comparison_pasted"),
+                        value(pasted_values[row][col])
+                    ),
+                    format!(
+                        "{}: {}",
+                        t!("histogram.comparison_result"),
+                        value(result_values[row][col])
+                    ),
+                ];
+                compare_response.on_hover_ui_at_pointer(|ui| {
+                    for line in &lines {
+                        ui.label(egui::RichText::new(line).monospace());
+                    }
+                });
+            }
 
             // Render legend with comparison info
             ui.add_space(8.0);
@@ -2098,7 +2140,41 @@ impl UltraLogApp {
             .config
             .selected_cell
             .as_ref();
-        self.render_histogram_legend(ui, min_value, max_value, mode, selected_cell);
+        // The cell as ranges of X and Y, and as a Find condition (G4). The outer cells of a
+        // pasted table's axis take everything beyond them, so they have one side only.
+        let side = |channel: usize, axis: &HistAxis, bin: usize, range: (f64, f64)| {
+            let open = axis.is_breakpoints();
+            let last = bin + 1 == axis.n();
+            CellSide {
+                channel,
+                lo: (!(open && bin == 0)).then_some(range.0),
+                hi: (!(open && last)).then_some(range.1),
+                hi_inclusive: last && !open,
+            }
+        };
+        let cell = selected_cell.map(|sel| {
+            let sides = [
+                side(x_idx, x_axis, sel.x_bin, sel.x_range),
+                side(y_idx, y_axis, sel.y_bin, sel.y_range),
+            ];
+            let text = format!(
+                "{}  \u{00B7}  {}",
+                self.cell_side_text(file_idx, &sides[0]),
+                self.cell_side_text(file_idx, &sides[1])
+            );
+            (text, self.cell_condition(file_idx, &sides))
+        });
+        let show = self.render_histogram_legend(
+            ui,
+            min_value,
+            max_value,
+            mode,
+            selected_cell,
+            cell.as_ref(),
+        );
+        if show && let Some((_, Ok(formula))) = cell {
+            self.show_cell_in_log(ui.ctx(), tab_idx, formula);
+        }
     }
 
     /// Render the legend with color scale and cell statistics
@@ -2109,8 +2185,10 @@ impl UltraLogApp {
         max_value: f64,
         mode: HistogramMode,
         selected_cell: Option<&SelectedHistogramCell>,
-    ) {
-        ui.horizontal(|ui| {
+        cell_info: Option<&(String, Result<String, String>)>,
+    ) -> bool {
+        let mut show = false;
+        ui.horizontal_wrapped(|ui| {
             ui.add_space(4.0);
 
             // ColorScale with the real min / max
@@ -2141,6 +2219,26 @@ impl UltraLogApp {
 
             // Cell statistics panel (only shown when a cell is selected)
             if let Some(cell) = selected_cell {
+                let (sel_text, condition) = match cell_info {
+                    Some((text, condition)) => (text.as_str(), Some(condition)),
+                    None => ("", None),
+                };
+                if let Some(condition) = condition {
+                    let reason = condition.as_ref().err().cloned().unwrap_or_default();
+                    if components::disabled_reason(ui, condition.is_ok(), reason, |ui| {
+                        components::button_sm(
+                            ui,
+                            components::Kind::Secondary,
+                            None,
+                            t!("cells.show_in_log"),
+                        )
+                    })
+                    .on_hover_text(t!("cells.show_in_log_tip"))
+                    .clicked()
+                    {
+                        show = true;
+                    }
+                }
                 egui::Frame::NONE
                     .fill(self.tokens.bg_raised)
                     .corner_radius(4)
@@ -2150,12 +2248,9 @@ impl UltraLogApp {
                         ui.horizontal(|ui| {
                             // Cell identifier
                             ui.label(
-                                egui::RichText::new(format!(
-                                    "Cell [{}, {}]",
-                                    cell.x_bin, cell.y_bin
-                                ))
-                                .text_style(fonts::text_style(style::LABEL))
-                                .color(self.tokens.cyan),
+                                egui::RichText::new(sel_text)
+                                    .text_style(fonts::text_style(style::LABEL))
+                                    .color(self.tokens.cyan),
                             );
                             ui.add_space(12.0);
 
@@ -2215,7 +2310,7 @@ impl UltraLogApp {
                     .inner_margin(8.0)
                     .show(ui, |ui| {
                         ui.label(
-                            egui::RichText::new("Click a cell to view statistics")
+                            egui::RichText::new(t!("cells.click_hint"))
                                 .small()
                                 .italics()
                                 .color(self.tokens.ink_subtle),
@@ -2223,107 +2318,7 @@ impl UltraLogApp {
                     });
             }
         });
-    }
-
-    /// Render histogram cell statistics in sidebar
-    pub fn render_histogram_stats(&self, ui: &mut egui::Ui) {
-        let Some(tab_idx) = self.active_tab else {
-            return;
-        };
-
-        let config = &self.tabs[tab_idx].histogram_state.config;
-        let selected = &config.selected_cell;
-        let mode = config.mode;
-
-        ui.add_space(10.0);
-        ui.separator();
-        ui.add_space(5.0);
-
-        ui.label(
-            egui::RichText::new("Cell Statistics")
-                .heading()
-                .strong()
-                .color(self.tokens.ink),
-        );
-
-        ui.add_space(5.0);
-
-        if let Some(cell) = selected {
-            egui::Frame::NONE
-                .fill(self.tokens.bg_raised)
-                .corner_radius(4)
-                .inner_margin(8.0)
-                .stroke(egui::Stroke::new(1.0, self.tokens.cyan))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new(format!("Cell [{}, {}]", cell.x_bin, cell.y_bin))
-                                .text_style(fonts::text_style(style::LABEL))
-                                .color(self.tokens.cyan),
-                        );
-                    });
-
-                    ui.add_space(4.0);
-
-                    // Build stats list - always show range and hit count
-                    let mut stats: Vec<(&str, String)> = vec![
-                        (
-                            "X Range",
-                            format!("{:.2} - {:.2}", cell.x_range.0, cell.x_range.1),
-                        ),
-                        (
-                            "Y Range",
-                            format!("{:.2} - {:.2}", cell.y_range.0, cell.y_range.1),
-                        ),
-                        ("Hit Count", format!("{}", cell.hit_count)),
-                    ];
-
-                    // Only show Z-related stats in AverageZ mode
-                    if mode == HistogramMode::AverageZ {
-                        stats.extend([
-                            ("Cell Weight", format!("{:.4}", cell.cell_weight)),
-                            ("Mean", format!("{:.4}", cell.mean)),
-                            ("Minimum", format!("{:.4}", cell.minimum)),
-                            ("Maximum", format!("{:.4}", cell.maximum)),
-                            ("Variance", format!("{:.4}", cell.variance)),
-                            ("Std Dev", format!("{:.4}", cell.std_dev)),
-                        ]);
-                    }
-
-                    for (label, value) in stats {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                egui::RichText::new(format!("{}:", label))
-                                    .small()
-                                    .color(self.tokens.ink_subtle),
-                            );
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    ui.label(
-                                        egui::RichText::new(&value)
-                                            .monospace()
-                                            .color(self.tokens.ink),
-                                    );
-                                },
-                            );
-                        });
-                    }
-
-                    ui.add_space(4.0);
-
-                    if ui.small_button("Clear Selection").clicked() {
-                        // We can't mutate here, set a flag instead
-                    }
-                });
-        } else {
-            ui.label(
-                egui::RichText::new("Click a cell to view statistics")
-                    .small()
-                    .italics()
-                    .color(self.tokens.ink_subtle),
-            );
-        }
+        show
     }
 
     /// Resample a table (`[y][x]`, both ascending) to the target grid by bilinear
@@ -2396,6 +2391,14 @@ impl UltraLogApp {
         result
     }
 
+    /// Where a comparison panel draws its cells: under the title, above the axes line.
+    fn mini_plot_rect(rect: egui::Rect) -> egui::Rect {
+        egui::Rect::from_min_max(
+            egui::pos2(rect.left() + 10.0, rect.top() + 30.0),
+            egui::pos2(rect.right() - 10.0, rect.bottom() - 20.0),
+        )
+    }
+
     /// Render a mini heat map panel (used in comparison view)
     /// hit_counts is optional - when provided, cells below min_hits_filter are grayed out
     #[allow(clippy::too_many_arguments)]
@@ -2429,11 +2432,7 @@ impl UltraLogApp {
             t.ink_muted,
         );
 
-        // Calculate plot area
-        let plot_rect = egui::Rect::from_min_max(
-            egui::pos2(rect.left() + 10.0, rect.top() + 30.0),
-            egui::pos2(rect.right() - 10.0, rect.bottom() - 10.0),
-        );
+        let plot_rect = Self::mini_plot_rect(rect);
 
         painter.rect_filled(plot_rect, 0.0, t.plot_bg);
 
@@ -2643,6 +2642,11 @@ impl UltraLogApp {
             Ok(grid) => {
                 let label = grid.tune_table.clone().unwrap_or_default();
                 let used = t!("tune.used", table = label);
+                // Against a target the question is how far the log is from it
+                if table.kind == crate::tune::TableKind::Target {
+                    self.tabs[tab_idx].histogram_state.config.table_operation =
+                        TableOperation::Subtract;
+                }
                 self.histogram_table_notice(tab_idx, grid, &used)
             }
             Err(e) => PasteNotice::error(t!("histogram.paste_failed"), e.to_string()),
