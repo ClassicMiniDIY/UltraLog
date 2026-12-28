@@ -4,6 +4,7 @@
 menu:
   file: "File"
   open_log_file: "Open Log File..."
+  open_recent: "Open recent"
   close_tab: "Close Tab"
   export: "Export"
   export_ellipsis: "Export..."
@@ -33,6 +34,7 @@ menu:
 # Files panel (src/ui/files_panel.rs)
 files:
   loading: "Loading %{filename}..."
+  loading_of: "Loading %{name}... %{at} of %{total}"
   loaded_files: "Loaded Files (%{count})"
   add_file: "Add file"
   select_file: "Select a file"
@@ -1146,3 +1148,25 @@ table_block:
   histogram_empty: "No table: paste one from the ECU software, or take one from the tune, to compare the log with it."
   ignition_title: "Ignition table"
   ignition_empty: "Take the ignition table from the tune to map knock on its breakpoints."
+
+# Empty states, recent files, drop overlay (src/ui/empty_state.rs)
+empty:
+  drop_to_open: "Drop to open"
+  reads: "Reads logs from"
+  any_csv: "any CSV with a time column"
+  tool:
+    log_viewer: "channels over time, with a cursor, markers and range statistics"
+    scatter: "one channel against another, coloured by hits or a third channel"
+    histogram: "a channel binned over two others, to compare with an ECU table"
+    lambda_delay: "the delay from a fuel change to the wideband reading, per cell"
+    accel_enrich: "how lean or rich each tip-in went, per RPM and throttle rate"
+    fuel_correction: "the fuel change per cell that puts lambda on target"
+    pulls: "full-throttle pulls over RPM, with estimated wheel power"
+    health: "checks on every log, with the places worth a look"
+    knock_map: "knock events over RPM and load"
+recent:
+  title: "Recent files"
+  clear: "Clear the list"
+  remove: "Remove"
+  missing: "The file is no longer in %{folder}"
+  none: "No recent files"

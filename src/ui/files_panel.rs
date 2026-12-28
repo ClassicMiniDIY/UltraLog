@@ -326,7 +326,7 @@ impl UltraLogApp {
     }
 
     /// Render the drop zone card for when no files are loaded
-    fn render_drop_zone_card(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn render_drop_zone_card(&mut self, ui: &mut egui::Ui) {
         let t = self.tokens;
         let dragging = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
 

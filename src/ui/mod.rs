@@ -47,6 +47,7 @@ pub mod channel_list;
 pub mod channels;
 pub mod chart;
 pub mod computed_channels_manager;
+pub mod empty_state;
 pub mod export;
 pub mod export_dialog;
 pub mod export_sheet;

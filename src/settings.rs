@@ -30,6 +30,10 @@ pub struct UserSettings {
     /// On by default, also for settings files from before it existed.
     #[serde(default = "default_hover_readout")]
     pub hover_readout: bool,
+    /// The files the user opened last, newest first (File → Open recent, the empty state).
+    /// Paths stay on this machine: they are never sent to analytics.
+    #[serde(default)]
+    pub recent_files: Vec<std::path::PathBuf>,
     /// Grid line opacity, 0..=255. Modulates the base grid color's alpha
     /// before egui_plot's distance-based fade
     #[serde(default = "default_grid_opacity")]
@@ -154,6 +158,7 @@ impl Default for UserSettings {
             scroll_to_zoom: false,
             show_grid: default_show_grid(),
             hover_readout: default_hover_readout(),
+            recent_files: Vec::new(),
             grid_opacity: default_grid_opacity(),
             unit_preferences: UnitPreferences::default(),
             font_scale: FontScale::default(),
