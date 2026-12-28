@@ -1093,10 +1093,11 @@ impl UltraLogApp {
                         let (converted, unit) = self
                             .unit_preferences
                             .convert_value(value, selected.channel.unit());
+                        let places = self.value_places(selected);
                         if unit.is_empty() {
-                            format!("{converted:.2}")
+                            format!("{converted:.places$}")
                         } else {
-                            format!("{converted:.2} {unit}")
+                            format!("{converted:.places$} {unit}")
                         }
                     });
                 let (color, stroke) = self.channel_style(selected);
@@ -1109,6 +1110,25 @@ impl UltraLogApp {
                 }
             })
             .collect()
+    }
+
+    /// Decimal places for a value of this channel (`units::precision_for`), from its display
+    /// unit and its span in that unit. The span is read from the min/max cache without
+    /// filling it: the cards fill it for every channel on the chart.
+    pub(crate) fn value_places(&self, selected: &SelectedChannel) -> usize {
+        let key = crate::state::CacheKey {
+            file_index: selected.file_index,
+            channel_index: selected.channel_index,
+            plot_area_id: 0,
+        };
+        let source_unit = selected.channel.unit();
+        let unit = self.unit_preferences.convert_value(0.0, source_unit).1;
+        let span = self.minmax_cache.get(&key).copied().flatten().map(|e| {
+            let lo = self.unit_preferences.convert_value(e.min, source_unit).0;
+            let hi = self.unit_preferences.convert_value(e.max, source_unit).0;
+            (hi - lo).abs()
+        });
+        crate::units::precision_for(unit, span)
     }
 
     /// Legend overlay, direct end labels (color-blind safe palettes) and the solo state for the

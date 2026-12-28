@@ -204,6 +204,72 @@ pub fn legend_overlay(
     let row_h = (name_font.size.max(value_font.size) + space::SPACE_2).round();
     let swatch_w = 14.0;
 
+    // The legend closes to a tab at the plot's edge (D-8), per plot, for the session.
+    let closed_id = id.with("legend_closed");
+    let closed = ui.data(|d| d.get_temp::<bool>(closed_id).unwrap_or(false));
+    let tab_size = vec2(20.0, 20.0);
+    // One button: the tab when closed, a handle beside the legend when open
+    let toggle = |at: Rect, closed: bool| {
+        let response = ui
+            .interact(at, id.with("legend_toggle"), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(if closed {
+                t!("chart.legend_show")
+            } else {
+                t!("chart.legend_hide")
+            });
+        // The caret points where the legend goes
+        let points_right = closed == style.cvd_like;
+        let painter = ui.painter().with_clip_rect(plot_rect);
+        if closed || response.hovered() {
+            painter.rect(
+                at,
+                CornerRadius::same(radius::RADIUS_MD),
+                t.plot_legend_bg,
+                Stroke::new(stroke::STROKE_HAIRLINE, t.line),
+                egui::StrokeKind::Inside,
+            );
+        }
+        painter.text(
+            at.center(),
+            Align2::CENTER_CENTER,
+            if points_right {
+                crate::ui::components::icon::CARET_RIGHT
+            } else {
+                crate::ui::components::icon::CARET_LEFT
+            },
+            FontId::proportional(12.0),
+            if response.hovered() {
+                t.ink
+            } else {
+                t.ink_subtle
+            },
+        );
+        if response.clicked() {
+            ui.data_mut(|d| d.insert_temp(closed_id, !closed));
+            ui.ctx().request_repaint();
+        }
+    };
+    if closed {
+        let inset = space::SPACE_3;
+        let at = if style.cvd_like {
+            Rect::from_min_size(plot_rect.left_top() + vec2(inset, inset), tab_size)
+        } else {
+            Rect::from_min_size(
+                pos2(
+                    plot_rect.right() - inset - tab_size.x,
+                    plot_rect.top() + inset,
+                ),
+                tab_size,
+            )
+        };
+        if plot_rect.contains_rect(at) {
+            toggle(at, true);
+            return (None, Some(at));
+        }
+        return (None, None);
+    }
+
     let measure = |text: &str, font: &FontId| {
         ui.painter()
             .layout_no_wrap(text.to_owned(), font.clone(), t.ink)
@@ -257,6 +323,15 @@ pub fn legend_overlay(
         Stroke::new(stroke::STROKE_HAIRLINE, t.line),
         egui::StrokeKind::Inside,
     );
+    // The handle that closes it, outside the box on the plot's side
+    let handle = if style.cvd_like {
+        Rect::from_min_size(rect.right_top() + vec2(2.0, 0.0), tab_size)
+    } else {
+        Rect::from_min_size(pos2(rect.left() - 2.0 - tab_size.x, rect.top()), tab_size)
+    };
+    if plot_rect.contains_rect(handle) {
+        toggle(handle, false);
+    }
 
     let mut y = rect.top() + pad;
     let swatch_x = rect.left() + pad;

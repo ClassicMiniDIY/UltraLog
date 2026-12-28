@@ -99,6 +99,7 @@ impl SettingsSection {
                 "settings.grid_opacity",
                 "settings.scroll_to_zoom",
                 "settings.hover_readout",
+                "settings.compact_cards",
                 "settings.cursor_tracking",
                 "settings.window",
             ],
@@ -218,6 +219,7 @@ impl UltraLogApp {
                 (self.show_grid, "settings.show_grid"),
                 (self.scroll_to_zoom, "settings.scroll_to_zoom"),
                 (self.hover_readout, "settings.hover_readout"),
+                (self.compact_cards, "settings.compact_cards"),
                 (self.cursor_tracking, "settings.cursor_tracking"),
             ]),
             SettingsSection::Appearance => format!(
@@ -456,6 +458,15 @@ impl UltraLogApp {
                 self.show_toast_error(&t!("toast.failed_to_save", error = e));
             }
         }
+        ui.add_space(8.0);
+
+        // Compact channel cards (saved with the other settings by `eframe::App::save`)
+        components::checkbox(ui, &mut self.compact_cards, t!("settings.compact_cards"));
+        ui.label(
+            egui::RichText::new(t!("settings.compact_cards_desc"))
+                .small()
+                .color(self.tokens.ink_subtle),
+        );
         ui.add_space(8.0);
 
         // Cursor tracking

@@ -182,6 +182,12 @@ pub enum SeriesStroke {
 /// `color_blind_like` is true for Color blind mode, High contrast and exports: their palette is
 /// eight Okabe-Ito colours, and series 9-10 repeat 1-2 dashed. Otherwise the ten Night Drive
 /// colours repeat dashed for channels 11-20 and dotted from 21 on.
+/// How many slots have a colour of their own before [`series`] repeats them with another
+/// stroke: what a colour picker offers.
+pub fn series_count(color_blind_like: bool) -> usize {
+    if color_blind_like { 8 } else { 10 }
+}
+
 pub fn series(t: &Tokens, idx: usize, color_blind_like: bool) -> (Color32, SeriesStroke) {
     let s = [
         t.series_1,
@@ -195,7 +201,7 @@ pub fn series(t: &Tokens, idx: usize, color_blind_like: bool) -> (Color32, Serie
         t.series_9,
         t.series_10,
     ];
-    let distinct = if color_blind_like { 8 } else { 10 };
+    let distinct = series_count(color_blind_like);
     let stroke = match idx / distinct {
         0 => SeriesStroke::Solid,
         1 => SeriesStroke::Dashed,

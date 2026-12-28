@@ -2298,6 +2298,28 @@ impl UltraLogApp {
         }
     }
 
+    /// Give selected channel `idx` of the active tab palette slot `slot` (the card's Colour
+    /// menu). A compare group is the channels with one slot, so the whole group moves, and
+    /// channels that had `slot` take the old one: two groups never end up in one slot.
+    pub(crate) fn set_channel_colour(&mut self, idx: usize, slot: usize) {
+        let Some(tab) = self.active_tab.and_then(|i| self.tabs.get_mut(i)) else {
+            return;
+        };
+        let Some(old) = tab.selected_channels.get(idx).map(|c| c.color_index) else {
+            return;
+        };
+        if old == slot {
+            return;
+        }
+        for channel in &mut tab.selected_channels {
+            if channel.color_index == old {
+                channel.color_index = slot;
+            } else if channel.color_index == slot {
+                channel.color_index = old;
+            }
+        }
+    }
+
     /// A channel clicked in the Channels panel: in stacked mode it goes to the active plot
     /// (D-7), else where `add_channel` puts it. `add_channel` keeps its own rule (the first
     /// plot with room) because MCP `select_channel` calls it.
@@ -2509,9 +2531,10 @@ impl UltraLogApp {
 
         // Check plot area capacity
         if !free && !tab.plot_has_capacity(plot_area_id) {
-            self.show_toast_warning(&format!(
-                "Plot '{}' is full (max {} channels)",
-                plot.name, MAX_CHANNELS_PER_PLOT
+            self.show_toast_warning(&t!(
+                "toast.plot_area_full",
+                name = plot.name.clone(),
+                max = MAX_CHANNELS_PER_PLOT
             ));
             return;
         }
@@ -2888,7 +2911,12 @@ impl UltraLogApp {
             .iter()
             .any(|p| tab.plot_areas[target_idx].channel_indices.contains(p));
         if !joins_partner && !tab.plot_has_capacity(target_plot_id) {
-            self.show_toast_warning("Target plot is full");
+            let name = tab.plot_areas[target_idx].name.clone();
+            self.show_toast_warning(&t!(
+                "toast.plot_area_full",
+                name = name,
+                max = MAX_CHANNELS_PER_PLOT
+            ));
             return;
         }
 
@@ -5151,6 +5179,36 @@ mod tests {
     }
 
     /// D-7: a channel clicked in the list goes to the active plot; MCP's path does not change.
+    #[test]
+    fn a_colour_pick_moves_the_group_and_swaps_with_the_slot_in_use() {
+        let mut app = pairing_app();
+        app.choose_compare_file(0, Some(1));
+        app.add_channel(0, 0); // RPM, with its log-B mate
+        app.add_channel(0, 1); // Boost, with its mate
+        let slots = |app: &UltraLogApp| -> Vec<usize> {
+            app.tabs[0]
+                .selected_channels
+                .iter()
+                .map(|c| c.color_index)
+                .collect()
+        };
+        let before = slots(&app);
+        assert_eq!(before[0], before[1], "a group is one slot");
+        assert_ne!(before[0], before[2]);
+
+        // A free slot: the whole group takes it
+        app.set_channel_colour(0, 7);
+        let after = slots(&app);
+        assert_eq!((after[0], after[1]), (7, 7));
+        assert_eq!(&after[2..], &before[2..]);
+
+        // The slot of another group: the two groups swap, they never merge
+        app.set_channel_colour(2, 7);
+        let swapped = slots(&app);
+        assert_eq!((swapped[2], swapped[3]), (7, 7));
+        assert_eq!((swapped[0], swapped[1]), (before[2], before[2]));
+    }
+
     #[test]
     fn a_clicked_channel_goes_to_the_active_plot() {
         let mut app = pairing_app();

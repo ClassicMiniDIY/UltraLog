@@ -430,8 +430,55 @@ impl UnitPreferences {
     }
 }
 
+/// Decimal places for a value shown beside the chart (legend, hover readout, cards), from
+/// its display unit and the span of the channel (H6). Until 4.2.0 every value had two places
+/// in the legend and one on the cards: 0.87 λ and 0.874 λ looked the same, and 6512.37 rpm
+/// had two places nobody reads.
+pub fn precision_for(unit: &str, span: Option<f64>) -> usize {
+    let u = unit.trim().to_lowercase();
+    match u.as_str() {
+        "\u{03BB}" | "lambda" => return 3,
+        "afr" | "v" | "volts" => return 2,
+        "rpm" => return 0,
+        _ => {}
+    }
+    match span {
+        Some(span) if span.is_finite() && span > 0.0 => {
+            if span >= 1000.0 {
+                0
+            } else if span >= 100.0 {
+                1
+            } else if span >= 1.0 {
+                2
+            } else {
+                3
+            }
+        }
+        _ => 2,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn precision_follows_the_unit_then_the_span() {
+        use super::precision_for;
+        assert_eq!(precision_for("\u{03BB}", Some(0.4)), 3);
+        assert_eq!(precision_for("Lambda", None), 3);
+        assert_eq!(precision_for("AFR", Some(9.0)), 2);
+        assert_eq!(precision_for("V", Some(5.0)), 2);
+        assert_eq!(precision_for("RPM", Some(7000.0)), 0);
+        // Any other unit: by how far the channel moves
+        assert_eq!(precision_for("kPa", Some(250.0)), 1);
+        assert_eq!(precision_for("km/h", Some(2400.0)), 0);
+        assert_eq!(precision_for("\u{00B0}C", Some(60.0)), 2);
+        assert_eq!(precision_for("ms", Some(0.5)), 3);
+        // Not known yet, a constant channel or no finite value: two places, as before
+        assert_eq!(precision_for("kPa", None), 2);
+        assert_eq!(precision_for("", Some(0.0)), 2);
+        assert_eq!(precision_for("", Some(f64::NAN)), 2);
+    }
+
     use super::*;
 
     // ============================================
