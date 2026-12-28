@@ -6107,8 +6107,10 @@ mod trust_fix_tests {
         assert!(app.tabs[0].selected_channels.is_empty());
 
         // Setting: empty chart
-        let mut app = UltraLogApp::default();
-        app.open_with = crate::settings::OpenWith::Empty;
+        let mut app = UltraLogApp {
+            open_with: crate::settings::OpenWith::Empty,
+            ..Default::default()
+        };
         app.start_loading_file(log.clone());
         finish_loads(&mut app);
         assert!(app.tabs[0].selected_channels.is_empty());
