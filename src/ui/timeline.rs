@@ -137,6 +137,10 @@ impl UltraLogApp {
             } else {
                 t!("timeline.play")
             };
+            let play_tip = crate::ui::shortcuts::with_keys(
+                play_tip,
+                crate::ui::shortcuts::Shortcut::PlayPause,
+            );
             if ui.add(play_button).on_hover_text(play_tip).clicked() {
                 self.is_playing = !self.is_playing;
                 if self.is_playing {

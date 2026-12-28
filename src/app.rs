@@ -70,6 +70,14 @@ pub struct UltraLogApp {
     pub(crate) recent_files: Vec<PathBuf>,
     /// Which recent files are gone, as a worker thread last found them.
     pub(crate) recent_missing: crate::ui::empty_state::MissingFiles,
+    /// How the tool row was drawn last frame (tabs, or one menu per group when narrow).
+    pub(crate) tool_row_layout: Option<crate::ui::tool_switcher::RowLayout>,
+    /// Help → Keyboard shortcuts is open
+    pub(crate) show_shortcuts: bool,
+    /// The text in the Settings panel's filter box
+    pub(crate) settings_filter: String,
+    /// Side-panel sections the user opened or closed (`components::Section`). Saved.
+    pub(crate) open_sections: crate::ui::components::SectionStates,
     /// Loads asked for through MCP: they are not listed as recent, because no MCP tool may
     /// change `UserSettings`.
     pub(crate) loads_not_recent: Vec<PathBuf>,
@@ -327,6 +335,10 @@ impl Default for UltraLogApp {
             load_batch_done: 0,
             recent_files: Vec::new(),
             recent_missing: Default::default(),
+            tool_row_layout: None,
+            show_shortcuts: false,
+            settings_filter: String::new(),
+            open_sections: Default::default(),
             loads_not_recent: Vec::new(),
             loading_path: None,
             pending_compare: Vec::new(),
@@ -465,6 +477,10 @@ impl UltraLogApp {
             tile_grayscale: user_settings.tile_grayscale,
             tile_notice_seen: user_settings.tile_notices(),
             hidden_widgets: user_settings.hidden_widgets.clone(),
+            open_sections: user_settings.open_sections.clone(),
+            // A value outside the slider's range (a hand-edited file) would break the zoom
+            view_window_seconds: user_settings.follow_window(),
+            current_view_window: user_settings.follow_window(),
             plot_layouts: PlotLayoutLibrary::load(),
             markers_dir: UserSettings::get_config_dir().map(|d| d.join("markers")),
             histogram_templates: crate::histogram_templates::HistogramTemplateLibrary::load(),
@@ -478,6 +494,7 @@ impl UltraLogApp {
             power_unit: user_settings.power_unit,
             ..Self::default()
         };
+        crate::ui::components::section::load_states(&cc.egui_ctx, &app.open_sections);
 
         // Start the IPC server for MCP integration. Commands wake the GUI
         // via request_repaint instead of a fixed polling interval.
@@ -1908,7 +1925,7 @@ impl UltraLogApp {
 
             let removed = self.files.remove(index);
             self.pulls.forget(removed.load_id);
-            self.laps.forget(removed.load_id);
+            self.laps.forget_file(removed.load_id);
             self.refresh_logs_referencing(removed.load_id);
             self.health.forget(removed.load_id);
             self.starter.forget(removed.load_id);
@@ -3139,9 +3156,55 @@ impl UltraLogApp {
             return;
         }
         self.active_tool = tool;
+        // A tool without a timeline cannot show or stop a playback (C5)
+        if !self.timeline_visible() {
+            self.stop_playback();
+        }
         self.table_generator.clear_selection();
         self.cancel_alignment_elsewhere();
         analytics::track_tool_switched(tool.name());
+    }
+
+    /// Show a side panel. Every door to a panel goes through here: the rail, the View menu,
+    /// the shortcuts and the *Open setup* buttons (C3).
+    pub fn open_panel(&mut self, panel: crate::state::ActivePanel) {
+        self.active_panel = panel;
+    }
+
+    /// Why View → Track Map cannot open the map, or `None` when it can (C4).
+    pub(crate) fn track_map_block(&self) -> Option<String> {
+        if self.active_tab.is_none() {
+            Some(rust_i18n::t!("tools.needs_log").to_string())
+        } else if !self.data_panel_has_content() {
+            Some(rust_i18n::t!("track_map.needs_gps").to_string())
+        } else {
+            None
+        }
+    }
+
+    /// Whether the Track Map is on screen in the active tab.
+    pub(crate) fn track_map_shown(&self) -> bool {
+        self.active_tool == ActiveTool::LogViewer
+            && self.data_panel_should_show()
+            && !self.hidden_widgets.contains("track_map")
+    }
+
+    /// View → Track Map: show the map beside the chart, or hide it.
+    pub(crate) fn toggle_track_map(&mut self) {
+        let Some(tab_idx) = self.active_tab else {
+            return;
+        };
+        if self.track_map_block().is_some() {
+            return;
+        }
+        if self.track_map_shown() {
+            self.tabs[tab_idx].data_panel_state.visible = false;
+        } else {
+            // The map is beside the Log Viewer's chart
+            self.set_active_tool(ActiveTool::LogViewer);
+            self.hidden_widgets.remove("track_map");
+            self.tabs[tab_idx].data_panel_state.visible = true;
+        }
     }
 
     /// Get the cursor time for the active tab
@@ -3656,23 +3719,21 @@ impl UltraLogApp {
 
     /// Handle keyboard shortcuts
     fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
-        // ⌘F - Find by condition; ⌘G / ⇧⌘G - next / previous place. Outside the `input` closure,
-        // because focusing the field locks the context. Before the focus check: the find box keeps
-        // the focus after Enter, and a text field uses neither key.
-        let (find, step) = ctx.input(|i| {
-            let cmd = i.modifiers.command;
-            let shift = i.modifiers.shift;
-            (
-                cmd && !shift && i.key_pressed(egui::Key::F),
-                (cmd && i.key_pressed(egui::Key::G)).then_some(!shift),
-            )
-        });
-        if find {
+        use crate::ui::shortcuts::Shortcut;
+        let pressed = |shortcut: Shortcut| ctx.input(|i| shortcut.pressed(i));
+
+        // ⌘F - Find by condition; ⌘G / ⇧⌘G - next / previous place. Before the focus check:
+        // the find box keeps the focus after Enter, and a text field uses neither key.
+        if pressed(Shortcut::Find) {
             self.focus_find(ctx);
             return;
         }
-        if let Some(forward) = step {
-            self.find_step(forward);
+        if pressed(Shortcut::FindNext) {
+            self.find_step(true);
+            return;
+        }
+        if pressed(Shortcut::FindPrevious) {
+            self.find_step(false);
             return;
         }
 
@@ -3683,97 +3744,75 @@ impl UltraLogApp {
 
         // ⌘Z - Undo the last undoable action (plot delete, layout or starter view, ...).
         // Below the focus check: in a text field ⌘Z is the field's own undo.
-        if ctx.input(|i| i.modifiers.command && !i.modifiers.shift && i.key_pressed(egui::Key::Z)) {
+        if pressed(Shortcut::Undo) {
             self.undo_last();
             return;
         }
 
+        // ? - the shortcuts window
+        if pressed(Shortcut::Help) {
+            self.show_shortcuts = !self.show_shortcuts;
+            return;
+        }
+
         // M - Add a marker at the cursor or on the selected range
-        if self.active_tool == ActiveTool::LogViewer
-            && ctx.input(|i| i.key_pressed(egui::Key::M) && i.modifiers.is_none())
-        {
+        if self.active_tool == ActiveTool::LogViewer && pressed(Shortcut::AddMarker) {
             self.add_marker_here();
             return;
         }
 
+        // ⌘O - Open file
+        if pressed(Shortcut::Open) {
+            if let Some(path) = rfd::FileDialog::new()
+                .add_filter("Log Files", crate::state::SUPPORTED_EXTENSIONS)
+                .pick_file()
+            {
+                self.start_loading_file(path);
+            }
+            return;
+        }
+
+        // ⌘W - Close current tab
+        if pressed(Shortcut::CloseTab) {
+            if let Some(tab_idx) = self.active_tab {
+                self.close_tab(tab_idx);
+            }
+            return;
+        }
+
+        // ⌘1..9 - Switch tool. The digits follow `ActiveTool::ALL`, not the grouped row.
+        if let Some(tool) = ActiveTool::ALL
+            .into_iter()
+            .find(|tool| pressed(Shortcut::Tool(*tool)))
+        {
+            self.set_active_tool(tool);
+            return;
+        }
+
+        // ⌘⇧F/C/T and ⌘, - Switch panels
+        if let Some(panel) = crate::state::ActivePanel::ALL
+            .into_iter()
+            .find(|panel| pressed(Shortcut::Panel(*panel)))
+        {
+            self.open_panel(panel);
+            return;
+        }
+
+        // ⌘E - open the ExportDialog for the current view, or say why it cannot export.
+        // Above the playback check: every tool that exports has this key.
+        if pressed(Shortcut::Export) {
+            self.request_export();
+            return;
+        }
+
+        // Escape - stop playback, in any tool
+        if pressed(Shortcut::StopPlayback) {
+            self.stop_playback();
+            return;
+        }
+
         ctx.input(|i| {
-            let cmd = i.modifiers.command;
             let shift = i.modifiers.shift;
-
-            // ⌘O - Open file
-            if cmd && i.key_pressed(egui::Key::O) {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("Log Files", crate::state::SUPPORTED_EXTENSIONS)
-                    .pick_file()
-                {
-                    self.start_loading_file(path);
-                }
-                return;
-            }
-
-            // ⌘W - Close current tab
-            if cmd && i.key_pressed(egui::Key::W) {
-                if let Some(tab_idx) = self.active_tab {
-                    self.close_tab(tab_idx);
-                }
-                return;
-            }
-
-            // ⌘, - Open Settings panel
-            if cmd && i.key_pressed(egui::Key::Comma) {
-                self.active_panel = crate::state::ActivePanel::Settings;
-                return;
-            }
-
-            // ⌘1..9 - Switch tool modes (same order as ActiveTool::ALL)
-            if cmd && !shift {
-                const KEYS: [egui::Key; 9] = [
-                    egui::Key::Num1,
-                    egui::Key::Num2,
-                    egui::Key::Num3,
-                    egui::Key::Num4,
-                    egui::Key::Num5,
-                    egui::Key::Num6,
-                    egui::Key::Num7,
-                    egui::Key::Num8,
-                    egui::Key::Num9,
-                ];
-                for (key, tool) in KEYS.into_iter().zip(ActiveTool::ALL) {
-                    if i.key_pressed(key) {
-                        self.set_active_tool(tool);
-                        return;
-                    }
-                }
-            }
-
-            // ⌘⇧F/C/T - Switch panels
-            if cmd && shift {
-                if i.key_pressed(egui::Key::F) {
-                    self.active_panel = crate::state::ActivePanel::Files;
-                    return;
-                }
-                if i.key_pressed(egui::Key::C) {
-                    self.active_panel = crate::state::ActivePanel::ToolProperties;
-                    return;
-                }
-                if i.key_pressed(egui::Key::T) {
-                    self.active_panel = crate::state::ActivePanel::Tools;
-                    return;
-                }
-            }
-
-            // ⌘E - open the ExportDialog for the current view, or say why it cannot export.
-            // Above the playback check: every tool that exports has this key.
-            if cmd && i.key_pressed(egui::Key::E) {
-                self.request_export();
-                return;
-            }
-
-            // Escape - stop playback, in any tool
-            if i.key_pressed(egui::Key::Escape) {
-                self.stop_playback();
-                return;
-            }
 
             // Playback and cursor keys need the timeline on screen, not a selected channel:
             // the Histogram and Health show it with no Log Viewer channel, and Space must
@@ -3935,6 +3974,8 @@ impl eframe::App for UltraLogApp {
             tile_privacy_notice_seen: !self.tile_notice_seen.is_empty(),
             tile_notice_seen: self.tile_notice_seen.clone(),
             hidden_widgets: self.hidden_widgets.clone(),
+            open_sections: self.open_sections.clone(),
+            view_window_seconds: self.view_window_seconds,
         };
         if settings != self.user_settings {
             self.user_settings = settings;
@@ -3953,6 +3994,10 @@ impl eframe::App for UltraLogApp {
 
         self.cancel_alignment_elsewhere();
         self.check_marker_edit();
+        // A section opened or closed last frame: keep it for the next save
+        if let Some(states) = crate::ui::components::section::take_changed(ctx) {
+            self.open_sections = states;
+        }
 
         // Rebuild fonts and theme if the language, font scale or a theme setting changed
         self.sync_fonts(ctx);
@@ -4014,6 +4059,7 @@ impl eframe::App for UltraLogApp {
         self.render_laps_window(ctx);
         self.render_lap_overlay(ctx);
         self.render_spectrum_window(ctx);
+        self.render_shortcuts_window(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -4124,11 +4170,10 @@ impl UltraLogApp {
                     self.render_no_file(ui);
                     return;
                 }
+                // The file tabs, in every tool (C5): the active tab is the log a tool reads
+                self.render_tab_bar(ui);
                 match self.active_tool {
                     ActiveTool::LogViewer => {
-                        // Tab bar at top (Chrome-style tabs for log files)
-                        self.render_tab_bar(ui);
-
                         // Selected channels below tabs
                         ui.add_space(10.0);
                         self.render_selected_channels(ui);
@@ -4191,10 +4236,7 @@ impl UltraLogApp {
                         self.render_table_tool_view(ui);
                     }
                     ActiveTool::Pulls => self.render_pulls_view(ui),
-                    ActiveTool::Health => {
-                        self.render_tab_bar(ui);
-                        self.render_health_view(ui);
-                    }
+                    ActiveTool::Health => self.render_health_view(ui),
                 }
             });
 
@@ -6198,5 +6240,295 @@ mod trust_fix_tests {
             tab.plot_areas[1].channel_indices,
             [crate::state::MAX_CHANNELS_PER_PLOT]
         );
+    }
+}
+
+#[cfg(test)]
+mod shell_tests {
+    //! 4.2.0 shell and navigation (plan section 7): tool groups, panel names, shortcuts, the
+    //! tab bar in every tool, Settings sections.
+    use super::*;
+    use crate::state::{ActivePanel, ToolGroup};
+    use crate::ui::shortcuts::Shortcut;
+    use crate::ui::tool_switcher::RowLayout;
+
+    const HALTECH: &str = "exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv";
+
+    fn ctx_for(app: &mut UltraLogApp) -> egui::Context {
+        let ctx = egui::Context::default();
+        app.sync_fonts(&ctx);
+        app.sync_theme(&ctx);
+        ctx
+    }
+
+    /// One frame of the whole window at `width`, with the key handler, as `logic` + `ui` run.
+    fn frame(app: &mut UltraLogApp, ctx: &egui::Context, width: f32, keys: &[Shortcut]) {
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(width, 700.0),
+            )),
+            ..Default::default()
+        };
+        for shortcut in keys {
+            let keys = shortcut.keys();
+            let mut modifiers = keys.modifiers;
+            // What a real key event carries on this platform
+            if modifiers.command {
+                if cfg!(target_os = "macos") {
+                    modifiers.mac_cmd = true;
+                } else {
+                    modifiers.ctrl = true;
+                }
+            }
+            input.events.push(egui::Event::ModifiersChanged(modifiers));
+            input.events.push(egui::Event::Key {
+                key: keys.logical_key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            });
+        }
+        if keys.is_empty() {
+            input
+                .events
+                .push(egui::Event::ModifiersChanged(Default::default()));
+        }
+        let mut out = ctx.run_ui(input, |ui| {
+            app.handle_keyboard_shortcuts(ui.ctx());
+            app.render_root(ui);
+        });
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn every_tool_is_in_one_group_and_the_groups_are_whole() {
+        let mut grouped = ActiveTool::GROUPED.to_vec();
+        for tool in ActiveTool::ALL {
+            assert_eq!(
+                grouped.iter().filter(|t| **t == tool).count(),
+                1,
+                "{tool:?}"
+            );
+        }
+        // A group's tools are next to each other, in View, Check, Tune order
+        grouped.dedup_by_key(|t| t.group());
+        assert_eq!(
+            grouped.iter().map(|t| t.group()).collect::<Vec<_>>(),
+            ToolGroup::ALL
+        );
+        assert_eq!(ToolGroup::View.tools().next(), Some(ActiveTool::LogViewer));
+        assert_eq!(ToolGroup::Check.tools().count(), 2);
+        assert_eq!(ToolGroup::Tune.tools().count(), 4);
+        // The shortcut digits did not move with the row
+        assert_eq!(ActiveTool::LambdaDelay.shortcut_digit(), 4);
+        assert_eq!(ActiveTool::KnockMap.shortcut_digit(), 9);
+    }
+
+    #[test]
+    fn the_tool_row_is_tabs_when_wide_and_one_menu_per_group_when_narrow() {
+        let mut app = UltraLogApp::default();
+        let ctx = ctx_for(&mut app);
+        frame(&mut app, &ctx, 1700.0, &[]);
+        assert_eq!(app.tool_row_layout, Some(RowLayout::Tabs));
+        frame(&mut app, &ctx, 700.0, &[]);
+        assert_eq!(app.tool_row_layout, Some(RowLayout::Menus));
+        // The narrow row keeps every tool reachable by its key
+        frame(
+            &mut app,
+            &ctx,
+            700.0,
+            &[Shortcut::Tool(ActiveTool::KnockMap)],
+        );
+        assert_eq!(app.active_tool, ActiveTool::KnockMap);
+    }
+
+    #[test]
+    fn the_second_panel_is_channels_in_the_log_viewer_and_setup_elsewhere() {
+        rust_i18n::set_locale("en");
+        let panel = ActivePanel::ToolProperties;
+        assert_eq!(panel.label(ActiveTool::LogViewer), "Channels");
+        for tool in ActiveTool::ALL.into_iter().skip(1) {
+            assert_eq!(panel.label(tool), "Setup", "{tool:?}");
+        }
+        assert_eq!(ActivePanel::Tools.label(ActiveTool::Pulls), "Analyze");
+        assert_ne!(ActivePanel::Tools.icon(), ActiveTool::AccelEnrich.icon());
+    }
+
+    #[test]
+    fn the_keys_reach_their_actions_through_a_real_frame() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        let ctx = ctx_for(&mut app);
+        frame(
+            &mut app,
+            &ctx,
+            1400.0,
+            &[Shortcut::Tool(ActiveTool::LambdaDelay)],
+        );
+        assert_eq!(app.active_tool, ActiveTool::LambdaDelay);
+        frame(
+            &mut app,
+            &ctx,
+            1400.0,
+            &[Shortcut::Panel(ActivePanel::Tools)],
+        );
+        assert!(app.active_panel == ActivePanel::Tools);
+        frame(
+            &mut app,
+            &ctx,
+            1400.0,
+            &[Shortcut::Panel(ActivePanel::Settings)],
+        );
+        assert!(app.active_panel == ActivePanel::Settings);
+        frame(
+            &mut app,
+            &ctx,
+            1400.0,
+            &[Shortcut::Panel(ActivePanel::Files)],
+        );
+        assert!(app.active_panel == ActivePanel::Files);
+        // Cmd+F is Find, not the Files panel
+        frame(&mut app, &ctx, 1400.0, &[Shortcut::Find]);
+        assert_eq!(app.active_tool, ActiveTool::LogViewer);
+        assert!(app.active_panel == ActivePanel::ToolProperties);
+    }
+
+    #[test]
+    fn the_question_mark_opens_the_shortcuts_window() {
+        let mut app = UltraLogApp::default();
+        let ctx = ctx_for(&mut app);
+        frame(&mut app, &ctx, 1400.0, &[Shortcut::Help]);
+        assert!(app.show_shortcuts);
+        // The window draws (a frame with it open), and the key closes it again
+        frame(&mut app, &ctx, 1400.0, &[]);
+        app.render_shortcuts_window(&ctx);
+        frame(&mut app, &ctx, 1400.0, &[Shortcut::Help]);
+        assert!(!app.show_shortcuts);
+    }
+
+    /// C5: a tool without a timeline cannot show or stop a playback.
+    #[test]
+    fn playback_stops_on_a_switch_to_a_tool_without_a_timeline() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        assert!(app.timeline_visible());
+        app.is_playing = true;
+        app.set_active_tool(ActiveTool::Histogram);
+        assert!(app.is_playing, "the Histogram has the timeline");
+        app.set_active_tool(ActiveTool::ScatterPlot);
+        assert!(!app.is_playing);
+        app.set_active_tool(ActiveTool::LogViewer);
+        app.is_playing = true;
+        app.set_active_tool(ActiveTool::Pulls);
+        assert!(app.is_playing, "Pulls has the timeline today");
+        app.set_active_tool(ActiveTool::FuelCorrection);
+        assert!(!app.is_playing);
+    }
+
+    /// C5: every tool draws with a log open and with none, at both row layouts.
+    #[test]
+    fn every_tool_draws_with_the_tab_bar() {
+        for logs in [&[][..], &[HALTECH][..]] {
+            let mut app = UltraLogApp::with_logs(logs);
+            let ctx = ctx_for(&mut app);
+            for tool in ActiveTool::ALL {
+                app.set_active_tool(tool);
+                for panel in ActivePanel::ALL {
+                    app.open_panel(panel);
+                    frame(&mut app, &ctx, 1400.0, &[]);
+                    frame(&mut app, &ctx, 760.0, &[]);
+                }
+            }
+        }
+    }
+
+    /// C4: View → Track Map says why it cannot open, and never opens on a log with no GPS.
+    #[test]
+    fn the_track_map_door_gives_its_reason() {
+        rust_i18n::set_locale("en");
+        let app = UltraLogApp::default();
+        assert_eq!(
+            app.track_map_block(),
+            Some(t!("tools.needs_log").to_string())
+        );
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        assert_eq!(
+            app.track_map_block(),
+            Some(t!("track_map.needs_gps").to_string())
+        );
+        app.toggle_track_map();
+        assert!(!app.track_map_shown());
+
+        let mut app = crate::ui::laps::tests::app_with_circuit(2, None);
+        assert_eq!(app.track_map_block(), None);
+        app.tabs[0].data_panel_state.visible = false;
+        app.set_active_tool(ActiveTool::Histogram);
+        app.hidden_widgets.insert("track_map".to_string());
+        app.toggle_track_map();
+        assert!(app.track_map_shown());
+        assert_eq!(app.active_tool, ActiveTool::LogViewer);
+        app.toggle_track_map();
+        assert!(!app.track_map_shown());
+        // With one widget the panel has the widget's name
+        assert_eq!(app.data_panel_title(), t!("track_map.title"));
+    }
+
+    /// B4: the sections are saved by id, the follow window is saved, and a file from before
+    /// 4.2.0 opens with the defaults.
+    #[test]
+    fn section_states_and_the_follow_window_are_saved() {
+        let old: crate::settings::UserSettings = serde_json::from_str("{}").unwrap();
+        assert!(old.open_sections.is_empty());
+        assert_eq!(old.view_window_seconds, 30.0);
+        let settings = crate::settings::UserSettings {
+            open_sections: [("settings.units".to_string(), false)].into(),
+            view_window_seconds: 12.5,
+            ..Default::default()
+        };
+        let text = serde_json::to_string(&settings).unwrap();
+        let back: crate::settings::UserSettings = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.open_sections, settings.open_sections);
+        assert_eq!(back.follow_window(), 12.5);
+        // A value outside the slider's range cannot reach the chart
+        let wide = crate::settings::UserSettings {
+            view_window_seconds: 9000.0,
+            ..Default::default()
+        };
+        assert_eq!(wide.follow_window(), 120.0);
+    }
+
+    #[test]
+    fn the_settings_filter_keeps_only_matching_sections() {
+        use crate::ui::settings_panel::{SettingsSection, section_matches};
+        rust_i18n::set_locale("en");
+        let words = vec!["Temperature".to_string(), "Pressure".to_string()];
+        assert!(section_matches("", "Units", &words));
+        assert!(section_matches("press", "Units", &words));
+        assert!(section_matches("unit", "Units", &words));
+        assert!(!section_matches("grid", "Units", &words));
+        // Ids are saved: these never change
+        let ids: Vec<&str> = SettingsSection::ALL.iter().map(|s| s.id()).collect();
+        assert_eq!(
+            ids,
+            [
+                "settings.units",
+                "settings.chart",
+                "settings.appearance",
+                "settings.accessibility",
+                "settings.channel_names",
+                "settings.logs",
+                "settings.updates",
+                "settings.language"
+            ]
+        );
+        // The panel draws with a filter that matches one section and with one that matches none
+        let mut app = UltraLogApp::default();
+        let ctx = ctx_for(&mut app);
+        app.open_panel(ActivePanel::Settings);
+        for text in ["", "grid", "no such setting"] {
+            app.settings_filter = text.to_string();
+            frame(&mut app, &ctx, 1400.0, &[]);
+        }
+        assert!(app.open_sections.is_empty(), "drawing saves nothing");
     }
 }

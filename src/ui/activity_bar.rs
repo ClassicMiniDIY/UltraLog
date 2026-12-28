@@ -8,6 +8,7 @@ use eframe::egui::{self, Align2, CornerRadius, Rect, Sense, pos2, vec2};
 
 use crate::app::UltraLogApp;
 use crate::state::ActivePanel;
+use crate::ui::shortcuts::{self, Shortcut};
 use crate::ui::theme::tokens::{radius, space, stroke};
 
 /// Width of the activity bar in pixels
@@ -24,12 +25,10 @@ impl UltraLogApp {
     pub fn render_activity_bar(&mut self, ui: &mut egui::Ui) {
         ui.spacing_mut().item_spacing.y = space::SPACE_1;
         ui.add_space(space::SPACE_2);
-        for panel in [
-            ActivePanel::Files,
-            ActivePanel::ToolProperties,
-            ActivePanel::Tools,
-        ] {
-            self.render_activity_icon(ui, panel);
+        for panel in ActivePanel::ALL {
+            if panel != ActivePanel::Settings {
+                self.render_activity_icon(ui, panel);
+            }
         }
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
             ui.add_space(space::SPACE_2);
@@ -73,11 +72,15 @@ impl UltraLogApp {
         );
 
         if response.clicked() {
-            self.active_panel = panel;
+            self.open_panel(panel);
         }
         if hovered {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
-        response.on_hover_text(panel.name());
+        // The name the panel has in this tool, and its shortcut (C2)
+        response.on_hover_text(shortcuts::with_keys(
+            panel.label(self.active_tool),
+            Shortcut::Panel(panel),
+        ));
     }
 }

@@ -1,13 +1,15 @@
-//! Menu bar UI components (File, View, Help menus and the theme menu).
+//! Menu bar UI components (File, Edit, View, Help menus and the theme menu).
 //!
-//! Simplified menu structure - settings moved to Settings panel.
+//! Every item with a keyboard shortcut shows it at its right edge, in the platform's own
+//! form, from `ui::shortcuts`. A disabled item gives its reason on hover.
 
 use eframe::egui;
 use rust_i18n::t;
 
 use crate::app::UltraLogApp;
-use crate::state::{ActivePanel, ActiveTool, LoadingState};
+use crate::state::{ActivePanel, ActiveTool, LoadingState, ToolGroup};
 use crate::ui::components::icon;
+use crate::ui::shortcuts::{self, Shortcut};
 use crate::ui::theme;
 
 /// Width of the theme menu, enough for the four stop names under the slider.
@@ -27,8 +29,10 @@ impl UltraLogApp {
 
                 // Open file option
                 if ui
-                    .add_enabled(!is_loading, egui::Button::new(t!("menu.open_log_file")))
-                    .on_hover_text("\u{2318}O")
+                    .add_enabled(
+                        !is_loading,
+                        shortcuts::menu_button(t!("menu.open_log_file"), Shortcut::Open),
+                    )
                     .clicked()
                 {
                     if let Some(path) = rfd::FileDialog::new()
@@ -125,8 +129,11 @@ impl UltraLogApp {
                 // Close current tab
                 let has_tabs = !self.tabs.is_empty();
                 if ui
-                    .add_enabled(has_tabs, egui::Button::new(t!("menu.close_tab")))
-                    .on_hover_text("\u{2318}W")
+                    .add_enabled(
+                        has_tabs,
+                        shortcuts::menu_button(t!("menu.close_tab"), Shortcut::CloseTab),
+                    )
+                    .on_disabled_hover_text(t!("tools.needs_log"))
                     .clicked()
                 {
                     if let Some(tab_idx) = self.active_tab {
@@ -141,7 +148,7 @@ impl UltraLogApp {
                 let available = self.export_availability();
                 let export = ui.add_enabled(
                     available.is_ok(),
-                    egui::Button::new(t!("menu.export_ellipsis")),
+                    shortcuts::menu_button(t!("menu.export_ellipsis"), Shortcut::Export),
                 );
                 let export = match available {
                     Ok(()) => export,
@@ -153,9 +160,162 @@ impl UltraLogApp {
                 }
             });
 
-            // View menu - tool modes and panels
+            // Edit menu: the actions that until 4.2.0 had a key and no menu item
+            ui.menu_button(t!("menu.edit"), |ui| {
+                ui.set_min_width(220.0);
+                let has_tab = self.active_tab.is_some();
+                let needs_log = t!("tools.needs_log");
+
+                if ui
+                    .add_enabled(
+                        self.undo.is_some(),
+                        shortcuts::menu_button(t!("menu.undo"), Shortcut::Undo),
+                    )
+                    .on_disabled_hover_text(t!("menu.nothing_to_undo"))
+                    .clicked()
+                {
+                    self.undo_last();
+                    ui.close();
+                }
+
+                ui.separator();
+
+                if ui
+                    .add_enabled(
+                        has_tab,
+                        shortcuts::menu_button(t!("menu.find"), Shortcut::Find),
+                    )
+                    .on_disabled_hover_text(needs_log.clone())
+                    .clicked()
+                {
+                    // Close first: the menu would take the focus back from the find box
+                    ui.close();
+                    self.focus_find(ui.ctx());
+                }
+                let has_formula = self
+                    .active_tab
+                    .and_then(|i| self.tabs.get(i))
+                    .is_some_and(|tab| !tab.find.formula.trim().is_empty());
+                let no_formula = if has_tab {
+                    t!("menu.find_first")
+                } else {
+                    needs_log.clone()
+                };
+                for (key, shortcut, forward) in [
+                    ("menu.find_next", Shortcut::FindNext, true),
+                    ("menu.find_previous", Shortcut::FindPrevious, false),
+                ] {
+                    if ui
+                        .add_enabled(has_formula, shortcuts::menu_button(t!(key), shortcut))
+                        .on_disabled_hover_text(no_formula.clone())
+                        .clicked()
+                    {
+                        self.set_active_tool(ActiveTool::LogViewer);
+                        self.find_step(forward);
+                        ui.close();
+                    }
+                }
+
+                ui.separator();
+
+                if ui
+                    .add_enabled(
+                        has_tab,
+                        shortcuts::menu_button(t!("menu.add_marker"), Shortcut::AddMarker),
+                    )
+                    .on_disabled_hover_text(needs_log)
+                    .clicked()
+                {
+                    self.set_active_tool(ActiveTool::LogViewer);
+                    self.add_marker_here();
+                    ui.close();
+                }
+            });
+
+            // View menu - tools by group, panels, the Track Map and the Laps window
             ui.menu_button(t!("menu.view"), |ui| {
-                ui.set_min_width(200.0);
+                ui.set_min_width(240.0);
+                let subtle = self.tokens.ink_subtle;
+                let heading = |ui: &mut egui::Ui, text: String| {
+                    ui.label(
+                        egui::RichText::new(text.to_uppercase())
+                            .text_style(crate::ui::fonts::text_style(
+                                crate::ui::fonts::style::OVERLINE,
+                            ))
+                            .color(subtle),
+                    );
+                };
+
+                // Tools, under the tool row's three headings
+                for (g, group) in ToolGroup::ALL.into_iter().enumerate() {
+                    if g > 0 {
+                        ui.add_space(crate::ui::theme::tokens::space::SPACE_1);
+                    }
+                    heading(ui, group.label());
+                    for tool in group.tools() {
+                        if ui
+                            .add(
+                                egui::Button::selectable(self.active_tool == tool, tool.label())
+                                    .shortcut_text(Shortcut::Tool(tool).text()),
+                            )
+                            .on_hover_text(crate::ui::tool_switcher::tool_tooltip(tool))
+                            .clicked()
+                        {
+                            self.set_active_tool(tool);
+                            ui.close();
+                        }
+                    }
+                }
+
+                ui.separator();
+
+                // Panel navigation
+                heading(ui, t!("menu.side_panel").to_string());
+                for panel in ActivePanel::ALL {
+                    if ui
+                        .add(
+                            egui::Button::selectable(
+                                self.active_panel == panel,
+                                panel.label(self.active_tool),
+                            )
+                            .shortcut_text(Shortcut::Panel(panel).text()),
+                        )
+                        .clicked()
+                    {
+                        self.open_panel(panel);
+                        ui.close();
+                    }
+                }
+
+                ui.separator();
+
+                // Track Map (C4) and Laps (D-6)
+                let map = self.track_map_block();
+                let map_item = ui.add_enabled(
+                    map.is_none(),
+                    egui::Button::selectable(self.track_map_shown(), t!("track_map.title")),
+                );
+                let map_item = match map {
+                    Some(reason) => map_item.on_disabled_hover_text(reason),
+                    None => map_item,
+                };
+                if map_item.clicked() {
+                    self.toggle_track_map();
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(
+                        self.active_tab.is_some(),
+                        egui::Button::selectable(self.laps.open, t!("laps.title")),
+                    )
+                    .on_disabled_hover_text(t!("tools.needs_log"))
+                    .clicked()
+                {
+                    self.laps.open = !self.laps.open;
+                    ui.close();
+                }
+
+                ui.separator();
 
                 // Chart grid toggle
                 let old_show_grid = self.show_grid;
@@ -169,88 +329,17 @@ impl UltraLogApp {
                         self.show_toast_error(&t!("toast.failed_to_save", error = e));
                     }
                 }
-
-                ui.separator();
-
-                // Tool modes
-                ui.label(
-                    egui::RichText::new(t!("menu.tool_mode"))
-                        .text_style(egui::TextStyle::Body)
-                        .color(self.tokens.ink_subtle),
-                );
-
-                for (i, tool) in ActiveTool::ALL.into_iter().enumerate() {
-                    let label = match tool {
-                        ActiveTool::LogViewer => t!("menu.log_viewer"),
-                        ActiveTool::ScatterPlot => t!("menu.scatter_plots"),
-                        ActiveTool::Histogram => t!("menu.histogram"),
-                        ActiveTool::LambdaDelay => t!("menu.lambda_delay"),
-                        ActiveTool::AccelEnrich => t!("menu.accel_enrich"),
-                        ActiveTool::FuelCorrection => t!("menu.fuel_correction"),
-                        ActiveTool::Pulls => t!("tools.pulls"),
-                        ActiveTool::Health => t!("tools.health"),
-                        ActiveTool::KnockMap => t!("tools.knock_map"),
-                    };
-                    if ui
-                        .radio(self.active_tool == tool, label.as_ref())
-                        .on_hover_text(format!("\u{2318}{}", i + 1))
-                        .clicked()
-                    {
-                        self.set_active_tool(tool);
-                        ui.close();
-                    }
-                }
-
-                ui.separator();
-
-                // Panel navigation
-                ui.label(
-                    egui::RichText::new(t!("menu.side_panel"))
-                        .text_style(egui::TextStyle::Body)
-                        .color(self.tokens.ink_subtle),
-                );
-
-                if ui
-                    .radio_value(&mut self.active_panel, ActivePanel::Files, t!("menu.files"))
-                    .on_hover_text("\u{2318}\u{21E7}F")
-                    .clicked()
-                {
-                    ui.close();
-                }
-                if ui
-                    .radio_value(
-                        &mut self.active_panel,
-                        ActivePanel::ToolProperties,
-                        t!("menu.channels"),
-                    )
-                    .on_hover_text("\u{2318}\u{21E7}C")
-                    .clicked()
-                {
-                    ui.close();
-                }
-                if ui
-                    .radio_value(&mut self.active_panel, ActivePanel::Tools, t!("menu.tools"))
-                    .on_hover_text("\u{2318}\u{21E7}T")
-                    .clicked()
-                {
-                    ui.close();
-                }
-                if ui
-                    .radio_value(
-                        &mut self.active_panel,
-                        ActivePanel::Settings,
-                        t!("menu.settings"),
-                    )
-                    .on_hover_text("\u{2318},")
-                    .clicked()
-                {
-                    ui.close();
-                }
             });
 
             // Help menu
             ui.menu_button(t!("menu.help"), |ui| {
                 ui.set_min_width(200.0);
+
+                if shortcuts::menu_item(ui, t!("menu.keyboard_shortcuts"), Shortcut::Help).clicked()
+                {
+                    self.show_shortcuts = true;
+                    ui.close();
+                }
 
                 if ui.button(t!("menu.documentation")).clicked() {
                     let _ = open::that("https://github.com/ClassicMiniDIY/UltraLog/wiki");

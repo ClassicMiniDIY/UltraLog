@@ -147,6 +147,11 @@ impl UltraLogApp {
             .map(|f| f.health.as_ref().map(crate::ui::health::card_line))
             .collect();
         let mut health_to_open: Option<usize> = None;
+        // Laps (D-6): what is already worked out, never worked out for the card
+        let laps_lines: Vec<Option<String>> = (0..self.files.len())
+            .map(|i| self.laps_line(i).map(|line| line.text()))
+            .collect();
+        let mut laps_to_open: Option<usize> = None;
         let tune_lines: Vec<Option<(String, String, bool)>> = self
             .files
             .iter()
@@ -237,6 +242,24 @@ impl UltraLogApp {
                         }
                     }
 
+                    // Laps of a log with GPS: a door to the Laps window
+                    if let Some(text) = &laps_lines[i] {
+                        let line = RichText::new(format!("{} {text}", icon::FLAG_CHECKERED))
+                            .text_style(fonts::text_style(style::DATA_SM))
+                            .color(t.ink_subtle);
+                        let response = ui
+                            .add(
+                                egui::Label::new(line)
+                                    .truncate()
+                                    .sense(egui::Sense::click()),
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(t!("laps.open_hint"));
+                        if response.clicked() {
+                            laps_to_open = Some(i);
+                        }
+                    }
+
                     // The tune in use (tune design T1): in the log, or opened by the user
                     if let Some((text, hover, opened)) = &tune_lines[i] {
                         ui.horizontal_wrapped(|ui| {
@@ -302,6 +325,9 @@ impl UltraLogApp {
 
         if let Some(index) = tune_to_detach {
             self.files[index].opened_tune = None;
+        }
+        if let Some(index) = laps_to_open {
+            self.open_laps(index);
         }
         if let Some(index) = health_to_open {
             self.open_health(index);

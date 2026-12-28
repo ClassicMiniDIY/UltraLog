@@ -95,6 +95,13 @@ pub struct LapsState {
     pub tracks: TrackLibrary,
     /// The Laps window is open
     pub open: bool,
+    /// Latitude and longitude channels the user chose for a log whose channel names UltraLog
+    /// does not know (D-6), by `load_id`. Log-channel indices. Session only.
+    pub gps_picks: HashMap<u64, (usize, usize)>,
+    /// The pickers of the Laps window before both are chosen, by `load_id`
+    gps_draft: HashMap<u64, (Option<usize>, Option<usize>)>,
+    /// Whether a log has GPS channels by name, by `load_id`: the file card asks every frame
+    has_gps: HashMap<u64, bool>,
     /// The saved track being renamed in the Laps window: (its name, the text typed)
     pub rename: Option<(String, String)>,
     /// The lap overlay window
@@ -153,6 +160,57 @@ impl LapsState {
         // The compared logs' laps may include this log's
         self.others_cache = None;
     }
+
+    /// Drop everything kept for a closed log.
+    pub fn forget_file(&mut self, load_id: u64) {
+        self.forget(load_id);
+        self.gps_picks.remove(&load_id);
+        self.gps_draft.remove(&load_id);
+        self.has_gps.remove(&load_id);
+    }
+}
+
+/// What the file card says about a log's laps (D-6).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum LapsLine {
+    /// The log has GPS channels and its laps were not needed yet: nothing is worked out for
+    /// the card alone
+    NotWorkedOut,
+    /// Worked out: full laps, the best lap's time, the saved track in use, and a saved
+    /// track that fits and is not applied
+    Laps {
+        count: usize,
+        best_s: Option<f64>,
+        track: Option<String>,
+        fits: Option<String>,
+    },
+}
+
+impl LapsLine {
+    pub(crate) fn text(&self) -> String {
+        match self {
+            LapsLine::NotWorkedOut => t!("laps.card_open").to_string(),
+            LapsLine::Laps {
+                count,
+                best_s,
+                track,
+                fits,
+            } => {
+                let mut parts = vec![t!("laps.card_laps", count = count).to_string()];
+                if let Some(best) = best_s {
+                    parts.push(
+                        t!("laps.card_best", time = crate::laps::fmt_mmssms(*best)).to_string(),
+                    );
+                }
+                if let Some(name) = track {
+                    parts.push(t!("laps.card_track", name = name).to_string());
+                } else if let Some(name) = fits {
+                    parts.push(t!("laps.card_fits", name = name).to_string());
+                }
+                parts.join(" · ")
+            }
+        }
+    }
 }
 
 /// The fixes of a file's GPS channels, in `frame` (or its own).
@@ -162,7 +220,7 @@ fn gps_track(
     frame: Option<lap_timing::Frame>,
 ) -> Option<Track> {
     let file = app.files.get(file_idx)?;
-    let (lat_i, lon_i) = crate::ui::widgets::track_map::find_gps_channels(&file.log.channels)?;
+    let (lat_i, lon_i) = app.gps_channels_of(file_idx)?;
     let mut lats = app.get_channel_data_ref(file_idx, lat_i).to_vec();
     let mut lons = app.get_channel_data_ref(file_idx, lon_i).to_vec();
     let times = file.log.get_times_as_f64();
@@ -203,6 +261,110 @@ fn path_of(track: &Track, table: &LapTable, which: Option<usize>) -> Option<RefP
 }
 
 impl UltraLogApp {
+    /// The latitude and longitude channels of a file: the user's pick (D-6), else by name.
+    pub(crate) fn gps_channels_of(&self, file_idx: usize) -> Option<(usize, usize)> {
+        let file = self.files.get(file_idx)?;
+        let count = file.log.channels.len();
+        self.laps
+            .gps_picks
+            .get(&file.load_id)
+            .copied()
+            .filter(|(lat, lon)| *lat < count && *lon < count)
+            .or_else(|| crate::ui::widgets::track_map::find_gps_channels(&file.log.channels))
+    }
+
+    /// Use these two log channels as the file's latitude and longitude. The laps are worked
+    /// out again and every tab's Track Map finds the channels on its next frame.
+    pub(crate) fn set_gps_channels(&mut self, file_idx: usize, lat: usize, lon: usize) {
+        let Some(file) = self.files.get(file_idx) else {
+            return;
+        };
+        let (load_id, count) = (file.load_id, file.log.channels.len());
+        if lat >= count || lon >= count || lat == lon {
+            return;
+        }
+        self.laps.gps_picks.insert(load_id, (lat, lon));
+        self.laps.gps_draft.remove(&load_id);
+        self.laps.forget(load_id);
+        for tab in &self.tabs {
+            tab.data_panel_state.track_map.gps_channels.set(None);
+        }
+        self.ensure_laps(file_idx);
+    }
+
+    /// The file card's line about a log's laps, or `None` for a log with no GPS channels.
+    /// Never works the laps out: that waits until the Laps window, the Track Map or MCP
+    /// needs them.
+    pub(crate) fn laps_line(&mut self, file_idx: usize) -> Option<LapsLine> {
+        let load_id = self.files.get(file_idx)?.load_id;
+        if let Some(log) = self.laps.logs.get(&load_id) {
+            log.track.as_ref()?;
+            let count = log.table.full_laps().count();
+            return Some(LapsLine::Laps {
+                count,
+                best_s: log.table.best.map(|b| log.table.laps[b].time_s),
+                track: log.saved_track.clone(),
+                fits: log.offer.clone(),
+            });
+        }
+        let known = match self.laps.has_gps.get(&load_id) {
+            Some(known) => *known,
+            None => {
+                let known = self.gps_channels_of(file_idx).is_some();
+                self.laps.has_gps.insert(load_id, known);
+                known
+            }
+        };
+        known.then_some(LapsLine::NotWorkedOut)
+    }
+
+    /// Open the Laps window on a file's own tab.
+    pub(crate) fn open_laps(&mut self, file_idx: usize) {
+        self.switch_to_file_tab(file_idx);
+        self.laps.open = true;
+    }
+
+    /// Latitude and longitude pickers, for a log where UltraLog found no GPS channels by
+    /// name or where the channels it found give no track (D-6).
+    fn gps_pickers(&mut self, ui: &mut egui::Ui, file_idx: usize) {
+        let Some(load_id) = self.files.get(file_idx).map(|f| f.load_id) else {
+            return;
+        };
+        let found = self.gps_channels_of(file_idx);
+        let mut draft = self
+            .laps
+            .gps_draft
+            .get(&load_id)
+            .copied()
+            .unwrap_or((found.map(|f| f.0), found.map(|f| f.1)));
+        let list = self.channel_list(file_idx, false);
+        ui.label(egui::RichText::new(t!("laps.pick_gps")).weak());
+        let before = draft;
+        egui::Grid::new(("laps_gps_pickers", load_id))
+            .num_columns(2)
+            .show(ui, |ui| {
+                ui.label(t!("laps.latitude"));
+                if let Some(pick) = list.pick(ui, |p| p, ("laps_gps_lat", load_id), draft.0) {
+                    draft.0 = pick;
+                }
+                ui.end_row();
+                ui.label(t!("laps.longitude"));
+                if let Some(pick) = list.pick(ui, |p| p, ("laps_gps_lon", load_id), draft.1) {
+                    draft.1 = pick;
+                }
+                ui.end_row();
+            });
+        if draft == before {
+            return;
+        }
+        match draft {
+            (Some(lat), Some(lon)) if lat != lon => self.set_gps_channels(file_idx, lat, lon),
+            _ => {
+                self.laps.gps_draft.insert(load_id, draft);
+            }
+        }
+    }
+
     fn file_of_load(&self, load_id: u64) -> Option<usize> {
         self.files.iter().position(|f| f.load_id == load_id)
     }
@@ -1129,6 +1291,7 @@ impl UltraLogApp {
         };
         if log.track.is_none() {
             ui.label(t!("laps.no_gps"));
+            self.gps_pickers(ui, file_idx);
             return;
         }
         if log.gate.is_none() {
@@ -1621,6 +1784,74 @@ pub(crate) mod tests {
         app.tabs.push(Tab::new(0, "c.csv".to_string()));
         app.active_tab = Some(0);
         app
+    }
+
+    /// D-6: the file card never works the laps out; it reports what is there.
+    #[test]
+    fn the_card_line_reports_laps_without_working_them_out() {
+        rust_i18n::set_locale("en");
+        let mut app = app_with_circuit(3, None);
+        assert_eq!(app.laps_line(0), Some(LapsLine::NotWorkedOut));
+        assert!(app.laps_of(0).is_none(), "the card worked the laps out");
+        app.ensure_laps(0);
+        let Some(LapsLine::Laps {
+            count,
+            best_s,
+            track,
+            fits,
+        }) = app.laps_line(0)
+        else {
+            panic!("no laps line");
+        };
+        assert_eq!(count, app.laps_of(0).unwrap().table.full_laps().count());
+        assert!(count >= 2 && best_s.is_some());
+        assert_eq!((track, fits), (None, None));
+        let text = app.laps_line(0).unwrap().text();
+        assert!(text.starts_with(&format!("{count} laps · best ")), "{text}");
+
+        app.save_track(0, "Stadium", true);
+        let text = app.laps_line(0).unwrap().text();
+        assert!(text.ends_with("track Stadium"), "{text}");
+        app.open_laps(0);
+        assert!(app.laps.open);
+    }
+
+    /// D-6: a log whose GPS channels have names UltraLog does not know gets its track from
+    /// the two channels the user picks.
+    #[test]
+    fn picked_gps_channels_give_a_log_its_laps() {
+        let mut app = app_with_circuit(3, None);
+        for (i, name) in ["Pos N", "Pos E"].into_iter().enumerate() {
+            app.files[0].log.channels[i] = Channel::Generic(GenericChannel {
+                name: name.to_string(),
+                unit: String::new(),
+            });
+        }
+        assert_eq!(app.gps_channels_of(0), None);
+        assert_eq!(app.laps_line(0), None);
+        assert!(app.ensure_laps(0).unwrap().track.is_none());
+        assert!(crate::ui::widgets::track_map::detect_gps_channels(&app).is_none());
+
+        // The same channel twice, or one the log does not have, is refused
+        app.set_gps_channels(0, 0, 0);
+        app.set_gps_channels(0, 0, 7);
+        assert_eq!(app.gps_channels_of(0), None);
+
+        app.set_gps_channels(0, 0, 1);
+        assert_eq!(app.gps_channels_of(0), Some((0, 1)));
+        let log = app.laps_of(0).unwrap();
+        assert!(log.track.is_some() && log.table.full_laps().count() >= 2);
+        // The Track Map of the tab finds them too
+        assert_eq!(
+            crate::ui::widgets::track_map::detect_gps_channels(&app),
+            Some((0, 1))
+        );
+        assert!(matches!(app.laps_line(0), Some(LapsLine::Laps { .. })));
+
+        // Closing the log drops the pick
+        let load_id = app.files[0].load_id;
+        app.laps.forget_file(load_id);
+        assert!(app.laps.gps_picks.is_empty());
     }
 
     #[test]

@@ -100,7 +100,7 @@ impl DataWidget for TrackMapWidget {
 pub fn detect_gps_channels(app: &UltraLogApp) -> Option<(usize, usize)> {
     let tab_idx = app.active_tab?;
     let file_idx = app.tabs[tab_idx].file_index;
-    let file = app.files.get(file_idx)?;
+    app.files.get(file_idx)?;
     let cache = &app.tabs[tab_idx].data_panel_state.track_map.gps_channels;
     if let Some(cached) = cache.get()
         && cached.file_index == file_idx
@@ -108,7 +108,7 @@ pub fn detect_gps_channels(app: &UltraLogApp) -> Option<(usize, usize)> {
         return cached.channels;
     }
 
-    let channels = find_gps_channels(&file.log.channels);
+    let channels = app.gps_channels_of(file_idx);
     cache.set(Some(GpsChannelCache {
         file_index: file_idx,
         channels,

@@ -105,6 +105,14 @@ pub struct UserSettings {
     /// opened. The user re-adds it via the panel header's "+" button.
     #[serde(default)]
     pub hidden_widgets: HashSet<String>,
+    /// Side-panel sections the user opened (true) or closed (false), by section id
+    /// (`components::Section`). A section that is not here follows its own default.
+    #[serde(default)]
+    pub open_sections: std::collections::BTreeMap<String, bool>,
+    /// Seconds of log the chart shows while it follows the cursor (Settings → Chart).
+    /// Until 4.2.0 it went back to 30 s on every start.
+    #[serde(default = "default_view_window_seconds")]
+    pub view_window_seconds: f64,
     /// Whether the one-time "map tiles are downloaded from a third-party
     /// provider" notice has been shown. Set the first time the user
     /// enables the tile background.
@@ -179,13 +187,29 @@ impl Default for UserSettings {
             tile_opacity: default_tile_opacity(),
             tile_grayscale: false,
             hidden_widgets: HashSet::new(),
+            open_sections: Default::default(),
+            view_window_seconds: default_view_window_seconds(),
             tile_privacy_notice_seen: false,
             tile_notice_seen: Vec::new(),
         }
     }
 }
 
+/// The follow window of a new install, and of a settings file from before 4.2.0.
+pub fn default_view_window_seconds() -> f64 {
+    30.0
+}
+
 impl UserSettings {
+    /// The saved follow window, inside the slider's range (5 to 120 s).
+    pub fn follow_window(&self) -> f64 {
+        if self.view_window_seconds.is_finite() {
+            self.view_window_seconds.clamp(5.0, 120.0)
+        } else {
+            default_view_window_seconds()
+        }
+    }
+
     /// The providers whose tile notice counts as confirmed. A settings file from before
     /// 4.2.0 has only the one flag: the user saw the notice for the provider they then used,
     /// so it covers the saved provider and no other.
