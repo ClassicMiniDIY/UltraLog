@@ -189,7 +189,10 @@ pub(crate) enum LapsLine {
 impl LapsLine {
     pub(crate) fn text(&self) -> String {
         match self {
-            LapsLine::NotWorkedOut => t!("laps.card_open").to_string(),
+            // "0 laps" reads as a fault; a road drive just has a track
+            LapsLine::NotWorkedOut | LapsLine::Laps { count: 0, .. } => {
+                t!("laps.card_open").to_string()
+            }
             LapsLine::Laps {
                 count,
                 best_s,

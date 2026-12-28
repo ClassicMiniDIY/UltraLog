@@ -108,7 +108,7 @@ impl Shortcut {
             && m.command == keys.modifiers.command
             && m.alt == keys.modifiers.alt
             // On macOS Ctrl is not the command key: Ctrl+M is not M
-            && m.ctrl == (m.command && !m.mac_cmd)
+            && (m.command || !m.ctrl)
             // `?` is Shift+/ on most layouts and its own key on others
             && (m.shift == keys.modifiers.shift || self == Shortcut::Help)
     }
@@ -255,8 +255,11 @@ impl UltraLogApp {
             .default_width(420.0)
             .resizable(false)
             .show(ctx, |ui| {
+                // Without a least height the window opens three rows tall
+                let height = ctx.content_rect().height() * 0.7;
                 egui::ScrollArea::vertical()
-                    .max_height(ctx.content_rect().height() * 0.7)
+                    .max_height(height)
+                    .min_scrolled_height(height)
                     .show(ui, |ui| {
                         for (i, (title, rows)) in groups().into_iter().enumerate() {
                             if i > 0 {
