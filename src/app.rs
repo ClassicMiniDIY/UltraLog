@@ -74,6 +74,8 @@ pub struct UltraLogApp {
     pub(crate) tool_row_layout: Option<crate::ui::tool_switcher::RowLayout>,
     /// Help → Keyboard shortcuts is open
     pub(crate) show_shortcuts: bool,
+    /// Edit > Find was clicked: the find box takes the focus on the next frame
+    pub(crate) pending_find_focus: bool,
     /// The text in the Settings panel's filter box
     pub(crate) settings_filter: String,
     /// Side-panel sections the user opened or closed (`components::Section`). Saved.
@@ -337,6 +339,7 @@ impl Default for UltraLogApp {
             recent_missing: Default::default(),
             tool_row_layout: None,
             show_shortcuts: false,
+            pending_find_focus: false,
             settings_filter: String::new(),
             open_sections: Default::default(),
             loads_not_recent: Vec::new(),
@@ -1246,7 +1249,7 @@ impl UltraLogApp {
                     }
 
                     // Switch to Channels panel so user can select channels
-                    self.active_panel = ActivePanel::ToolProperties;
+                    self.open_panel(ActivePanel::ToolProperties);
 
                     self.load_markers(file_index);
                     self.finish_compare_request(file_index);
@@ -3822,7 +3825,7 @@ impl UltraLogApp {
             }
 
             // Arrow Left - step one record backward (Shift = 10 records)
-            if i.key_pressed(egui::Key::ArrowLeft) {
+            if i.key_pressed(Shortcut::StepBack.keys().logical_key) {
                 self.stop_playback();
                 if let Some(tab_idx) = self.active_tab {
                     let file_index = self.tabs[tab_idx].file_index;
@@ -3842,7 +3845,7 @@ impl UltraLogApp {
             }
 
             // Arrow Right - step one record forward (Shift = 10 records)
-            if i.key_pressed(egui::Key::ArrowRight) {
+            if i.key_pressed(Shortcut::StepForward.keys().logical_key) {
                 self.stop_playback();
                 if let Some(tab_idx) = self.active_tab {
                     let file_index = self.tabs[tab_idx].file_index;
@@ -3862,7 +3865,7 @@ impl UltraLogApp {
             }
 
             // Home - jump to start of log
-            if i.key_pressed(egui::Key::Home) {
+            if i.key_pressed(Shortcut::Start.keys().logical_key) {
                 self.stop_playback();
                 if let Some((min, _)) = self.get_time_range() {
                     self.set_cursor_time(Some(min));
@@ -3873,7 +3876,7 @@ impl UltraLogApp {
             }
 
             // End - jump to end of log
-            if i.key_pressed(egui::Key::End) {
+            if i.key_pressed(Shortcut::End.keys().logical_key) {
                 self.stop_playback();
                 if let Some((_, max)) = self.get_time_range() {
                     self.set_cursor_time(Some(max));
@@ -3884,7 +3887,7 @@ impl UltraLogApp {
             }
 
             // Spacebar to toggle play/pause
-            if i.key_pressed(egui::Key::Space) {
+            if i.key_pressed(Shortcut::PlayPause.keys().logical_key) {
                 self.is_playing = !self.is_playing;
                 if self.is_playing {
                     // Reset frame time when starting playback
@@ -3994,6 +3997,7 @@ impl eframe::App for UltraLogApp {
 
         self.cancel_alignment_elsewhere();
         self.check_marker_edit();
+        self.settle_find_focus(ctx);
         // A section opened or closed last frame: keep it for the next save
         if let Some(states) = crate::ui::components::section::take_changed(ctx) {
             self.open_sections = states;
@@ -6289,6 +6293,14 @@ mod shell_tests {
                 repeat: false,
                 modifiers,
             });
+            // And let go: egui marks a press of a key that is still down as a repeat
+            input.events.push(egui::Event::Key {
+                key: keys.logical_key,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers,
+            });
         }
         if keys.is_empty() {
             input
@@ -6300,6 +6312,48 @@ mod shell_tests {
             app.render_root(ui);
         });
         out.textures_delta.clear();
+    }
+
+    /// Edit > Find: the click's own frame cannot give the field the focus (egui gives it up
+    /// when the pointer is elsewhere), so it is asked for on the frame after.
+    #[test]
+    fn find_from_the_menu_puts_the_text_cursor_in_the_find_box() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        let ctx = ctx_for(&mut app);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 700.0));
+        let at = egui::pos2(1000.0, 400.0);
+        let run = |app: &mut UltraLogApp, events: Vec<egui::Event>, menu: bool| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                app.settle_find_focus(ui.ctx());
+                if menu {
+                    app.focus_find_next_frame(ui.ctx());
+                }
+                app.render_root(ui);
+            });
+            out.textures_delta.clear();
+        };
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        run(&mut app, vec![egui::Event::PointerMoved(at)], false);
+        run(&mut app, vec![button(true)], false);
+        // The frame of the click on the menu item
+        run(&mut app, vec![button(false)], true);
+        assert!(app.pending_find_focus);
+        run(&mut app, vec![], false);
+        run(&mut app, vec![], false);
+        assert!(!app.pending_find_focus);
+        assert!(app.active_panel == ActivePanel::ToolProperties);
+        let field = UltraLogApp::find_field_id(app.tabs[0].id);
+        assert_eq!(ctx.memory(|m| m.focused()), Some(field));
     }
 
     #[test]

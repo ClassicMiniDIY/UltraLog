@@ -188,9 +188,9 @@ impl UltraLogApp {
                     .on_disabled_hover_text(needs_log.clone())
                     .clicked()
                 {
-                    // Close first: the menu would take the focus back from the find box
+                    // The field takes the focus on the next frame (see focus_find_next_frame)
                     ui.close();
-                    self.focus_find(ui.ctx());
+                    self.focus_find_next_frame(ui.ctx());
                 }
                 let has_formula = self
                     .active_tab

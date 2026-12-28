@@ -517,9 +517,10 @@ low cells are never interpolated and export blank.
 - **Tools, not a window** - `ActiveTool::LambdaDelay` / `ActiveTool::AccelEnrich` render like
   Histogram: setup in the Setup panel (`render_table_tool_properties`), results in the
   central panel (`render_table_tool_view`). `ActiveTool::generator_kind()` is the one helper the
-  match sites use, and `ActiveTool::ALL` fixes the switcher / View-menu / Cmd+1..9 order, so a new
-  tool is appended there; the `KEYS` array in `handle_keyboard_shortcuts` (`src/app.rs`) zips
-  with it and must grow by one key too, or the new tool has no shortcut. Tool switches go through `UltraLogApp::set_active_tool`
+  match sites use. `ActiveTool::ALL` fixes the Cmd+1..9 order and `ActiveTool::GROUPED` the
+  order on screen, so a new tool goes in both (Shell Contract). The digits are `DIGITS` in
+  `src/ui/shortcuts.rs`: nine keys, so a tenth tool needs a key of its own there, or
+  `no_two_shortcuts_share_their_keys` fails. Tool switches go through `UltraLogApp::set_active_tool`
   (analytics + table selection reset), not direct assignment.
 - **State is app-level, not per-tab** - unlike `Tab::histogram_state`, `UltraLogApp::table_generator`
   holds the accumulators, mappings and export options for both generators. The tables are
@@ -1172,7 +1173,9 @@ How the user gets around. Plan: `docs/plans/2026-12-27-ux-release-plan.md` secti
   (`open_setup_button`, or the same button inline where `self` is borrowed). Every door to a
   panel calls `UltraLogApp::open_panel`.
 - **One shortcut table** (`src/ui/shortcuts.rs`). `Shortcut::keys()` is the only place a key
-  is written. The key handler tests `Shortcut::pressed`, menu items use
+  is written. The key handler tests `Shortcut::pressed`; the playback and cursor keys (Space,
+  arrows, Home, End) take only their key from the table and accept any modifiers, as before
+  (Shift on an arrow is the 10-record step), menu items use
   `shortcuts::menu_button` / `menu_item`, tooltips use `shortcuts::with_keys`, and Help →
   Keyboard shortcuts (`?`) draws `shortcuts::groups()`. A new shortcut is a new variant, a
   row in `groups()` and an entry in the tests' `all()`; `no_two_shortcuts_share_their_keys`
@@ -1196,7 +1199,13 @@ How the user gets around. Plan: `docs/plans/2026-12-27-ux-release-plan.md` secti
   the Laps window; the pick is `LapsState::gps_picks` (by `load_id`, session only) and
   **every reader of a log's GPS channels calls `UltraLogApp::gps_channels_of`**, never
   `find_gps_channels` directly, or the Track Map and the laps disagree.
-  `set_gps_channels` forgets the log's laps and clears every tab's cached lookup.
+  `set_gps_channels` / `clear_gps_channels` forget the log's line, splits and laps, clear
+  every tab's cached lookup and re-make the lap channels. The pickers change nothing until
+  *Use these channels*: a pair with one channel changed can still give a track, and a wrong
+  track is not a visible fault. They stay in the Laps window while a pick is in use.
+- **Edit → Find asks for the focus one frame later** (`focus_find_next_frame`). egui gives up
+  the focus of a field the pointer is not on in a frame with a click, so a request in the
+  menu click's own frame is lost and the next key typed runs a shortcut.
 - **The data panel has its widget's name** ("Track Map") while one widget is registered, and
   draws it without a second header. View → Track Map shows or hides it
   (`toggle_track_map`); `track_map_block` gives the reason when it cannot.

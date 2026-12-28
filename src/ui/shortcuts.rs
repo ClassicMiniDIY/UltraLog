@@ -104,8 +104,16 @@ impl Shortcut {
     pub fn pressed(self, input: &egui::InputState) -> bool {
         let keys = self.keys();
         let m = input.modifiers;
-        input.key_pressed(keys.logical_key)
-            && m.command == keys.modifiers.command
+        let down = if self == Shortcut::Help {
+            // A held `?` must not open and close the window on every repeat
+            input.events.iter().any(|e| {
+                matches!(e, egui::Event::Key { key, pressed: true, repeat: false, .. }
+                    if *key == keys.logical_key)
+            })
+        } else {
+            input.key_pressed(keys.logical_key)
+        };
+        down && m.command == keys.modifiers.command
             && m.alt == keys.modifiers.alt
             // On macOS Ctrl is not the command key: Ctrl+M is not M
             && (m.command || !m.ctrl)

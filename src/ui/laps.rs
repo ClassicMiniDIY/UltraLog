@@ -189,17 +189,19 @@ pub(crate) enum LapsLine {
 impl LapsLine {
     pub(crate) fn text(&self) -> String {
         match self {
-            // "0 laps" reads as a fault; a road drive just has a track
-            LapsLine::NotWorkedOut | LapsLine::Laps { count: 0, .. } => {
-                t!("laps.card_open").to_string()
-            }
+            LapsLine::NotWorkedOut => t!("laps.card_open").to_string(),
             LapsLine::Laps {
                 count,
                 best_s,
                 track,
                 fits,
             } => {
-                let mut parts = vec![t!("laps.card_laps", count = count).to_string()];
+                // "0 laps" reads as a fault; a road drive just has a track
+                let mut parts = vec![if *count == 0 {
+                    t!("laps.card_open").to_string()
+                } else {
+                    t!("laps.card_laps", count = count).to_string()
+                }];
                 if let Some(best) = best_s {
                     parts.push(
                         t!("laps.card_best", time = crate::laps::fmt_mmssms(*best)).to_string(),
@@ -287,12 +289,32 @@ impl UltraLogApp {
             return;
         }
         self.laps.gps_picks.insert(load_id, (lat, lon));
+        self.gps_channels_changed(file_idx, load_id);
+    }
+
+    /// Go back to the latitude and longitude channels UltraLog finds by name.
+    pub(crate) fn clear_gps_channels(&mut self, file_idx: usize) {
+        let Some(load_id) = self.files.get(file_idx).map(|f| f.load_id) else {
+            return;
+        };
+        if self.laps.gps_picks.remove(&load_id).is_some() {
+            self.gps_channels_changed(file_idx, load_id);
+        }
+    }
+
+    /// A log's GPS channels changed: its track is another track, so the line, the splits and
+    /// the laps start again. The lap channels are re-made in place, here and in every log
+    /// whose reference lap is in this one.
+    fn gps_channels_changed(&mut self, file_idx: usize, load_id: u64) {
         self.laps.gps_draft.remove(&load_id);
+        self.laps.has_gps.remove(&load_id);
         self.laps.forget(load_id);
         for tab in &self.tabs {
             tab.data_panel_state.track_map.gps_channels.set(None);
         }
         self.ensure_laps(file_idx);
+        self.refresh_lap_channels(file_idx);
+        self.refresh_logs_referencing(load_id);
     }
 
     /// The file card's line about a log's laps, or `None` for a log with no GPS channels.
@@ -333,16 +355,19 @@ impl UltraLogApp {
         let Some(load_id) = self.files.get(file_idx).map(|f| f.load_id) else {
             return;
         };
-        let found = self.gps_channels_of(file_idx);
-        let mut draft = self
-            .laps
-            .gps_draft
-            .get(&load_id)
-            .copied()
-            .unwrap_or((found.map(|f| f.0), found.map(|f| f.1)));
+        // The channels in use are looked up once per log, not on every frame
+        let mut draft = match self.laps.gps_draft.get(&load_id) {
+            Some(draft) => *draft,
+            None => {
+                let found = self.gps_channels_of(file_idx);
+                let draft = (found.map(|f| f.0), found.map(|f| f.1));
+                self.laps.gps_draft.insert(load_id, draft);
+                draft
+            }
+        };
+        let picked = self.laps.gps_picks.get(&load_id).copied();
         let list = self.channel_list(file_idx, false);
         ui.label(egui::RichText::new(t!("laps.pick_gps")).weak());
-        let before = draft;
         egui::Grid::new(("laps_gps_pickers", load_id))
             .num_columns(2)
             .show(ui, |ui| {
@@ -357,14 +382,28 @@ impl UltraLogApp {
                 }
                 ui.end_row();
             });
-        if draft == before {
-            return;
-        }
-        match draft {
-            (Some(lat), Some(lon)) if lat != lon => self.set_gps_channels(file_idx, lat, lon),
-            _ => {
-                self.laps.gps_draft.insert(load_id, draft);
+        self.laps.gps_draft.insert(load_id, draft);
+        // Nothing changes until the button: one picker changed and the other not yet is a
+        // pair that can give a track, and a wrong track is not a visible fault
+        let ready = match draft {
+            (Some(lat), Some(lon)) if lat != lon && picked != Some((lat, lon)) => Some((lat, lon)),
+            _ => None,
+        };
+        let (mut apply, mut by_name) = (false, false);
+        ui.horizontal(|ui| {
+            ui.add_enabled_ui(ready.is_some(), |ui| {
+                apply =
+                    components::button_sm(ui, Kind::Secondary, None, t!("laps.use_gps")).clicked();
+            });
+            if picked.is_some() {
+                by_name =
+                    components::button_sm(ui, Kind::Ghost, None, t!("laps.gps_by_name")).clicked();
             }
+        });
+        if let (true, Some((lat, lon))) = (apply, ready) {
+            self.set_gps_channels(file_idx, lat, lon);
+        } else if by_name {
+            self.clear_gps_channels(file_idx);
         }
     }
 
@@ -1143,6 +1182,15 @@ impl UltraLogApp {
 
     fn laps_window_body(&mut self, ui: &mut egui::Ui, file_idx: usize) {
         self.laps_window_log(ui, file_idx);
+        // A pick stays changeable while its track is in use: a wrong pair can give a track
+        let picked = self.files.get(file_idx).is_some_and(|f| {
+            self.laps.gps_picks.contains_key(&f.load_id)
+                && self.laps_of(file_idx).is_some_and(|l| l.track.is_some())
+        });
+        if picked {
+            ui.separator();
+            self.gps_pickers(ui, file_idx);
+        }
         self.saved_tracks_section(ui);
     }
 
@@ -1810,7 +1858,10 @@ pub(crate) mod tests {
         assert!(count >= 2 && best_s.is_some());
         assert_eq!((track, fits), (None, None));
         let text = app.laps_line(0).unwrap().text();
-        assert!(text.starts_with(&format!("{count} laps · best ")), "{text}");
+        assert!(
+            text.starts_with(&format!("Laps: {count} · best ")),
+            "{text}"
+        );
 
         app.save_track(0, "Stadium", true);
         let text = app.laps_line(0).unwrap().text();
@@ -1851,10 +1902,45 @@ pub(crate) mod tests {
         );
         assert!(matches!(app.laps_line(0), Some(LapsLine::Laps { .. })));
 
+        // A pick can be changed while its track is in use: a wrong pair (here the two
+        // swapped) gives another track, and the lap channels are re-made in place
+        app.set_lap_channels(0, true).unwrap();
+        let channels = app.file_computed_channels[&0].len();
+        app.set_gps_channels(0, 1, 0);
+        assert_eq!(app.gps_channels_of(0), Some((1, 0)));
+        assert_eq!(app.file_computed_channels[&0].len(), channels);
+        // And taken back: the log has no GPS channels by name
+        app.clear_gps_channels(0);
+        assert_eq!(app.gps_channels_of(0), None);
+        assert!(app.laps_of(0).unwrap().track.is_none());
+        assert_eq!(app.laps_line(0), None);
+        assert_eq!(app.file_computed_channels[&0].len(), channels);
+        app.set_gps_channels(0, 0, 1);
+
         // Closing the log drops the pick
         let load_id = app.files[0].load_id;
         app.laps.forget_file(load_id);
         assert!(app.laps.gps_picks.is_empty());
+    }
+
+    /// The card of a log with no full lap still names the saved track it fits: that is the
+    /// log where applying the saved line helps most.
+    #[test]
+    fn the_card_names_a_fitting_track_when_there_is_no_lap() {
+        let line = LapsLine::Laps {
+            count: 0,
+            best_s: None,
+            track: None,
+            fits: Some("Massa".to_string()),
+        };
+        assert!(line.text().contains("Massa"), "{}", line.text());
+        let one = LapsLine::Laps {
+            count: 1,
+            best_s: Some(61.5),
+            track: None,
+            fits: None,
+        };
+        assert!(!one.text().contains("1 laps"), "{}", one.text());
     }
 
     #[test]

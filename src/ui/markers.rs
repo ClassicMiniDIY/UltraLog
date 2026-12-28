@@ -192,7 +192,7 @@ impl UltraLogApp {
         self.commit_marker_edit();
         let id = marker.id.clone();
         if self.add_markers(file_index, vec![marker]) == 1 {
-            self.active_panel = crate::state::ActivePanel::ToolProperties;
+            self.open_panel(crate::state::ActivePanel::ToolProperties);
             self.edit_marker(file_index, &id);
         }
     }
