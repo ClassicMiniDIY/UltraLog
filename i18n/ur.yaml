@@ -758,6 +758,7 @@ chart:
   menu_start_range: "یہاں رینج شروع کریں"
   menu_end_range: "یہاں رینج ختم کریں"
   menu_needs_range: "پہلے کوئی رینج منتخب کریں۔"
+  menu_marker_outside: "یہاں لاگ A کا کوئی ڈیٹا نہیں ہے۔ مارکر لاگ A پر لگتا ہے۔"
   rich: "رچ"
   target: "ہدف"
   lean: "لین"

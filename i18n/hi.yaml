@@ -758,6 +758,7 @@ chart:
   menu_start_range: "यहाँ रेंज शुरू करें"
   menu_end_range: "यहाँ रेंज समाप्त करें"
   menu_needs_range: "पहले कोई रेंज चुनें।"
+  menu_marker_outside: "यहाँ लॉग A का कोई डेटा नहीं है। मार्कर लॉग A पर लगता है।"
   rich: "रिच"
   target: "टारगेट"
   lean: "लीन"

@@ -758,6 +758,7 @@ chart:
   menu_start_range: "Empezar rango aquí"
   menu_end_range: "Terminar rango aquí"
   menu_needs_range: "Seleccione primero un rango."
+  menu_marker_outside: "El registro A no tiene datos aquí. El marcador se pone en el registro A."
   rich: "rica"
   target: "objetivo"
   lean: "pobre"

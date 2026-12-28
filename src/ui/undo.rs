@@ -76,7 +76,7 @@ pub(crate) struct PendingUndo {
     mark: u64,
 }
 
-fn tab_mark(tab: &Tab) -> u64 {
+pub(crate) fn tab_mark(tab: &Tab) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (
         tab.id,

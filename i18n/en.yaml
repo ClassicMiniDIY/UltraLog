@@ -758,6 +758,7 @@ chart:
   menu_start_range: "Start range here"
   menu_end_range: "End range here"
   menu_needs_range: "Select a range first."
+  menu_marker_outside: "Log A has no data here. A marker goes on log A."
   rich: "rich"
   target: "target"
   lean: "lean"

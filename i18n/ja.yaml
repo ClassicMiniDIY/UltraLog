@@ -758,6 +758,7 @@ chart:
   menu_start_range: "ここで範囲を開始"
   menu_end_range: "ここで範囲を終了"
   menu_needs_range: "先に範囲を選択してください。"
+  menu_marker_outside: "ここにはログ A のデータがありません。マーカーはログ A に付きます。"
   rich: "リッチ"
   target: "ターゲット"
   lean: "リーン"

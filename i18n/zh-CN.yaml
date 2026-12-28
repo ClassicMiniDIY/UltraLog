@@ -758,6 +758,7 @@ chart:
   menu_start_range: "在此开始范围"
   menu_end_range: "在此结束范围"
   menu_needs_range: "请先选择范围。"
+  menu_marker_outside: "日志 A 在此处没有数据。标记添加到日志 A。"
   rich: "浓"
   target: "目标"
   lean: "稀"

@@ -758,6 +758,7 @@ chart:
   menu_start_range: "Inizio intervallo qui"
   menu_end_range: "Fine intervallo qui"
   menu_needs_range: "Seleziona prima un intervallo."
+  menu_marker_outside: "Il log A non ha dati qui. Il marcatore va sul log A."
   rich: "ricca"
   target: "target"
   lean: "magra"

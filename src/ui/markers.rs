@@ -189,7 +189,12 @@ impl UltraLogApp {
 
     /// *Add marker here* (right-click on a plot): a point marker at tab time `time`.
     pub(crate) fn add_marker_at(&mut self, time: f64) {
-        let record = self.find_record_at_time(time);
+        // Log A's own record there, and none outside its span (R4): the nearest record
+        // would put the marker at the end of a log that stops earlier
+        let record = self
+            .active_tab
+            .and_then(|i| self.tabs.get(i))
+            .and_then(|tab| self.record_at(tab.file_index, time));
         self.add_marker_place(record.map(|r| (r, None)));
     }
 

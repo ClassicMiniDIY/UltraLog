@@ -53,9 +53,12 @@ impl ViewInput {
         let bounds = plot_ui.plot_bounds();
         let response = plot_ui.response();
         let over = response.contains_pointer();
+        // A drag that began on another plot and crosses this one is not work on this one:
+        // `contains_pointer` is true for it, and its old range would win over the pan
+        let other_drag = !response.dragged() && plot_ui.ctx().dragged_id().is_some();
         Self {
             own: (bounds.min()[0], bounds.max()[0]),
-            interacting: over || response.dragged(),
+            interacting: response.dragged() || (over && !other_drag),
             scroll_zoom: (over && scroll_y.abs() > 0.1).then(|| {
                 (
                     f64::from(scroll_y),
@@ -155,6 +158,10 @@ impl UltraLogApp {
         }
 
         self.begin_follow_frame();
+        // A range asked for before this frame. One asked for during it (the toolbar, a
+        // plot's menu, which run after a plot has drawn) waits for the next frame: taking
+        // the field at the end of the frame threw those away.
+        self.zoom_now = self.zoom_to_range.take();
 
         // Check if stacked mode is enabled
         let stacked_mode = self
@@ -182,9 +189,16 @@ impl UltraLogApp {
         }
 
         // Every plot has shown the requested range. Keep it: the initial zoom must not return.
-        if self.zoom_to_range.take().is_some() {
+        if self.zoom_now.take().is_some() {
             self.set_chart_interacted(true);
             ui.ctx().request_repaint();
+        }
+        if self.zoom_to_range.is_some() || self.follow_request {
+            ui.ctx().request_repaint();
+        }
+        // *Start range here* is taken back with Escape
+        if self.range_anchor.is_some() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.range_anchor = None;
         }
         self.end_follow_frame();
     }
@@ -218,13 +232,12 @@ impl UltraLogApp {
                     .on_hover_text(tip);
                 if follow.clicked() {
                     if self.cursor_tracking && paused {
-                        // Back to the cursor
                         self.tabs[tab_idx].follow_paused = false;
-                        self.tabs[tab_idx].follow_seen = None;
                     } else {
                         self.cursor_tracking = !self.cursor_tracking;
-                        self.tabs[tab_idx].follow_seen = None;
                     }
+                    // Back to the cursor, in the next frame: this frame's follow is decided
+                    self.follow_request = self.cursor_tracking;
                 }
                 if components::button_sm(ui, Kind::Ghost, None, t!("chart.fit"))
                     .on_hover_text(t!("chart.fit_tip"))
@@ -277,9 +290,21 @@ impl UltraLogApp {
         };
         let full = self.get_time_range();
         let range = self.stats_range();
-        let anchor = self.range_anchor;
+        let tab = self.active_tab.and_then(|i| self.tabs.get(i));
+        let tab_id = tab.map(|t| t.id);
+        // The anchor of another tab is not this tab's
+        let anchor = self
+            .range_anchor
+            .filter(|(id, _)| Some(*id) == tab_id)
+            .map(|(_, time)| time);
+        // A marker goes on log A, which may not reach this far while logs are compared
+        let on_log_a = tab.is_some_and(|t| self.record_at(t.file_index, time).is_some());
         response.context_menu(|ui| {
-            if ui.button(t!("chart.menu_add_marker")).clicked() {
+            if ui
+                .add_enabled(on_log_a, egui::Button::new(t!("chart.menu_add_marker")))
+                .on_disabled_hover_text(t!("chart.menu_marker_outside"))
+                .clicked()
+            {
                 self.add_marker_at(time);
                 ui.close();
             }
@@ -293,7 +318,7 @@ impl UltraLogApp {
                 }
                 None => {
                     if ui.button(t!("chart.menu_start_range")).clicked() {
-                        self.range_anchor = Some(time);
+                        self.range_anchor = tab_id.map(|id| (id, time));
                         ui.close();
                     }
                 }
@@ -329,9 +354,13 @@ impl UltraLogApp {
     /// pause end? Playback ticks never end a pause, so the user can pan away during playback
     /// and stay there; a new Play and every other cursor move (scrub, step, jump, MCP) do.
     fn begin_follow_frame(&mut self) {
-        let started = self.is_playing && !self.was_playing;
+        let was_playing = self.was_playing;
+        let started = self.is_playing && !was_playing;
         self.was_playing = self.is_playing;
-        let playing = self.is_playing;
+        // The last tick moves the cursor in the frame that stops playback (Space, the end of
+        // the log), so a move in that frame is playback's too
+        let playing = self.is_playing || was_playing;
+        let request = std::mem::take(&mut self.follow_request);
         let Some(tab) = self.active_tab.and_then(|i| self.tabs.get_mut(i)) else {
             self.follow_now = false;
             return;
@@ -344,8 +373,10 @@ impl UltraLogApp {
         if started || (moved && !playing) {
             tab.follow_paused = false;
         }
-        self.follow_now =
-            self.cursor_tracking && !tab.follow_paused && cursor.is_some() && (moved || started);
+        self.follow_now = self.cursor_tracking
+            && !tab.follow_paused
+            && cursor.is_some()
+            && (moved || started || request);
     }
 
     /// After the plots and the click on them: the view is where the cursor is, or the cursor
@@ -372,11 +403,17 @@ impl UltraLogApp {
             interacting: false,
             fresh: self.chart_fresh_tab,
             first: tab.is_none_or(|t| t.x_bounds.is_none()),
-            zoom_to: self.zoom_to_range,
+            zoom_to: self.zoom_now,
             jump: self.get_jump_to_time(),
             follow: self.follow_now.then(|| self.get_cursor_time()).flatten(),
             time_range: self.get_time_range(),
-            initial_seconds: self.initial_view_seconds,
+            // With Follow on a log opens at the saved follow window, so the setting holds
+            // for every log; Follow then keeps whatever width the user zooms to
+            initial_seconds: if self.cursor_tracking {
+                self.current_view_window
+            } else {
+                self.initial_view_seconds
+            },
             view_window: self.current_view_window,
             scroll_zoom: None,
         }
@@ -1846,6 +1883,8 @@ mod tests {
         app.active_tab = Some(0);
         app.update_tab_time_range(0);
         app.tabs[0].stacked_mode = stacked;
+        // With Follow on a log opens at the follow window
+        app.current_view_window = 60.0;
         app.add_channel(0, 0);
         app.set_cursor_time(Some(0.0));
         app.set_cursor_record(Some(0));
@@ -1925,6 +1964,89 @@ mod tests {
         }
     }
 
+    /// Review of PR E: the last playback tick moves the cursor in the frame that stops
+    /// playback, and that move must not end a pause.
+    #[test]
+    fn stopping_playback_does_not_end_a_pause() {
+        let (mut app, ctx) = long_app(false);
+        app.set_cursor_time(Some(150.0));
+        frame(&mut app, &ctx, false, vec![]);
+        app.is_playing = true;
+        frame(&mut app, &ctx, false, vec![]);
+        drag(&mut app, &ctx, false, 600.0, 400.0);
+        assert!(app.tabs[0].follow_paused);
+        let panned = app.tabs[0].x_bounds;
+
+        // Space: the tick has moved the cursor, then playback stops, in one frame
+        app.set_cursor_time(Some(151.0));
+        app.is_playing = false;
+        frame(&mut app, &ctx, false, vec![]);
+        frame(&mut app, &ctx, false, vec![]);
+        assert!(app.tabs[0].follow_paused);
+        assert_eq!(app.tabs[0].x_bounds, panned);
+
+        // The Follow button's request brings the view back to the cursor
+        app.tabs[0].follow_paused = false;
+        app.follow_request = true;
+        frame(&mut app, &ctx, false, vec![]);
+        frame(&mut app, &ctx, false, vec![]);
+        assert_eq!(app.tabs[0].x_bounds, Some((121.0, 181.0)));
+    }
+
+    /// Review of PR E: a range asked for after a plot has drawn (its right-click menu, the
+    /// toolbar) is shown in the next frame, not thrown away at the end of this one.
+    #[test]
+    fn a_range_asked_for_during_a_frame_is_shown_in_the_next() {
+        for stacked in [false, true] {
+            let (mut app, ctx) = long_app(stacked);
+            app.cursor_tracking = false;
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1000.0, 600.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    app.render_chart(ui);
+                    // What Fit in the plot menu does, after the plots have drawn
+                    app.zoom_to_range = Some((0.0, 300.0));
+                },
+            );
+            out.textures_delta.clear();
+            assert_eq!(
+                app.zoom_to_range,
+                Some((0.0, 300.0)),
+                "kept for the next frame"
+            );
+            frame(&mut app, &ctx, false, vec![]);
+            assert_eq!(
+                app.tabs[0].x_bounds,
+                Some((0.0, 300.0)),
+                "stacked {stacked}"
+            );
+            assert_eq!(app.zoom_to_range, None);
+            frame(&mut app, &ctx, false, vec![]);
+            assert_eq!(app.tabs[0].x_bounds, Some((0.0, 300.0)), "and it stays");
+        }
+    }
+
+    /// Review of PR E: a marker from the plot menu goes on log A's own record, and nowhere
+    /// when log A has no data at that time.
+    #[test]
+    fn a_marker_from_the_plot_menu_is_not_put_past_the_end_of_log_a() {
+        let mut app = comparing_app();
+        let end = *app.files[0].log.times.last().unwrap();
+        // Log B is moved to start where log A ends, so the tab goes on past log A
+        app.set_b_offset(0, end);
+        let before = app.markers(0).len();
+        app.add_marker_at(end + 1.0);
+        assert_eq!(app.markers(0).len(), before, "log A has no record there");
+        app.add_marker_at(end / 2.0);
+        assert_eq!(app.markers(0).len(), before + 1);
+    }
+
     /// D-4: stacked plots show one time range; with independent time each keeps its own and
     /// the tab's range is the first plot's.
     #[test]
@@ -1949,6 +2071,36 @@ mod tests {
         assert!(shared.0 > 0.0);
         assert_eq!(app.chart_last_x_bounds[&first], shared);
         assert_eq!(app.chart_last_x_bounds[&second], shared);
+
+        // A drag that starts on the first plot and ends over the second is still the first
+        // plot's pan (review of PR E: the second plot's old range won, and the pan was lost)
+        let first_y = 150.0;
+        let second_y = app.chart_top + 300.0 + 150.0;
+        let at = |x: f32, y: f32| egui::Event::PointerMoved(egui::pos2(x, y));
+        frame(&mut app, &ctx, false, vec![at(600.0, first_y)]);
+        frame(
+            &mut app,
+            &ctx,
+            false,
+            vec![press(600.0, first_y, true, false)],
+        );
+        frame(&mut app, &ctx, false, vec![at(500.0, first_y)]);
+        frame(&mut app, &ctx, false, vec![at(450.0, second_y)]);
+        frame(&mut app, &ctx, false, vec![at(400.0, second_y)]);
+        let during = app.tabs[0].x_bounds.unwrap();
+        assert!(during.0 > shared.0, "{during:?} {shared:?}");
+        frame(
+            &mut app,
+            &ctx,
+            false,
+            vec![press(400.0, second_y, false, false)],
+        );
+        frame(&mut app, &ctx, false, vec![]);
+        let after = app.tabs[0].x_bounds.unwrap();
+        assert!(after.0 >= during.0, "the pan is kept: {after:?} {during:?}");
+        assert_eq!(app.chart_last_x_bounds[&first], after);
+        assert_eq!(app.chart_last_x_bounds[&second], after);
+        let shared = after;
 
         // Independent: the first plot moves alone, and the tab's range is the first plot's
         app.tabs[0].independent_time = true;

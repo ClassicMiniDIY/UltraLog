@@ -758,6 +758,7 @@ chart:
   menu_start_range: "Mulai rentang di sini"
   menu_end_range: "Akhiri rentang di sini"
   menu_needs_range: "Pilih rentang dulu."
+  menu_marker_outside: "Log A tidak punya data di sini. Penanda ditempatkan pada log A."
   rich: "kaya"
   target: "target"
   lean: "miskin"

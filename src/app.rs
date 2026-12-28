@@ -93,7 +93,12 @@ pub struct UltraLogApp {
     /// Right-click on a plot: the time under the pointer, for the menu's items
     pub(crate) plot_menu_time: Option<f64>,
     /// *Start range here* was chosen at this time; *End range here* closes the range
-    pub(crate) range_anchor: Option<f64>,
+    /// With the id of its tab: it is in that tab's time.
+    pub(crate) range_anchor: Option<(u64, f64)>,
+    /// The range the plots show in this frame (`zoom_to_range` taken at the frame's start)
+    pub(crate) zoom_now: Option<(f64, f64)>,
+    /// The Follow button asked for the view to go to the cursor in the next frame
+    pub(crate) follow_request: bool,
     /// What a log the user opens shows first (Settings → Logs)
     pub(crate) open_with: crate::settings::OpenWith,
     /// Starred channels, by the log's own channel name
@@ -102,7 +107,7 @@ pub struct UltraLogApp {
     pub(crate) compact_cards: bool,
     /// Logs of the load batch in progress that opened with the Overview view, and the
     /// channels and the view before of the last one (for the one toast at the end)
-    pub(crate) overview_batch: Vec<(u64, usize)>,
+    pub(crate) overview_batch: Vec<(u64, usize, u64)>,
     /// Edit > Find was clicked: the find box takes the focus on the next frame
     pub(crate) pending_find_focus: bool,
     /// The text in the Settings panel's filter box
@@ -377,6 +382,8 @@ impl Default for UltraLogApp {
             closed_tab: None,
             plot_menu_time: None,
             range_anchor: None,
+            zoom_now: None,
+            follow_request: false,
             open_with: Default::default(),
             favourite_channels: Default::default(),
             compact_cards: true,
@@ -822,7 +829,8 @@ impl UltraLogApp {
             t!(format!("views.plot.{id}")).to_string()
         }) && report.added > 0
         {
-            self.overview_batch.push((tab_id, report.added));
+            let mark = crate::ui::undo::tab_mark(&self.tabs[tab_idx]);
+            self.overview_batch.push((tab_id, report.added, mark));
         }
     }
 
@@ -832,9 +840,14 @@ impl UltraLogApp {
         let batch = std::mem::take(&mut self.overview_batch);
         match batch.as_slice() {
             [] => {}
-            [(tab_id, added)] => {
+            [(tab_id, added, mark)] => {
                 let message = t!("views.opened", count = added).to_string();
-                let empty = self.tabs.iter().find(|t| t.id == *tab_id).map(|tab| {
+                // The batch can end long after the view went on (a slow second file that
+                // then fails). A tab the user changed meanwhile gets no Undo: it would take
+                // their changes with it.
+                let unchanged = |tab: &&Tab| crate::ui::undo::tab_mark(tab) == *mark;
+                let tab = self.tabs.iter().find(|t| t.id == *tab_id);
+                let empty = tab.filter(unchanged).map(|tab| {
                     let mut blank = Tab::new(tab.file_index, tab.name.clone());
                     blank.id = tab.id;
                     crate::ui::undo::UndoSnapshot::TabView(Box::new(crate::ui::undo::TabView::of(
@@ -1540,6 +1553,8 @@ impl UltraLogApp {
         // A snapshot holds times-dependent state; a refused switch above keeps the slot
         self.clear_undo();
         self.closed_tab = None;
+        // In the old unit
+        self.range_anchor = None;
         let Some(file) = self.files.get_mut(file_index) else {
             return false;
         };
@@ -6380,6 +6395,25 @@ mod trust_fix_tests {
     }
 
     /// A settings file from a newer build with a value this build does not know still loads.
+    /// Review of PR E: the Overview toast offers Undo only for a tab the user has not
+    /// changed since the view went on (the batch can end much later).
+    #[test]
+    fn the_overview_undo_is_not_offered_for_a_tab_changed_meanwhile() {
+        for edit in [false, true] {
+            let mut app = UltraLogApp::with_logs(&[HALTECH]);
+            app.active_tab = Some(0);
+            app.open_with_overview(0);
+            assert_eq!(app.overview_batch.len(), 1);
+            if edit {
+                app.remove_channel(0);
+            }
+            app.report_overview_batch();
+            let toast = app.toasts.back().expect("a toast");
+            assert_eq!(toast.action.is_some(), !edit, "edit {edit}");
+            assert_eq!(app.undo.is_some(), !edit);
+        }
+    }
+
     #[test]
     fn an_unknown_open_with_value_does_not_reset_the_settings() {
         let json = r#"{"open_with":"something_new","show_grid":false}"#;

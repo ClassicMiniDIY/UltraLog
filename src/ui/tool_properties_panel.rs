@@ -166,6 +166,26 @@ impl UltraLogApp {
         if changed {
             self.set_channel_search(search.clone());
         }
+        // While comparing: which log's channels the list shows. Here, above the list, and
+        // not in the Compare section, which may be closed.
+        let mut logs: Vec<(usize, crate::state::LogRole)> = self.tabs[tab_idx]
+            .others
+            .iter()
+            .map(|o| (o.file_index, o.role))
+            .collect();
+        if !logs.is_empty() {
+            logs.sort_by_key(|l| l.1);
+            ui.add_space(4.0);
+            let mut list = self.tabs[tab_idx].list_file;
+            // Letters only, so A reads like B and C
+            let mut options: Vec<(Option<usize>, &str)> = vec![(None, "A")];
+            for (file, role) in &logs {
+                options.push((Some(*file), role.letter()));
+            }
+            if components::segmented(ui, &mut list, &options) {
+                self.tabs[tab_idx].list_file = list;
+            }
+        }
         let rows = self.channel_rows(file_index, &search);
         if add_first && let Some(row) = rows.first_unselected(&self.tabs[tab_idx], file_index) {
             self.add_channel_from_list(file_index, row);
@@ -944,15 +964,6 @@ impl UltraLogApp {
 
         if !logs.is_empty() {
             ui.add_space(4.0);
-            let mut list = self.tabs[tab_idx].list_file;
-            // Letters only, so A reads like B and C
-            let mut options: Vec<(Option<usize>, &str)> = vec![(None, "A")];
-            for (file, role) in &logs {
-                options.push((Some(*file), role.letter()));
-            }
-            if components::segmented(ui, &mut list, &options) {
-                self.tabs[tab_idx].list_file = list;
-            }
             ui.label(
                 egui::RichText::new(t!("compare.hint"))
                     .small()

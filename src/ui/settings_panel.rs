@@ -504,7 +504,16 @@ impl UltraLogApp {
                     let half = self.view_window_seconds / 2.0;
                     let (lo, hi) = (cursor - half, cursor + half);
                     let shift = (min_t - lo).max(0.0) - (hi - max_t).max(0.0);
-                    self.zoom_to_range = Some(((lo + shift).max(min_t), (hi + shift).min(max_t)));
+                    let range = ((lo + shift).max(min_t), (hi + shift).min(max_t));
+                    // The active tab's view. Not a request left for whichever chart draws
+                    // next: with another tool open that could be another tab's
+                    if let Some(tab) = self.active_tab.and_then(|i| self.tabs.get_mut(i)) {
+                        tab.x_bounds = Some(range);
+                        tab.follow_paused = false;
+                    }
+                    if self.active_tool == crate::state::ActiveTool::LogViewer {
+                        self.zoom_to_range = Some(range);
+                    }
                 }
             }
         }

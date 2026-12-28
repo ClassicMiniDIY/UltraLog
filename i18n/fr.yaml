@@ -758,6 +758,7 @@ chart:
   menu_start_range: "Début de plage ici"
   menu_end_range: "Fin de plage ici"
   menu_needs_range: "Sélectionnez d'abord une plage."
+  menu_marker_outside: "Le journal A n'a pas de données ici. Un marqueur se place sur le journal A."
   rich: "riche"
   target: "cible"
   lean: "pauvre"

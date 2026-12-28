@@ -758,6 +758,7 @@ chart:
   menu_start_range: "Começar intervalo aqui"
   menu_end_range: "Terminar intervalo aqui"
   menu_needs_range: "Selecione primeiro um intervalo."
+  menu_marker_outside: "O registo A não tem dados aqui. O marcador fica no registo A."
   rich: "rica"
   target: "alvo"
   lean: "pobre"

@@ -758,6 +758,7 @@ chart:
   menu_start_range: "Bereichsstart hier setzen"
   menu_end_range: "Bereichsende hier setzen"
   menu_needs_range: "Wählen Sie zuerst einen Bereich."
+  menu_marker_outside: "Log A hat hier keine Daten. Ein Marker wird auf Log A gesetzt."
   rich: "fett"
   target: "Ziel"
   lean: "mager"

@@ -758,6 +758,7 @@ chart:
   menu_start_range: "এখানে পরিসর শুরু করুন"
   menu_end_range: "এখানে পরিসর শেষ করুন"
   menu_needs_range: "আগে একটি পরিসর নির্বাচন করুন।"
+  menu_marker_outside: "এখানে লগ A-এর কোনো ডেটা নেই। মার্কার লগ A-তে বসে।"
   rich: "রিচ"
   target: "টার্গেট"
   lean: "লিন"

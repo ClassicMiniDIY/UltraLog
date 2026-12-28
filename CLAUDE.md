@@ -1183,16 +1183,33 @@ How the Log Viewer decides the time range a plot shows. Plan:
   over it when scroll-to-zoom is off. Only the plot's own response counts
   (`note_plot_interaction`), so a scroll over a side panel does nothing. A zoom does not
   pause. *Zoom to range*, *Show in the Log Viewer* (Pulls, Health) and a card's jump go
-  through `zoom_to` / a jump; `zoom_to` pauses Follow so the view stays where it was sent.
+  through `zoom_to` / a jump. A requested range ranks above Follow in `resolve_view`, so the
+  view goes where it was sent; `zoom_to` also pauses Follow so playback does not pull it back.
+- **A range asked for during a frame is shown in the next.** `render_chart` takes
+  `zoom_to_range` into `zoom_now` at its start, and the plots read `zoom_now`. The toolbar
+  and a plot's menu run after a plot has drawn; when the field was taken at the end of the
+  frame their request was thrown away. The Follow button works the same way
+  (`follow_request`).
 - **Playback never ends a pause.** A pause ends on a new Play, on any cursor move while not
-  playing (scrub, step, Home/End, jump, MCP `set_cursor`) and on the Follow button. So the
-  user can pan away during playback and stay there.
+  playing (scrub, step, Home/End, jump, MCP `set_cursor`) and on the Follow button, which
+  also brings the view back to the cursor. So the user can pan away during playback and stay
+  there. The frame that stops playback counts as playing (`was_playing`): the last tick
+  moves the cursor before Space or the end of the log clears `is_playing`.
+- **The follow window** (`view_window_seconds`, Settings → Chart) is the width a log opens at
+  while Follow is on (`ViewInput::initial_seconds`) and the least width after a jump. Moving
+  the slider sets the active tab's view to that width. After that Follow keeps whatever
+  width the user zooms to.
+- **A linked plot is "worked on" only by its own drag or by the pointer with no other drag**
+  (`ViewInput::with_plot`): `contains_pointer` is true for a plot a drag from another plot
+  crosses, and its old range then replaced the pan.
 - **Drag and scroll are always allowed** on a plot; until 4.2.0 cursor tracking turned both
   off and *Zoom to range* was disabled while it was on.
 - **Toolbar and menu.** `render_chart_toolbar`: *Select range* (`range_armed`: the next drag
   selects without Shift; Escape or the drag's end disarms), zoom out, zoom in, Fit, Follow.
-  Right-click on a plot (`plot_context_menu`): Add marker here, Start / End range here, Zoom
-  to range, Frequency, Fit log. The toolbar sits above the plots, so a test that clicks at a
+  Right-click on a plot (`plot_context_menu`): Add marker here (log A's own record through
+  `record_at`; disabled where log A has no data), Start / End range here (`range_anchor`
+  holds its tab's id; Escape or the time-unit switch drops it), Zoom to range, Frequency,
+  Fit log. The toolbar sits above the plots, so a test that clicks at a
   y in the plot adds `chart_top - rect.top()`.
 
 ### Shell Contract (4.2.0: tool groups, panel names, shortcuts, sections)
@@ -1242,7 +1259,9 @@ How the user gets around. Plan: `docs/plans/2026-12-27-ux-release-plan.md` secti
 - **The Channels panel is one list** (`render_log_viewer_properties`): search, the count, the
   list, then the sections. The list takes the height the sections leave (their height is
   last frame's, at most 60 % of the panel). In stacked mode the plots come first in the
-  list. Rows are `ChannelRows` (favourites, with data, empty); a search opens every group and
+  list, and the A | B | C switch sits above the list while logs are compared (not in the
+  Compare section, which may be closed). Rows are `ChannelRows` (favourites, with data,
+  empty); a search opens every group and
   Enter adds `first_unselected`. A favourite is the log's **raw** channel name, so it holds
   whether field normalization is on or off.
 - **Reopen closed tab** (View menu, Cmd/Ctrl+Shift+W): `close_tab` keeps the last tab in
@@ -1510,7 +1529,9 @@ Ignition and knock, Temperatures and pressures, Track). Design:
   Overview view to a new tab when `open_with` is `Overview`, the load's `LoadOrigin` is `Gui`
   and the log has that view; a load asked through MCP or as a compare log gets nothing (MCP
   callers set their own view, and a test asserts no channel is selected). One log: a toast
-  with Undo. Several in one batch: one toast and no Undo (`report_overview_batch`).
+  with Undo, unless the tab changed between the apply and the end of the batch (its
+  `tab_mark` is kept with the batch). Several in one batch: one toast and no Undo
+  (`report_overview_batch`).
   `OpenWith` has `#[serde(other)]` on `Empty`, so a value from a newer build does not reset
   the settings file.
 - **Views name roles, a view is applied as a plot layout.** `find_views` returns raw channel

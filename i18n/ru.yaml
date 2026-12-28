@@ -758,6 +758,7 @@ chart:
   menu_start_range: "Начало диапазона здесь"
   menu_end_range: "Конец диапазона здесь"
   menu_needs_range: "Сначала выберите диапазон."
+  menu_marker_outside: "У лога A здесь нет данных. Метка ставится на лог A."
   rich: "богатая"
   target: "цель"
   lean: "бедная"
