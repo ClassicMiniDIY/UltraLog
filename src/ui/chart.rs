@@ -603,6 +603,9 @@ impl UltraLogApp {
             return;
         };
 
+        // A channel in no plot area would have a card and no line. The mode switch places
+        // them; this covers every other way a tab becomes stacked (a layout, Undo, MCP).
+        self.tabs[tab_idx].place_unplaced_channels();
         let plot_areas = self.tabs[tab_idx].plot_areas.clone();
         let num_selected = self.tabs[tab_idx].selected_channels.len();
 
@@ -829,6 +832,11 @@ impl UltraLogApp {
         // Detect interaction
         // A range selection is a drag too, but it leaves the view alone.
         self.note_plot_interaction(ui, &response.response, 0.0);
+        if (response.response.clicked() || response.response.drag_started())
+            && let Some(tab_idx) = self.active_tab
+        {
+            self.tabs[tab_idx].active_plot = Some(plot_area_id);
+        }
 
         self.handle_chart_click(ui, &response.response, response.inner);
         self.plot_context_menu(&response.response, response.inner);
@@ -897,12 +905,35 @@ impl UltraLogApp {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
 
-        // Plot title
-        ui.label(
-            egui::RichText::new(&plot_area.name)
-                .text_style(egui::TextStyle::Heading)
-                .color(self.tokens.ink),
-        );
+        // Plot title. A click makes this the active plot: channels clicked in the Channels
+        // panel go to it (D-7). The active plot's name is in the accent colour.
+        let active = self
+            .active_tab
+            .is_some_and(|i| self.tabs[i].active_plot == Some(plot_area.id));
+        let title = ui
+            .add(
+                egui::Label::new(
+                    egui::RichText::new(&plot_area.name)
+                        .text_style(egui::TextStyle::Heading)
+                        .color(if active {
+                            self.tokens.cyan
+                        } else {
+                            self.tokens.ink
+                        }),
+                )
+                .sense(egui::Sense::click()),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(if active {
+                t!("chart.plot_active")
+            } else {
+                t!("chart.plot_make_active")
+            });
+        if title.clicked()
+            && let Some(tab_idx) = self.active_tab
+        {
+            self.tabs[tab_idx].active_plot = Some(plot_area.id);
+        }
 
         // Channel count: a compare pair counts as one (R2)
         let units = self
@@ -930,7 +961,40 @@ impl UltraLogApp {
             {
                 area.same_scale = same;
             }
+            // D-9: two lines with one unit, each on its own scale, can be drawn in the
+            // wrong order. Say so where the switch is.
+            if !plot_area.same_scale && self.shares_a_unit(&plot_area.channel_indices) {
+                ui.label(
+                    egui::RichText::new(t!("chart.own_scale"))
+                        .small()
+                        .color(self.tokens.ink_subtle),
+                )
+                .on_hover_text(t!("chart.same_scale_tooltip"));
+            }
         });
+    }
+
+    /// Whether two of these selected channels of the active tab have the same display unit.
+    pub(crate) fn shares_a_unit(&self, indices: &[usize]) -> bool {
+        let Some(tab) = self.active_tab.and_then(|i| self.tabs.get(i)) else {
+            return false;
+        };
+        let mut seen: Vec<(String, usize)> = Vec::new();
+        for c in indices.iter().filter_map(|&i| tab.selected_channels.get(i)) {
+            let unit = self.unit_preferences.convert_value(0.0, c.channel.unit()).1;
+            if unit.is_empty() {
+                continue;
+            }
+            // A compare group is one channel on one scale already (R1)
+            if seen
+                .iter()
+                .any(|(u, slot)| *u == unit && *slot != c.color_index)
+            {
+                return true;
+            }
+            seen.push((unit.to_string(), c.color_index));
+        }
+        false
     }
 
     /// Render collapsed plot area header

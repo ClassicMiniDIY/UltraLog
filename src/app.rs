@@ -29,8 +29,9 @@ use crate::settings::UserSettings;
 use crate::state::{
     ActivePanel, ActiveTool, CacheKey, ChannelExtrema, DownsampleCache, FontScale, LoadOrigin,
     LoadResult, LoadedFile, LoadingState, LogRole, MAX_CHANNELS, MAX_CHANNELS_PER_PLOT,
-    MAX_TOTAL_CHANNELS, MIN_PLOT_HEIGHT, PlotArea, ScatterHistogramCache, ScatterPlotConfig,
-    ScatterPlotState, SelectedChannel, Tab, TileProviderId, Toast, ToastAction, ToastType,
+    MAX_PLOT_AREAS, MAX_TOTAL_CHANNELS, MIN_PLOT_HEIGHT, PlotArea, ScatterHistogramCache,
+    ScatterPlotConfig, ScatterPlotState, SelectedChannel, Tab, TileProviderId, Toast, ToastAction,
+    ToastType,
 };
 use crate::ui::table_generator::TableGeneratorState;
 use crate::ui::undo::{TabView, UndoSnapshot};
@@ -2108,9 +2109,10 @@ impl UltraLogApp {
             return;
         }
 
-        // In single-plot mode, the channel also goes into the default plot area
-        let plot_idx = (!tab.plot_areas.is_empty()).then_some(0);
-        self.insert_channel(tab_idx, file_index, channel_index, plot_idx);
+        // In single mode a new channel goes to no plot area (F1); the switch to stacked plots
+        // places it (`Tab::place_unplaced_channels`). A compare mate still joins its group's
+        // area inside `insert_channel`.
+        self.insert_channel(tab_idx, file_index, channel_index, None);
     }
 
     /// E6: what a full single plot says, with the next step in it.
@@ -2164,7 +2166,7 @@ impl UltraLogApp {
         if tab.total_channel_units() >= MAX_CHANNELS {
             return Err(Self::plot_full_text());
         }
-        Ok((!tab.plot_areas.is_empty()).then_some(0))
+        Ok(None)
     }
 
     /// Put computed channel `computed_idx` of `file_idx` on the active tab's chart: the one
@@ -2274,32 +2276,42 @@ impl UltraLogApp {
         };
 
         let tab = &mut self.tabs[tab_idx];
-        tab.stacked_mode = !tab.stacked_mode;
-
         if tab.stacked_mode {
-            // Entering stacked mode
-            if tab.plot_areas.is_empty() {
-                // Create default plot if none exist
-                tab.plot_areas.push(PlotArea::new(0, "Plot 1".to_string()));
-                tab.next_plot_area_id = 1;
+            // To the single plot. The plot areas are kept (F1): until 4.2.0 the switch put
+            // every channel in the first plot and deleted the others, so a look at the single
+            // plot cost the user their stacked view.
+            let units = tab.total_channel_units();
+            if units > MAX_CHANNELS {
+                self.show_toast_warning(&t!(
+                    "toast.single_too_many",
+                    max = MAX_CHANNELS,
+                    count = units
+                ));
+                return;
             }
-
-            // If all channels need to be assigned to a plot
-            if !tab.selected_channels.is_empty() && tab.plot_areas[0].channel_indices.is_empty() {
-                // All channels go to first plot by default
-                tab.plot_areas[0].channel_indices = (0..tab.selected_channels.len()).collect();
-            }
-
-            self.show_toast_success("Stacked plot mode enabled");
-            // TODO: Add analytics tracking for stacked plots
+            tab.stacked_mode = false;
+            self.show_toast_success(&t!("toast.single_mode"));
         } else {
-            // Exiting stacked mode - consolidate to single plot
-            if !tab.plot_areas.is_empty() {
-                tab.plot_areas[0].channel_indices = (0..tab.selected_channels.len()).collect();
-                tab.plot_areas.truncate(1);
-            }
+            tab.stacked_mode = true;
+            tab.place_unplaced_channels();
+            self.show_toast_success(&t!("toast.stacked_mode"));
+        }
+    }
 
-            self.show_toast_success("Stacked plot mode disabled");
+    /// A channel clicked in the Channels panel: in stacked mode it goes to the active plot
+    /// (D-7), else where `add_channel` puts it. `add_channel` keeps its own rule (the first
+    /// plot with room) because MCP `select_channel` calls it.
+    pub(crate) fn add_channel_from_list(&mut self, file_index: usize, channel_index: usize) {
+        let active = self.active_tab.and_then(|i| {
+            let tab = &self.tabs[i];
+            tab.stacked_mode
+                .then_some(tab.active_plot)
+                .flatten()
+                .filter(|id| tab.plot_areas.iter().any(|p| p.id == *id))
+        });
+        match active {
+            Some(plot) => self.add_channel_to_plot(file_index, channel_index, plot),
+            None => self.add_channel(file_index, channel_index),
         }
     }
 
@@ -2313,7 +2325,7 @@ impl UltraLogApp {
         let tab = &mut self.tabs[tab_idx];
 
         // Limit number of plot areas (reasonable maximum)
-        if tab.plot_areas.len() >= 10 {
+        if tab.plot_areas.len() >= MAX_PLOT_AREAS {
             self.show_toast_warning("Maximum 10 plot areas allowed");
             return;
         }
@@ -2339,7 +2351,6 @@ impl UltraLogApp {
         channels: &[usize],
         name: String,
     ) -> bool {
-        const MAX_PLOT_AREAS: usize = 10;
         let adds: usize = if self.tabs[tab_idx].others.len() > 1 {
             channels
                 .iter()
@@ -3047,7 +3058,6 @@ impl UltraLogApp {
     /// names resolve against the tab's own file (D4); log-B partners are re-added by
     /// `insert_channel` as usual. The caps of D6 apply.
     pub(crate) fn apply_plot_layout(&mut self, tab_idx: usize, layout: &PlotLayout) -> ApplyReport {
-        const MAX_PLOT_AREAS: usize = 10;
         let mut report = ApplyReport::default();
         let file_index = self.tabs[tab_idx].file_index;
 
@@ -4963,6 +4973,9 @@ mod tests {
             .map(|c| c.file_index)
             .collect();
         assert_eq!(files, vec![0, 1]);
+        assert!(app.tabs[0].plot_areas[0].channel_indices.is_empty());
+        // Single mode: the channels are in no plot area until the tab goes to stacked plots
+        app.tabs[0].place_unplaced_channels();
         assert_eq!(app.tabs[0].plot_areas[0].channel_indices, vec![0, 1]);
     }
 
@@ -5027,7 +5040,7 @@ mod tests {
         let t = &app.tabs[0];
         assert_eq!((t.file_index, t.compare_file()), (0, None));
         assert_eq!(t.selected_channels.len(), 1);
-        assert_eq!(t.plot_areas[0].channel_indices, vec![0]);
+        assert!(t.plot_areas[0].channel_indices.is_empty(), "single mode");
         assert_eq!(t.time_range, Some((0.0, 5.0)));
     }
 
@@ -5073,6 +5086,103 @@ mod tests {
         app.active_tab = Some(0);
         app.update_tab_time_range(0);
         app
+    }
+
+    fn areas(app: &UltraLogApp) -> Vec<Vec<usize>> {
+        app.tabs[0]
+            .plot_areas
+            .iter()
+            .map(|p| p.channel_indices.clone())
+            .collect()
+    }
+
+    /// F1: a look at the single plot does not cost the stacked view.
+    #[test]
+    fn single_mode_keeps_the_stacked_plots() {
+        let mut app = pairing_app();
+        app.toggle_stacked_mode();
+        app.create_plot_area("P2".to_string());
+        let p2 = app.tabs[0].plot_areas[1].id;
+        app.add_channel(0, 0);
+        app.add_channel_to_plot(0, 1, p2);
+        assert_eq!(areas(&app), vec![vec![0], vec![1]]);
+
+        app.toggle_stacked_mode();
+        assert!(!app.tabs[0].stacked_mode);
+        assert_eq!(areas(&app), vec![vec![0], vec![1]], "the plots are kept");
+
+        // A channel added in single mode is in no plot; one removed leaves its plot
+        app.add_channel(0, 2);
+        assert_eq!(areas(&app), vec![vec![0], vec![1]]);
+        app.remove_channel(0);
+        assert_eq!(areas(&app), vec![vec![], vec![0]]);
+
+        // Back to stacked: only the channel without a plot is placed
+        app.toggle_stacked_mode();
+        assert!(app.tabs[0].stacked_mode);
+        assert_eq!(areas(&app), vec![vec![1], vec![0]]);
+    }
+
+    #[test]
+    fn a_switch_to_single_with_too_many_channels_is_refused() {
+        let names: Vec<String> = (0..12).map(|i| format!("Ch{i}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut app = UltraLogApp::default();
+        app.files.push(file_with_channels("a.csv", &names));
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        app.active_tab = Some(0);
+        app.update_tab_time_range(0);
+        app.toggle_stacked_mode();
+        app.create_plot_area("P2".to_string());
+        let p2 = app.tabs[0].plot_areas[1].id;
+        for channel in 0..12 {
+            if channel < 6 {
+                app.add_channel(0, channel);
+            } else {
+                app.add_channel_to_plot(0, channel, p2);
+            }
+        }
+        let before = areas(&app);
+        app.toggle_stacked_mode();
+        assert!(app.tabs[0].stacked_mode, "12 channels do not fit one plot");
+        assert_eq!(areas(&app), before);
+        let (toast, _) = app.last_toast().expect("the reason is given");
+        assert!(toast.contains("12") && toast.contains("10"), "{toast}");
+    }
+
+    /// D-7: a channel clicked in the list goes to the active plot; MCP's path does not change.
+    #[test]
+    fn a_clicked_channel_goes_to_the_active_plot() {
+        let mut app = pairing_app();
+        app.toggle_stacked_mode();
+        app.create_plot_area("P2".to_string());
+        let p2 = app.tabs[0].plot_areas[1].id;
+
+        app.add_channel_from_list(0, 0);
+        assert_eq!(
+            areas(&app),
+            vec![vec![0], vec![]],
+            "no active plot: the first"
+        );
+        app.tabs[0].active_plot = Some(p2);
+        app.add_channel_from_list(0, 1);
+        assert_eq!(areas(&app), vec![vec![0], vec![1]]);
+        // `add_channel` is what MCP select_channel calls: the first plot with room
+        app.add_channel(0, 2);
+        assert_eq!(areas(&app), vec![vec![0, 2], vec![1]]);
+
+        // A plot that is gone is not a target
+        app.remove_channel(2);
+        app.tabs[0].active_plot = Some(99);
+        app.add_channel_from_list(0, 2);
+        assert_eq!(areas(&app), vec![vec![0, 2], vec![1]]);
+
+        // In single mode the active plot has no effect
+        app.remove_channel(2);
+        app.tabs[0].active_plot = Some(p2);
+        app.toggle_stacked_mode();
+        app.add_channel_from_list(0, 2);
+        assert_eq!(areas(&app), vec![vec![0], vec![1]]);
     }
 
     fn picked(app: &UltraLogApp) -> Vec<(usize, usize, usize)> {
@@ -5205,6 +5315,8 @@ mod tests {
         assert_eq!(picked(&app), vec![(0, 0, 0), (0, 2, 1), (1, 0, 0)]);
         assert_eq!(app.tabs[0].partner(0), Some(2));
         assert_eq!(app.tabs[0].partner(1), None);
+        // Single mode: the channels are in no plot area until the tab goes to stacked plots
+        app.tabs[0].place_unplaced_channels();
         assert_eq!(app.tabs[0].plot_areas[0].channel_indices, vec![0, 1, 2]);
     }
 
@@ -5236,6 +5348,8 @@ mod tests {
         app.add_channel(0, 0);
         app.remove_pair(0);
         assert_eq!(picked(&app), vec![(0, 0, 1), (1, 0, 1)]);
+        // Single mode: the channels are in no plot area until the tab goes to stacked plots
+        app.tabs[0].place_unplaced_channels();
         assert_eq!(app.tabs[0].plot_areas[0].channel_indices, vec![0, 1]);
     }
 

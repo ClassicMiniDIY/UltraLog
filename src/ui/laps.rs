@@ -2048,15 +2048,18 @@ pub(crate) mod tests {
             crate::state::MAX_CHANNELS
         );
 
-        // With room it is added, in a plot area
+        // With room it is added; the switch to stacked plots puts it in a plot area
         app.remove_channel(0);
         app.set_lap_channels(0, true).unwrap();
         assert!(app.lap_channels_shown(0));
         let delta = app.tabs[0].selected_channels.len() - 1;
         assert!(app.tabs[0].selected_channels[delta].channel_index >= log_channels);
+        app.tabs[0].place_unplaced_channels();
         assert!(
-            app.tabs[0].plot_areas.is_empty()
-                || app.tabs[0].plot_areas[0].channel_indices.contains(&delta)
+            app.tabs[0]
+                .plot_areas
+                .iter()
+                .any(|p| p.channel_indices.contains(&delta))
         );
     }
 

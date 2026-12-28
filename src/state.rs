@@ -22,6 +22,8 @@ pub const MAX_CHANNELS: usize = 10;
 
 /// Maximum number of channels per plot area in stacked mode
 pub const MAX_CHANNELS_PER_PLOT: usize = 10;
+/// The most plot areas a tab holds in stacked mode.
+pub const MAX_PLOT_AREAS: usize = 10;
 
 /// Maximum total channels across all plots in stacked mode (6 plots × 10 channels)
 pub const MAX_TOTAL_CHANNELS: usize = 60;
@@ -1750,6 +1752,49 @@ impl Tab {
             .iter()
             .find(|p| p.id == plot_id)
             .is_some_and(|p| self.channel_units(&p.channel_indices) < MAX_CHANNELS_PER_PLOT)
+    }
+
+    /// Put every selected channel that is in no plot area into one (F1): its compare group's
+    /// plot, else the first plot with room, else a new plot. Called on the switch to stacked
+    /// plots, where a channel in no area would have a card and no line.
+    pub fn place_unplaced_channels(&mut self) {
+        if self.plot_areas.is_empty() {
+            self.plot_areas.push(PlotArea::new(0, "Plot 1".to_string()));
+            self.next_plot_area_id = self.next_plot_area_id.max(1);
+        }
+        for idx in 0..self.selected_channels.len() {
+            if self
+                .plot_areas
+                .iter()
+                .any(|p| p.channel_indices.contains(&idx))
+            {
+                continue;
+            }
+            let mates: Vec<usize> = self.group_mates(idx).collect();
+            let with_mate = self
+                .plot_areas
+                .iter()
+                .position(|p| p.channel_indices.iter().any(|i| mates.contains(i)));
+            let with_room = || {
+                self.plot_areas
+                    .iter()
+                    .position(|p| self.plot_has_capacity(p.id))
+            };
+            let place = match with_mate.or_else(with_room) {
+                Some(place) => place,
+                None if self.plot_areas.len() < MAX_PLOT_AREAS => {
+                    let id = self.next_plot_area_id;
+                    self.next_plot_area_id += 1;
+                    self.plot_areas
+                        .push(PlotArea::new(id, format!("Plot {}", id + 1)));
+                    self.plot_areas.len() - 1
+                }
+                // Every plot is full and there is no room for another: over the cap in the
+                // last plot is better than a channel that is not drawn
+                None => self.plot_areas.len() - 1,
+            };
+            self.plot_areas[place].channel_indices.push(idx);
+        }
     }
 
     /// Remove the selected channel at `idx`, keeping plot areas and the track map's colour slot

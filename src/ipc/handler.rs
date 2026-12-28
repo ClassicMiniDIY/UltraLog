@@ -2029,6 +2029,8 @@ mod tests {
         app.active_tab = Some(0);
         app.choose_compare_file(0, Some(1));
         app.add_channel(0, 0);
+        // Single mode: the channels are in no plot area until the tab goes to stacked plots
+        app.tabs[0].place_unplaced_channels();
         assert_eq!(app.tabs[0].plot_areas[0].channel_indices, vec![0, 1]);
 
         app.handle_deselect_all_channels();

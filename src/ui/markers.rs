@@ -453,18 +453,6 @@ impl UltraLogApp {
         let key = marker_key(file).into_owned();
         let count = self.markers(file_index).len();
 
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(t!("markers.title")).heading().strong());
-            if count > 0 {
-                ui.label(
-                    egui::RichText::new(count.to_string())
-                        .small()
-                        .color(t.ink_subtle),
-                );
-            }
-        });
-        ui.add_space(4.0);
-
         ui.horizontal_wrapped(|ui| {
             if components::button_sm(
                 ui,
