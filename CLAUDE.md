@@ -1027,7 +1027,7 @@ from.
 
 ### Settings Persistence Contract
 
-`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `recent_files`, `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_notice_seen` with the older `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format, plus the CSV flag and range), `power_unit` (Pulls tool), `health_auto` and `health_limits` (Health tool), `open_sections` (side-panel sections the user opened or closed, by id) and `view_window_seconds` (the follow window; read through `UserSettings::follow_window`, which keeps it in the slider's 5 to 120 s).
+`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `recent_files`, `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_notice_seen` with the older `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format, plus the CSV flag and range), `power_unit` (Pulls tool), `health_auto` and `health_limits` (Health tool), `open_sections` (side-panel sections the user opened or closed, by id), `open_with` (what a log opens on: the Overview starter view or an empty chart), `favourite_channels` (raw channel names, listed first in the Channels panel of every log), `compact_cards` (default on) and `view_window_seconds` (the follow window; read through `UserSettings::follow_window`, which keeps it in the slider's 5 to 120 s).
 
 - **Load** - `UltraLogApp::new` calls `UserSettings::load()` and copies each field into the corresponding live `UltraLogApp` field (e.g. `app.color_blind_mode = user_settings.color_blind_mode`).
 - **Save** - `UltraLogApp` implements `eframe::App::save`, which eframe calls on its auto-save interval (~30s) and again at shutdown. `save()` rebuilds a `UserSettings` from the current live fields, and only writes to disk if it differs from the last-loaded/saved value.
@@ -1152,6 +1152,49 @@ unless there is an update.
 `HistogramConfig::effective_grid_size` resolves columns and rows separately (a custom value above
 0, else the preset), so one custom dimension is not dropped.
 
+### Follow Contract (4.2.0: Follow, linked time, chart toolbar; src/ui/chart.rs)
+
+How the Log Viewer decides the time range a plot shows. Plan:
+`docs/plans/2026-12-27-ux-release-plan.md` section 8.
+
+- **One resolver.** `chart::resolve_view(&ViewInput)` gives the range for single and stacked
+  plots. Until 4.2.0 each mode had a copy of the logic and they differed (scroll-to-zoom
+  worked in one). Order: a requested range (`zoom_to_range`), a jump, Follow, then the plot's
+  own or the tab's range kept inside the data, then scroll-to-zoom. A new way to move the
+  view is a new field of `ViewInput`, never code in a plot closure.
+- **`Tab::x_bounds` is the visible range.** Linked plots, the export (`chart_visible_range`),
+  *Range stats* (`visible_plot_range`) and the toolbar's zoom buttons read it. With
+  *Independent time* (`Tab::independent_time`, Plots section, stacked mode) each plot keeps
+  its own range and `x_bounds` is the first open, non-empty plot's. `chart_last_x_bounds` (app
+  level, by plot id) is only the downsample viewport and each plot's own last range; never
+  read it for "what the user sees". `set_assumed_time_unit` resets `x_bounds`.
+- **The initial 60 s view is a first-draw rule** (`ViewInput::first`: the tab has no
+  `x_bounds` yet), not a flag that a later frame tests. `Tab::chart_interacted` is still set
+  but no longer decides the view.
+- **Plot ids are shared between tabs** (`plot_<area id>` in egui's memory), so on the first
+  frame after a tab switch (`chart_fresh_tab`) every plot takes the tab's range, also one the
+  pointer is on.
+- **Follow** (`cursor_tracking`, the *Follow* button) moves the view only in a frame where
+  the cursor is somewhere the view has not followed yet (`Tab::follow_seen`,
+  `begin_follow_frame` / `end_follow_frame`). It keeps the width of the view and moves its
+  centre. So a zoom changes the followed width, and a click on the chart, which moves the
+  cursor, does not move the view (`follow_seen` is set after the click is handled).
+- **A pan pauses Follow** (`Tab::follow_paused`): a drag on a plot, or a horizontal scroll
+  over it when scroll-to-zoom is off. Only the plot's own response counts
+  (`note_plot_interaction`), so a scroll over a side panel does nothing. A zoom does not
+  pause. *Zoom to range*, *Show in the Log Viewer* (Pulls, Health) and a card's jump go
+  through `zoom_to` / a jump; `zoom_to` pauses Follow so the view stays where it was sent.
+- **Playback never ends a pause.** A pause ends on a new Play, on any cursor move while not
+  playing (scrub, step, Home/End, jump, MCP `set_cursor`) and on the Follow button. So the
+  user can pan away during playback and stay there.
+- **Drag and scroll are always allowed** on a plot; until 4.2.0 cursor tracking turned both
+  off and *Zoom to range* was disabled while it was on.
+- **Toolbar and menu.** `render_chart_toolbar`: *Select range* (`range_armed`: the next drag
+  selects without Shift; Escape or the drag's end disarms), zoom out, zoom in, Fit, Follow.
+  Right-click on a plot (`plot_context_menu`): Add marker here, Start / End range here, Zoom
+  to range, Frequency, Fit log. The toolbar sits above the plots, so a test that clicks at a
+  y in the plot adds `chart_top - rect.top()`.
+
 ### Shell Contract (4.2.0: tool groups, panel names, shortcuts, sections)
 
 How the user gets around. Plan: `docs/plans/2026-12-27-ux-release-plan.md` section 7.
@@ -1191,7 +1234,21 @@ How the user gets around. Plan: `docs/plans/2026-12-27-ux-release-plan.md` secti
   `UserSettings::open_sections` (id to open). A section the user never clicked follows its
   `default_open`. **A section id is saved: never rename one.** `force_open` (a filter
   matched) draws it open without changing the saved state. The Settings panel uses it
-  (`SettingsSection`); PR E to G use it for the tool panels.
+  (`SettingsSection`), and so does the Log Viewer's Channels panel (`log.plots`,
+  `log.starter_views`, `log.find`, `log.markers`, `log.layouts`, `log.compare`,
+  `log.computed`). `section::open(ctx, id)` opens one because something in it was asked for
+  (Cmd+F opens `log.find`, or its field has nowhere to draw); Markers is forced open while a
+  note is typed and Compare while an Align-at-cursor pick waits.
+- **The Channels panel is one list** (`render_log_viewer_properties`): search, the count, the
+  list, then the sections. The list takes the height the sections leave (their height is
+  last frame's, at most 60 % of the panel). In stacked mode the plots come first in the
+  list. Rows are `ChannelRows` (favourites, with data, empty); a search opens every group and
+  Enter adds `first_unselected`. A favourite is the log's **raw** channel name, so it holds
+  whether field normalization is on or off.
+- **Reopen closed tab** (View menu, Cmd/Ctrl+Shift+W): `close_tab` keeps the last tab in
+  `UltraLogApp::closed_tab`. It is outside `tabs`, so no remap reaches it: it is **dropped**
+  on file removal, computed-channel removal and the time-unit switch. A new place that
+  shifts file or channel indices must drop it too. It is not offered while its log has a tab.
 - **Laps has three doors** (D-6): View → Laps, the Analyze panel, and a line on the file
   card. The card line (`UltraLogApp::laps_line`) reports laps that are already worked out and
   **never works them out**; for a log with GPS channels and no laps yet it only offers the
@@ -1361,6 +1418,17 @@ file) and `Tab::list_file` (the A | B | C list switch). Designs: `docs/plans/202
   and table generators read log A. Health shows a report per log in letter order; markers and
   the laps reference list cover every compared log (the laps of the others are cached on the
   line, splits and the compared logs' load_ids, `LapsState::others_cache`).
+- **Plot areas and the active plot (4.2.0).** Single mode keeps the plot areas: the switch to
+  single is refused when the tab has more than `MAX_CHANNELS` units (it used to merge every
+  plot into the first and delete the rest). A channel added in single mode is in **no** area;
+  `Tab::place_unplaced_channels` puts it in its group's plot, else the first plot with room,
+  else a new plot, on the switch to stacked and at the start of every stacked draw (a layout,
+  Undo or MCP can make a tab stacked without the switch). So code that reads
+  `plot_areas[..].channel_indices` in single mode must not expect every channel there. A
+  channel clicked in the Channels panel goes to `Tab::active_plot` (set by a click on a plot
+  or its name) through `add_channel_from_list`; `add_channel` keeps "first plot with room"
+  because MCP `select_channel` calls it. A card's Colour pick (`set_channel_colour`) moves
+  the whole group to the slot and swaps with a slot in use, so two groups never share one.
 - **Removal is index-shifting, in every tab.** `remove_file` calls `Tab::remap_after_file_removed`
   on **all** tabs (which calls `remove_other` for a closed compared log, and shifts `others`,
   `align` and `list_file`), and every removal of a selected channel goes through
@@ -1383,9 +1451,10 @@ channel cards show Min / Mean / Max / Change for it. Design:
 - **Tab time, session-only.** Log B's samples are read at `t - offset_s`. Set it through
   `set_stats_range`, which orders and clamps the ends. `update_tab_time_range` clamps it again,
   and the assumed-time-unit switch drops it *before* that, because its ends are in the old unit.
-- **The selection must not move the view.** `selecting_range` turns `allow_drag` off, and both
-  places that set `chart_interacted` on a drag skip while `range_drag` is set (single mode and
-  `render_single_plot`). A third plot mode needs the same two checks. With Shift held a click
+- **The selection must not move the view.** `selecting_range` turns `allow_drag` off, and
+  `note_plot_interaction` (the one place that marks a pan and pauses Follow, for both plot
+  modes) skips while `range_drag` is set. *Select range* in the chart toolbar
+  (`range_armed`) is a second way to start the same drag, without Shift. With Shift held a click
   clears the range and does not move the cursor. Escape does not clear it.
 - **Full column, never the plotted points.** A column that is not one value per record, or has no
   finite sample in the range, shows an en dash, not 0.
@@ -1437,6 +1506,13 @@ The empty chart and the Channels panel offer ready-made stacked views (Overview,
 Ignition and knock, Temperatures and pressures, Track). Design:
 `docs/plans/2026-12-16-starter-views.md` (S1-S7, C1-C6, V1-V6).
 
+- **A log the user opens starts on Overview (4.2.0).** `check_loading_complete` applies the
+  Overview view to a new tab when `open_with` is `Overview`, the load's `LoadOrigin` is `Gui`
+  and the log has that view; a load asked through MCP or as a compare log gets nothing (MCP
+  callers set their own view, and a test asserts no channel is selected). One log: a toast
+  with Undo. Several in one batch: one toast and no Undo (`report_overview_batch`).
+  `OpenWith` has `#[serde(other)]` on `Empty`, so a value from a newer build does not reset
+  the settings file.
 - **Views name roles, a view is applied as a plot layout.** `find_views` returns raw channel
   names; `apply_starter_view` builds a `PlotLayout` and calls `apply_plot_layout`, so log B,
   pairs and caps behave as for a saved layout. Views are not saved anywhere.
@@ -2179,8 +2255,10 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Night Drive design system** - one dark theme with an Ultra intensity slider (Stealth · Night Drive · Ultra), Color blind mode (Okabe-Ito series, cividis and blue/orange maps) and High contrast; tokens generated from `design/tokens/tokens.json` (see the Theme Contract)
 - **About window** - Help → About UltraLog: version, licence, links, Check for Updates
 - **Playback** - Play through log data at 0.25x to 8x speed
-- **Cursor Tracking** - Lock view to follow cursor during playback/scrubbing
-- **Min/Max Legend** - Shows peak values for each channel
+- **Follow** - The view goes with the cursor in playback, scrubbing, steps and jumps; a pan pauses it (see the Follow Contract)
+- **Linked time** - Stacked plots share one time range, or each its own with *Independent time*
+- **Channel cards** - Compact by default: min, max and the jumps are in the hover card and the card menu (Colour, Move to plot, Remove); values use `units::precision_for`
+- **Min/Max Legend** - Shows peak values for each channel; the legend closes to a tab per plot
 - **Hover Readout** - A hairline and a value box at the mouse pointer with every series' value there (issue #98 follow-up), beside the cursor legend; `plot_style::hover_readout`, rows from `series_rows_at`, so log B and R4 apply. It turns off egui_plot's crosshair (`show_crosshair(!hover_readout)`); Settings → Display → Values at the pointer
 - **Range Statistics** - Shift+drag on the chart shows Min, Mean, Max and Change per channel on the cards (see the Range Statistics Contract)
 - **Find by Condition** - Step through the places where a formula is true, marked on the plots
@@ -2191,6 +2269,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Frequency view** - Shift+drag a range, then *Frequency*: the spectrum of one channel, its three largest peaks with frequency and period (see the Frequency View Contract)
 - **Markers** - Points and ranges with a note, saved per log, also in PDF/PNG exports and MCP (`list_markers`, `add_marker`, `delete_marker`)
 - **Initial Zoom** - Charts start zoomed to first 60 seconds for better initial view
+- **Overview on open** - A log the user opens starts on the Overview starter view (Settings → Logs)
 - **Multi-File Tabs** - Chrome-style tabs for working with multiple log files simultaneously
 - **Recent files** - File → Open recent and the empty state list the last ten logs opened (see the Shared Components Contract)
 - **Internationalization** - `rust-i18n`-backed language selection (`src/i18n.rs`)
@@ -2199,7 +2278,8 @@ ColorScale, and the footer (ultralog.co · version · export date).
 
 ### Keyboard Shortcuts
 
-Mouse on the chart: **Shift+drag** selects a range for the statistics, **Shift+click** clears it.
+Mouse on the chart: **Shift+drag** (or *Select range*, then a drag) selects a range for the
+statistics, **Shift+click** clears it, right-click opens the plot menu.
 
 Handled in `UltraLogApp::handle_keyboard_shortcuts` (`src/app.rs`); ignored while a text field has focus.
 The keys themselves are in `src/ui/shortcuts.rs` (`Shortcut::keys`), which the menus, the
@@ -2210,7 +2290,8 @@ timeline they used to move a cursor nobody could see. Escape and Cmd/Ctrl+E are 
 that gate. A new tool with a timeline changes `timeline_visible`, not the key handler.
 
 - **Cmd/Ctrl+O** - Open file
-- **Cmd/Ctrl+W** - Close current tab
+- **Cmd/Ctrl+W** - Close current tab (the log stays loaded)
+- **Cmd/Ctrl+Shift+W** - Reopen the last closed tab
 - **Cmd/Ctrl+Z** - Undo the last undoable action (see the Feedback Contract)
 - **M** - Add a marker at the cursor or on the selected range (Log Viewer)
 - **Cmd/Ctrl+F** - Find by condition; **Cmd/Ctrl+G** / **Cmd/Ctrl+Shift+G** - next / previous place
