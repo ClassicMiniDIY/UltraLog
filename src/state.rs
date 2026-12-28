@@ -199,6 +199,15 @@ pub enum LoadResult {
     Error(String),
 }
 
+/// Who asked for a load. Only a log the user opened gets the Overview starter view: MCP
+/// callers set their own view, and a compared log joins another tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoadOrigin {
+    Gui,
+    Mcp,
+    Compare,
+}
+
 /// Current state of file loading
 pub enum LoadingState {
     /// No loading in progress
@@ -1516,6 +1525,20 @@ pub struct Tab {
     /// *Same scale* in single-plot mode. Its own switch, which a change of plot mode does not
     /// touch (S1).
     pub single_same_scale: bool,
+    /// The part of the log the chart shows, in tab time: the one source for linked stacked
+    /// plots, the export and *Range stats*. With `independent_time` it is the first open
+    /// plot's range. `None` until the chart has drawn.
+    pub x_bounds: Option<(f64, f64)>,
+    /// Stacked plots pan and zoom each on its own.
+    pub independent_time: bool,
+    /// The user panned away while the view follows the cursor. Playback does not clear it;
+    /// the Follow toggle, a new Play, a scrub, a step and a jump do.
+    pub follow_paused: bool,
+    /// The cursor time the view last followed (bits). The view moves only when the cursor
+    /// is somewhere else, so a click on the chart does not move it.
+    pub follow_seen: Option<u64>,
+    /// The stacked plot a click on a channel adds to (`PlotArea::id`).
+    pub active_plot: Option<usize>,
 }
 
 impl Tab {
@@ -1552,6 +1575,11 @@ impl Tab {
             stacked_mode: false,
             next_plot_area_id: 1,
             single_same_scale: false,
+            x_bounds: None,
+            independent_time: false,
+            follow_paused: false,
+            follow_seen: None,
+            active_plot: None,
         }
     }
 

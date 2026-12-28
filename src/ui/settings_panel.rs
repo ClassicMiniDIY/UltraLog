@@ -110,7 +110,12 @@ impl SettingsSection {
                 "settings.field_normalization",
                 "settings.edit_custom_mappings",
             ],
-            SettingsSection::Logs => &["settings.health_auto"],
+            SettingsSection::Logs => &[
+                "settings.health_auto",
+                "settings.open_with",
+                "settings.open_with_overview",
+                "settings.open_with_empty",
+            ],
             SettingsSection::Updates => {
                 &["settings.check_on_startup", "settings.check_for_updates"]
             }
@@ -538,6 +543,22 @@ impl UltraLogApp {
 
     /// Settings → Logs: what happens when a log opens.
     fn render_logs_settings(&mut self, ui: &mut egui::Ui) {
+        use crate::settings::OpenWith;
+        ui.label(t!("settings.open_with"));
+        components::segmented(
+            ui,
+            &mut self.open_with,
+            &[
+                (OpenWith::Overview, &t!("settings.open_with_overview")),
+                (OpenWith::Empty, &t!("settings.open_with_empty")),
+            ],
+        );
+        ui.label(
+            egui::RichText::new(t!("settings.open_with_desc"))
+                .small()
+                .color(self.tokens.ink_subtle),
+        );
+        ui.add_space(crate::ui::theme::tokens::space::SPACE_2);
         // Health checks after a load
         let old_health_auto = self.health.auto;
         components::checkbox(ui, &mut self.health.auto, t!("settings.health_auto"));

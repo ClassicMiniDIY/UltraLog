@@ -9,7 +9,7 @@ use memmap2::Mmap;
 use rust_i18n::t;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
@@ -27,10 +27,10 @@ use crate::parsers::{
 };
 use crate::settings::UserSettings;
 use crate::state::{
-    ActivePanel, ActiveTool, CacheKey, ChannelExtrema, DownsampleCache, FontScale, LoadResult,
-    LoadedFile, LoadingState, LogRole, MAX_CHANNELS, MAX_CHANNELS_PER_PLOT, MAX_TOTAL_CHANNELS,
-    MIN_PLOT_HEIGHT, PlotArea, ScatterHistogramCache, ScatterPlotConfig, ScatterPlotState,
-    SelectedChannel, Tab, TileProviderId, Toast, ToastAction, ToastType,
+    ActivePanel, ActiveTool, CacheKey, ChannelExtrema, DownsampleCache, FontScale, LoadOrigin,
+    LoadResult, LoadedFile, LoadingState, LogRole, MAX_CHANNELS, MAX_CHANNELS_PER_PLOT,
+    MAX_TOTAL_CHANNELS, MIN_PLOT_HEIGHT, PlotArea, ScatterHistogramCache, ScatterPlotConfig,
+    ScatterPlotState, SelectedChannel, Tab, TileProviderId, Toast, ToastAction, ToastType,
 };
 use crate::ui::table_generator::TableGeneratorState;
 use crate::ui::undo::{TabView, UndoSnapshot};
@@ -74,6 +74,15 @@ pub struct UltraLogApp {
     pub(crate) tool_row_layout: Option<crate::ui::tool_switcher::RowLayout>,
     /// Help → Keyboard shortcuts is open
     pub(crate) show_shortcuts: bool,
+    /// What a log the user opens shows first (Settings → Logs)
+    pub(crate) open_with: crate::settings::OpenWith,
+    /// Starred channels, by the log's own channel name
+    pub(crate) favourite_channels: std::collections::BTreeSet<String>,
+    /// One-line channel cards
+    pub(crate) compact_cards: bool,
+    /// Logs of the load batch in progress that opened with the Overview view, and the
+    /// channels and the view before of the last one (for the one toast at the end)
+    pub(crate) overview_batch: Vec<(u64, usize)>,
     /// Edit > Find was clicked: the find box takes the focus on the next frame
     pub(crate) pending_find_focus: bool,
     /// The text in the Settings panel's filter box
@@ -339,6 +348,10 @@ impl Default for UltraLogApp {
             recent_missing: Default::default(),
             tool_row_layout: None,
             show_shortcuts: false,
+            open_with: Default::default(),
+            favourite_channels: Default::default(),
+            compact_cards: true,
+            overview_batch: Vec::new(),
             pending_find_focus: false,
             settings_filter: String::new(),
             open_sections: Default::default(),
@@ -461,6 +474,9 @@ impl UltraLogApp {
             scroll_to_zoom: user_settings.scroll_to_zoom,
             show_grid: user_settings.show_grid,
             hover_readout: user_settings.hover_readout,
+            open_with: user_settings.open_with,
+            favourite_channels: user_settings.favourite_channels.clone(),
+            compact_cards: user_settings.compact_cards,
             recent_files: user_settings.recent_files.clone(),
             grid_opacity: user_settings.grid_opacity,
             unit_preferences: user_settings.unit_preferences.clone(),
@@ -743,6 +759,65 @@ impl UltraLogApp {
         // Refused at once (already open): nothing will come back to clear the mark
         if self.loading_path.as_ref() != Some(&path) && !self.pending_loads.contains(&path) {
             self.loads_not_recent.retain(|p| *p != path);
+        }
+    }
+
+    /// Who asked for the load of `path` that is finishing. MCP loads carry the
+    /// `loads_not_recent` mark and a compare open waits in `pending_compare`, so the queue
+    /// needs no second field.
+    fn load_origin(&self, path: &Path) -> LoadOrigin {
+        if self.loads_not_recent.iter().any(|p| p == path) {
+            LoadOrigin::Mcp
+        } else if self.pending_compare.iter().any(|(p, _)| p == path) {
+            LoadOrigin::Compare
+        } else {
+            LoadOrigin::Gui
+        }
+    }
+
+    /// A log the user opened starts on the Overview starter view (Q2), when the setting
+    /// asks for it and the log has one. The toast waits for the end of the load batch.
+    fn open_with_overview(&mut self, tab_idx: usize) {
+        if self.open_with != crate::settings::OpenWith::Overview {
+            return;
+        }
+        let Some(tab) = self.tabs.get(tab_idx) else {
+            return;
+        };
+        if !tab.selected_channels.is_empty() {
+            return;
+        }
+        let tab_id = tab.id;
+        let kind = crate::starter_views::ViewKind::Overview;
+        if let Some(report) = self.apply_starter_view_to(tab_idx, kind, |id| {
+            t!(format!("views.plot.{id}")).to_string()
+        }) && report.added > 0
+        {
+            self.overview_batch.push((tab_id, report.added));
+        }
+    }
+
+    /// One toast for the logs of a batch that opened on Overview. One log: its channel
+    /// count and Undo (back to the empty chart). Several: the count of logs, no Undo.
+    fn report_overview_batch(&mut self) {
+        let batch = std::mem::take(&mut self.overview_batch);
+        match batch.as_slice() {
+            [] => {}
+            [(tab_id, added)] => {
+                let message = t!("views.opened", count = added).to_string();
+                let empty = self.tabs.iter().find(|t| t.id == *tab_id).map(|tab| {
+                    let mut blank = Tab::new(tab.file_index, tab.name.clone());
+                    blank.id = tab.id;
+                    crate::ui::undo::UndoSnapshot::TabView(Box::new(crate::ui::undo::TabView::of(
+                        &blank,
+                    )))
+                });
+                match empty {
+                    Some(empty) => self.toast_with_undo(&message, ToastType::Success, empty),
+                    None => self.show_toast_success(&message),
+                }
+            }
+            many => self.show_toast_success(&t!("views.opened_many", count = many.len())),
         }
     }
 
@@ -1252,9 +1327,12 @@ impl UltraLogApp {
                     self.open_panel(ActivePanel::ToolProperties);
 
                     self.load_markers(file_index);
-                    self.finish_compare_request(file_index);
                     // After the load toast, so the tune's own toast (or its error) is seen
                     let path = self.files[file_index].path.clone();
+                    if self.load_origin(&path) == LoadOrigin::Gui {
+                        self.open_with_overview(self.tabs.len() - 1);
+                    }
+                    self.finish_compare_request(file_index);
                     match self.loads_not_recent.iter().position(|p| *p == path) {
                         Some(at) => {
                             self.loads_not_recent.remove(at);
@@ -1285,6 +1363,7 @@ impl UltraLogApp {
             self.load_batch_done += 1;
             if self.pending_loads.is_empty() {
                 self.load_batch_done = 0;
+                self.report_overview_batch();
             }
 
             // Start the next queued load, if any
@@ -3979,6 +4058,9 @@ impl eframe::App for UltraLogApp {
             hidden_widgets: self.hidden_widgets.clone(),
             open_sections: self.open_sections.clone(),
             view_window_seconds: self.view_window_seconds,
+            open_with: self.open_with,
+            favourite_channels: self.favourite_channels.clone(),
+            compact_cards: self.compact_cards,
         };
         if settings != self.user_settings {
             self.user_settings = settings;
@@ -5963,6 +6045,62 @@ mod trust_fix_tests {
         finish_loads(&mut app);
         assert_eq!(app.recent_files, vec![second.clone(), log.clone()]);
         assert!(app.loads_not_recent.is_empty());
+    }
+
+    /// Q2: a log the user opens starts on the Overview view, with one toast and an Undo back
+    /// to the empty chart. A log opened through MCP starts empty, and so does every log when
+    /// the setting says so.
+    #[test]
+    fn a_log_the_user_opens_starts_on_overview() {
+        let log = example(HALTECH);
+        let mut app = UltraLogApp::default();
+        app.start_loading_file(log.clone());
+        finish_loads(&mut app);
+        assert!(!app.tabs[0].selected_channels.is_empty());
+        assert!(app.tabs[0].stacked_mode);
+        let toast = app
+            .toasts
+            .iter()
+            .find(|t| matches!(t.action, Some(ToastAction::Undo(_))))
+            .expect("a toast with Undo");
+        assert!(toast.message.starts_with("Overview: "), "{}", toast.message);
+        let action = toast.action.clone().unwrap();
+        app.run_toast_action(action);
+        assert!(app.tabs[0].selected_channels.is_empty());
+
+        // Through MCP: no view
+        let mut app = UltraLogApp::default();
+        app.handle_ipc_command(crate::ipc::commands::IpcCommand::LoadFile {
+            path: log.to_string_lossy().to_string(),
+        });
+        finish_loads(&mut app);
+        assert_eq!(app.files.len(), 1);
+        assert!(app.tabs[0].selected_channels.is_empty());
+
+        // Setting: empty chart
+        let mut app = UltraLogApp::default();
+        app.open_with = crate::settings::OpenWith::Empty;
+        app.start_loading_file(log.clone());
+        finish_loads(&mut app);
+        assert!(app.tabs[0].selected_channels.is_empty());
+
+        // Two logs in one batch: one toast for both, without Undo
+        let mut app = UltraLogApp::default();
+        app.start_loading_file(log);
+        app.start_loading_file(example("exampleLogs/rusefi/rusefilog.mlg"));
+        finish_loads(&mut app);
+        assert!(app.tabs.iter().all(|t| !t.selected_channels.is_empty()));
+        assert!(app.toasts.iter().any(|t| t.message.contains("2 logs")));
+        assert!(app.toasts.iter().all(|t| t.action.is_none()));
+    }
+
+    /// A settings file from a newer build with a value this build does not know still loads.
+    #[test]
+    fn an_unknown_open_with_value_does_not_reset_the_settings() {
+        let json = r#"{"open_with":"something_new","show_grid":false}"#;
+        let settings: crate::settings::UserSettings = serde_json::from_str(json).unwrap();
+        assert_eq!(settings.open_with, crate::settings::OpenWith::Empty);
+        assert!(!settings.show_grid);
     }
 
     /// A path serde cannot write is not listed: it would stop every setting from saving.
