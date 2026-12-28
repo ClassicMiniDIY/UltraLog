@@ -695,12 +695,7 @@ impl UltraLogApp {
     }
 
     fn render_table_setup(&mut self, ui: &mut egui::Ui, kind: GeneratorKind, file_index: usize) {
-        let channel_names: Vec<String> = self.files[file_index]
-            .log
-            .channels
-            .iter()
-            .map(|c| c.name())
-            .collect();
+        let channel_options = self.name_list(file_index, false);
         let roles = self.table_generator.generators[&kind].roles();
         let Some(state) = self.table_generator.mappings.get_mut(&kind) else {
             return;
@@ -727,48 +722,27 @@ impl UltraLogApp {
                     };
                     ui.label(label).on_hover_text(spec.role.hint());
                     let current = state.mapping.get(spec.role).map(str::to_string);
-                    let shown = current
-                        .clone()
-                        .unwrap_or_else(|| t!("table_gen.none").to_string());
                     let mut changed: Option<Option<String>> = None;
-                    egui::ComboBox::from_id_salt(format!(
-                        "table_gen_role_{}_{:?}",
-                        kind.id(),
-                        spec.role
-                    ))
-                    .width((ui.available_width() - 40.0).clamp(120.0, 320.0))
-                    // A long channel name would otherwise widen the side panel.
-                    .truncate()
-                    .selected_text(shown)
-                    .show_ui(ui, |ui| {
-                        if ui
-                            .selectable_label(current.is_none(), t!("table_gen.none"))
-                            .clicked()
-                        {
-                            changed = Some(None);
-                        }
-                        // Suggested candidates first, then everything else.
-                        if let Some(cands) = state.candidates.get(&spec.role) {
-                            for c in cands {
-                                let text = format!("★ {}", c.channel);
-                                if ui
-                                    .selectable_label(current.as_deref() == Some(&c.channel), text)
-                                    .clicked()
-                                {
-                                    changed = Some(Some(c.channel.clone()));
-                                }
-                            }
-                            ui.separator();
-                        }
-                        for name in &channel_names {
-                            if ui
-                                .selectable_label(current.as_deref() == Some(name.as_str()), name)
-                                .clicked()
-                            {
-                                changed = Some(Some(name.clone()));
-                            }
-                        }
-                    });
+                    let mut chosen = current.clone();
+                    // A long channel name would otherwise widen the side panel
+                    let width = (ui.available_width() - 40.0).clamp(120.0, 320.0);
+                    if crate::ui::channel_list::pick_name(
+                        ui,
+                        ("table_gen_role", kind.id(), spec.role),
+                        &channel_options,
+                        &mut chosen,
+                        &t!("table_gen.none"),
+                        Some(width),
+                        || {
+                            state
+                                .candidates
+                                .get(&spec.role)
+                                .map(|c| c.iter().map(|c| c.channel.clone()).collect())
+                                .unwrap_or_default()
+                        },
+                    ) {
+                        changed = Some(chosen);
+                    }
                     if let Some(new) = changed {
                         if matches!(spec.role, ChannelRole::Map | ChannelRole::Tps) {
                             ui.ctx().data_mut(|d| {

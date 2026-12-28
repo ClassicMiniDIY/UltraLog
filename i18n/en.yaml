@@ -1111,3 +1111,13 @@ laps:
   resplit_rest: "A new sector count places them evenly again."
   resplit_confirm: "Use %{count} sectors"
   resplit_keep: "Keep my splits"
+
+# Channel picker (src/ui/components/picker.rs)
+picker:
+  select: "Select a channel"
+  search: "Search channels"
+  suggested: "Suggested"
+  all: "All channels"
+  more: "%{count} more. Type to narrow the list."
+  no_match: "No channel matches \"%{text}\""
+  raw_name: "In the log: %{name}"

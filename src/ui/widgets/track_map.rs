@@ -20,6 +20,7 @@ use crate::laps::{
     GateParams, GpsCoordSpec, detect_laps, longitude_delta_degrees, sanitize_gps_track,
 };
 use crate::state::{ActiveTool, ColorSignature, GpsChannelCache, MapView, TrackCache};
+use crate::ui::components::{ChannelOption, ChannelPicker, Picked};
 
 use super::DataWidget;
 
@@ -418,40 +419,37 @@ fn render_toolbar(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize) {
         // Color by selector
         let selected_channels = app.tabs[tab_idx].selected_channels.clone();
         let tab_file = app.tabs[tab_idx].file_index;
-        let color_label = match app.tabs[tab_idx].data_panel_state.track_map.color_channel {
-            Some(i) => selected_channels
-                .get(i)
-                .map(|c| c.channel.name())
-                .unwrap_or_else(|| "–".to_string()),
-            None => t!("track_map.solid").to_string(),
-        };
         ui.label(t!("track_map.color_by"));
-        egui::ComboBox::from_id_salt("track_map_color_by")
-            .selected_text(color_label)
-            .show_ui(ui, |ui| {
-                let st = &mut app.tabs[tab_idx].data_panel_state.track_map;
-                if ui
-                    .selectable_label(st.color_channel.is_none(), t!("track_map.solid"))
-                    .clicked()
-                {
-                    st.color_channel = None;
-                }
-                // Log A only: the track is log A's, and log B's values do not line up with its
-                // records.
-                for (i, sc) in selected_channels.iter().enumerate() {
-                    if sc.file_index != tab_file {
-                        continue;
-                    }
-                    if ui
-                        .selectable_label(st.color_channel == Some(i), sc.channel.name())
-                        .clicked()
-                    {
-                        st.color_channel = Some(i);
-                        st.color_min = None;
-                        st.color_max = None;
-                    }
-                }
-            });
+        // Log A only: the track is log A's, and log B's values do not line up with its
+        // records. `slots[i]` is the selected-channel slot of option `i`.
+        let (slots, options): (Vec<usize>, Vec<ChannelOption>) = selected_channels
+            .iter()
+            .enumerate()
+            .filter(|(_, sc)| sc.file_index == tab_file)
+            .map(|(i, sc)| {
+                let option = ChannelOption::new(sc.channel.name())
+                    .unit(sc.channel.unit())
+                    .computed(sc.channel.is_computed());
+                (i, option)
+            })
+            .unzip();
+        let st = &mut app.tabs[tab_idx].data_panel_state.track_map;
+        let current = st
+            .color_channel
+            .and_then(|slot| slots.iter().position(|&s| s == slot));
+        match ChannelPicker::new("track_map_color_by", &options, current)
+            .none(t!("track_map.solid"))
+            .width(180.0)
+            .show(ui)
+        {
+            Some(Picked::None) => st.color_channel = None,
+            Some(Picked::Channel(i)) => {
+                st.color_channel = Some(slots[i]);
+                st.color_min = None;
+                st.color_max = None;
+            }
+            None => {}
+        }
 
         ui.separator();
         ui.label(t!("track_map.colormap"));

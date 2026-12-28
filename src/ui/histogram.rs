@@ -539,6 +539,8 @@ impl UltraLogApp {
             }
         }
 
+        let list = self.channel_list(file_idx, true);
+
         // Get current selections
         let config = &self.tabs[tab_idx].histogram_state.config;
         let current_x = config.x_channel;
@@ -612,41 +614,17 @@ impl UltraLogApp {
 
         // X Axis
         ui.label(egui::RichText::new(t!("histogram.x_axis")).text_style(egui::TextStyle::Body));
-        egui::ComboBox::from_id_salt("histogram_x")
-            .selected_text(
-                current_x
-                    .and_then(|i| channel_names.get(&i).map(|n| n.as_str()))
-                    .unwrap_or("Select..."),
-            )
-            .width(ui.available_width())
-            .truncate()
-            .show_ui(ui, |ui| {
-                for (idx, name, _) in &sorted_channels {
-                    if ui.selectable_label(current_x == Some(*idx), name).clicked() {
-                        new_x = Some(*idx);
-                    }
-                }
-            });
+        if let Some(Some(idx)) = list.pick(ui, |p| p, "histogram_x", current_x) {
+            new_x = Some(idx);
+        }
 
         ui.add_space(8.0);
 
         // Y Axis
         ui.label(egui::RichText::new(t!("histogram.y_axis")).text_style(egui::TextStyle::Body));
-        egui::ComboBox::from_id_salt("histogram_y")
-            .selected_text(
-                current_y
-                    .and_then(|i| channel_names.get(&i).map(|n| n.as_str()))
-                    .unwrap_or("Select..."),
-            )
-            .width(ui.available_width())
-            .truncate()
-            .show_ui(ui, |ui| {
-                for (idx, name, _) in &sorted_channels {
-                    if ui.selectable_label(current_y == Some(*idx), name).clicked() {
-                        new_y = Some(*idx);
-                    }
-                }
-            });
+        if let Some(Some(idx)) = list.pick(ui, |p| p, "histogram_y", current_y) {
+            new_y = Some(idx);
+        }
 
         ui.add_space(8.0);
 
@@ -662,21 +640,9 @@ impl UltraLogApp {
                         self.tokens.ink_subtle
                     }),
             );
-            egui::ComboBox::from_id_salt("histogram_z")
-                .selected_text(
-                    current_z
-                        .and_then(|i| channel_names.get(&i).map(|n| n.as_str()))
-                        .unwrap_or("Select..."),
-                )
-                .width(ui.available_width())
-                .truncate()
-                .show_ui(ui, |ui| {
-                    for (idx, name, _) in &sorted_channels {
-                        if ui.selectable_label(current_z == Some(*idx), name).clicked() {
-                            new_z = Some(*idx);
-                        }
-                    }
-                });
+            if let Some(Some(idx)) = list.pick(ui, |p| p, "histogram_z", current_z) {
+                new_z = Some(idx);
+            }
         });
 
         ui.add_space(16.0);
@@ -1017,17 +983,15 @@ impl UltraLogApp {
             ui.label(
                 egui::RichText::new(t!("histogram.add_filter")).text_style(egui::TextStyle::Body),
             );
-            egui::ComboBox::from_id_salt("add_sample_filter")
-                .selected_text(t!("histogram.filter_channel"))
-                .width(ui.available_width())
-                .truncate()
-                .show_ui(ui, |ui| {
-                    for (idx, name, _) in &sorted_channels {
-                        if ui.selectable_label(false, name).clicked() {
-                            new_sample_filter = Some(SampleFilter::new(*idx, name.clone()));
-                        }
-                    }
-                });
+            if let Some(Some(idx)) = list.pick(
+                ui,
+                |p| p.placeholder(t!("histogram.filter_channel")),
+                "add_sample_filter",
+                None,
+            ) {
+                let name = channel_names.get(&idx).cloned().unwrap_or_default();
+                new_sample_filter = Some(SampleFilter::new(idx, name));
+            }
 
             ui.add_space(8.0);
             let mut expression = self.tabs[tab_idx]

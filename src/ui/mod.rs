@@ -43,6 +43,7 @@ pub mod widgets;
 
 // Core UI components
 pub mod analysis_panel;
+pub mod channel_list;
 pub mod channels;
 pub mod chart;
 pub mod computed_channels_manager;
