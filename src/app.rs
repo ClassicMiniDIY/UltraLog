@@ -86,6 +86,10 @@ pub struct UltraLogApp {
     pub(crate) chart_top: f32,
     /// *Select range*: the next drag on a plot selects a range without Shift
     pub(crate) range_armed: bool,
+    /// The last closed tab, for *Reopen closed tab*. It is outside `tabs`, so nothing remaps
+    /// it: it is dropped when a file is removed, a computed channel is removed or a time
+    /// unit is switched.
+    pub(crate) closed_tab: Option<Box<Tab>>,
     /// Right-click on a plot: the time under the pointer, for the menu's items
     pub(crate) plot_menu_time: Option<f64>,
     /// *Start range here* was chosen at this time; *End range here* closes the range
@@ -370,6 +374,7 @@ impl Default for UltraLogApp {
             chart_fresh_tab: false,
             chart_top: 0.0,
             range_armed: false,
+            closed_tab: None,
             plot_menu_time: None,
             range_anchor: None,
             open_with: Default::default(),
@@ -1534,6 +1539,7 @@ impl UltraLogApp {
         }
         // A snapshot holds times-dependent state; a refused switch above keeps the slot
         self.clear_undo();
+        self.closed_tab = None;
         let Some(file) = self.files.get_mut(file_index) else {
             return false;
         };
@@ -1996,6 +2002,8 @@ impl UltraLogApp {
             // Reset viewport-bounds memory so the next frame after a file is
             // removed picks fresh bounds from whatever data remains.
             self.chart_last_x_bounds.clear();
+            // A closed tab holds file indices of the old numbering (and may be this file's)
+            self.closed_tab = None;
 
             // File indices shift, so cached downsampled points and scatter
             // histograms are stale.
@@ -3277,7 +3285,9 @@ impl UltraLogApp {
             return;
         }
 
-        self.tabs.remove(tab_index);
+        // Kept for View → Reopen closed tab (F5): the log stays loaded, so the view can
+        // come back. One tab only.
+        self.closed_tab = Some(Box::new(self.tabs.remove(tab_index)));
         self.settle_undo();
 
         // Adjust active_tab if needed
@@ -3295,6 +3305,32 @@ impl UltraLogApp {
                 self.selected_file = Some(self.tabs[tab_idx].file_index);
             }
         }
+    }
+
+    /// View → Reopen closed tab (Cmd/Ctrl+Shift+W): the last closed tab with its channels,
+    /// plots and cursor, while its log is still loaded and has no tab of its own.
+    pub fn reopen_closed_tab(&mut self) {
+        let Some(tab) = self.closed_tab.take() else {
+            return;
+        };
+        // `closed_tab` is dropped wherever file or channel indices change, so its indices
+        // are good; a log that got a new tab meanwhile keeps that one
+        if tab.file_index >= self.files.len()
+            || self.tabs.iter().any(|t| t.file_index == tab.file_index)
+        {
+            return;
+        }
+        self.selected_file = Some(tab.file_index);
+        self.tabs.push(*tab);
+        self.active_tab = Some(self.tabs.len() - 1);
+    }
+
+    /// Whether *Reopen closed tab* has a tab to bring back.
+    pub(crate) fn can_reopen_tab(&self) -> bool {
+        self.closed_tab.as_ref().is_some_and(|tab| {
+            tab.file_index < self.files.len()
+                && !self.tabs.iter().any(|t| t.file_index == tab.file_index)
+        })
     }
 
     /// Switch the active tool. The single entry point for the tool switcher,
@@ -3525,6 +3561,7 @@ impl UltraLogApp {
     ) {
         // An undo snapshot holds channel indices of the old numbering
         self.clear_undo();
+        self.closed_tab = None;
         let Some(file) = self.files.get(file_idx) else {
             return;
         };
@@ -3922,6 +3959,11 @@ impl UltraLogApp {
         }
 
         // ⌘W - Close current tab
+        if pressed(Shortcut::ReopenTab) {
+            self.reopen_closed_tab();
+            return;
+        }
+
         if pressed(Shortcut::CloseTab) {
             if let Some(tab_idx) = self.active_tab {
                 self.close_tab(tab_idx);
@@ -5207,6 +5249,46 @@ mod tests {
         let swapped = slots(&app);
         assert_eq!((swapped[2], swapped[3]), (7, 7));
         assert_eq!((swapped[0], swapped[1]), (before[2], before[2]));
+    }
+
+    /// F5: a closed tab comes back with its view while its log is loaded.
+    #[test]
+    fn a_closed_tab_reopens_with_its_view() {
+        let mut app = pairing_app();
+        app.files.push(file_with_channels("c.csv", &["RPM"]));
+        app.tabs.push(Tab::new(2, "c.csv".to_string()));
+        app.add_channel(0, 0);
+        app.add_channel(0, 2);
+        app.set_cursor_time(Some(0.5));
+        assert!(!app.can_reopen_tab());
+
+        app.close_tab(0);
+        assert_eq!(app.tabs.len(), 1);
+        assert!(app.can_reopen_tab());
+        app.reopen_closed_tab();
+        assert_eq!(app.tabs.len(), 2);
+        assert_eq!(app.active_tab, Some(1));
+        let tab = &app.tabs[1];
+        assert_eq!((tab.file_index, tab.selected_channels.len()), (0, 2));
+        assert_eq!(tab.cursor_time, Some(0.5));
+        assert!(!app.can_reopen_tab(), "one tab, once");
+
+        // A removed file drops the kept tab: its indices are of the old numbering
+        app.active_tab = Some(1);
+        app.close_tab(1);
+        assert!(app.can_reopen_tab());
+        app.remove_file(1);
+        assert!(!app.can_reopen_tab());
+        app.reopen_closed_tab();
+        assert_eq!(app.tabs.len(), 1);
+
+        // A log that has a tab again keeps that tab
+        let mut app = pairing_app();
+        app.close_tab(0);
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        assert!(!app.can_reopen_tab());
+        app.reopen_closed_tab();
+        assert_eq!(app.tabs.len(), 1);
     }
 
     #[test]

@@ -6,6 +6,8 @@ menu:
   open_log_file: "Open Log File..."
   open_recent: "Open recent"
   close_tab: "Close Tab"
+  reopen_tab: "Reopen closed tab"
+  reopen_tab_none: "No closed tab to reopen. A tab can come back while its log is loaded."
   export: "Export"
   export_ellipsis: "Export..."
   edit: "Edit"
@@ -29,8 +31,13 @@ menu:
   about: "About UltraLog"
   version: "Version %{version}"
 
+# Tab bar (src/ui/tab_bar.rs)
+tabs:
+  close: "Close tab (the log stays loaded)"
+
 # Files panel (src/ui/files_panel.rs)
 files:
+  unload: "Unload log"
   loading: "Loading %{filename}..."
   loading_of: "Loading %{name}... %{at} of %{total}"
   none_open: "No log is open. Drop a file on the window, or use Select a file."
