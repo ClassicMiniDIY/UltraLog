@@ -138,7 +138,7 @@ Configurable units for 9 measurement categories:
 - **Undo** - `Ctrl/Cmd + Z`, or the **Undo** button on the message, for: delete a plot, apply a plot layout, apply a starter view, delete a computed channel template, reset channel names, and Show in log
 - **Keyboard shortcuts window** - **Help → Keyboard shortcuts** (or the `?` key) lists every key. Menus and tooltips show the keys of your platform
 - **What moved** - **Help → What moved in 4.2** lists the controls that have a new place. It opens once on the first launch after an update from an older version
-- **Messages** - Messages queue. An error stays until you close it. A disabled button says why
+- **Messages** - Messages queue. An error stays until you close it or newer messages replace it. A disabled button says why
 
 ### Night Drive Look
 - **Ultra intensity** - one slider from **Stealth** (quiet greys, the default) through **Night Drive** and **Neon** to **Ultra** (glow, gradients and a grid floor under the chart), in the menu bar and in Settings. It never changes data colours or text contrast
@@ -688,7 +688,7 @@ With no axes picked, the tool offers starter setups such as **Lambda over RPM ×
 **Features:**
 - Cells on the theme's sequential colour map (cividis in Color blind mode); empty cells are hatched
 - Cell statistics on hover/click
-- **Show in log** - select a cell, then click **Show in log**: the Log Viewer steps through the places where the log was in that cell's X and Y ranges. The Histogram's filters are not applied
+- **Show in log** - select a cell, then click **Show in log**: the Log Viewer steps through the places where the log was in that cell's X and Y ranges. The filters that are on are part of the search
 - Cursor position tracking during playback
 - Analyze data distributions and correlations
 - **Formula filter** - keep only samples where a formula is true, e.g. `abs(TPS - TPS@-0.2s) < 2` (steady throttle); combined with the range filters. Presets (steady throttle, not in fuel cut, engine warm, closed or open loop) appear when the log has the channels. An invalid formula filters nothing and shows its error. The Fuel Correction tool has the same filter, where an invalid formula stops the run.

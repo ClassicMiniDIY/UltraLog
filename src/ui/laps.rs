@@ -653,10 +653,6 @@ impl UltraLogApp {
         delta_at
     }
 
-    /// Add the lap channels to a file and `Lap delta` to the active tab when it shows the file;
-    /// or take all three away. When the chart has no room for the delta, nothing is added and
-    /// the error is the reason (D12: it used to add the channels, plot nothing and say
-    /// nothing, and the button changed to *Hide delta*).
     /// Whether the file's lap delta channel is selected in the tab.
     fn lap_delta_plotted(&self, file_idx: usize, tab_idx: usize) -> bool {
         let base = self.files.get(file_idx).map_or(0, |f| f.log.channels.len());
@@ -672,7 +668,21 @@ impl UltraLogApp {
         })
     }
 
+    /// Add the lap channels to a file and `Lap delta` to the active tab when it shows the file;
+    /// or take all three away. When the chart has no room for the delta, nothing is added and
+    /// the error is the reason (D12: it used to add the channels, plot nothing and say
+    /// nothing, and the button changed to *Hide delta*).
     pub(crate) fn set_lap_channels(&mut self, file_idx: usize, show: bool) -> Result<(), String> {
+        self.set_lap_channels_in(file_idx, show, &rust_i18n::locale())
+    }
+
+    /// [`Self::set_lap_channels`] with the refusal in a given language (MCP: English).
+    pub(crate) fn set_lap_channels_in(
+        &mut self,
+        file_idx: usize,
+        show: bool,
+        locale: &str,
+    ) -> Result<(), String> {
         if show {
             let base = self.files.get(file_idx).map_or(0, |f| f.log.channels.len());
             let tab_idx = self
@@ -681,13 +691,13 @@ impl UltraLogApp {
             // Room on the chart is checked before the channels are written
             let to_plot = tab_idx.filter(|&t| !self.lap_delta_plotted(file_idx, t));
             if let Some(tab_idx) = to_plot {
-                self.computed_chart_place(tab_idx)?;
+                self.computed_chart_place_in(tab_idx, locale)?;
             }
             let Some(channel_index) = self.write_lap_channels(file_idx) else {
                 return Ok(());
             };
             if to_plot.is_some() {
-                self.add_computed_to_chart(file_idx, channel_index - base)?;
+                self.add_computed_to_chart_in(file_idx, channel_index - base, locale)?;
             }
         } else {
             while let Some(i) = self.file_computed_channels.get(&file_idx).and_then(|list| {
@@ -1141,10 +1151,10 @@ impl UltraLogApp {
             && let Some(tab_idx) = self.tabs.iter().position(|t| t.file_index == file_idx)
             && !self.lap_delta_plotted(file_idx, tab_idx)
         {
-            self.computed_chart_place(tab_idx)?;
+            self.computed_chart_place_in(tab_idx, crate::i18n::MCP_LOCALE)?;
         }
         self.front_tab(file_id)?;
-        self.set_lap_channels(file_idx, show)?;
+        self.set_lap_channels_in(file_idx, show, crate::i18n::MCP_LOCALE)?;
         Ok(self.laps_info(file_idx))
     }
 
