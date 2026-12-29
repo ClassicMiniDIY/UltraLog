@@ -345,6 +345,8 @@ pub struct UltraLogApp {
     pub(crate) tile_notice_seen: Vec<String>,
     /// Widget IDs the user has hidden from the data panel
     pub(crate) hidden_widgets: HashSet<String>,
+    /// One-time hints the user has seen, by id (`UserSettings::hints_seen`).
+    pub(crate) hints_seen: Vec<String>,
     // === Internationalization ===
     /// User settings (persisted to disk)
     pub(crate) user_settings: UserSettings,
@@ -489,6 +491,7 @@ impl Default for UltraLogApp {
             tile_grayscale: false,
             tile_notice_seen: Vec::new(),
             hidden_widgets: HashSet::new(),
+            hints_seen: Vec::new(),
             user_settings: UserSettings::default(),
             language: Language::default(),
             ipc_server: None,
@@ -535,6 +538,7 @@ impl UltraLogApp {
             tile_grayscale: user_settings.tile_grayscale,
             tile_notice_seen: user_settings.tile_notices(),
             hidden_widgets: user_settings.hidden_widgets.clone(),
+            hints_seen: user_settings.hints_seen.clone(),
             open_sections: user_settings.open_sections.clone(),
             // A value outside the slider's range (a hand-edited file) would break the zoom
             view_window_seconds: user_settings.follow_window(),
@@ -2485,9 +2489,6 @@ impl UltraLogApp {
 
         for idx in indices_to_remove {
             if idx < tab.selected_channels.len() {
-                tab.data_panel_state
-                    .track_map
-                    .remove_color_channel_slot(idx);
                 tab.selected_channels.remove(idx);
             }
         }
@@ -3602,6 +3603,10 @@ impl UltraLogApp {
                 tab.histogram_state
                     .config
                     .remap_after_channel_removed(removed);
+                // So does the Track Map's colour
+                tab.data_panel_state
+                    .track_map
+                    .remap_color_after_channel_removed(removed);
             }
         }
     }
@@ -4190,6 +4195,7 @@ impl eframe::App for UltraLogApp {
             tile_privacy_notice_seen: !self.tile_notice_seen.is_empty(),
             tile_notice_seen: self.tile_notice_seen.clone(),
             hidden_widgets: self.hidden_widgets.clone(),
+            hints_seen: self.hints_seen.clone(),
             open_sections: self.open_sections.clone(),
             view_window_seconds: self.view_window_seconds,
             open_with: self.open_with,

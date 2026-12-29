@@ -122,6 +122,18 @@ pub fn draw_series(
     }
 }
 
+/// A time the pointer is over elsewhere (the Track Map): a dashed hairline, so it is not
+/// taken for the cursor.
+pub fn preview_line(plot_ui: &mut PlotUi<'_>, style: &PlotStyle<'_>, time: f64) {
+    plot_ui.vline(
+        VLine::new("Preview", time)
+            .color(style.tokens.plot_cursor.gamma_multiply(0.6))
+            .width(stroke::STROKE_HAIRLINE)
+            .style(LineStyle::Dashed { length: 4.0 })
+            .allow_hover(false),
+    );
+}
+
 /// The runs of points between `NaN` (no value) points, each one line. A point with a
 /// non-finite Y is a break; a lone finite point between two breaks is a run of one.
 pub fn finite_runs(points: &[[f64; 2]]) -> impl Iterator<Item = &[[f64; 2]]> {

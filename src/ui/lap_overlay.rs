@@ -229,6 +229,19 @@ impl UltraLogApp {
             Reference::Lap(n) => Some(n),
             _ => log.table.best.map(|b| log.table.laps[b].number),
         };
+        // When the last lap is the reference itself, the default was a lap against itself:
+        // two identical lines. The fastest other lap is the comparison then (H8).
+        let other = |not: usize| {
+            log.table
+                .full_laps()
+                .filter(|l| l.number != not)
+                .min_by(|a, b| a.time_s.total_cmp(&b.time_s))
+                .map(|l| l.number)
+        };
+        let against = match reference {
+            Some(r) if r != last => r,
+            _ => other(last).unwrap_or(last),
+        };
         let default = || {
             let names: Vec<String> = self.files[file_idx]
                 .log
@@ -253,7 +266,7 @@ impl UltraLogApp {
             ov.lap = Some(last);
         }
         if ov.against.is_none_or(|n| !numbers.contains(&n)) {
-            ov.against = Some(reference.unwrap_or(last));
+            ov.against = Some(against);
         }
         true
     }
@@ -507,6 +520,30 @@ mod tests {
         assert!(Arc::ptr_eq(&first, &app.overlay_traces(0).unwrap()));
         app.laps.overlay.lap = Some(3);
         assert!(!Arc::ptr_eq(&first, &app.overlay_traces(0).unwrap()));
+    }
+
+    /// H8: with no pick, a lap is never compared with itself while the log has another.
+    #[test]
+    fn the_default_compares_two_different_laps() {
+        for slow in [None, Some(1), Some(2), Some(3)] {
+            let mut app = crate::ui::laps::tests::app_with_circuit(3, slow);
+            app.ensure_laps(0);
+            app.set_lap_gate(
+                0,
+                Some(crate::lap_timing::tests::start_gate(
+                    &crate::lap_timing::Frame::new(39.538, -122.331),
+                )),
+            );
+            assert!(app.settle_overlay_picks(0));
+            let ov = &app.laps.overlay;
+            assert_ne!(ov.lap, ov.against, "slow lap {slow:?}");
+            // The comparison is never the slow lap when a faster one is there
+            if let Some(slow) = slow
+                && ov.lap != Some(slow as usize)
+            {
+                assert_ne!(ov.against, Some(slow as usize), "slow lap {slow:?}");
+            }
+        }
     }
 
     #[test]
