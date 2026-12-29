@@ -205,6 +205,7 @@ src/
     ├── markers.rs                    # Markers list, flags on the plots, save / import / export
     ├── starter_views.rs              # Starter view buttons (empty chart, Channels panel), apply
     ├── range_stats.rs                # Shift+drag range selection, its band, the bar above the cards
+    ├── review.rs                     # Review bar above the chart: step through a finding's places, back to the tool
     ├── timeline.rs                   # Timeline scrubber and playback controls
     ├── menu.rs                       # Menu bar (Units, Tools, Help menus)
     ├── toast.rs                      # Toast notification system
@@ -1063,7 +1064,7 @@ from.
 
 ### Settings Persistence Contract
 
-`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `recent_files`, `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_notice_seen` with the older `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format, plus the CSV flag and range), `power_unit` (Pulls tool), `health_auto` and `health_limits` (Health tool), `open_sections` (side-panel sections the user opened or closed, by id), `open_with` (what a log opens on: the Overview starter view or an empty chart), `favourite_channels` (raw channel names, listed first in the Channels panel of every log), `compact_cards` (default on) and `view_window_seconds` (the follow window; read through `UserSettings::follow_window`, which keeps it in the slider's 5 to 120 s).
+`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `recent_files`, `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_notice_seen` with the older `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format, plus the CSV flag and range), `power_unit` (Pulls tool), `health_auto` and `health_limits` (Health tool), `hints_seen` (one-time hints by id), `open_sections` (side-panel sections the user opened or closed, by id), `open_with` (what a log opens on: the Overview starter view or an empty chart), `favourite_channels` (raw channel names, listed first in the Channels panel of every log), `compact_cards` (default on) and `view_window_seconds` (the follow window; read through `UserSettings::follow_window`, which keeps it in the slider's 5 to 120 s).
 
 - **Load** - `UltraLogApp::new` calls `UserSettings::load()` and copies each field into the corresponding live `UltraLogApp` field (e.g. `app.color_blind_mode = user_settings.color_blind_mode`).
 - **Save** - `UltraLogApp` implements `eframe::App::save`, which eframe calls on its auto-save interval (~30s) and again at shutdown. `save()` rebuilds a `UserSettings` from the current live fields, and only writes to disk if it differs from the last-loaded/saved value.
@@ -1631,6 +1632,25 @@ power. Design and differences: `docs/plans/2026-12-15-pull-finder-virtual-dyno.m
   `change_vehicles` / `change_pull_setup`, check every input before changing anything, and take a
   pull by number only at call time (stored as `GearPick` by record). Limits are the GUI's
   `number` ranges; change one and change both.
+- **The setup card (4.2.0)** (`render_pull_setup_card`) is drawn above the plots while the first
+  ticked pull has no power: one line each for the weight, the gear ratio and the speed unit, each
+  with its fix. `PullView::cause` (`RatioCause`: `NoSpeed`, `NoUnit`, `NotSteady`) says why a ratio
+  is missing; `no_power` turns it into the text. A car is **offered, never applied**: a car made
+  for one log (`PullsState::last_car`) shows as *Use {car}* on the next log's row, and a log's car
+  changes only on a click (`choose_pull_car`). The "no guesses" rule above covers this too.
+- **The lower plot has a default channel** (`LogPulls::auto_channel`: boost, else lambda, from
+  `starter_views::find_roles` at scan time). It is used until the user picks one
+  (`PullsState::channel_picked`). *Show in the Log Viewer* and *Mark all* add it beside RPM.
+  The plot has one axis, so the default is one kind for all ticked logs: when a ticked log has
+  boost (`auto_boost`), a log with lambda only shows nothing there (`pull_channel_name`).
+- **A number on the card or in the list must not remove its own field mid-drag**: the weight of
+  a car without one is a draft until the pointer is up and the field has lost the focus, and the
+  list's threshold control stays while a level is set by hand.
+- **No pull found says what the scan saw** (`Found::top_throttle`, `Found::longest_rejected`,
+  `pull_minimums`): the highest throttle and the longest run that was too short, with the
+  threshold control beside it.
+- **Section ids:** `pulls.advanced`, `pulls.weather`, `pulls.channels` (forced open while RPM or
+  the speed unit is missing).
 - **The export chart** uses `ChartModel::axes` (labelled value axis, X is not time) and `lower`. With
   both `None` the Log Viewer's sheet is drawn as before.
 
@@ -1658,9 +1678,36 @@ The eighth tool (`ActiveTool::Health`, Cmd+8): checks that run on the loading th
   real logs. `tests/integration/health_tests.rs` pins the real ones and the false ones.
 - Picks per log are in `{config_dir}/health/<content id>.json`; `UltraLogApp::default()` has no `dir`.
 - Call `refresh_health` after anything that changes a log's times or channels in place.
+- **The hint is on screen** (4.2.0): *What this means* on a finding opens `health.hint.<kind>`
+  under it (egui temp data by load_id and finding). *Change limit* is drawn only for a finding
+  with a limit of the user's (`LimitRow::of`); it opens `health.limits` and marks the row for
+  `FOCUS_S`. A new limit needs a `LimitRow`, its `health.limit_tip.<id>` and an arm in `of`.
+  Section ids: `health.limits` (open by default), `health.channels` (closed; its summary counts
+  the roles found, and the "did not run" hint opens it).
 - MCP `get_health_report` takes `limits` and runs `health::run` with them without storing the
   report: `self.health.limits` is saved to `settings.json`, so no MCP setter may change it.
   `set_health_picks` goes through `change_health_setup`.
+
+### Review Bar Contract (4.2.0, src/ui/review.rs)
+
+After *Show in the Log Viewer* from Health or Pulls, a bar above the chart toolbar names the
+finding, gives "3 of 31", steps to the next and previous place and goes back to the tool.
+
+- **The bar holds no list.** `UltraLogApp::review` is a `Review` (source tool, `load_id`, title,
+  finding index, place, count). A step calls `show_finding_in_log` / `show_pull_in_log` again,
+  which set the bar themselves, so the view, range and channels are the tool's own. A new tool
+  with a *Show in the Log Viewer* sets `review` in that function and adds its arm to
+  `review_step`.
+- **It is dropped when what it counts is made again:** `refresh_health` (Health), `rescan_pulls`
+  (Pulls), file removal and the time-unit switch call `drop_review_of`. A finding index or a pull
+  number from the report before would point at another place.
+- **Shown only in the Log Viewer on that log's tab** (`review_shown`). Escape closes it when
+  nothing plays (the Escape that stops playback does not) and nothing else takes the key: a
+  floating window, an open popup, *Select range*, *Start range here*, an Align-at-cursor pick or a
+  widget that had the focus in the frame before (`focus_last_frame`; egui gives up the focus on
+  Escape before the key handler runs). *Back* switches to the log's tab and
+  the source tool; Health then shows the place the user stopped at (`HealthState::place`).
+- MCP never sets it: both setters are GUI actions.
 
 ### Plot Layout Contract (issue #124)
 
@@ -1874,6 +1921,17 @@ Laps on a start/finish line, sector times and the delta to a reference lap. Desi
   `save_track_as`, ...). `get_lap_overlay` calls `lap_trace` itself and never writes
   `LapsState::overlay`. MCP `save_track` refuses a log with no full lap, where the GUI keeps the
   path already saved under the name.
+- **A moved line marks the saved track "modified"** (`LogLaps::modified_track`, 4.2.0):
+  `set_lap_gate` / `set_lap_split` take `saved_track` as before and keep its name there, and the
+  Laps window shows the name with a warning badge until *Save track*, *Use* of a saved track or
+  the automatic line clears it. Rename and delete of a track update it like `saved_track`.
+- **Overlay default:** the last lap against the reference; when the last lap *is* the reference
+  (the best lap), against the fastest other lap, never a lap against itself.
+- **`show_lap_on_map`** switches to the log's tab and the Log Viewer and shows the data panel
+  (it also takes `track_map` out of `hidden_widgets`). The lap goes in
+  `TrackMapState::pending_lap` too: the map's first draw builds its track and laps and resets
+  `selected_lap`, and takes the pending lap after that.
+- `set_lap_sectors` (GUI and MCP) marks a saved track modified as a moved split does.
 - **Map lines**: drawn from degrees through `TrackProjection::project_deg` (both local and
   Mercator), dragged by their handle (a drag elsewhere pans), and placed on release square to the
   track at the nearest point (`Track::gate_near`).
@@ -2152,6 +2210,30 @@ installs: a build that cannot load would replace a working binary.
 The Track Map widget can draw map tile backgrounds. Tiles are **opt-in** (off by default) and only two hardcoded HTTPS providers exist: Esri World Imagery and OpenStreetMap. Requests carry integer tile coordinates plus the UltraLog User-Agent, nothing else. No tile is requested before the user confirms the notice for the chosen provider (4.2.0, D11): with the background ticked and the provider not in `tile_notice_seen` (`TileProviderId::key`, saved in `UserSettings`), an inline notice under the map toolbar names the provider and what is shared, with *Show map tiles* and *Not now*. **Every tile gate reads `track_map::tiles_allowed`, never `tiles_enabled` alone** (the draw path and `tile_rendering_is_active`); a new gate must too. Until 4.2.0 the notice was a toast shown after the first requests had gone out, once for all providers. The old `tile_privacy_notice_seen` flag is still read (it covers the provider saved with it, `UserSettings::tile_notices`) and still written for an older build. Never change a `TileProviderId::key`.
 
 **Load-bearing invariant:** network fetches are gated by per-provider permits (`FetchPermits` + `TileProvider::max_concurrent_fetches`). The OSM tile usage policy allows at most **2 simultaneous download connections** (<https://operations.osmfoundation.org/policies/tiles/>), so `OpenStreetMap::max_concurrent_fetches` returns 2. Do not raise it and do not bypass the permit gate — exceeding the policy risks a per-IP block that would hit every UltraLog user at once.
+
+### Track Map Contract (4.2.0, src/ui/widgets/track_map.rs)
+
+- **The colour is a channel of log A, by channel index** (`TrackMapState::color_channel`, computed
+  channels after the log's). Until 4.2.0 it was a slot of `Tab.selected_channels`, so only a
+  plotted channel could colour the track. Removing a selected channel no longer touches it;
+  `remap_selections_after_computed_removed` shifts it
+  (`remap_color_after_channel_removed`). `color_source` is the one reader and refuses an index
+  past the file's channels. The picker is the shared `ChannelPicker`, plotted channels as
+  *Suggested*. A new track cache (first draw, new file, time-unit switch) starts solid.
+- **The range is stored in the log's unit and shown in the display unit** (`color_unit`): only
+  when the conversion is a scale and an offset (`spectrum::is_affine`, scale above 0). A
+  reciprocal unit (L/100km to mpg) keeps the log's unit, because it would turn the range round.
+  The legend names the channel and that unit.
+- **A hover is a preview, a click is the cursor** (F9). The pointer on the track sets
+  `TrackMapState::preview_record` (a ring on the map) and `Tab::map_preview_time`, which the
+  chart draws as a dashed line (`plot_style::preview_line`) in the same frame and clears at the
+  end of `render_chart`. The map is drawn before the chart, so there is no frame of lag. Nothing
+  else may write the cursor from a hover: until 4.2.0 crossing the map moved it.
+- **Map options** (one button, a `Popup::menu` that stays open): the tile background, provider,
+  opacity and grayscale. Colormap and Range are drawn only while a channel colours the track.
+- **One-time hints** are ids in `UserSettings::hints_seen` (`lap_line_drag`: "Drag the line to
+  move it", shown at the start/finish handle until a line is dragged or 12 s have passed).
+  Never rename an id. No MCP tool writes it.
 
 ### Theme Contract (src/ui/theme/)
 

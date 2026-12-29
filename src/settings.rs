@@ -105,6 +105,9 @@ pub struct UserSettings {
     /// opened. The user re-adds it via the panel header's "+" button.
     #[serde(default)]
     pub hidden_widgets: HashSet<String>,
+    /// One-time hints the user has seen, by id (`lap_line_drag`). Never rename an id.
+    #[serde(default)]
+    pub hints_seen: Vec<String>,
     /// Side-panel sections the user opened (true) or closed (false), by section id
     /// (`components::Section`). A section that is not here follows its own default.
     #[serde(default)]
@@ -198,6 +201,7 @@ impl Default for UserSettings {
             tile_opacity: default_tile_opacity(),
             tile_grayscale: false,
             hidden_widgets: HashSet::new(),
+            hints_seen: Vec::new(),
             open_sections: Default::default(),
             view_window_seconds: default_view_window_seconds(),
             open_with: OpenWith::default(),

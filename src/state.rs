@@ -1356,8 +1356,10 @@ pub struct ColorSignature {
 #[derive(Debug, Clone)]
 pub struct TrackMapState {
     pub enabled: bool,
-    /// Index into `Tab.selected_channels` used to color the polyline.
-    /// `None` means a single solid color.
+    /// The channel of the tab's own file (log A) that colours the polyline: a channel
+    /// index, the computed channels after the log's. `None` means a single solid color.
+    /// Until 4.2.0 this was a slot of `Tab.selected_channels`, so only a plotted channel
+    /// could colour the track (D-10).
     pub color_channel: Option<usize>,
     pub colormap: Colormap,
     pub color_min: Option<f64>,
@@ -1385,6 +1387,14 @@ pub struct TrackMapState {
     pub line_drag: Option<usize>,
     /// Where the lap lines' handles were drawn last frame, for a drag to start on
     pub line_handles: Vec<(usize, eframe::egui::Pos2)>,
+    /// The record under the pointer: a preview, drawn as a ring. A click makes it the
+    /// cursor; the hover alone does not (F9).
+    pub preview_record: Option<usize>,
+    /// How long the "drag the line" hint has been on screen, in seconds.
+    pub hint_shown_s: f32,
+    /// A lap asked for by the Laps window (position among the full laps), chosen once the
+    /// map has its track and laps: a first draw resets `selected_lap`.
+    pub pending_lap: Option<usize>,
 }
 
 impl Default for TrackMapState {
@@ -1407,6 +1417,9 @@ impl Default for TrackMapState {
             tile_grayscale: false,
             line_drag: None,
             line_handles: Vec::new(),
+            preview_record: None,
+            hint_shown_s: 0.0,
+            pending_lap: None,
         }
     }
 }
@@ -1423,7 +1436,8 @@ pub struct GpsChannelCache {
 }
 
 impl TrackMapState {
-    pub(crate) fn remove_color_channel_slot(&mut self, removed_index: usize) {
+    /// A computed channel of the tab's file was removed: later channel indices shift down.
+    pub(crate) fn remap_color_after_channel_removed(&mut self, removed_index: usize) {
         match self.color_channel {
             Some(index) if index == removed_index => self.clear_color_channel(),
             Some(index) if index > removed_index => {
@@ -1545,6 +1559,9 @@ pub struct Tab {
     /// The cursor time the view last followed (bits). The view moves only when the cursor
     /// is somewhere else, so a click on the chart does not move it.
     pub follow_seen: Option<u64>,
+    /// The time under the pointer on the Track Map, set by the map and drawn by the chart
+    /// as a dashed line in the same frame. Not the cursor.
+    pub map_preview_time: Option<f64>,
     /// The stacked plot a click on a channel adds to (`PlotArea::id`).
     pub active_plot: Option<usize>,
 }
@@ -1587,6 +1604,7 @@ impl Tab {
             independent_time: false,
             follow_paused: false,
             follow_seen: None,
+            map_preview_time: None,
             active_plot: None,
         }
     }
@@ -1817,9 +1835,6 @@ impl Tab {
                 }
             }
         }
-        self.data_panel_state
-            .track_map
-            .remove_color_channel_slot(idx);
         self.selected_channels.remove(idx);
     }
 
@@ -2209,7 +2224,8 @@ mod tests {
         assert_eq!(tab.selected_channels.len(), 2);
         assert_eq!(tab.plot_areas[0].channel_indices, vec![0]);
         assert_eq!(tab.plot_areas[1].channel_indices, vec![1]);
-        assert_eq!(tab.data_panel_state.track_map.color_channel, None);
+        // The colour is a channel of log A, not a plotted slot: it stays
+        assert_eq!(tab.data_panel_state.track_map.color_channel, Some(3));
     }
 
     #[test]
@@ -2253,7 +2269,7 @@ mod tests {
     }
 
     #[test]
-    fn track_map_color_slot_follows_channel_removals() {
+    fn track_map_colour_follows_computed_channel_removals() {
         let mut state = TrackMapState {
             color_channel: Some(3),
             color_min: Some(1.0),
@@ -2261,12 +2277,12 @@ mod tests {
             ..TrackMapState::default()
         };
 
-        state.remove_color_channel_slot(1);
+        state.remap_color_after_channel_removed(1);
         assert_eq!(state.color_channel, Some(2));
         assert_eq!(state.color_min, Some(1.0));
         assert_eq!(state.color_max, Some(2.0));
 
-        state.remove_color_channel_slot(2);
+        state.remap_color_after_channel_removed(2);
         assert_eq!(state.color_channel, None);
         assert_eq!(state.color_min, None);
         assert_eq!(state.color_max, None);

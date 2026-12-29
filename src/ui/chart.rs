@@ -169,6 +169,7 @@ impl UltraLogApp {
             .map(|idx| self.tabs[idx].stacked_mode)
             .unwrap_or(false);
 
+        self.render_review_bar(ui);
         if !self.get_selected_channels().is_empty() {
             self.render_chart_toolbar(ui);
         }
@@ -199,6 +200,10 @@ impl UltraLogApp {
         // *Start range here* is taken back with Escape
         if self.range_anchor.is_some() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.range_anchor = None;
+        }
+        // The map sets it again next frame while the pointer is on the track
+        if let Some(tab) = self.active_tab {
+            self.tabs[tab].map_preview_time = None;
         }
         self.end_follow_frame();
     }
@@ -496,6 +501,9 @@ impl UltraLogApp {
         // Prepare data for the plot closure (can't borrow self mutably inside)
         let chart_points = &chart_points;
         let cursor_time = self.get_cursor_time();
+        let preview_time = self
+            .active_tab
+            .and_then(|tab| self.tabs[tab].map_preview_time);
         let view = self.view_input(true, 0);
         // Shift+drag selects a range for the statistics, so it must not pan
         let selecting = self.selecting_range(ui);
@@ -548,6 +556,9 @@ impl UltraLogApp {
                 plot_ui.set_plot_bounds(new_bounds);
 
                 plot_style::draw_series(plot_ui, &style, &rows, chart_points, cursor_time);
+                if let Some(time) = preview_time {
+                    plot_style::preview_line(plot_ui, &style, time);
+                }
 
                 // Return pointer position if hovering for click detection
                 plot_ui.pointer_coordinate()
@@ -791,6 +802,9 @@ impl UltraLogApp {
         // Prepare data for plot
         let chart_points = &chart_points;
         let cursor_time = self.get_cursor_time();
+        let preview_time = self
+            .active_tab
+            .and_then(|tab| self.tabs[tab].map_preview_time);
         let linked = self
             .active_tab
             .is_some_and(|i| !self.tabs[i].independent_time);
@@ -839,6 +853,9 @@ impl UltraLogApp {
                 plot_ui.set_plot_bounds(new_bounds);
 
                 plot_style::draw_series(plot_ui, &style, &rows, chart_points, cursor_time);
+                if let Some(time) = preview_time {
+                    plot_style::preview_line(plot_ui, &style, time);
+                }
 
                 plot_ui.pointer_coordinate()
             })

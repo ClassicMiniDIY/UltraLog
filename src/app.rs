@@ -305,6 +305,10 @@ pub struct UltraLogApp {
     pub(crate) histogram_templates: crate::histogram_templates::HistogramTemplateLibrary,
     /// The Pulls tool: saved cars, pulls per log, what is ticked
     pub(crate) pulls: crate::ui::pulls::PullsState,
+    /// The review bar above the chart, after *Show in the Log Viewer* from Health or Pulls.
+    pub(crate) review: Option<crate::ui::review::Review>,
+    /// A widget had the keyboard focus when the last frame's shortcuts were read.
+    focus_last_frame: bool,
     /// Lap timing per log, saved tracks and the Laps window (lap delta design, D9)
     pub(crate) laps: crate::ui::laps::LapsState,
     /// The frequency window (roadmap item 13)
@@ -343,6 +347,8 @@ pub struct UltraLogApp {
     pub(crate) tile_notice_seen: Vec<String>,
     /// Widget IDs the user has hidden from the data panel
     pub(crate) hidden_widgets: HashSet<String>,
+    /// One-time hints the user has seen, by id (`UserSettings::hints_seen`).
+    pub(crate) hints_seen: Vec<String>,
     // === Internationalization ===
     /// User settings (persisted to disk)
     pub(crate) user_settings: UserSettings,
@@ -470,6 +476,8 @@ impl Default for UltraLogApp {
             confirm_delete_layout: None,
             histogram_templates: Default::default(),
             pulls: Default::default(),
+            review: None,
+            focus_last_frame: false,
             laps: Default::default(),
             spectrum: Default::default(),
             health: Default::default(),
@@ -486,6 +494,7 @@ impl Default for UltraLogApp {
             tile_grayscale: false,
             tile_notice_seen: Vec::new(),
             hidden_widgets: HashSet::new(),
+            hints_seen: Vec::new(),
             user_settings: UserSettings::default(),
             language: Language::default(),
             ipc_server: None,
@@ -532,6 +541,7 @@ impl UltraLogApp {
             tile_grayscale: user_settings.tile_grayscale,
             tile_notice_seen: user_settings.tile_notices(),
             hidden_widgets: user_settings.hidden_widgets.clone(),
+            hints_seen: user_settings.hints_seen.clone(),
             open_sections: user_settings.open_sections.clone(),
             // A value outside the slider's range (a hand-edited file) would break the zoom
             view_window_seconds: user_settings.follow_window(),
@@ -540,6 +550,8 @@ impl UltraLogApp {
             markers_dir: UserSettings::get_config_dir().map(|d| d.join("markers")),
             histogram_templates: crate::histogram_templates::HistogramTemplateLibrary::load(),
             pulls: crate::ui::pulls::PullsState::load(),
+            review: None,
+            focus_last_frame: false,
             laps: crate::ui::laps::LapsState::load(),
             spectrum: Default::default(),
             health: crate::ui::health::HealthState::new(
@@ -1584,6 +1596,7 @@ impl UltraLogApp {
             self.table_emptied(kind);
         }
         self.pulls.forget(load_id);
+        self.drop_review_of(load_id, None);
         self.starter.forget(load_id);
         if self.files[file_index].health.is_some() {
             self.refresh_health(file_index);
@@ -2060,6 +2073,7 @@ impl UltraLogApp {
 
             let removed = self.files.remove(index);
             self.pulls.forget(removed.load_id);
+            self.drop_review_of(removed.load_id, None);
             self.laps.forget_file(removed.load_id);
             self.refresh_logs_referencing(removed.load_id);
             self.health.forget(removed.load_id);
@@ -2479,9 +2493,6 @@ impl UltraLogApp {
 
         for idx in indices_to_remove {
             if idx < tab.selected_channels.len() {
-                tab.data_panel_state
-                    .track_map
-                    .remove_color_channel_slot(idx);
                 tab.selected_channels.remove(idx);
             }
         }
@@ -3596,6 +3607,10 @@ impl UltraLogApp {
                 tab.histogram_state
                     .config
                     .remap_after_channel_removed(removed);
+                // So does the Track Map's colour
+                tab.data_panel_state
+                    .track_map
+                    .remap_color_after_channel_removed(removed);
             }
         }
     }
@@ -3919,9 +3934,13 @@ impl UltraLogApp {
     // ========================================================================
 
     /// Handle keyboard shortcuts
-    fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
+    pub(crate) fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
         use crate::ui::shortcuts::Shortcut;
         let pressed = |shortcut: Shortcut| ctx.input(|i| shortcut.pressed(i));
+        // egui gives up the focus on Escape before this runs, so "a field had the focus"
+        // is read from the frame before
+        let focus_now = ctx.memory(|m| m.focused().is_some());
+        let had_focus = std::mem::replace(&mut self.focus_last_frame, focus_now);
 
         // ⌘F - Find by condition; ⌘G / ⇧⌘G - next / previous place. Before the focus check:
         // the find box keeps the focus after Enter, and a text field uses neither key.
@@ -4013,6 +4032,24 @@ impl UltraLogApp {
 
         // Escape - stop playback, in any tool
         if pressed(Shortcut::StopPlayback) {
+            // While nothing plays, Escape closes the review bar (G5)
+            // and nothing else on screen takes the key: a window, a popup, a range being
+            // selected or an alignment pick. (A text field never gets here: see above.)
+            let window_open = ctx.memory(|m| {
+                m.areas()
+                    .visible_layer_ids()
+                    .iter()
+                    .any(|l| l.order == egui::Order::Middle)
+            });
+            let taken = window_open
+                || had_focus
+                || egui::Popup::is_any_open(ctx)
+                || self.range_armed
+                || self.range_anchor.is_some()
+                || self.picking_alignment();
+            if !self.is_playing && !taken && self.review_shown() {
+                self.review = None;
+            }
             self.stop_playback();
             return;
         }
@@ -4180,6 +4217,7 @@ impl eframe::App for UltraLogApp {
             tile_privacy_notice_seen: !self.tile_notice_seen.is_empty(),
             tile_notice_seen: self.tile_notice_seen.clone(),
             hidden_widgets: self.hidden_widgets.clone(),
+            hints_seen: self.hints_seen.clone(),
             open_sections: self.open_sections.clone(),
             view_window_seconds: self.view_window_seconds,
             open_with: self.open_with,
