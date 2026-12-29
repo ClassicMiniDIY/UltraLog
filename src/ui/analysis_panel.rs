@@ -1167,7 +1167,7 @@ fn missing_channel(
         if !matches!(param.param_type, ParamType::Channel) {
             continue;
         }
-        let role = param.label.trim_end_matches(':');
+        let role = param.label.trim_end_matches([':', '\u{FF1A}']).trim_end();
         match config.parameters.get(&param.key).map(String::as_str) {
             None | Some("") => {
                 return Some(t!("analysis.needs_channel", role = role).to_string());

@@ -675,6 +675,7 @@ impl UltraLogApp {
             ),
             t!(
                 "export.meta.records_channels",
+                locale = &crate::i18n::sheet_locale(),
                 records = group_thousands(file.log.times.len()),
                 channels = file.log.channels.len()
             )
@@ -689,6 +690,7 @@ impl UltraLogApp {
                     meta.push(
                         t!(
                             "export.meta.offset",
+                            locale = &crate::i18n::sheet_locale(),
                             role = o.role.letter(),
                             file = f.name,
                             offset = format!("{:+.2}", o.offset_s)
@@ -866,7 +868,12 @@ impl UltraLogApp {
         let file = &self.files[file_idx];
         let mut meta = vec![
             format!("{cols} \u{00D7} {rows}"),
-            t!("export.meta.samples", count = group_thousands(samples)).to_string(),
+            t!(
+                "export.meta.samples",
+                locale = &crate::i18n::sheet_locale(),
+                count = group_thousands(samples)
+            )
+            .to_string(),
         ];
         // The expression filter changes which samples are counted, so the sheet names it, on
         // the same condition the bins applied it (an invalid one filters nothing).
@@ -874,6 +881,7 @@ impl UltraLogApp {
             meta.push(
                 t!(
                     "export.meta.filter",
+                    locale = &crate::i18n::sheet_locale(),
                     formula = config.expression_filter.formula.trim()
                 )
                 .to_string(),
@@ -924,6 +932,7 @@ impl UltraLogApp {
             meta: vec![
                 t!(
                     "export.meta.records",
+                    locale = &crate::i18n::sheet_locale(),
                     count = group_thousands(file.log.times.len())
                 )
                 .to_string(),
@@ -990,10 +999,21 @@ impl UltraLogApp {
         let x_title = self.export_channel_name(file_idx, x_idx);
         let y_title = self.export_channel_name(file_idx, y_idx);
         let caption = match config.z {
-            ScatterZ::Hits => t!("export.meta.vs", y = y_title, x = x_title).to_string(),
+            ScatterZ::Hits => t!(
+                "export.meta.vs",
+                locale = &crate::i18n::sheet_locale(),
+                y = y_title,
+                x = x_title
+            )
+            .to_string(),
             ScatterZ::Channel { .. } => format!(
                 "{} \u{00B7} {}",
-                t!("export.meta.vs", y = y_title, x = x_title),
+                t!(
+                    "export.meta.vs",
+                    locale = &crate::i18n::sheet_locale(),
+                    y = y_title,
+                    x = x_title
+                ),
                 self.scatter_z_label(config, file_idx)
             ),
         };

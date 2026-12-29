@@ -29,6 +29,7 @@ menu:
   check_for_updates: "التحقق من التحديثات"
   checking_for_updates: "جارٍ التحقق من التحديثات..."
   about: "حول UltraLog"
+  what_moved: "ما الذي تغيّر في 4.2"
   version: "الإصدار %{version}"
 
 # Tab bar (src/ui/tab_bar.rs)
@@ -38,6 +39,7 @@ tabs:
 # Files panel (src/ui/files_panel.rs)
 files:
   unload: "إلغاء تحميل السجل"
+  filter_logs: "ملفات السجلات"
   loading: "جارٍ تحميل %{filename}..."
   loading_of: "جارٍ تحميل %{name}... %{at} من %{total}"
   none_open: "لا يوجد سجل مفتوح. أفلت ملفًا في النافذة، أو استخدم «اختر ملفًا»."
@@ -343,6 +345,11 @@ update:
 
 # Toast messages (src/app.rs)
 toast:
+  error: "خطأ: %{error}"
+  plot_areas_max: "الحد الأقصى 10 مناطق رسم"
+  plot_area_created: "تم إنشاء منطقة الرسم"
+  plot_area_last: "لا يمكن حذف منطقة الرسم الأخيرة"
+  plot_area_not_found: "منطقة الرسم غير موجودة"
   file_already_loaded: "الملف محمّل مسبقًا"
   file_loaded: "تم تحميل الملف بنجاح"
   time_unit_assumed: "تم تحميل الملف. لا يحدد الملف وحدة زمنية، لذلك قُرئ الوقت على أنه %{unit}. غيّر ذلك من لوحة الملفات إذا بدت المدة خاطئة."
@@ -521,6 +528,8 @@ scatter:
   hits: "الإصابات"
   select_axes: "اختر المحورين الأفقي والعمودي"
   no_data: "لا توجد بيانات للعرض"
+  title_no_data: "لا توجد بيانات"
+  title_vs: "%{y} مقابل %{x} مقابل %{z}"
   mixed_lengths: "أطوال هذه القنوات مختلفة ولا يمكن رسمها معًا"
   select: "اختر..."
   left_plot: "المخطط الأيسر"
@@ -578,6 +587,26 @@ histogram:
   paste_pick_axes: "اختر X و Y للمقارنة."
   paste_map: "يبدو أن محور التحميل والسجل يستخدمان مرجعيات ضغط مختلفة. المستخدم: %{map}. تحقق منه أسفل الجدول الملصوق."
   paste_example: "يحتاج الجدول إلى محاوره: الصف الأول والعمود الأول هما نقاط الكسر، والخلية الركنية فارغة."
+  axes: "المحاور"
+  display: "العرض"
+  data_range: "نطاق البيانات"
+  table_ops: "عمليات الجدول"
+  table_cells: "تتبع الخلايا نقاط الجدول الملصوق (%{cols} × %{rows})"
+  table_axes: "التقسيم على نقاط الجدول"
+  table_axes_tip: "خلية واحدة لكل نقطة، متمركزة عليها، ليتطابق الناتج مع الجدول. إيقاف: شبكة منتظمة يُعاد أخذ عينات الجدول عليها."
+  table_axes_error: "محاور الجدول"
+  axis_mismatch: "عدم تطابق المحور"
+  axis_mismatch_text: "%{percent} % من السجل خارج محور الأعمدة في الجدول. تحقّق من القناة على X وأن المحور نُسخ بدون فواصل الآلاف."
+  load_mismatch: "عدم تطابق محور الحمل"
+  load_mismatch_text: "%{percent} % من السجل خارج محور الحمل في الجدول. تحقّق من وحدة محور الحمل (مقياس أو مطلق) وأن القناة الصحيحة على Y."
+  select_z: "حدّد المحور Z لوضع المتوسط"
+  cell_hits: "الإصابات:"
+  cell_mean: "المتوسط:"
+  cell_avg: "المتوسط:"
+  grid_cols: "الأعمدة (فئات X)"
+  grid_rows: "الصفوف (فئات Y)"
+  range_from_table: "يحدده الجدول الملصوق: البيانات التي تتجاوز نقاطه الخارجية تُحسب ضمن الخلايا الخارجية، لأن بحث الوحدة الإلكترونية يتوقف عند هذه الحدود."
+  range_line: "%{name}: من %{min} إلى %{max}"
 
 # Chart (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
@@ -617,6 +646,10 @@ markers:
   save_failed: "لم تُحفظ العلامات: %{details}"
   exported: "عدد العلامات المصدّرة: %{count}"
   import_failed: "تعذر استيراد العلامات: %{details}"
+  import_too_large: "الملف كبير جدًا بالنسبة لملف العلامات"
+  import_newer: "الملف من إصدار أحدث من UltraLog"
+  import_empty: "الملف لا يحتوي على علامات"
+  file_filter: "علامات UltraLog"
   imported: "عدد العلامات المستوردة: %{count}"
   imported_some: "عدد العلامات المستوردة: %{count}. خارج هذا السجل: %{skipped}."
   marked: "وُضعت علامات على %{count} من %{total} موضع"
@@ -788,6 +821,9 @@ spectrum:
 chart:
   select_channels: "حدد القنوات لعرض الرسم البياني"
   same_scale: "مقياس موحد"
+  drop_here: "أفلت القناة هنا"
+  plot_no_channels: "لا توجد قنوات في هذا الرسم"
+  delete_plot_area: "حذف منطقة الرسم"
   same_scale_tooltip: "القنوات ذات الوحدة نفسها تشترك في نطاق واحد، فيُرسم القياس والهدف بالترتيب الصحيح. تُعدّ لامدا و AFR وحدة واحدة."
   cursor: "المؤشر"
   plot_active: "الرسم النشط: القناة التي تنقر عليها في لوحة القنوات تُضاف هنا."
@@ -842,6 +878,36 @@ export:
   block_no_table: "شغّل الأداة للحصول على جدول للتصدير."
   block_no_pull: "حدد سحبة لتصدير مخططها."
   block_health: "الصحة لا تملك تصديرًا للصورة. استخدم انسخ كنص في الأداة."
+  filter_pdf: "مستند PDF"
+  filter_png: "صورة PNG"
+  err:
+    nothing: "لا يوجد ما يُصدَّر"
+    no_time_range: "لا يوجد نطاق زمني متاح"
+    no_log: "لا يوجد سجل مفتوح"
+    no_channels: "لم تُحدَّد أي قنوات"
+    invalid_file: "فهرس ملف غير صالح"
+    empty_range: "النطاق لا يحتوي على سجلات من سجل هذا التبويب"
+    no_channel_data: "لا توجد بيانات قناة متاحة"
+    invalid_range: "نطاق زمني غير صالح"
+    no_data: "لا توجد بيانات متاحة"
+    no_file: "لم يُحمَّل أي ملف"
+    no_x: "لم يُحدَّد المحور X"
+    no_y: "لم يُحدَّد المحور Y"
+    scatter_axes: "حدّد القناتين X وY لتصدير مخطط التشتت"
+    no_measures: "الجدول لا يحتوي على قياسات"
+    no_cells: "الجدول لا يحتوي على خلايا"
+  meta:
+    records_channels: "%{records} سجلًا · %{channels} قناة"
+    records: "%{count} سجلًا"
+    samples: "%{count} عينة"
+    offset: "%{role} %{file} · الإزاحة %{offset} ث"
+    filter: "المرشح: %{formula}"
+    filter_none: "لا يوجد"
+    vs: "%{y} مقابل %{x}"
+    cells_events: "%{filled}/%{total} خلية · %{events} حدث"
+    cells_high: "%{filled}/%{total} خلية · %{high} بثقة عالية"
+    low_blank: "الثقة المنخفضة فارغة"
+    footer: "v%{version} · صُدّر في %{date}"
 
 # About window (src/ui/about_window.rs)
 about:
@@ -879,6 +945,7 @@ analysis:
   switch_off: "إيقاف"
   needs_channel: "اختر قناة لـ %{role}."
   channel_missing: "لا توجد في هذا السجل قناة \"%{name}\". اختر قناة لـ %{role}."
+  result_stats: "الأدنى: %{min}  الأعلى: %{max}  المتوسط: %{mean}  (%{count} نقطة)"
   unit:
     samples: "عينات"
     of_sample_rate: "× معدل العينات"
@@ -898,6 +965,129 @@ analysis:
     volumetric_efficiency: "يقدّر الكفاءة الحجمية من RPM وMAP وحرارة الهواء الداخل."
     injector_duty_cycle: "دورة عمل الحاقن من عرض النبضة وRPM."
     lambda_calculator: "يحوّل قناة AFR إلى لامدا لوقودك."
+  param:
+    moving_average:
+      channel:
+        label: "القناة:"
+        tip: "أي قناة رقمية للتنعيم"
+      window_size:
+        label: "النافذة:"
+        tip: "عدد العينات المتوسطة (كلما زاد كان أنعم)"
+    exponential_moving_average:
+      channel:
+        label: "القناة:"
+        tip: "أي قناة رقمية للتنعيم"
+      alpha:
+        label: "ألفا:"
+        tip: "معامل التنعيم: 0.1 = ناعم جدًا، 0.5 = متوسط، 0.9 = سريع الاستجابة"
+    median_filter:
+      channel:
+        label: "القناة:"
+        tip: "القناة التي فيها ضوضاء ذروات تُزال"
+      window_size:
+        label: "النافذة:"
+        tip: "يجب أن يكون عددًا فرديًا. كلما كبر أزال ذروات أعرض"
+    butterworth_lowpass:
+      channel:
+        label: "القناة:"
+        tip: "القناة المراد ترشيحها. الشائعة: RPM, MAP, TPS, AFR, Knock"
+      cutoff_normalized:
+        label: "القطع:"
+        tip: "قطع مُطبَّع (0-0.5). 0.1 = 10% من معدل العينات. كلما قل زاد التنعيم"
+      order:
+        label: "الرتبة:"
+        tip: "رتبة المرشح (1-8). كلما زادت كان القطع أحدّ لكن مع رنين أكبر. يُوصى بـ 2-4"
+    butterworth_highpass:
+      channel:
+        label: "القناة:"
+        tip: "القناة التي تُزال منها مركبة التيار المستمر والانجراف. الشائعة: حساس الصفير، بيانات الاهتزاز"
+      cutoff_normalized:
+        label: "القطع:"
+        tip: "قطع مُطبَّع (0-0.5). تُزال الترددات الأقل منه"
+      order:
+        label: "الرتبة:"
+        tip: "رتبة المرشح (1-8). كلما زادت كان القطع أحدّ. يُوصى بـ 2-4"
+    descriptive_stats:
+      channel:
+        label: "القناة:"
+        tip: "أي قناة لحساب الحد الأدنى/الأقصى/المتوسط/الانحراف المعياري"
+    correlation:
+      channel_x:
+        label: "القناة X:"
+        tip: "القناة الأولى (مثل RPM, TPS, MAP)"
+      channel_y:
+        label: "القناة Y:"
+        tip: "القناة الثانية للربط (مثل AFR, Fuel Trim)"
+    rate_of_change:
+      channel:
+        label: "القناة:"
+        tip: "القناة المراد اشتقاقها. الشائعة: RPM (التسارع)، TPS (معدل فتح الخانق)"
+      time_based:
+        label: "لكل ثانية:"
+        tip: "إذا حُدد، يكون المعدل لكل ثانية. وإلا لكل عينة"
+    fuel_trim_drift:
+      channel:
+        label: "Fuel Trim:"
+        tip: "قناة تصحيح الوقود. الأسماء الشائعة: LTFT, STFT, Long Term FT, Short Term FT, Fuel Trim, FT Bank1"
+      k:
+        label: "الحساسية (k):"
+        tip: "معامل السماح في CUSUM. كلما قل كان أكثر حساسية للانجراف الصغير. الافتراضي 2.5"
+      h:
+        label: "العتبة (h):"
+        tip: "عتبة الكشف. كلما قلت كان الكشف أسرع مع إنذارات خاطئة أكثر. الافتراضي 20"
+      baseline_pct:
+        label: "خط الأساس:"
+        tip: "نسبة البيانات من البداية التي تُستخدم كخط أساس. الافتراضي 10%"
+    rich_lean_zone:
+      channel:
+        label: "AFR/Lambda:"
+        tip: "قناة AFR أو Lambda. يتعرّف تلقائيًا على نوع الوحدة. الأسماء الشائعة: AFR, Lambda, Wideband O2, O2"
+      target:
+        label: "الهدف:"
+        tip: "القيمة المستهدفة. اضبطها على 0 للاكتشاف التلقائي (AFR: 14.7، Lambda: 1.0). أو أدخل قيمة يدويًا."
+      rich_threshold:
+        label: "عتبة الخليط الغني:"
+        tip: "اضبطها على 0 للاكتشاف التلقائي (AFR: 0.5، Lambda: 0.03). الغني = تحت (الهدف - العتبة)"
+      lean_threshold:
+        label: "عتبة الخليط الفقير:"
+        tip: "اضبطها على 0 للاكتشاف التلقائي (AFR: 0.5، Lambda: 0.03). الفقير = فوق (الهدف + العتبة)"
+    afr_deviation:
+      channel:
+        label: "AFR/Lambda:"
+        tip: "قناة AFR أو Lambda. يتعرّف تلقائيًا على نوع الوحدة. الأسماء الشائعة: AFR, Lambda, Wideband O2, O2"
+      target:
+        label: "الهدف:"
+        tip: "القيمة المستهدفة. اضبطها على 0 للاكتشاف التلقائي (AFR: 14.7، Lambda: 1.0). أو أدخل قيمة يدويًا."
+    volumetric_efficiency:
+      rpm_channel:
+        label: "RPM:"
+        tip: "قناة سرعة المحرك. الأسماء الشائعة: RPM, Engine Speed, Engine RPM"
+      map_channel:
+        label: "MAP (kPa):"
+        tip: "الضغط المطلق في مشعب السحب بالكيلوباسكال. الأسماء الشائعة: MAP, Manifold Pressure, Boost"
+      iat_channel:
+        label: "IAT:"
+        tip: "حرارة هواء السحب بالدرجات المئوية. الأسماء الشائعة: IAT, Intake Temp, Air Temp, ACT"
+      displacement_l:
+        label: "السعة:"
+        tip: "سعة المحرك باللتر. مثلًا 2.0، 3.5، 5.7"
+      is_iat_kelvin:
+        label: "IAT بالكلفن:"
+        tip: "حدّدها إذا كانت قناة IAT بالكلفن أصلًا (نادر). عادةً تكون بالدرجات المئوية."
+    injector_duty_cycle:
+      pulse_width_channel:
+        label: "عرض النبضة (ms):"
+        tip: "عرض نبضة الحاقن بالمللي ثانية. الأسماء الشائعة: IPW, Inj PW, Pulse Width, Fuel PW, Inj DC"
+      rpm_channel:
+        label: "RPM:"
+        tip: "قناة سرعة المحرك. الأسماء الشائعة: RPM, Engine Speed, Engine RPM"
+    lambda_calculator:
+      afr_channel:
+        label: "قناة AFR:"
+        tip: "قناة نسبة الهواء إلى الوقود. الأسماء الشائعة: AFR, O2, Wideband, A/F Ratio"
+      stoich_afr:
+        label: "AFR المثالي:"
+        tip: "نسبة الهواء إلى الوقود المثالية لوقودك. البنزين: 14.7، E85: 9.8، E10: 14.1، الميثانول: 6.4"
 
 # Fuel Correction tool (src/ui/table_generator.rs)
 fuel:
@@ -1183,6 +1373,17 @@ tools:
   health: "الصحة"
   knock_map: "خريطة الاتفجار"
   needs_log: "افتح سجلًا أولًا."
+  analysis_help: "شغّل معالجة الإشارات والتحليل الإحصائي على بيانات السجل."
+  analyzers_available: "%{count} محللات متاحة"
+  open_analysis: "فتح لوحة التحليل"
+  analysis_results: "%{count} نتيجة تحليل للملف الحالي"
+  analysis_needs_file: "حمّل ملفًا للوصول إلى أدوات التحليل"
+  templates_in_library: "%{count} قوالب في المكتبة"
+  new: "جديد"
+  manage_library: "إدارة المكتبة"
+  computed_on_file: "%{count} قناة محسوبة في الملف الحالي"
+  quick_apply: "التطبيق السريع:"
+  export_help: "صدّر التصورات كصور أو مستندات."
   # Groups of the tool row and the View menu (src/ui/tool_switcher.rs)
   group:
     view: "عرض"
@@ -1295,6 +1496,7 @@ tune:
   attached: "تم ربط ملف الضبط بـ %{log}"
   open_log_first: "افتح سجلاً أولاً، ثم ملف ضبطه"
   open_failed: "تعذر قراءة ملف الضبط"
+  file_filter: "ملف TunerStudio"
   bad_axes: "لا يمكن استخدام محاور جدول الضبط."
 laps:
   title: "اللفات"
@@ -1460,3 +1662,26 @@ review:
   of: "%{at} من %{count}"
   back: "العودة إلى %{tool}"
   close: "أغلق شريط المراجعة"
+what_moved:
+  title: "ما الذي تغيّر في 4.2"
+  intro: "لم تُحذف أي وظيفة. لهذه العناصر مكان جديد."
+  tools: "شريط الأدوات"
+  tools_text: "الأدوات موزعة في ثلاث مجموعات: عرض، وفحص، وضبط. يفتح Cmd/Ctrl+1 إلى 9 الأدوات نفسها كما في السابق."
+  panels: "أسماء اللوحات"
+  panels_text: "اللوحة الثانية تُسمى القنوات في عارض السجلات، والإعداد في كل الأدوات الأخرى. أصبحت لوحة الأدوات تُسمى التحليل."
+  channels: "قائمة القنوات"
+  channels_text: "قائمة القنوات في أعلى لوحة القنوات. الرسوم، والعروض الجاهزة، والبحث، والعلامات، وتخطيطات الرسوم، والمقارنة، والقنوات المحسوبة أقسام تحتها. يُطوى القسم إلى عنوانه."
+  follow: "متابعة"
+  follow_text: "المتابعة تحل محل تتبع المؤشر. يتبع العرض المؤشر. السحب يوقفها، وزر المتابعة فوق الرسم يعيد العرض إلى المؤشر. يمكنك التحريك والتكبير أثناء تشغيل المتابعة."
+  overview: "يُفتح السجل على نظرة عامة"
+  overview_text: "السجل الذي تفتحه يبدأ بعرض نظرة عامة. الإعدادات ← السجلات تعيد الرسم الفارغ."
+  cards: "بطاقات القنوات"
+  cards_text: "كل بطاقة تشغل سطرًا واحدًا. الأدنى والأعلى والقفزات موجودة في بطاقة التحويم وفي قائمة البطاقة. الإعدادات ← الرسم البياني تعيد البطاقات الكبيرة."
+  laps: "اللفات"
+  laps_text: "اللفات موجودة في قائمة عرض، وفي لوحة التحليل، وعلى بطاقة الملف."
+  shortcuts: "اختصارات لوحة المفاتيح"
+  shortcuts_text: "المساعدة ← اختصارات لوحة المفاتيح تعرض كل المفاتيح. المفتاح ? يفتحها."
+  recent: "الملفات الأخيرة"
+  recent_text: "ملف ← فُتح مؤخرًا وشاشة البداية تعرض آخر عشرة سجلات فُتحت."
+  reopen: "المساعدة ← ما الذي تغيّر في 4.2 تفتح هذه النافذة مرة أخرى."
+  close: "فهمت"

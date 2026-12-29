@@ -144,6 +144,7 @@ pub fn table_sheet(
         // A sum or maximum has no confidence tiers (Knock Map)
         t!(
             "export.meta.cells_events",
+            locale = &crate::i18n::sheet_locale(),
             filled = group_thousands(filled),
             total = group_thousands(rows * cols),
             events = group_thousands(acc.accepted_count())
@@ -152,6 +153,7 @@ pub fn table_sheet(
     } else {
         t!(
             "export.meta.cells_high",
+            locale = &crate::i18n::sheet_locale(),
             filled = group_thousands(filled),
             total = group_thousands(rows * cols),
             high = high
@@ -159,7 +161,13 @@ pub fn table_sheet(
         .to_string()
     };
     if opts.exclude_low && !by_events {
-        coverage.push_str(&format!(" \u{00B7} {}", t!("export.meta.low_blank")));
+        coverage.push_str(&format!(
+            " \u{00B7} {}",
+            t!(
+                "export.meta.low_blank",
+                locale = &crate::i18n::sheet_locale()
+            )
+        ));
     }
     // The scale uses the cells' decimals, which follow the delay unit (cycles have 2).
     let decimals = cells
@@ -190,15 +198,25 @@ pub fn table_sheet(
                 .logs
                 .iter()
                 .map(|l| {
-                    l.report
-                        .filter
-                        .clone()
-                        .unwrap_or_else(|| t!("export.meta.filter_none").to_string())
+                    l.report.filter.clone().unwrap_or_else(|| {
+                        t!(
+                            "export.meta.filter_none",
+                            locale = &crate::i18n::sheet_locale()
+                        )
+                        .to_string()
+                    })
                 })
                 .collect();
             filters.dedup();
             if acc.logs.iter().any(|l| l.report.filter.is_some()) {
-                meta.push(t!("export.meta.filter", formula = filters.join(" | ")).to_string());
+                meta.push(
+                    t!(
+                        "export.meta.filter",
+                        locale = &crate::i18n::sheet_locale(),
+                        formula = filters.join(" | ")
+                    )
+                    .to_string(),
+                );
             }
             meta
         },

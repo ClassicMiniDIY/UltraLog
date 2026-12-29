@@ -29,6 +29,7 @@ menu:
   check_for_updates: "Buscar Actualizaciones"
   checking_for_updates: "Buscando Actualizaciones..."
   about: "Acerca de UltraLog"
+  what_moved: "Novedades en 4.2"
   version: "Version %{version}"
 
 # Tab bar (src/ui/tab_bar.rs)
@@ -38,6 +39,7 @@ tabs:
 # Files panel (src/ui/files_panel.rs)
 files:
   unload: "Descargar registro"
+  filter_logs: "Archivos de log"
   loading: "Cargando %{filename}..."
   loading_of: "Cargando %{name}... %{at} de %{total}"
   none_open: "No hay ningún log abierto. Suelte un archivo en la ventana o use Seleccionar archivo."
@@ -343,6 +345,11 @@ update:
 
 # Toast messages (src/app.rs)
 toast:
+  error: "Error: %{error}"
+  plot_areas_max: "Se permiten como máximo 10 áreas del gráfico"
+  plot_area_created: "Área del gráfico creada"
+  plot_area_last: "No se puede eliminar la última área del gráfico"
+  plot_area_not_found: "Área del gráfico no encontrada"
   file_already_loaded: "Archivo ya cargado"
   file_loaded: "Archivo cargado exitosamente"
   time_unit_assumed: "Archivo cargado. No indica la unidad de tiempo, así que el tiempo se leyó como %{unit}. Cámbialo en el panel de Archivos si la duración parece errónea."
@@ -521,6 +528,8 @@ scatter:
   hits: "Impactos"
   select_axes: "Selecciona los ejes X e Y"
   no_data: "No hay datos para mostrar"
+  title_no_data: "Sin datos"
+  title_vs: "%{y} frente a %{x} frente a %{z}"
   mixed_lengths: "Estos canales tienen longitudes distintas y no se pueden representar juntos"
   select: "Seleccionar..."
   left_plot: "Gráfico izquierdo"
@@ -578,6 +587,26 @@ histogram:
   paste_pick_axes: "Elija X e Y para comparar."
   paste_map: "Su eje de carga y el registro parecen usar referencias de presión distintas. Usando: %{map}. Compruébelo debajo de la tabla pegada."
   paste_example: "Una tabla necesita sus ejes: la primera fila y la primera columna son puntos de ruptura, y la celda de la esquina está vacía."
+  axes: "Ejes"
+  display: "Mostrar"
+  data_range: "Rango de datos"
+  table_ops: "Operaciones de tabla"
+  table_cells: "Las celdas siguen los puntos de ruptura de la tabla pegada (%{cols} × %{rows})"
+  table_axes: "Agrupar en los puntos de ruptura de la tabla"
+  table_axes_tip: "Una celda por punto de ruptura, centrada en él, para que el resultado coincida con la tabla. Desactivado: una cuadrícula uniforme a la que se remuestrea la tabla."
+  table_axes_error: "Ejes de la tabla"
+  axis_mismatch: "Eje no coincidente"
+  axis_mismatch_text: "El %{percent} % del log está fuera del eje de columnas de la tabla. Compruebe el canal en X y que el eje se copió sin separadores de miles."
+  load_mismatch: "Eje de carga no coincidente"
+  load_mismatch_text: "El %{percent} % del log está fuera del eje de carga de la tabla. Compruebe la unidad del eje de carga (manométrica o absoluta) y que el canal correcto está en Y."
+  select_z: "Seleccione el eje Z para el modo Promedio"
+  cell_hits: "Aciertos:"
+  cell_mean: "Media:"
+  cell_avg: "Prom.:"
+  grid_cols: "Columnas (intervalos X)"
+  grid_rows: "Filas (intervalos Y)"
+  range_from_table: "Definido por la tabla pegada: los datos más allá de sus puntos de ruptura exteriores cuentan para las celdas exteriores, como la búsqueda de la ECU las limita ahí."
+  range_line: "%{name}: %{min} a %{max}"
 
 # Chart (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
@@ -617,6 +646,10 @@ markers:
   save_failed: "No se guardaron los marcadores: %{details}"
   exported: "%{count} marcadores exportados"
   import_failed: "No se pudieron importar los marcadores: %{details}"
+  import_too_large: "el archivo es demasiado grande para un archivo de marcadores"
+  import_newer: "el archivo es de una versión más nueva de UltraLog"
+  import_empty: "el archivo no tiene marcadores"
+  file_filter: "Marcadores de UltraLog"
   imported: "%{count} marcadores importados"
   imported_some: "%{count} marcadores importados. %{skipped} quedan fuera de este registro."
   marked: "%{count} de %{total} lugares marcados"
@@ -788,6 +821,9 @@ spectrum:
 chart:
   select_channels: "Seleccione canales para mostrar grafico"
   same_scale: "Misma escala"
+  drop_here: "Suelte el canal aquí"
+  plot_no_channels: "No hay canales en este gráfico"
+  delete_plot_area: "Eliminar área del gráfico"
   same_scale_tooltip: "Los canales con la misma unidad comparten un rango, para que un valor y su objetivo se dibujen en el orden correcto. Lambda y AFR cuentan como una sola unidad."
   cursor: "Cursor"
   plot_active: "Gráfico activo: un canal que haga clic en el panel Canales irá aquí."
@@ -842,6 +878,36 @@ export:
   block_no_table: "Ejecuta la herramienta para obtener una tabla que exportar."
   block_no_pull: "Marca una pasada para exportar su gráfico."
   block_health: "Salud no tiene exportación de imagen. Usa Copiar como texto en la herramienta."
+  filter_pdf: "Documento PDF"
+  filter_png: "Imagen PNG"
+  err:
+    nothing: "Nada que exportar"
+    no_time_range: "No hay rango de tiempo disponible"
+    no_log: "No hay ningún log abierto"
+    no_channels: "No hay canales seleccionados"
+    invalid_file: "Índice de archivo no válido"
+    empty_range: "El rango no contiene registros del log de esta pestaña"
+    no_channel_data: "No hay datos de canal disponibles"
+    invalid_range: "Rango de tiempo no válido"
+    no_data: "No hay datos disponibles"
+    no_file: "No hay ningún archivo cargado"
+    no_x: "No se ha seleccionado el eje X"
+    no_y: "No se ha seleccionado el eje Y"
+    scatter_axes: "Seleccione los canales X e Y para exportar un gráfico de dispersión"
+    no_measures: "La tabla no tiene medidas"
+    no_cells: "La tabla no tiene celdas"
+  meta:
+    records_channels: "%{records} registros · %{channels} canales"
+    records: "%{count} registros"
+    samples: "%{count} muestras"
+    offset: "%{role} %{file} · desfase %{offset} s"
+    filter: "filtro: %{formula}"
+    filter_none: "ninguno"
+    vs: "%{y} frente a %{x}"
+    cells_events: "%{filled}/%{total} celdas · %{events} eventos"
+    cells_high: "%{filled}/%{total} celdas · %{high} de confianza alta"
+    low_blank: "baja en blanco"
+    footer: "v%{version} · exportado %{date}"
 
 # About window (src/ui/about_window.rs)
 about:
@@ -879,6 +945,7 @@ analysis:
   switch_off: "desactivado"
   needs_channel: "Elija un canal para %{role}."
   channel_missing: "Este log no tiene el canal \"%{name}\". Elija uno para %{role}."
+  result_stats: "Mín: %{min}  Máx: %{max}  Media: %{mean}  (%{count} pts)"
   unit:
     samples: "muestras"
     of_sample_rate: "× frecuencia de muestreo"
@@ -898,6 +965,129 @@ analysis:
     volumetric_efficiency: "Estima la eficiencia volumétrica a partir de RPM, MAP y temperatura de admisión."
     injector_duty_cycle: "Ciclo de trabajo del inyector a partir del ancho de pulso y las RPM."
     lambda_calculator: "Convierte un canal AFR a lambda para su combustible."
+  param:
+    moving_average:
+      channel:
+        label: "Canal:"
+        tip: "Cualquier canal numérico a suavizar"
+      window_size:
+        label: "Ventana:"
+        tip: "Número de muestras a promediar (más grande = más suave)"
+    exponential_moving_average:
+      channel:
+        label: "Canal:"
+        tip: "Cualquier canal numérico a suavizar"
+      alpha:
+        label: "Alfa:"
+        tip: "Factor de suavizado: 0,1 = muy suave, 0,5 = moderado, 0,9 = reactivo"
+    median_filter:
+      channel:
+        label: "Canal:"
+        tip: "Canal con picos de ruido a eliminar"
+      window_size:
+        label: "Ventana:"
+        tip: "Debe ser un número impar. Más grande = elimina picos más anchos"
+    butterworth_lowpass:
+      channel:
+        label: "Canal:"
+        tip: "Canal a filtrar. Habituales: RPM, MAP, TPS, AFR, Knock"
+      cutoff_normalized:
+        label: "Corte:"
+        tip: "Corte normalizado (0-0,5). 0,1 = 10 % de la frecuencia de muestreo. Más bajo = más suavizado"
+      order:
+        label: "Orden:"
+        tip: "Orden del filtro (1-8). Más alto = corte más abrupto pero más oscilación. Se recomienda 2-4"
+    butterworth_highpass:
+      channel:
+        label: "Canal:"
+        tip: "Canal del que quitar la componente continua y la deriva. Habituales: sensor de detonación, datos de vibración"
+      cutoff_normalized:
+        label: "Corte:"
+        tip: "Corte normalizado (0-0,5). Las frecuencias por debajo se eliminan"
+      order:
+        label: "Orden:"
+        tip: "Orden del filtro (1-8). Más alto = corte más abrupto. Se recomienda 2-4"
+    descriptive_stats:
+      channel:
+        label: "Canal:"
+        tip: "Cualquier canal para calcular mín/máx/media/desviación típica"
+    correlation:
+      channel_x:
+        label: "Canal X:"
+        tip: "Primer canal (p. ej., RPM, TPS, MAP)"
+      channel_y:
+        label: "Canal Y:"
+        tip: "Segundo canal a correlacionar (p. ej., AFR, Fuel Trim)"
+    rate_of_change:
+      channel:
+        label: "Canal:"
+        tip: "Canal a derivar. Habituales: RPM (aceleración), TPS (velocidad del acelerador)"
+      time_based:
+        label: "Por segundo:"
+        tip: "Si está marcado, la tasa es por segundo. Si no, por muestra"
+    fuel_trim_drift:
+      channel:
+        label: "Fuel Trim:"
+        tip: "Canal de corrección de combustible. Nombres habituales: LTFT, STFT, Long Term FT, Short Term FT, Fuel Trim, FT Bank1"
+      k:
+        label: "Sensibilidad (k):"
+        tip: "Parámetro de holgura CUSUM. Más bajo = más sensible a derivas pequeñas. Por defecto 2,5"
+      h:
+        label: "Umbral (h):"
+        tip: "Umbral de detección. Más bajo = detección más rápida, más falsas alarmas. Por defecto 20"
+      baseline_pct:
+        label: "Referencia:"
+        tip: "% de los datos desde el inicio que se usa como referencia. Por defecto 10 %"
+    rich_lean_zone:
+      channel:
+        label: "AFR/Lambda:"
+        tip: "Canal AFR o Lambda. Detecta el tipo de unidad automáticamente. Habituales: AFR, Lambda, Wideband O2, O2"
+      target:
+        label: "Objetivo:"
+        tip: "Valor objetivo. Ponga 0 para detección automática (AFR: 14,7, Lambda: 1,0). O introdúzcalo manualmente."
+      rich_threshold:
+        label: "Umbral rico:"
+        tip: "Ponga 0 para detección automática (AFR: 0,5, Lambda: 0,03). Rico = por debajo de (objetivo - umbral)"
+      lean_threshold:
+        label: "Umbral pobre:"
+        tip: "Ponga 0 para detección automática (AFR: 0,5, Lambda: 0,03). Pobre = por encima de (objetivo + umbral)"
+    afr_deviation:
+      channel:
+        label: "AFR/Lambda:"
+        tip: "Canal AFR o Lambda. Detecta el tipo de unidad automáticamente. Habituales: AFR, Lambda, Wideband O2, O2"
+      target:
+        label: "Objetivo:"
+        tip: "Valor objetivo. Ponga 0 para detección automática (AFR: 14,7, Lambda: 1,0). O introdúzcalo manualmente."
+    volumetric_efficiency:
+      rpm_channel:
+        label: "RPM:"
+        tip: "Canal de RPM del motor. Nombres habituales: RPM, Engine Speed, Engine RPM"
+      map_channel:
+        label: "MAP (kPa):"
+        tip: "Presión absoluta del colector en kPa. Nombres habituales: MAP, Manifold Pressure, Boost"
+      iat_channel:
+        label: "IAT:"
+        tip: "Temperatura del aire de admisión en °C. Nombres habituales: IAT, Intake Temp, Air Temp, ACT"
+      displacement_l:
+        label: "Cilindrada:"
+        tip: "Cilindrada del motor en litros. P. ej., 2,0, 3,5, 5,7"
+      is_iat_kelvin:
+        label: "IAT en Kelvin:"
+        tip: "Marque si el canal IAT ya está en Kelvin (raro). Normalmente está en °C."
+    injector_duty_cycle:
+      pulse_width_channel:
+        label: "Ancho de pulso (ms):"
+        tip: "Ancho de pulso del inyector en milisegundos. Nombres habituales: IPW, Inj PW, Pulse Width, Fuel PW, Inj DC"
+      rpm_channel:
+        label: "RPM:"
+        tip: "Canal de RPM del motor. Nombres habituales: RPM, Engine Speed, Engine RPM"
+    lambda_calculator:
+      afr_channel:
+        label: "Canal AFR:"
+        tip: "Canal de relación aire-combustible. Nombres habituales: AFR, O2, Wideband, A/F Ratio"
+      stoich_afr:
+        label: "AFR estequiométrico:"
+        tip: "AFR estequiométrico de su combustible. Gasolina: 14,7, E85: 9,8, E10: 14,1, Metanol: 6,4"
 
 # Fuel Correction tool (src/ui/table_generator.rs)
 fuel:
@@ -1183,6 +1373,17 @@ tools:
   health: "Salud"
   knock_map: "Mapa de detonación"
   needs_log: "Abra primero un registro."
+  analysis_help: "Ejecute procesamiento de señales y análisis estadístico sobre los datos del log."
+  analyzers_available: "%{count} analizadores disponibles"
+  open_analysis: "Abrir panel de análisis"
+  analysis_results: "%{count} resultados de análisis para el archivo actual"
+  analysis_needs_file: "Cargue un archivo para acceder a las herramientas de análisis"
+  templates_in_library: "%{count} plantillas en la biblioteca"
+  new: "Nuevo"
+  manage_library: "Gestionar biblioteca"
+  computed_on_file: "%{count} canales calculados en el archivo actual"
+  quick_apply: "Aplicación rápida:"
+  export_help: "Exporte las visualizaciones como imágenes o documentos."
   # Groups of the tool row and the View menu (src/ui/tool_switcher.rs)
   group:
     view: "Ver"
@@ -1295,6 +1496,7 @@ tune:
   attached: "Calibración vinculada a %{log}"
   open_log_first: "Abra primero un log y luego su calibración"
   open_failed: "No se pudo leer la calibración"
+  file_filter: "Ajuste de TunerStudio"
   bad_axes: "No se pueden usar los ejes de la tabla del tune."
 laps:
   title: "Vueltas"
@@ -1460,3 +1662,26 @@ review:
   of: "%{at} de %{count}"
   back: "Volver a %{tool}"
   close: "Cerrar la barra de revisión"
+what_moved:
+  title: "Novedades en 4.2"
+  intro: "No se ha quitado ninguna función. Estos controles tienen un nuevo lugar."
+  tools: "Fila de herramientas"
+  tools_text: "Las herramientas están en tres grupos: Ver, Revisar y Ajustar. Cmd/Ctrl+1 a 9 abren las mismas herramientas que antes."
+  panels: "Nombres de los paneles"
+  panels_text: "El segundo panel se llama Canales en el visor de logs y Ajustes en todas las demás herramientas. El panel Herramientas ahora se llama Analizar."
+  channels: "Lista de canales"
+  channels_text: "La lista de canales está en la parte superior del panel Canales. Gráficos, Vistas iniciales, Buscar, Marcadores, Diseños de gráficos, Comparar y Canales calculados son secciones debajo. Una sección se cierra hasta su título."
+  follow: "Seguir"
+  follow_text: "Seguir sustituye al seguimiento del cursor. La vista va con el cursor. Un desplazamiento la pausa, y el botón Seguir encima del gráfico la devuelve al cursor. Puede desplazarse y hacer zoom mientras Seguir está activo."
+  overview: "Un log se abre en Resumen"
+  overview_text: "Un log que abre empieza en la vista Resumen. Configuración → Registros devuelve el gráfico vacío."
+  cards: "Tarjetas de canal"
+  cards_text: "Las tarjetas ocupan una línea cada una. Mín, máx y los saltos están en la tarjeta emergente y en el menú de la tarjeta. Configuración → Gráfico devuelve las tarjetas grandes."
+  laps: "Vueltas"
+  laps_text: "Vueltas está en el menú Vista, en el panel Analizar y en la tarjeta del archivo."
+  shortcuts: "Atajos de teclado"
+  shortcuts_text: "Ayuda → Atajos de teclado enumera todas las teclas. La tecla ? lo abre."
+  recent: "Archivos recientes"
+  recent_text: "Archivo → Abrir recientes y la pantalla inicial enumeran los últimos diez logs abiertos."
+  reopen: "Ayuda → Novedades en 4.2 vuelve a abrir esto."
+  close: "Entendido"

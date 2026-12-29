@@ -8,6 +8,11 @@
 //! string literals are found by their quotes, and a call is its name, `(` and the text up to
 //! the matching `)`. A literal counts when it is an argument of the call, or the format
 //! string of a `format!` that is an argument of the call.
+//!
+//! What the text gate does not see: text that reaches a call through a variable or a
+//! `Result` (`Err("…")`), and text made outside `src/ui/` and `src/app.rs` (analyzer names,
+//! channel role and reject reason labels, load errors). Those are listed in the Language
+//! Contract in CLAUDE.md.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -56,6 +61,7 @@ const TEXT_CALLS: &[&str] = &[
     "Window::new",
     "components::window",
     "painter().text",
+    "painter.text",
 ];
 
 /// Literals that are allowed in a text call: (file under `src/ui/`, exact literals as
@@ -255,9 +261,16 @@ fn drawn_literals(source: &str) -> Vec<(usize, String)> {
                     }
                     b'"' => {
                         if let Some(literal) = literals.iter().find(|l| l.start == i) {
-                            let direct = stack.len() == 1;
-                            let in_format = stack.len() == 2
-                                && code[..stack[1]].trim_end().ends_with("format!");
+                            // A block is transparent: `label(if x { "A" } else { "B" })`
+                            // draws both literals.
+                            let calls: Vec<usize> = stack
+                                .iter()
+                                .copied()
+                                .filter(|&o| masked[o] != b'{')
+                                .collect();
+                            let direct = calls.len() == 1;
+                            let in_format = calls.len() == 2
+                                && code[..calls[1]].trim_end().ends_with("format!");
                             if direct || in_format {
                                 found.push((i, literal.text.clone()));
                             }
@@ -318,8 +331,10 @@ fn has_words(literal: &str) -> bool {
 
 /// The part of a file before its test module.
 fn without_tests(source: &str) -> &str {
+    // The module, not the first `#[cfg(test)]`: one on a helper function would hide the
+    // rest of the file
     source
-        .find("#[cfg(test)]")
+        .find("#[cfg(test)]\nmod ")
         .map_or(source, |cut| &source[..cut])
 }
 
@@ -340,6 +355,8 @@ fn gui_text_comes_from_the_locale_files() {
     let mut files = Vec::new();
     files_under(&ui, "rs", &mut files);
     assert!(files.len() > 40, "src/ui was not found");
+    // The app's own toasts and file dialogs
+    files.push(root().join("src").join("app.rs"));
     let mut failures = Vec::new();
     for path in files {
         let name = relative(&path);

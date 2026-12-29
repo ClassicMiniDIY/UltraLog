@@ -4,8 +4,8 @@
 //! this window once, on its first launch of 4.2.0; a new install never sees it unasked.
 //! Help → What moved opens it again.
 //!
-//! "Seen" is the id [`HINT`] in `UserSettings::hints_seen`. Whether the install is an
-//! existing one is decided by [`is_existing_install`], before this launch writes anything:
+//! "Seen" is the id `HINT` in `UserSettings::hints_seen`. Whether the install is an
+//! existing one is decided by `is_existing_install`, before this launch writes anything:
 //! `UserSettings::load` gives defaults for a missing file and for a corrupt one alike, so
 //! the loaded settings are not proof.
 
@@ -20,6 +20,10 @@ use crate::ui::theme::tokens::space;
 
 /// The id in `UserSettings::hints_seen`. Saved: never rename it.
 pub(crate) const HINT: &str = "what_moved_4_2";
+
+/// Width of the window, and the height its rows need at the default text size.
+const WIDTH: f32 = 460.0;
+const ROWS_HEIGHT: f32 = 420.0;
 
 /// The rows of the window, in order: `what_moved.<id>` is the heading and
 /// `what_moved.<id>_text` the text.
@@ -36,7 +40,8 @@ const ROWS: [&str; 9] = [
 ];
 
 /// Files and folders UltraLog writes in its config folder. One of them there means an
-/// earlier launch used this folder.
+/// earlier launch used this folder. `settings.json` alone is not enough: it is written only
+/// when a setting differs from its default, so a user who never changed one has none.
 const TRACES: [&str; 11] = [
     "settings.json",
     "app.ron",
@@ -55,6 +60,20 @@ const TRACES: [&str; 11] = [
 /// there.
 pub(crate) fn is_existing_install(config_dir: &Path) -> bool {
     TRACES.iter().any(|name| config_dir.join(name).exists())
+}
+
+/// Traces outside the config folder. eframe keeps `app.ron` (the window's place) in its own
+/// storage folder, which is the config folder only on macOS, and writes it at every exit, so
+/// it is the one file every earlier launch left. **The file, not its folder:** eframe makes
+/// the folder before `UltraLogApp::new` runs. On Linux the tile cache is under the data
+/// folder too.
+pub(crate) fn has_traces_elsewhere() -> bool {
+    let app_ron = eframe::storage_dir("UltraLog").map(|dir| dir.join("app.ron"));
+    let tiles = crate::tiles::tiles_cache_root();
+    [app_ron, tiles]
+        .into_iter()
+        .flatten()
+        .any(|path| path.exists())
 }
 
 impl UltraLogApp {
@@ -76,17 +95,22 @@ impl UltraLogApp {
         let t = self.tokens;
         let mut open = true;
         let mut close = false;
+        let centre = ctx.content_rect().center();
         let response = components::window(t!("what_moved.title"))
             .id(egui::Id::unique("ultralog_what_moved_window"))
             .open(&mut open)
-            .default_width(460.0)
+            .default_width(WIDTH)
+            // Nobody asked for this window: open it in the middle, not over the menu bar
+            .default_pos(centre - egui::vec2(WIDTH, ROWS_HEIGHT + 120.0) / 2.0)
             .resizable(false)
             .show(ctx, |ui| {
                 ui.label(egui::RichText::new(t!("what_moved.intro")).color(t.ink));
                 ui.add_space(space::SPACE_2);
-                let height = ctx.content_rect().height() * 0.6;
+                // Without a least height the window grows a step per frame as it opens
+                let height = (ctx.content_rect().height() * 0.6).min(ROWS_HEIGHT);
                 egui::ScrollArea::vertical()
                     .max_height(height)
+                    .min_scrolled_height(height)
                     .show(ui, |ui| {
                         for id in ROWS {
                             ui.add_space(space::SPACE_2);

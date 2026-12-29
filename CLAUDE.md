@@ -1318,10 +1318,20 @@ How the Log Viewer decides the time range a plot shows. Plan:
 
 ### Language Contract (4.2.0: no hard-coded text, no emoji, What moved)
 
-- **Every text the GUI shows is a `t!` key** in `i18n/en.yaml` and the 14 other locales, added
+- **Text the GUI shows is a `t!` key** in `i18n/en.yaml` and the 14 other locales, added
   in the same PR. `src/ui/i18n_gate.rs` has two tests: one fails on a string literal with
   letters in a `label(..)`, `button(..)`, `RichText::new(..)`, `on_hover_text(..)` and the
-  like outside its allow-list, one fails on an emoji in `src/` or `i18n/`. CI has the emoji
+  like in `src/ui/` and `src/app.rs` outside its allow-list, one fails on an emoji in `src/`
+  or `i18n/`. It does not see text passed through a variable or an `Err("..")`.
+- **Still English on screen (known gaps, not rules):** analyzer names and descriptions
+  (`Analyzer::name()` / `description()`), `ChannelRole::label()` / `hint()` and
+  `RejectReason::label()` in the table tools, Health and Pulls, the default plot name
+  (`Plot 1`, stored in layouts) and the reasons a log does not load (shared with MCP). To
+  translate one, translate at the draw site and keep the `label()` English for MCP.
+- **Export sheets:** the text a sheet adds (`export.meta.*`, the footer) uses
+  `i18n::sheet_locale()`: English for ar, ur, hi and bn, because the sheet's text layout
+  has no shaping, else the UI language. A new sheet text passes `locale =
+  &sheet_locale()` too. CI has the emoji
   grep too (*Emoji gate*, beside the colour gate). An allow-list entry needs its reason.
 - **Not translated, on purpose:** MCP and IPC text (English, `i18n::MCP_LOCALE`), the fixed
   names of lap channels, proper nouns (ECU names, map providers), analytics names, log

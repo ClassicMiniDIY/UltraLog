@@ -514,7 +514,8 @@ impl UltraLogApp {
 
         // Before anything below can write to the config folder: did an earlier launch use it?
         let existing_install = UserSettings::get_config_dir()
-            .is_some_and(|dir| crate::ui::what_moved::is_existing_install(&dir));
+            .is_some_and(|dir| crate::ui::what_moved::is_existing_install(&dir))
+            || crate::ui::what_moved::has_traces_elsewhere();
 
         // Load user settings and set locale
         let user_settings = UserSettings::load();
@@ -1415,7 +1416,7 @@ impl UltraLogApp {
                             self.pending_compare.retain(|(p, _)| *p != path);
                             self.note_failed_load(path, e);
                         }
-                        None => self.show_toast_error(&format!("Error: {}", e)),
+                        None => self.show_toast_error(&t!("toast.error", error = e)),
                     }
                 }
             }
@@ -2407,7 +2408,7 @@ impl UltraLogApp {
     /// Create a new plot area in the active tab
     pub fn create_plot_area(&mut self, name: String) {
         let Some(tab_idx) = self.active_tab else {
-            self.show_toast_warning("No active tab");
+            self.show_toast_warning(&t!("toast.no_active_tab"));
             return;
         };
 
@@ -2415,7 +2416,7 @@ impl UltraLogApp {
 
         // Limit number of plot areas (reasonable maximum)
         if tab.plot_areas.len() >= MAX_PLOT_AREAS {
-            self.show_toast_warning("Maximum 10 plot areas allowed");
+            self.show_toast_warning(&t!("toast.plot_areas_max"));
             return;
         }
 
@@ -2427,7 +2428,7 @@ impl UltraLogApp {
         // No need to redistribute heights - each plot has its own independent pixel height
 
         tab.plot_areas.push(new_plot);
-        self.show_toast_success("Plot area created");
+        self.show_toast_success(&t!("toast.plot_area_created"));
     }
 
     /// Put log channels of `file_index` in a new plot area of their own with *Same scale* on
@@ -2503,7 +2504,7 @@ impl UltraLogApp {
 
         // Can't delete if it's the only plot
         if tab.plot_areas.len() <= 1 {
-            self.show_toast_warning("Cannot delete the last plot area");
+            self.show_toast_warning(&t!("toast.plot_area_last"));
             return;
         }
 
@@ -2587,7 +2588,7 @@ impl UltraLogApp {
         // Find the plot area
         let plot_idx = tab.plot_areas.iter().position(|p| p.id == plot_area_id);
         if plot_idx.is_none() {
-            self.show_toast_error("Plot area not found");
+            self.show_toast_error(&t!("toast.plot_area_not_found"));
             return;
         }
 
@@ -4014,7 +4015,7 @@ impl UltraLogApp {
         // ⌘O - Open file
         if pressed(Shortcut::Open) {
             if let Some(path) = rfd::FileDialog::new()
-                .add_filter("Log Files", crate::state::SUPPORTED_EXTENSIONS)
+                .add_filter(t!("files.filter_logs"), crate::state::SUPPORTED_EXTENSIONS)
                 .pick_file()
             {
                 self.start_loading_file(path);
