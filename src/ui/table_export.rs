@@ -26,10 +26,10 @@ fn resolve_cells(
     let measure = acc
         .measures
         .get(measure_idx)
-        .ok_or("Table has no measures")?;
+        .ok_or_else(|| t!("export.err.no_measures").to_string())?;
     let grid = acc.grid(measure_idx);
     if grid.rows() == 0 || grid.cols() == 0 {
-        return Err("Table has no cells".into());
+        return Err(t!("export.err.no_cells").to_string().into());
     }
     let delay_table = acc.generator == GeneratorKind::LambdaDelay;
     let mut lo = f64::INFINITY;
@@ -142,22 +142,24 @@ pub fn table_sheet(
     let by_events = measure.aggregate() != crate::analysis::tables::binning::Aggregate::Median;
     let mut coverage = if by_events {
         // A sum or maximum has no confidence tiers (Knock Map)
-        format!(
-            "{}/{} cells \u{00B7} {} events",
-            group_thousands(filled),
-            group_thousands(rows * cols),
-            group_thousands(acc.accepted_count())
+        t!(
+            "export.meta.cells_events",
+            filled = group_thousands(filled),
+            total = group_thousands(rows * cols),
+            events = group_thousands(acc.accepted_count())
         )
+        .to_string()
     } else {
-        format!(
-            "{}/{} cells \u{00B7} {} high confidence",
-            group_thousands(filled),
-            group_thousands(rows * cols),
-            high
+        t!(
+            "export.meta.cells_high",
+            filled = group_thousands(filled),
+            total = group_thousands(rows * cols),
+            high = high
         )
+        .to_string()
     };
     if opts.exclude_low && !by_events {
-        coverage.push_str(" \u{00B7} low blank");
+        coverage.push_str(&format!(" \u{00B7} {}", t!("export.meta.low_blank")));
     }
     // The scale uses the cells' decimals, which follow the delay unit (cycles have 2).
     let decimals = cells
@@ -191,12 +193,12 @@ pub fn table_sheet(
                     l.report
                         .filter
                         .clone()
-                        .unwrap_or_else(|| "none".to_string())
+                        .unwrap_or_else(|| t!("export.meta.filter_none").to_string())
                 })
                 .collect();
             filters.dedup();
             if acc.logs.iter().any(|l| l.report.filter.is_some()) {
-                meta.push(format!("filter: {}", filters.join(" | ")));
+                meta.push(t!("export.meta.filter", formula = filters.join(" | ")).to_string());
             }
             meta
         },

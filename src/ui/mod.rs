@@ -83,3 +83,7 @@ pub mod tool_switcher;
 pub mod tune;
 pub mod undo;
 pub mod update_dialog;
+pub mod what_moved;
+
+#[cfg(test)]
+mod i18n_gate;

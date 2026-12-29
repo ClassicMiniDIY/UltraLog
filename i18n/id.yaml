@@ -436,7 +436,7 @@ computed:
   deviation_hint: "Buat: Persentase deviasi dari target"
   deviation_desc: "Persentase deviasi dari nilai target"
   your_library: "Pustaka Anda (%{count})"
-  search: "🔍 Cari..."
+  search: "Cari..."
   no_channels: "Belum ada kanal komputasi"
   get_started: "Gunakan Buat Cepat atau klik '+ Baru' untuk memulai"
   copy: "salin"

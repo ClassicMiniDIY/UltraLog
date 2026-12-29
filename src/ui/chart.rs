@@ -643,7 +643,7 @@ impl UltraLogApp {
         let Some(tab_idx) = self.active_tab else {
             ui.centered_and_justified(|ui| {
                 ui.label(
-                    egui::RichText::new("No active tab")
+                    egui::RichText::new(t!("toast.no_active_tab"))
                         .heading()
                         .color(self.tokens.ink_subtle),
                 );
@@ -743,9 +743,9 @@ impl UltraLogApp {
                             rect,
                             egui::Label::new(
                                 egui::RichText::new(if is_drop_target && plot_has_capacity {
-                                    "Drop channel here"
+                                    t!("chart.drop_here")
                                 } else {
-                                    "No channels in this plot"
+                                    t!("chart.plot_no_channels")
                                 })
                                 .italics()
                                 .color(if is_drop_target {
@@ -1003,7 +1003,7 @@ impl UltraLogApp {
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // Delete button
-            if components::icon_button(ui, icon::TRASH, "Delete plot area").clicked() {
+            if components::icon_button(ui, icon::TRASH, t!("chart.delete_plot_area")).clicked() {
                 self.delete_plot_area(plot_area.id);
             }
             let mut same = plot_area.same_scale;

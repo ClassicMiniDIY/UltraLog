@@ -436,7 +436,7 @@ computed:
   deviation_hint: "创建: 相对于目标值的百分比偏差"
   deviation_desc: "相对于目标值的百分比偏差"
   your_library: "我的库 (%{count})"
-  search: "🔍 搜索..."
+  search: "搜索..."
   no_channels: "暂无计算通道"
   get_started: "使用快速创建或点击 '+ 新建' 开始"
   copy: "复制"

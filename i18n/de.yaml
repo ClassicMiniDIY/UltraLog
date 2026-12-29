@@ -436,7 +436,7 @@ computed:
   deviation_hint: "Erstellen: Prozentuale Abweichung von einem Zielwert"
   deviation_desc: "Prozentuale Abweichung vom Zielwert"
   your_library: "Ihre Bibliothek (%{count})"
-  search: "🔍 Suchen..."
+  search: "Suchen..."
   no_channels: "Noch keine berechneten Kanäle"
   get_started: "Verwenden Sie Schnellerstellung oder klicken Sie auf '+ Neu'"
   copy: "Kopie"

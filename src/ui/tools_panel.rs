@@ -47,67 +47,73 @@ impl UltraLogApp {
 
     /// Render the analysis tools section
     fn render_tools_analysis_section(&mut self, ui: &mut egui::Ui) {
-        egui::CollapsingHeader::new(egui::RichText::new("📈 Analysis Tools").heading().strong())
-            .default_open(true)
-            .show(ui, |ui| {
-                ui.label(
-                    egui::RichText::new(
-                        "Run signal processing and statistical analysis on log data.",
-                    )
+        egui::CollapsingHeader::new(
+            egui::RichText::new(format!(
+                "{} {}",
+                icon::CHART_LINE_UP,
+                t!("analysis.window_title")
+            ))
+            .heading()
+            .strong(),
+        )
+        .default_open(true)
+        .show(ui, |ui| {
+            ui.label(
+                egui::RichText::new(t!("tools.analysis_help"))
                     .small()
                     .color(self.tokens.ink_subtle),
+            );
+            ui.add_space(8.0);
+
+            let has_file = self.selected_file.is_some() && !self.files.is_empty();
+
+            if has_file {
+                // Show available analyzers count
+                let analyzer_count = self.analyzer_registry.all().len();
+                ui.label(
+                    egui::RichText::new(t!("tools.analyzers_available", count = analyzer_count))
+                        .small()
+                        .color(self.tokens.ink_subtle),
                 );
-                ui.add_space(8.0);
+                ui.add_space(4.0);
 
-                let has_file = self.selected_file.is_some() && !self.files.is_empty();
+                // Open full analysis panel button
+                if components::button(
+                    ui,
+                    Kind::Primary,
+                    Some(icon::FLASK),
+                    t!("tools.open_analysis"),
+                )
+                .clicked()
+                {
+                    self.show_analysis_panel = true;
+                }
 
-                if has_file {
-                    // Show available analyzers count
-                    let analyzer_count = self.analyzer_registry.all().len();
+                // Show results count if any
+                if let Some(file_idx) = self.selected_file
+                    && let Some(results) = self.analysis_results.get(&file_idx)
+                    && !results.is_empty()
+                {
+                    ui.add_space(8.0);
                     ui.label(
-                        egui::RichText::new(format!("{} analyzers available", analyzer_count))
-                            .small()
-                            .color(self.tokens.ink_subtle),
-                    );
-                    ui.add_space(4.0);
-
-                    // Open full analysis panel button
-                    if components::button(
-                        ui,
-                        Kind::Primary,
-                        Some(icon::FLASK),
-                        "Open analysis panel",
-                    )
-                    .clicked()
-                    {
-                        self.show_analysis_panel = true;
-                    }
-
-                    // Show results count if any
-                    if let Some(file_idx) = self.selected_file
-                        && let Some(results) = self.analysis_results.get(&file_idx)
-                        && !results.is_empty()
-                    {
-                        ui.add_space(8.0);
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "{} {} analysis results for current file",
-                                icon::CHECK,
-                                results.len()
-                            ))
-                            .small()
-                            .color(self.tokens.success),
-                        );
-                    }
-                } else {
-                    ui.label(
-                        egui::RichText::new("Load a file to access analysis tools")
-                            .small()
-                            .color(self.tokens.ink_subtle)
-                            .italics(),
+                        egui::RichText::new(format!(
+                            "{} {}",
+                            icon::CHECK,
+                            t!("tools.analysis_results", count = results.len())
+                        ))
+                        .small()
+                        .color(self.tokens.success),
                     );
                 }
-            });
+            } else {
+                ui.label(
+                    egui::RichText::new(t!("tools.analysis_needs_file"))
+                        .small()
+                        .color(self.tokens.ink_subtle)
+                        .italics(),
+                );
+            }
+        });
     }
 
     /// Render the table generators section (lambda delay / accel enrichment)
@@ -199,14 +205,14 @@ impl UltraLogApp {
     /// Render the computed channels section
     fn render_tools_computed_section(&mut self, ui: &mut egui::Ui) {
         egui::CollapsingHeader::new(
-            egui::RichText::new("ƒ Computed Channels")
+            egui::RichText::new(format!("ƒ {}", t!("computed.title")))
                 .heading()
                 .strong(),
         )
         .default_open(true)
         .show(ui, |ui| {
             ui.label(
-                egui::RichText::new("Create virtual channels from mathematical formulas.")
+                egui::RichText::new(t!("computed.description"))
                     .small()
                     .color(self.tokens.ink_subtle),
             );
@@ -215,7 +221,7 @@ impl UltraLogApp {
             // Library count
             let template_count = self.computed_library.templates.len();
             ui.label(
-                egui::RichText::new(format!("{} templates in library", template_count))
+                egui::RichText::new(t!("tools.templates_in_library", count = template_count))
                     .small()
                     .color(self.tokens.ink_subtle),
             );
@@ -223,10 +229,14 @@ impl UltraLogApp {
 
             // Buttons row
             ui.horizontal(|ui| {
-                if components::button_sm(ui, Kind::Ghost, Some(icon::PLUS), "New").clicked() {
+                if components::button_sm(ui, Kind::Ghost, Some(icon::PLUS), t!("tools.new"))
+                    .clicked()
+                {
                     self.formula_editor_state.open_new();
                 }
-                if components::button_sm(ui, Kind::Secondary, None, "Manage library").clicked() {
+                if components::button_sm(ui, Kind::Secondary, None, t!("tools.manage_library"))
+                    .clicked()
+                {
                     self.show_computed_channels_manager = true;
                 }
             });
@@ -239,9 +249,9 @@ impl UltraLogApp {
                 ui.add_space(8.0);
                 ui.label(
                     egui::RichText::new(format!(
-                        "{} {} computed channels on current file",
+                        "{} {}",
                         icon::CHECK,
-                        channels.len()
+                        t!("tools.computed_on_file", count = channels.len())
                     ))
                     .small()
                     .color(self.tokens.success),
@@ -252,7 +262,7 @@ impl UltraLogApp {
             if !self.computed_library.templates.is_empty() && self.selected_file.is_some() {
                 ui.add_space(8.0);
                 ui.label(
-                    egui::RichText::new("Quick Apply:")
+                    egui::RichText::new(t!("tools.quick_apply"))
                         .small()
                         .color(self.tokens.ink_subtle),
                 );
@@ -297,14 +307,14 @@ impl UltraLogApp {
     /// Render the export section
     fn render_tools_export_section(&mut self, ui: &mut egui::Ui) {
         egui::CollapsingHeader::new(
-            egui::RichText::new(format!("{} Export", icon::EXPORT))
+            egui::RichText::new(format!("{} {}", icon::EXPORT, t!("menu.export")))
                 .heading()
                 .strong(),
         )
         .default_open(true)
         .show(ui, |ui| {
             ui.label(
-                egui::RichText::new("Export visualizations as images or documents.")
+                egui::RichText::new(t!("tools.export_help"))
                     .small()
                     .color(self.tokens.ink_subtle),
             );

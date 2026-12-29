@@ -347,7 +347,7 @@ impl UltraLogApp {
     fn render_add_file_button(&mut self, ui: &mut egui::Ui) {
         if components::button(ui, Kind::Secondary, Some(icon::PLUS), t!("files.add_file")).clicked()
             && let Some(path) = rfd::FileDialog::new()
-                .add_filter("Log Files", crate::state::SUPPORTED_EXTENSIONS)
+                .add_filter(t!("files.filter_logs"), crate::state::SUPPORTED_EXTENSIONS)
                 .pick_file()
         {
             self.start_loading_file(path);
@@ -405,7 +405,7 @@ impl UltraLogApp {
                     )
                     .clicked()
                         && let Some(path) = rfd::FileDialog::new()
-                            .add_filter("Log Files", crate::state::SUPPORTED_EXTENSIONS)
+                            .add_filter(t!("files.filter_logs"), crate::state::SUPPORTED_EXTENSIONS)
                             .pick_file()
                     {
                         self.start_loading_file(path);

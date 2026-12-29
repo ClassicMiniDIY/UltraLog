@@ -207,7 +207,7 @@ src/
     ├── range_stats.rs                # Shift+drag range selection, its band, the bar above the cards
     ├── review.rs                     # Review bar above the chart: step through a finding's places, back to the tool
     ├── timeline.rs                   # Timeline scrubber and playback controls
-    ├── menu.rs                       # Menu bar (Units, Tools, Help menus)
+    ├── menu.rs                       # Menu bar (File, Edit, View, Help)
     ├── toast.rs                      # Toast notification system
     ├── tab_bar.rs                    # Multi-file tab interface, with the loading tab
     ├── channel_list.rs               # ChannelList / pick_name: a file's channels as picker options
@@ -249,7 +249,9 @@ src/
     ├── normalization_editor.rs       # Channel names window: one form (log name, name to show), Rename channel…
     ├── computed_channels_manager.rs  # Computed channels library UI, put_template_on_chart
     ├── formula_editor.rs             # Formula editor: insert at the caret, full-log preview, Save and add to chart
-    └── update_dialog.rs              # Auto-update notification dialog
+    ├── update_dialog.rs              # Auto-update notification dialog
+    ├── what_moved.rs                 # Help → What moved: once for an install from before 4.2.0
+    └── i18n_gate.rs                  # Tests: no hard-coded UI text, no emoji (see the Language Contract)
 ```
 
 ### Core Modules
@@ -705,7 +707,7 @@ UI rendering is split into focused modules that implement methods on `UltraLogAp
 - **`channels.rs`** - Selected-channel cards (`render_selected_channels`); channel picking lives in `tool_properties_panel.rs`
 - **`chart.rs`** - Main chart with egui_plot, min/max legend overlay, LTTB downsampling, normalization
 - **`timeline.rs`** - Bottom panel: playback controls (play/pause/stop), speed selector, timeline scrubber
-- **`menu.rs`** - Top menu bar (File, Edit, View, Help; Units submenu with 8 unit categories)
+- **`menu.rs`** - Top menu bar (File, Edit, View, Help; units are in Settings → Units)
 - **`toast.rs`** - Toast notification overlay for user feedback
 - **`tab_bar.rs`** - Chrome-style tabs for multi-file support
 - **`tool_switcher.rs`** - The tool row: the nine tools in three groups, in `ActiveTool::GROUPED` order (View: Log Viewer, Scatter Plot, Histogram · Check: Health, Pulls · Tune: Fuel Correction, Knock Map, Lambda Delay, Accel Enrichment). See the Shell Contract
@@ -1313,6 +1315,27 @@ How the Log Viewer decides the time range a plot shows. Plan:
   holds its tab's id; Escape or the time-unit switch drops it), Zoom to range, Frequency,
   Fit log. The toolbar sits above the plots, so a test that clicks at a
   y in the plot adds `chart_top - rect.top()`.
+
+### Language Contract (4.2.0: no hard-coded text, no emoji, What moved)
+
+- **Every text the GUI shows is a `t!` key** in `i18n/en.yaml` and the 14 other locales, added
+  in the same PR. `src/ui/i18n_gate.rs` has two tests: one fails on a string literal with
+  letters in a `label(..)`, `button(..)`, `RichText::new(..)`, `on_hover_text(..)` and the
+  like outside its allow-list, one fails on an emoji in `src/` or `i18n/`. CI has the emoji
+  grep too (*Emoji gate*, beside the colour gate). An allow-list entry needs its reason.
+- **Not translated, on purpose:** MCP and IPC text (English, `i18n::MCP_LOCALE`), the fixed
+  names of lap channels, proper nouns (ECU names, map providers), analytics names, log
+  messages. A function whose error reaches both MCP and a toast stays English.
+- **What moved** (`src/ui/what_moved.rs`): a window that lists the controls 4.2.0 moved. An
+  install from before 4.2.0 sees it once; a new install never unasked; Help → What moved
+  opens it. "Seen" is the id `what_moved_4_2` in `hints_seen` (never rename it), set at the
+  first launch either way (`settle_what_moved`). **"Existing install" is
+  `is_existing_install(config dir)`, read in `UltraLogApp::new` before anything writes there:**
+  `UserSettings::load` gives defaults for a missing and for a corrupt file alike, so the loaded
+  settings are not proof. A new file or folder UltraLog writes in the config folder joins
+  `TRACES`. A row of the window is an id in `ROWS` with `what_moved.<id>` and
+  `what_moved.<id>_text`. A later release that moves controls adds its own hint id and rows;
+  it does not reuse this one.
 
 ### Shell Contract (4.2.0: tool groups, panel names, shortcuts, sections)
 
@@ -2478,6 +2501,7 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Log Compare** - Overlay up to two more logs in the same tab (issue #98): channels group by name, log B dashed and log C dotted in the group's colour on a shared scale, an offset and Align at cursor per log, A/B/C tags and compare-aware exports (see the Log Compare Contract)
 - **Night Drive design system** - one dark theme with an Ultra intensity slider (Stealth · Night Drive · Ultra), Color blind mode (Okabe-Ito series, cividis and blue/orange maps) and High contrast; tokens generated from `design/tokens/tokens.json` (see the Theme Contract)
 - **About window** - Help → About UltraLog: version, licence, links, Check for Updates
+- **What moved** - Help → What moved: the controls with a new place in 4.2.0, shown once to an install from an older version (see the Language Contract)
 - **Playback** - Play through log data at 0.25x to 8x speed
 - **Follow** - The view goes with the cursor in playback, scrubbing, steps and jumps; a pan pauses it (see the Follow Contract)
 - **Linked time** - Stacked plots share one time range, or each its own with *Independent time*

@@ -436,7 +436,7 @@ computed:
   deviation_hint: "Crea: Deviazione percentuale da un obiettivo"
   deviation_desc: "Deviazione percentuale dal valore obiettivo"
   your_library: "La Tua Libreria (%{count})"
-  search: "🔍 Cerca..."
+  search: "Cerca..."
   no_channels: "Nessun canale calcolato"
   get_started: "Usa Creazione Rapida o clicca '+ Nuovo' per iniziare"
   copy: "copia"

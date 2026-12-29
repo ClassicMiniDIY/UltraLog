@@ -67,6 +67,16 @@ jobs:
             echo "Hard-coded colours outside src/ui/theme/:"; echo "$hits"; exit 1
           fi
 
+      - name: Emoji gate
+        # Icons are Phosphor (components::icon). An emoji is drawn by a fallback font and
+        # looks different on every platform. fonts.rs lists the check mark as a glyph to load.
+        run: |
+          hits=$(grep -rnP '[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}]' src/ i18n/ \
+            | grep -v '^src/ui/fonts.rs:' || true)
+          if [ -n "$hits" ]; then
+            echo "Emoji in src/ or i18n/ (use a Phosphor icon):"; echo "$hits"; exit 1
+          fi
+
   # ============================================
   # Lint - Clippy analysis
   # ============================================

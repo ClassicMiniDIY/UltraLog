@@ -436,7 +436,7 @@ computed:
   deviation_hint: "Crear: Desviacion porcentual de un objetivo"
   deviation_desc: "Desviacion porcentual del valor objetivo"
   your_library: "Su Biblioteca (%{count})"
-  search: "🔍 Buscar..."
+  search: "Buscar..."
   no_channels: "Sin canales calculados aun"
   get_started: "Use Creacion Rapida o clic en '+ Nuevo' para comenzar"
   copy: "copia"

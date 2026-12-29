@@ -17,7 +17,7 @@ use crate::state::{
     HISTOGRAM_CACHE_MAX_ENTRIES, HistogramCacheKey, HistogramConfig, HistogramMode, PasteNotice,
     PastedTable, SampleFilter, SelectedHistogramCell, TableOperation,
 };
-use crate::ui::components;
+use crate::ui::components::{self, icon};
 use crate::ui::fonts::{self, style};
 use crate::ui::heatmap::{self, MapKind};
 use crate::ui::theme::{self, tokens::radius};
@@ -627,7 +627,11 @@ impl UltraLogApp {
         // ============================================================================
         // AXES SECTION
         // ============================================================================
-        ui.label(egui::RichText::new("📊 Axes").heading().strong());
+        ui.label(
+            egui::RichText::new(format!("{} {}", icon::CHART_BAR, t!("histogram.axes")))
+                .heading()
+                .strong(),
+        );
         ui.add_space(8.0);
 
         // X Axis
@@ -670,7 +674,15 @@ impl UltraLogApp {
         // ============================================================================
         // DISPLAY OPTIONS SECTION
         // ============================================================================
-        ui.label(egui::RichText::new("⚙ Display").heading().strong());
+        ui.label(
+            egui::RichText::new(format!(
+                "{} {}",
+                icon::SLIDERS_HORIZONTAL,
+                t!("histogram.display")
+            ))
+            .heading()
+            .strong(),
+        );
         ui.add_space(8.0);
 
         // Mode selector - Pill style
@@ -757,14 +769,14 @@ impl UltraLogApp {
                 .config
                 .effective_grid_size();
             ui.label(
-                egui::RichText::new(format!(
-                    "Cells follow the pasted table's breakpoints ({cols} × {rows})"
-                ))
-                .color(self.tokens.ink_muted),
+                egui::RichText::new(t!("histogram.table_cells", cols = cols, rows = rows))
+                    .color(self.tokens.ink_muted),
             );
         } else {
             // Grid columns
-            ui.label(egui::RichText::new("Columns (X bins)").text_style(egui::TextStyle::Body));
+            ui.label(
+                egui::RichText::new(t!("histogram.grid_cols")).text_style(egui::TextStyle::Body),
+            );
             let effective_cols = if current_custom_grid_cols > 0 {
                 current_custom_grid_cols
             } else {
@@ -783,7 +795,9 @@ impl UltraLogApp {
             ui.add_space(8.0);
 
             // Grid rows
-            ui.label(egui::RichText::new("Rows (Y bins)").text_style(egui::TextStyle::Body));
+            ui.label(
+                egui::RichText::new(t!("histogram.grid_rows")).text_style(egui::TextStyle::Body),
+            );
             let effective_rows = if current_custom_grid_rows > 0 {
                 current_custom_grid_rows
             } else {
@@ -821,16 +835,16 @@ impl UltraLogApp {
         // ============================================================================
         // DATA RANGE SECTION
         // ============================================================================
-        ui.label(egui::RichText::new("📏 Data Range").heading().strong());
+        ui.label(
+            egui::RichText::new(format!("{} {}", icon::RULER, t!("histogram.data_range")))
+                .heading()
+                .strong(),
+        );
         ui.add_space(8.0);
 
         if on_table_axes {
             ui.label(
-                egui::RichText::new(
-                    "Set by the pasted table: data beyond its outer breakpoints counts toward the \
-                     outer cells, as the ECU's lookup clamps there.",
-                )
-                .color(self.tokens.ink_muted),
+                egui::RichText::new(t!("histogram.range_from_table")).color(self.tokens.ink_muted),
             );
         } else {
             // X Range
@@ -921,7 +935,12 @@ impl UltraLogApp {
             .sample_filters
             .clone();
         egui::CollapsingHeader::new(
-            egui::RichText::new(format!("🔍 {}", t!("histogram.sample_filters"))).heading(),
+            egui::RichText::new(format!(
+                "{} {}",
+                icon::MAGNIFYING_GLASS,
+                t!("histogram.sample_filters")
+            ))
+            .heading(),
         )
         .default_open(false)
         .show(ui, |ui| {
@@ -953,9 +972,7 @@ impl UltraLogApp {
                                 }),
                         );
 
-                        if ui
-                            .button(egui::RichText::new("❌").text_style(egui::TextStyle::Body))
-                            .on_hover_text(t!("histogram.remove_filter"))
+                        if components::icon_button(ui, icon::X, t!("histogram.remove_filter"))
                             .clicked()
                         {
                             sample_filters_to_remove.push(filter_idx);
@@ -1065,7 +1082,7 @@ impl UltraLogApp {
         // TABLE OPERATIONS SECTION
         // ============================================================================
         ui.label(
-            egui::RichText::new("📋 Table Operations")
+            egui::RichText::new(format!("{} {}", icon::TABLE, t!("histogram.table_ops")))
                 .heading()
                 .strong(),
         );
@@ -1148,11 +1165,8 @@ impl UltraLogApp {
 
             let mut table_axes = current_table_axes;
             if ui
-                .checkbox(&mut table_axes, "Bin on the table's breakpoints")
-                .on_hover_text(
-                    "One cell per breakpoint, centred on it, so the result lines up with the \
-                     table. Off: a uniform grid that the table is resampled onto.",
-                )
+                .checkbox(&mut table_axes, t!("histogram.table_axes"))
+                .on_hover_text(t!("histogram.table_axes_tip"))
                 .changed()
             {
                 new_table_axes = Some(table_axes);
@@ -1168,7 +1182,12 @@ impl UltraLogApp {
                     }
                 }
                 if let Some(Err(e)) = &table_axes_state {
-                    components::notice(ui, components::Status::Danger, "Table axes", e);
+                    components::notice(
+                        ui,
+                        components::Status::Danger,
+                        &t!("histogram.table_axes_error"),
+                        e,
+                    );
                 }
                 if let Some((x_frac, _)) = pasted_outside
                     && x_frac > 0.3
@@ -1176,11 +1195,10 @@ impl UltraLogApp {
                     components::notice(
                         ui,
                         components::Status::Warning,
-                        "Axis mismatch",
-                        &format!(
-                            "{:.0} % of the log is outside the table's column axis. Check the \
-                             channel on X and that the axis was copied without digit grouping.",
-                            x_frac * 100.0
+                        &t!("histogram.axis_mismatch"),
+                        &t!(
+                            "histogram.axis_mismatch_text",
+                            percent = format!("{:.0}", x_frac * 100.0)
                         ),
                     );
                 }
@@ -1190,11 +1208,10 @@ impl UltraLogApp {
                     components::notice(
                         ui,
                         components::Status::Warning,
-                        "Load axis mismatch",
-                        &format!(
-                            "{:.0} % of the log is outside the table's load axis. Check the load \
-                             axis unit (gauge or absolute) and that the right channel is on Y.",
-                            frac * 100.0
+                        &t!("histogram.load_mismatch"),
+                        &t!(
+                            "histogram.load_mismatch_text",
+                            percent = format!("{:.0}", frac * 100.0)
                         ),
                     );
                 }
@@ -1392,7 +1409,7 @@ impl UltraLogApp {
                     ui.painter().text(
                         rect.center(),
                         egui::Align2::CENTER_CENTER,
-                        "Select Z axis for Average mode",
+                        t!("histogram.select_z"),
                         egui::FontId::proportional(font_16),
                         self.tokens.ink_subtle,
                     );
@@ -1679,33 +1696,33 @@ impl UltraLogApp {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.label(
-                    egui::RichText::new(format!(
-                        "{}: {:.1} to {:.1}",
-                        t!("histogram.comparison_histogram"),
-                        min_value,
-                        max_value
+                    egui::RichText::new(t!(
+                        "histogram.range_line",
+                        name = t!("histogram.comparison_histogram"),
+                        min = format!("{min_value:.1}"),
+                        max = format!("{max_value:.1}")
                     ))
                     .small()
                     .color(self.tokens.ink),
                 );
                 ui.add_space(16.0);
                 ui.label(
-                    egui::RichText::new(format!(
-                        "{}: {:.1} to {:.1}",
-                        t!("histogram.comparison_pasted"),
-                        pasted_min,
-                        pasted_max
+                    egui::RichText::new(t!(
+                        "histogram.range_line",
+                        name = t!("histogram.comparison_pasted"),
+                        min = format!("{pasted_min:.1}"),
+                        max = format!("{pasted_max:.1}")
                     ))
                     .small()
                     .color(self.tokens.ink),
                 );
                 ui.add_space(16.0);
                 ui.label(
-                    egui::RichText::new(format!(
-                        "{}: {:.1} to {:.1}",
-                        t!("histogram.comparison_result"),
-                        result_min,
-                        result_max
+                    egui::RichText::new(t!(
+                        "histogram.range_line",
+                        name = t!("histogram.comparison_result"),
+                        min = format!("{result_min:.1}"),
+                        max = format!("{result_max:.1}")
                     ))
                     .small()
                     .color(self.tokens.ink),
@@ -2025,8 +2042,13 @@ impl UltraLogApp {
                 let tooltip_text = match mode {
                     HistogramMode::HitCount => {
                         format!(
-                            "{}: {:.1}\n{}: {:.1}\nHits: {}",
-                            x_label, x_val, y_label, y_val, hits
+                            "{}: {:.1}\n{}: {:.1}\n{} {}",
+                            x_label,
+                            x_val,
+                            y_label,
+                            y_val,
+                            t!("histogram.cell_hits"),
+                            hits
                         )
                     }
                     HistogramMode::AverageZ => {
@@ -2034,8 +2056,15 @@ impl UltraLogApp {
                             .map(|v| format!("{:.2}", v))
                             .unwrap_or("-".to_string());
                         format!(
-                            "{}: {:.1}\n{}: {:.1}\nAvg: {}\nHits: {}",
-                            x_label, x_val, y_label, y_val, avg, hits
+                            "{}: {:.1}\n{}: {:.1}\n{} {}\n{} {}",
+                            x_label,
+                            x_val,
+                            y_label,
+                            y_val,
+                            t!("histogram.cell_avg"),
+                            avg,
+                            t!("histogram.cell_hits"),
+                            hits
                         )
                     }
                 };
@@ -2267,7 +2296,11 @@ impl UltraLogApp {
                             let stat_color = self.tokens.ink_subtle;
                             let value_color = self.tokens.ink;
 
-                            ui.label(egui::RichText::new("Hits:").small().color(stat_color));
+                            ui.label(
+                                egui::RichText::new(t!("histogram.cell_hits"))
+                                    .small()
+                                    .color(stat_color),
+                            );
                             ui.label(
                                 egui::RichText::new(format!("{}", cell.hit_count))
                                     .monospace()
@@ -2278,7 +2311,11 @@ impl UltraLogApp {
                             if mode == HistogramMode::AverageZ {
                                 ui.add_space(8.0);
 
-                                ui.label(egui::RichText::new("Mean:").small().color(stat_color));
+                                ui.label(
+                                    egui::RichText::new(t!("histogram.cell_mean"))
+                                        .small()
+                                        .color(stat_color),
+                                );
                                 ui.label(
                                     egui::RichText::new(format!("{:.2}", cell.mean))
                                         .monospace()
@@ -2286,7 +2323,11 @@ impl UltraLogApp {
                                 );
                                 ui.add_space(8.0);
 
-                                ui.label(egui::RichText::new("Min:").small().color(stat_color));
+                                ui.label(
+                                    egui::RichText::new(t!("histogram.range_min"))
+                                        .small()
+                                        .color(stat_color),
+                                );
                                 ui.label(
                                     egui::RichText::new(format!("{:.2}", cell.minimum))
                                         .monospace()
@@ -2294,7 +2335,11 @@ impl UltraLogApp {
                                 );
                                 ui.add_space(8.0);
 
-                                ui.label(egui::RichText::new("Max:").small().color(stat_color));
+                                ui.label(
+                                    egui::RichText::new(t!("histogram.range_max"))
+                                        .small()
+                                        .color(stat_color),
+                                );
                                 ui.label(
                                     egui::RichText::new(format!("{:.2}", cell.maximum))
                                         .monospace()
@@ -2707,7 +2752,7 @@ impl UltraLogApp {
 
 /// How the histogram's channel pickers (and a sample filter's name) show a computed channel.
 pub(crate) fn computed_channel_label(name: &str) -> String {
-    format!("📊 {name}")
+    format!("ƒ {name}")
 }
 
 /// A binned grid as TSV: a header row of X cell labels, then rows from the highest Y down, each

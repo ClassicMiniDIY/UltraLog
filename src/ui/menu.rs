@@ -36,7 +36,7 @@ impl UltraLogApp {
                     .clicked()
                 {
                     if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Log Files", crate::state::SUPPORTED_EXTENSIONS)
+                        .add_filter(t!("files.filter_logs"), crate::state::SUPPORTED_EXTENSIONS)
                         .pick_file()
                     {
                         self.start_loading_file(path);
@@ -349,6 +349,11 @@ impl UltraLogApp {
                 if shortcuts::menu_item(ui, t!("menu.keyboard_shortcuts"), Shortcut::Help).clicked()
                 {
                     self.show_shortcuts = true;
+                    ui.close();
+                }
+
+                if ui.button(t!("menu.what_moved")).clicked() {
+                    self.show_what_moved = true;
                     ui.close();
                 }
 

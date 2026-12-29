@@ -436,7 +436,7 @@ computed:
   deviation_hint: "बनाएं: लक्ष्य से प्रतिशत विचलन"
   deviation_desc: "लक्ष्य मान से प्रतिशत विचलन"
   your_library: "आपकी लाइब्रेरी (%{count})"
-  search: "🔍 खोजें..."
+  search: "खोजें..."
   no_channels: "अभी तक कोई गणित चैनल नहीं"
   get_started: "त्वरित निर्माण या '+ नया' पर क्लिक करके शुरू करें"
   copy: "कॉपी"

@@ -1180,7 +1180,7 @@ impl UltraLogApp {
     /// The native file dialog for "Open file…" in the Compare row.
     pub fn pick_compare_file(&mut self, tab_idx: usize) {
         if let Some(path) = rfd::FileDialog::new()
-            .add_filter("Log Files", crate::state::SUPPORTED_EXTENSIONS)
+            .add_filter(t!("files.filter_logs"), crate::state::SUPPORTED_EXTENSIONS)
             .pick_file()
         {
             self.open_compare_file(tab_idx, path);

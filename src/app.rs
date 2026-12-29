@@ -75,6 +75,8 @@ pub struct UltraLogApp {
     pub(crate) tool_row_layout: Option<crate::ui::tool_switcher::RowLayout>,
     /// Help → Keyboard shortcuts is open
     pub(crate) show_shortcuts: bool,
+    /// Help → What moved is open (`ui::what_moved`).
+    pub(crate) show_what_moved: bool,
     /// Follow: the view goes with the cursor in this frame (`begin_follow_frame`)
     pub(crate) follow_now: bool,
     /// Playback was running in the last chart frame (a new Play ends a Follow pause)
@@ -379,6 +381,7 @@ impl Default for UltraLogApp {
             recent_missing: Default::default(),
             tool_row_layout: None,
             show_shortcuts: false,
+            show_what_moved: false,
             follow_now: false,
             was_playing: false,
             chart_drawn_tab: None,
@@ -509,6 +512,10 @@ impl UltraLogApp {
         // Fonts and the Night Drive theme are installed by `sync_fonts` / `sync_theme`,
         // before the first frame below.
 
+        // Before anything below can write to the config folder: did an earlier launch use it?
+        let existing_install = UserSettings::get_config_dir()
+            .is_some_and(|dir| crate::ui::what_moved::is_existing_install(&dir));
+
         // Load user settings and set locale
         let user_settings = UserSettings::load();
         rust_i18n::set_locale(user_settings.language.locale_code());
@@ -607,6 +614,7 @@ impl UltraLogApp {
             app.show_toast_warning(&t!("pulls.load_problem", details = warning));
         }
 
+        app.settle_what_moved(existing_install);
         app.sync_fonts(&cc.egui_ctx);
         app.sync_theme(&cc.egui_ctx);
         app
@@ -4330,6 +4338,7 @@ impl eframe::App for UltraLogApp {
         self.render_lap_overlay(ctx);
         self.render_spectrum_window(ctx);
         self.render_shortcuts_window(ctx);
+        self.render_what_moved_window(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
