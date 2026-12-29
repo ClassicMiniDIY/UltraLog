@@ -1662,6 +1662,10 @@ impl UltraLogApp {
             self.update_tab_time_range(tab_idx);
         }
         self.update_time_range();
+        // An open formula editor shows a preview made on the old time axis
+        if self.formula_editor_state.is_open {
+            self.validate_current_formula();
+        }
         true
     }
 
@@ -2215,6 +2219,18 @@ impl UltraLogApp {
         file_idx: usize,
         computed_idx: usize,
     ) -> Result<(), String> {
+        self.add_computed_to_plot(file_idx, computed_idx, None)
+    }
+
+    /// [`Self::add_computed_to_chart`] with the plot the user works in (`prefer`, a plot
+    /// area id): the Channels list sends a clicked channel to the active plot. The plot is
+    /// used when the tab is stacked and it has room; else the usual first plot with room.
+    pub(crate) fn add_computed_to_plot(
+        &mut self,
+        file_idx: usize,
+        computed_idx: usize,
+        prefer: Option<usize>,
+    ) -> Result<(), String> {
         let tab_idx = self
             .active_tab
             .ok_or_else(|| t!("toast.no_active_tab").to_string())?;
@@ -2241,7 +2257,13 @@ impl UltraLogApp {
         {
             return Err(t!("toast.channel_already_on_chart").to_string());
         }
-        let plot = self.computed_chart_place(tab_idx)?;
+        let mut plot = self.computed_chart_place(tab_idx)?;
+        let tab = &self.tabs[tab_idx];
+        if let Some(id) = prefer.filter(|&id| tab.stacked_mode && tab.plot_has_capacity(id))
+            && let Some(at) = tab.plot_areas.iter().position(|p| p.id == id)
+        {
+            plot = Some(at);
+        }
         let color_index = self.new_color_index(tab_idx);
         let tab = &mut self.tabs[tab_idx];
         tab.selected_channels.push(SelectedChannel {

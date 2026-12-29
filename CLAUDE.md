@@ -1193,11 +1193,15 @@ unless there is an update.
 
 Plan: `docs/plans/2026-12-27-ux-release-plan.md` section 11.
 
-- **Formula editor: every insert goes in at the caret.** `insert_in_formula` reads the field's
-  `TextEditState` (id `formula_field_id()`), calls the pure `insert_at` (character indices; a
-  selection is replaced, a function opener such as `abs(` goes round it), puts the caret after
-  the insert and gives the field the focus. A new insert button sets the row's `insert`
-  value; never `push_str` onto the formula. A channel is inserted with the shared picker and
+- **Formula editor: every insert goes in at the caret.** `insert_in_formula` calls the pure
+  `insert_at` (character indices; a selection is replaced, a function opener such as `abs(`
+  goes round it, a postfix such as `[-1]` goes behind it), puts the caret after the insert
+  and gives the field the focus. **The caret is `FormulaEditorState::caret`, never the field's
+  `TextEditState` read at click time:** egui turns a selection into a plain caret in any
+  frame where the field has no focus, and the click on a button is such a frame.
+  `note_formula_caret` copies it before the field is drawn, while the field has the focus. A
+  fresh open clears both, or the last formula's caret is used. A new insert button sets the
+  row's `insert` value; never `push_str` onto the formula. A channel is inserted with the shared picker and
   goes in as `channel_ref(log's own name)`: a formula binds the log's names, not the shown ones.
 - **The formula is checked for what is on screen.** `FormulaEditorState::checked` holds the
   formula text and the active log's `load_id` of the last check; `render_formula_editor` checks
@@ -1215,10 +1219,18 @@ Plan: `docs/plans/2026-12-27-ux-release-plan.md` section 11.
   channel caches and the spectrum cleared and every tab's `SelectedChannel` copy of its name,
   formula and unit updated, so one log never has two channels from one template through this
   path. When the chart cannot take it the template is still saved, and the toast says both.
-  `formula_save_block` is the one reason a save is off; it is drawn above the buttons.
+  `formula_save_block(how)` is the one reason a save is off; it is drawn above the buttons.
+  A channel the log already has is updated **before** the room check (the library holds the
+  new formula, so the log must not keep the old one); only a new channel waits for room. The
+  in-place update also drops the undo slot and the closed tab, which hold copies of the name.
+- **A name the open log does not have is not an error** (`missing_channels`): the template
+  can be saved to the library, with a note, and only *Save and add to chart* is off. With no
+  log every name is unchecked. So a template can be opened and renamed with any log open or
+  none, as before 4.2.0. A syntax error blocks both saves.
 - **Applied computed channels are in the Channels list** (`ChannelRows::computed`, marked ƒ, the
   tab's own log only). Their index is past the log's channels, so **every action of a list row
-  goes through `add_listed_channel`**, which sends such an index to the computed path. They
+  goes through `add_listed_channel`**, which sends such an index to the computed path (into
+  the active plot, `add_computed_to_plot`). They
   have no star (a favourite is a log channel's own name) and no drag payload
   (`add_channel_to_plot` takes log channels).
 - **Channel names is one form and one name.** The window, the Settings section and the button
@@ -1227,7 +1239,10 @@ Plan: `docs/plans/2026-12-27-ux-release-plan.md` section 11.
   lowercase, both names trimmed). *Rename channel…* (a channel row's right-click menu and a
   card's menu) calls `open_channel_names_for(raw)`. While the setting is off the window says
   so with *Turn on*: a name added then shows nowhere. Anything that changes
-  `custom_normalizations` sets `health.stale` and `pulls.stale`.
+  `custom_normalizations` calls `names_changed()` (Health and Pulls stale, starter views and
+  starter buttons forgotten for every log; the table tools' role mappings are kept). *Add* is
+  off only when it would change nothing (`mapped_name(source) == target`): a channel's own
+  log name as the target is allowed, because that turns a standard name off for it.
 - **Analysis window: one open card** (`analysis_open_card`, `toggle_analysis_card`). A closed
   card is the name and `analysis.purpose.<id>` (a new analyzer without one gets the first
   sentence of its description; `every_analyzer_has_a_purpose_line_and_parameters` fails first).
@@ -1235,7 +1250,9 @@ Plan: `docs/plans/2026-12-27-ux-release-plan.md` section 11.
   log's own name of each option, because an analyzer reads by that name), the numbers in the
   `analysis.advanced` section with `param_unit` as suffix, and the two run buttons.
   `missing_channel` is the one gate of both: a channel not picked, or not in this log, blocks
-  the run with the reason on the card. A new numeric parameter adds its unit to `param_unit`.
+  the run with the reason on the card. A new numeric parameter adds its unit to `param_unit`
+  (the drift limits have none: they are in the picked trim channel's unit). A card returns
+  its action and its changed config separately, and the config is applied first.
 
 ### Follow Contract (4.2.0: Follow, linked time, chart toolbar; src/ui/chart.rs)
 

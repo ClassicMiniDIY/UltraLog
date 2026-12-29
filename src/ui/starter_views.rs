@@ -18,7 +18,7 @@ const PLOT_CHROME_PX: f32 = 45.0;
 #[derive(Default)]
 pub struct StarterViewsState {
     /// The views of each open log, by `load_id`, worked out when first needed (V6).
-    views: HashMap<u64, Vec<StarterView>>,
+    pub(crate) views: HashMap<u64, Vec<StarterView>>,
     /// The channels of the Histogram and Scatter Plot starter buttons, kept the same way.
     pub(crate) roles: HashMap<u64, crate::ui::tool_starters::ToolRoles>,
     /// Height of the chart area at the last frame, so the plots of a view can share it.

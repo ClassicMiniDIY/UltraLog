@@ -283,9 +283,14 @@ impl UltraLogApp {
                     // Render analyzer cards
                     for info in filtered_infos {
                         let open = self.analysis_open_card.as_deref() == Some(info.id.as_str());
-                        if let Some((id, action)) =
-                            Self::render_analyzer_card_with_config(ui, info, &channels, open)
-                        {
+                        let (action, config) =
+                            Self::render_analyzer_card_with_config(ui, info, &channels, open);
+                        // A changed config goes to the registry before a run reads it
+                        if let Some(config) = config {
+                            config_updates.push((info.id.clone(), config));
+                        }
+                        if let Some(action) = action {
+                            let id = info.id.clone();
                             match action {
                                 AnalyzerAction::Toggle => {
                                     card_to_toggle = Some(id);
@@ -295,9 +300,6 @@ impl UltraLogApp {
                                 }
                                 AnalyzerAction::RunAndChart => {
                                     analyzer_to_run_and_chart = Some(id);
-                                }
-                                AnalyzerAction::UpdateConfig(config) => {
-                                    config_updates.push((id, config));
                                 }
                             }
                         }
@@ -357,14 +359,16 @@ impl UltraLogApp {
 
     /// Render a single analyzer card. Closed: the name and one line on what it is for.
     /// Open: the description, the channels, the numbers under *Advanced* and the buttons.
-    /// Returns Some((id, action)) if an action was triggered
+    /// Returns the action that was triggered, and the config when the card changed it. The
+    /// two are separate, so a change is kept also in a frame with a click.
     fn render_analyzer_card_with_config(
         ui: &mut egui::Ui,
         info: &AnalyzerInfo,
         channels: &AnalysisChannels,
         open: bool,
-    ) -> Option<(String, AnalyzerAction)> {
+    ) -> (Option<AnalyzerAction>, Option<AnalyzerConfig>) {
         let mut action: Option<AnalyzerAction> = None;
+        let mut changed: Option<AnalyzerConfig> = None;
         let t = crate::ui::theme::current(ui.ctx());
         let mut new_config = info.config.clone();
         let param_defs = get_analyzer_params(&info.id);
@@ -530,7 +534,11 @@ impl UltraLogApp {
                     );
                     ui.add_space(space::SPACE_1);
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // A fixed height: `with_layout` alone takes all the height that is left, which
+                // put a blank gap between the card's content and its buttons
+                let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+                let layout = egui::Layout::right_to_left(egui::Align::Center);
+                ui.allocate_ui_with_layout(row, layout, |ui| {
                     let reason = block.clone().unwrap_or_default();
                     // "Run & Chart" (primary): the result goes on the chart at once
                     if components::disabled_reason(ui, block.is_none(), reason.as_str(), |ui| {
@@ -552,14 +560,12 @@ impl UltraLogApp {
                     }
                 });
 
-                // A run reads the registry's config, so a change made in this frame must
-                // not be lost to a click in the same frame
-                if config_changed && action.is_none() {
-                    action = Some(AnalyzerAction::UpdateConfig(new_config.clone()));
+                if config_changed {
+                    changed = Some(new_config.clone());
                 }
             });
 
-        action.map(|a| (info.id.clone(), a))
+        (action, changed)
     }
 
     /// Render an analysis result with Add to Chart and Remove buttons
@@ -784,10 +790,9 @@ impl UltraLogApp {
                         .map(|r| r.len().saturating_sub(1))
                         .unwrap_or(0);
 
-                    // Immediately add to chart
+                    // Immediately add to chart; it reports the add or the refusal itself
+                    let _ = result_name;
                     self.add_analysis_result_to_chart(result_idx);
-
-                    self.show_toast_success(&t!("toast.added_to_chart", name = result_name));
                 }
                 Err(e) => {
                     self.show_toast_error(&t!("toast.analysis_failed", error = e.to_string()));
@@ -805,7 +810,6 @@ enum AnalyzerAction {
     Toggle,
     Run,
     RunAndChart,
-    UpdateConfig(AnalyzerConfig),
 }
 
 /// Actions for analysis results
@@ -1126,13 +1130,12 @@ fn purpose(id: &str, description: &str) -> String {
 }
 
 /// The unit shown after a number, by analyzer and parameter. `None` for a count with no
-/// unit (a filter order).
+/// unit (a filter order) and for the drift limits, which are in the picked trim channel's
+/// own unit (percent in one log, a multiplier in another).
 fn param_unit(analyzer_id: &str, key: &str) -> Option<String> {
     let unit = match (analyzer_id, key) {
         (_, "window_size") => t!("analysis.unit.samples").to_string(),
         (_, "cutoff_normalized") => t!("analysis.unit.of_sample_rate").to_string(),
-        // The drift limits are in the trim channel's own unit
-        ("fuel_trim_drift", "k" | "h") => "%".to_string(),
         (_, "baseline_pct") => "%".to_string(),
         (_, "target" | "rich_threshold" | "lean_threshold") => {
             t!("analysis.unit.afr_or_lambda").to_string()
@@ -1356,7 +1359,7 @@ mod tests {
         let window = params.iter().find(|p| p.key == "window_size").unwrap();
         let text = param_text("moving_average", window, &config(&[("window_size", "7")]));
         assert_eq!(text, format!("7 {}", t!("analysis.unit.samples")));
-        assert_eq!(param_unit("fuel_trim_drift", "k").as_deref(), Some("%"));
+        assert_eq!(param_unit("fuel_trim_drift", "k"), None);
         assert_eq!(
             param_unit("volumetric_efficiency", "displacement_l").as_deref(),
             Some("L")

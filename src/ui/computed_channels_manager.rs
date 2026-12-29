@@ -682,7 +682,10 @@ impl UltraLogApp {
                 .iter()
                 .any(|c| c.file_index == file_idx && c.channel_index == log_channels + i)
         });
-        if !on_chart {
+        // A new channel is made only when the chart has room for it. A channel the log
+        // already has is brought up to date first, whatever the chart says: the library
+        // holds the new formula, and the log must not keep the old one under the same name.
+        if existing.is_none() {
             self.computed_chart_place(tab_idx)?;
         }
         let (bindings, data) = self.evaluate_template(file_idx, template)?;
@@ -701,7 +704,10 @@ impl UltraLogApp {
                 self.minmax_cache.clear();
                 self.scatter_histogram_cache.clear();
                 self.histogram_grid_cache.clear();
-                // A selected channel keeps a copy of the name, formula and unit
+                // A selected channel keeps a copy of the name, formula and unit: in every
+                // tab here, and in the undo slot and the closed tab, which are dropped
+                self.clear_undo();
+                self.closed_tab = None;
                 let info = crate::parsers::types::ComputedChannelInfo {
                     name: template.name.clone(),
                     formula: template.formula.clone(),

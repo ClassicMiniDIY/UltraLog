@@ -15,8 +15,7 @@ use crate::ui::undo::UndoSnapshot;
 impl UltraLogApp {
     /// Remove every custom name mapping and offer Undo (F7).
     pub(crate) fn reset_name_mappings(&mut self) {
-        self.health.stale = true;
-        self.pulls.stale = true;
+        self.names_changed();
         let before = std::mem::take(&mut self.custom_normalizations);
         let count = before.len();
         self.toast_with_undo(
@@ -26,18 +25,45 @@ impl UltraLogApp {
         );
     }
 
+    /// The names the app shows changed (a mapping, or the setting): everything that finds
+    /// channels by name works them out again. Health and Pulls on their next draw; the
+    /// starter views and the Histogram / Scatter starter buttons are forgotten for every log
+    /// (until 4.2.0 only a Health refresh did that, so with *Check logs when they open* off
+    /// they kept the old names). The table tools keep a role mapping the user may have
+    /// picked by hand, so they are not touched.
+    pub(crate) fn names_changed(&mut self) {
+        self.health.stale = true;
+        self.pulls.stale = true;
+        let logs: Vec<u64> = self.files.iter().map(|f| f.load_id).collect();
+        for load_id in logs {
+            self.starter.forget(load_id);
+        }
+    }
+
+    /// The name a channel has with the user's and the standard names, whatever the setting.
+    fn mapped_name(&self, raw: &str) -> String {
+        normalize_channel_name_with_custom(raw, Some(&self.custom_normalizations))
+    }
+
     /// Open the Channel names window with the form filled in for one channel of a log:
     /// *Rename channel…* on a channel row or card. `raw` is the log's own name. The name
     /// shown now is the start of the new one, and its field has the focus.
     pub(crate) fn open_channel_names_for(&mut self, raw: &str) {
-        let shown = normalize_channel_name_with_custom(raw, Some(&self.custom_normalizations));
+        // With the setting off the row shows the log's own name
+        let shown = if self.field_normalization {
+            self.mapped_name(raw)
+        } else {
+            raw.to_string()
+        };
         self.norm_editor_custom_source = raw.to_string();
         self.norm_editor_custom_target = shown;
         self.norm_editor_focus_target = true;
         self.show_normalization_editor = true;
     }
 
-    /// Why the form's *Add* is off, or `None` when it can add.
+    /// Why the form's *Add* is off, or `None` when it can add. An add that changes the name
+    /// the channel has is allowed. That includes the channel's own log name as the target:
+    /// it is how a standard name is turned off for one channel.
     pub(crate) fn name_mapping_block(&self) -> Option<String> {
         let source = self.norm_editor_custom_source.trim();
         let target = self.norm_editor_custom_target.trim();
@@ -45,17 +71,12 @@ impl UltraLogApp {
             Some(t!("normalization.add_needs_source").to_string())
         } else if target.is_empty() {
             Some(t!("normalization.add_needs_target").to_string())
+        } else if self.mapped_name(source) != target {
+            None
         } else if source == target {
             Some(t!("normalization.add_same").to_string())
-        } else if self
-            .custom_normalizations
-            .get(&source.to_lowercase())
-            .map(String::as_str)
-            == Some(target)
-        {
-            Some(t!("normalization.add_exists").to_string())
         } else {
-            None
+            Some(t!("normalization.add_exists").to_string())
         }
     }
 
@@ -67,8 +88,7 @@ impl UltraLogApp {
         }
         let source = self.norm_editor_custom_source.trim().to_string();
         let target = self.norm_editor_custom_target.trim().to_string();
-        self.health.stale = true;
-        self.pulls.stale = true;
+        self.names_changed();
         self.custom_normalizations
             .insert(source.to_lowercase(), target.clone());
         self.norm_editor_custom_source.clear();
@@ -128,8 +148,7 @@ impl UltraLogApp {
                     );
                     if turn_on {
                         self.field_normalization = true;
-                        self.health.stale = true;
-                        self.pulls.stale = true;
+                        self.names_changed();
                     }
                     ui.add_space(space::SPACE_2);
                 }
@@ -209,8 +228,7 @@ impl UltraLogApp {
                         self.norm_editor_focus_target = true;
                     }
                     if let Some(key) = to_remove {
-                        self.health.stale = true;
-                        self.pulls.stale = true;
+                        self.names_changed();
                         self.custom_normalizations.remove(&key);
                     }
                 }
@@ -275,10 +293,13 @@ impl UltraLogApp {
             .spacing([space::SPACE_2, space::SPACE_2])
             .show(ui, |ui| {
                 ui.label(t!("normalization.source_name"));
-                ui.add(
+                // `add_sized`: in a grid a field's `desired_width` is cut to the width the
+                // column had, which left both fields a few characters wide
+                let size = egui::vec2(FIELD, ui.spacing().interact_size.y);
+                ui.add_sized(
+                    size,
                     egui::TextEdit::singleline(&mut self.norm_editor_custom_source)
-                        .hint_text(t!("normalization.source_hint"))
-                        .desired_width(FIELD),
+                        .hint_text(t!("normalization.source_hint")),
                 );
                 // The open log's channels, so the name need not be typed from memory
                 match file_idx {
@@ -307,10 +328,10 @@ impl UltraLogApp {
                 ui.end_row();
 
                 ui.label(t!("normalization.display_as"));
-                let target = ui.add(
+                let target = ui.add_sized(
+                    size,
                     egui::TextEdit::singleline(&mut self.norm_editor_custom_target)
-                        .hint_text(t!("normalization.custom_target_hint"))
-                        .desired_width(FIELD),
+                        .hint_text(t!("normalization.custom_target_hint")),
                 );
                 if std::mem::take(&mut self.norm_editor_focus_target) {
                     target.request_focus();
@@ -415,16 +436,50 @@ mod tests {
     }
 
     #[test]
+    fn a_channel_can_get_its_own_log_name_back() {
+        // "Manifold Pressure" has the standard name "MAP"
+        let mut app = UltraLogApp::default();
+        app.field_normalization = true;
+        let raw = "Manifold Pressure";
+        let standard = normalize_channel_name_with_custom(raw, None);
+        assert_ne!(standard, raw, "the test needs a name with a standard name");
+        app.open_channel_names_for(raw);
+        assert_eq!(app.norm_editor_custom_target, standard);
+        // The standard name again changes nothing
+        assert_eq!(
+            app.name_mapping_block().unwrap(),
+            t!("normalization.add_exists")
+        );
+        // The log's own name does: it turns the standard name off for this channel
+        app.norm_editor_custom_target = raw.into();
+        assert_eq!(app.name_mapping_block(), None);
+        assert!(app.add_name_mapping());
+        assert_eq!(
+            normalize_channel_name_with_custom(raw, Some(&app.custom_normalizations)),
+            raw
+        );
+    }
+
+    #[test]
+    fn a_name_change_forgets_the_starter_views() {
+        let mut app = UltraLogApp::with_logs(&[LOG]);
+        let load_id = app.files[0].load_id;
+        app.starter.views.insert(load_id, Vec::new());
+        app.norm_editor_custom_source = "Some Channel".into();
+        app.norm_editor_custom_target = "Other Name".into();
+        assert!(app.add_name_mapping());
+        assert!(!app.starter.views.contains_key(&load_id));
+    }
+
+    #[test]
     fn rename_opens_the_form_filled_in() {
         let mut app = UltraLogApp::with_logs(&[LOG]);
         let raw = app.files[0].log.channels[0].name();
         app.open_channel_names_for(&raw);
         assert!(app.show_normalization_editor);
         assert_eq!(app.norm_editor_custom_source, raw);
-        assert_eq!(
-            app.norm_editor_custom_target,
-            normalize_channel_name_with_custom(&raw, None)
-        );
+        // The setting is off in a new app: the row shows the log's own name
+        assert_eq!(app.norm_editor_custom_target, raw);
         assert!(app.norm_editor_focus_target);
 
         // The window draws, and the focus request is used up by the field

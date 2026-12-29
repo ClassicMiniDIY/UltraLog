@@ -472,6 +472,13 @@ pub struct FormulaEditorState {
     /// The formula text and the log (`load_id`) the validation and preview were made for.
     /// The editor checks again when either differs, so an opened template is checked at once.
     pub checked: Option<(String, Option<u64>)>,
+    /// The formula field's caret or selection (characters, ends in any order) from the last
+    /// frame the field had the focus. egui drops a selection when the field loses the focus,
+    /// which a click on an insert button causes, so the buttons read this copy.
+    pub caret: Option<(usize, usize)>,
+    /// Channels the formula names that the open log does not have (every one, with no log).
+    /// The formula can be saved to the library; it cannot go on this log's chart.
+    pub missing_channels: Vec<String>,
     /// Whether the dialog is open
     pub is_open: bool,
 }
@@ -531,6 +538,8 @@ impl FormulaEditorState {
         self.validation_error = None;
         self.preview = None;
         self.checked = None;
+        self.caret = None;
+        self.missing_channels.clear();
         self.is_open = true;
     }
 
@@ -544,6 +553,8 @@ impl FormulaEditorState {
         self.validation_error = None;
         self.preview = None;
         self.checked = None;
+        self.caret = None;
+        self.missing_channels.clear();
         self.is_open = true;
     }
 
@@ -575,6 +586,8 @@ impl FormulaEditorState {
         self.validation_error = None;
         self.preview = None;
         self.checked = None;
+        self.caret = None;
+        self.missing_channels.clear();
         self.is_open = true;
     }
 
@@ -585,6 +598,8 @@ impl FormulaEditorState {
         self.validation_error = None;
         self.preview = None;
         self.checked = None;
+        self.caret = None;
+        self.missing_channels.clear();
     }
 
     /// Check if we're editing an existing template

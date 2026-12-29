@@ -52,10 +52,12 @@ impl ChannelRows {
 
     /// The first channel in list order that is not on the chart: what Enter adds.
     fn first_unselected(&self, tab: &crate::state::Tab, file_index: usize) -> Option<usize> {
+        // The log's own channels before the computed ones: Enter on "rpm" adds RPM, as it
+        // did before the list had computed channels
         self.favourites
             .iter()
-            .chain(&self.computed)
             .chain(&self.with_data)
+            .chain(&self.computed)
             .chain(&self.empty)
             .map(|row| row.index)
             .find(|&index| {
@@ -450,7 +452,11 @@ impl UltraLogApp {
                 }
                 rows.computed.push(ChannelRow {
                     index: base + i,
-                    unit: channel.unit().to_string(),
+                    unit: self
+                        .unit_preferences
+                        .convert_value(0.0, channel.unit())
+                        .1
+                        .to_string(),
                     empty: false,
                     favourite: false,
                     computed: true,
@@ -470,9 +476,25 @@ impl UltraLogApp {
             .files
             .get(file_index)
             .map_or(0, |f| f.log.channels.len());
-        match index.checked_sub(log_channels) {
-            Some(computed) => self.add_computed_channel_to_chart(computed),
-            None => self.add_channel_from_list(file_index, index),
+        let Some(computed) = index.checked_sub(log_channels) else {
+            self.add_channel_from_list(file_index, index);
+            return;
+        };
+        // As for a log channel: into the plot the user works in
+        let active = self.active_tab.and_then(|i| {
+            self.tabs[i]
+                .active_plot
+                .filter(|_| self.tabs[i].stacked_mode)
+        });
+        let name = self
+            .file_computed_channels
+            .get(&file_index)
+            .and_then(|list| list.get(computed))
+            .map(|c| c.name().to_string())
+            .unwrap_or_default();
+        match self.add_computed_to_plot(file_index, computed, active) {
+            Ok(()) => self.show_toast_success(&t!("toast.added_to_chart", name = name)),
+            Err(reason) => self.show_chart_full(&reason),
         }
     }
 

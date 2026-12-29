@@ -61,8 +61,11 @@ pub(crate) fn insert_at(formula: &mut String, range: Option<(usize, usize)>, tex
 }
 
 impl UltraLogApp {
-    /// The reason the editor cannot save, or `None` when it can.
-    pub(crate) fn formula_save_block(&self) -> Option<String> {
+    /// The reason the editor cannot save this way, or `None` when it can. A formula that
+    /// names a channel the open log does not have can still go in the library (a template is
+    /// for any log, and one opened to change its name or unit must stay savable); it cannot
+    /// go on this log's chart.
+    pub(crate) fn formula_save_block(&self, how: SaveAs) -> Option<String> {
         let state = &self.formula_editor_state;
         if state.name.trim().is_empty() {
             Some(t!("formula.save_needs_name").to_string())
@@ -70,22 +73,48 @@ impl UltraLogApp {
             Some(t!("formula.save_needs_formula").to_string())
         } else if state.validation_error.is_some() {
             Some(t!("formula.save_fix_error").to_string())
+        } else if how == SaveAs::Chart && !state.missing_channels.is_empty() {
+            Some(
+                t!(
+                    "formula.chart_needs_channels",
+                    names = state.missing_channels.join(", ")
+                )
+                .to_string(),
+            )
         } else {
             None
         }
     }
 
+    /// Keep the formula field's caret while the field has the focus. Called before the field
+    /// is drawn: egui makes a selection a plain caret in a frame where the field has no
+    /// focus, and the click on an insert button is such a frame.
+    fn note_formula_caret(&mut self, ctx: &egui::Context) {
+        let id = formula_field_id();
+        if !ctx.memory(|m| m.has_focus(id)) {
+            return;
+        }
+        if let Some(range) =
+            egui::TextEdit::load_state(ctx, id).and_then(|state| state.cursor.char_range())
+        {
+            self.formula_editor_state.caret =
+                Some((range.primary.index.0, range.secondary.index.0));
+        }
+    }
+
     /// Insert `text` at the formula field's caret, put the caret after it and give the field
-    /// the focus again, so the user can go on typing.
-    fn insert_in_formula(&mut self, ctx: &egui::Context, text: &str) {
+    /// the focus again, so the user can go on typing. `after` is for a postfix such as
+    /// `[-1]`: it goes behind a selection and does not replace it.
+    pub(crate) fn insert_in_formula(&mut self, ctx: &egui::Context, text: &str, after: bool) {
         use egui::text::{CCursor, CCursorRange};
         let id = formula_field_id();
-        let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
-        let range = state
-            .cursor
-            .char_range()
-            .map(|r| (r.primary.index.0, r.secondary.index.0));
+        let range = self
+            .formula_editor_state
+            .caret
+            .map(|(a, b)| if after { (a.max(b), a.max(b)) } else { (a, b) });
         let caret = insert_at(&mut self.formula_editor_state.formula, range, text);
+        self.formula_editor_state.caret = Some((caret, caret));
+        let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
         state
             .cursor
             .set_char_range(Some(CCursorRange::one(CCursor::new(caret))));
@@ -106,6 +135,11 @@ impl UltraLogApp {
             .active_tab
             .and_then(|i| self.files.get(self.tabs[i].file_index))
             .map(|file| file.load_id);
+        // A fresh open: the field's caret is the last formula's, so forget it
+        if self.formula_editor_state.checked.is_none() {
+            egui::TextEdit::store_state(ctx, formula_field_id(), Default::default());
+        }
+        self.note_formula_caret(ctx);
         let checked = self.formula_editor_state.checked.as_ref();
         if checked.is_none_or(|(formula, log)| {
             *formula != self.formula_editor_state.formula || *log != log_id
@@ -178,7 +212,8 @@ impl UltraLogApp {
 
                 // Operators, functions and channels, put in at the caret
                 ui.add_space(space::SPACE_1);
-                let mut insert: Option<String> = None;
+                // The text, and whether it goes behind a selection (a postfix)
+                let mut insert: Option<(String, bool)> = None;
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
                         egui::RichText::new(t!("formula.insert"))
@@ -200,7 +235,7 @@ impl UltraLogApp {
                         if let Some(Some(index)) = picked {
                             let raw = self.files[file_idx].log.channels[index].name();
                             match channel_ref(&raw) {
-                                Some(reference) => insert = Some(reference),
+                                Some(reference) => insert = Some((reference, false)),
                                 None => self.show_toast_warning(&t!(
                                     "computed.quick_bad_name",
                                     name = raw.as_str()
@@ -234,7 +269,7 @@ impl UltraLogApp {
                             .on_hover_text(t!("formula.insert_tooltip", op = text.trim()))
                             .clicked()
                         {
-                            insert = Some(text.to_string());
+                            insert = Some((text.to_string(), false));
                         }
                     }
 
@@ -254,12 +289,12 @@ impl UltraLogApp {
                             .on_hover_text(tip)
                             .clicked()
                         {
-                            insert = Some(text.to_string());
+                            insert = Some((text.to_string(), true));
                         }
                     }
                 });
-                if let Some(text) = insert {
-                    self.insert_in_formula(ui.ctx(), &text);
+                if let Some((text, after)) = insert {
+                    self.insert_in_formula(ui.ctx(), &text, after);
                 }
 
                 // Show validation status
@@ -276,6 +311,19 @@ impl UltraLogApp {
                         );
                         ui.label(egui::RichText::new(error).color(t.ink));
                     });
+                } else if !self.formula_editor_state.missing_channels.is_empty() {
+                    // Not an error: the template is for any log. Said, so the user knows
+                    // the names were not found here.
+                    let names = self.formula_editor_state.missing_channels.join(", ");
+                    let text = if file_idx.is_some() {
+                        t!("formula.channels_not_in_log", names = names)
+                    } else {
+                        t!("formula.channels_not_checked", names = names)
+                    };
+                    ui.label(
+                        egui::RichText::new(format!("{} {text}", Status::Warning.icon()))
+                            .color(t.ink_muted),
+                    );
                 } else if !self.formula_editor_state.formula.is_empty() {
                     ui.label(
                         egui::RichText::new(format!(
@@ -366,9 +414,15 @@ impl UltraLogApp {
                 ui.separator();
                 ui.add_space(space::SPACE_2);
 
-                // Why Save is off, in words on the screen and not only on hover
-                let block = self.formula_save_block();
-                if let Some(reason) = &block {
+                // Why a save is off, in words on the screen and not only on hover
+                let library_block = self.formula_save_block(SaveAs::Library);
+                let chart_block = self.formula_save_block(SaveAs::Chart);
+                let shown = if file_idx.is_some() {
+                    &chart_block
+                } else {
+                    &library_block
+                };
+                if let Some(reason) = shown {
                     ui.label(
                         egui::RichText::new(format!("{} {reason}", Status::Warning.icon()))
                             .small()
@@ -380,32 +434,47 @@ impl UltraLogApp {
                 // Footer, right-aligned: the primary action, then the others. With a log open
                 // the primary saves the channel and shows it; with none it can only be saved.
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let reason = block.clone().unwrap_or_default();
-                    let can_save = block.is_none();
+                    let library = library_block.clone().unwrap_or_default();
+                    let chart = chart_block.clone().unwrap_or_default();
                     if file_idx.is_some() {
-                        if components::disabled_reason(ui, can_save, reason.as_str(), |ui| {
-                            components::button(ui, Kind::Primary, None, t!("formula.save_add"))
-                        })
+                        if components::disabled_reason(
+                            ui,
+                            chart_block.is_none(),
+                            chart.as_str(),
+                            |ui| {
+                                components::button(ui, Kind::Primary, None, t!("formula.save_add"))
+                            },
+                        )
                         .on_hover_text(t!("formula.save_add_tip"))
                         .clicked()
                         {
                             save = Some(SaveAs::Chart);
                         }
-                        if components::disabled_reason(ui, can_save, reason.as_str(), |ui| {
-                            components::button(
-                                ui,
-                                Kind::Secondary,
-                                None,
-                                t!("formula.save_library"),
-                            )
-                        })
+                        if components::disabled_reason(
+                            ui,
+                            library_block.is_none(),
+                            library.as_str(),
+                            |ui| {
+                                components::button(
+                                    ui,
+                                    Kind::Secondary,
+                                    None,
+                                    t!("formula.save_library"),
+                                )
+                            },
+                        )
                         .clicked()
                         {
                             save = Some(SaveAs::Library);
                         }
-                    } else if components::disabled_reason(ui, can_save, reason.as_str(), |ui| {
-                        components::button(ui, Kind::Primary, None, t!("formula.save_library"))
-                    })
+                    } else if components::disabled_reason(
+                        ui,
+                        library_block.is_none(),
+                        library.as_str(),
+                        |ui| {
+                            components::button(ui, Kind::Primary, None, t!("formula.save_library"))
+                        },
+                    )
                     .clicked()
                     {
                         save = Some(SaveAs::Library);
@@ -440,14 +509,31 @@ impl UltraLogApp {
             .and_then(|idx| self.files.get(self.tabs[idx].file_index));
         let log_id = file.map(|file| file.load_id);
 
+        // The log's own names; with no log there are none, and every name is "missing"
+        let names: Vec<String> = file
+            .map(|file| file.log.channels.iter().map(|c| c.name()).collect())
+            .unwrap_or_default();
+        let mut missing: Vec<String> = Vec::new();
+        for reference in extract_channel_references(&formula) {
+            let known = names
+                .iter()
+                .any(|n| n.eq_ignore_ascii_case(&reference.name));
+            if !known && !missing.contains(&reference.name) {
+                missing.push(reference.name);
+            }
+        }
+
         let (error, preview) = if formula.is_empty() {
             (None, None)
+        } else if !missing.is_empty() {
+            // Only the syntax can be checked: the names count as channels for it
+            let mut with_missing = names.clone();
+            with_missing.extend(missing.iter().cloned());
+            (validate_formula(&formula, &with_missing).err(), None)
         } else {
             match file {
                 Some(file) => match validate_for_log(&formula, &file.log) {
                     Ok(()) => {
-                        let names: Vec<String> =
-                            file.log.channels.iter().map(|c| c.name()).collect();
                         let refs = extract_channel_references(&formula);
                         let values = build_channel_bindings(&refs, &names)
                             .and_then(|bindings| evaluate_for_log(&formula, &bindings, &file.log));
@@ -459,6 +545,8 @@ impl UltraLogApp {
             }
         };
         let state = &mut self.formula_editor_state;
+        // A syntax error is the thing to fix first; the names are said once it is gone
+        state.missing_channels = if error.is_some() { Vec::new() } else { missing };
         state.validation_error = error;
         state.preview = preview;
         state.checked = Some((formula, log_id));
@@ -491,23 +579,34 @@ impl UltraLogApp {
         });
         self.formula_editor_state.close();
 
-        if let Err(e) = self.computed_library.save() {
-            self.show_toast_error(&t!("toast.failed_to_save", error = e));
-        } else if how == SaveAs::Library {
-            self.show_toast_success(&t!("toast.channel_saved"));
-        }
-        if how == SaveAs::Chart {
-            match self.put_template_on_chart(&template) {
-                Ok(()) => self.show_toast_success(&t!(
-                    "toast.channel_saved_added",
-                    name = template.name.as_str()
-                )),
-                Err(reason) => {
-                    // The template is in the library; only the chart did not take it
+        // A failed write is said once, and nothing after it says "saved"
+        let saved = match self.computed_library.save() {
+            Ok(()) => true,
+            Err(e) => {
+                self.show_toast_error(&t!("toast.failed_to_save", error = e));
+                false
+            }
+        };
+        let name = template.name.as_str();
+        match how {
+            SaveAs::Library => {
+                if saved {
                     self.show_toast_success(&t!("toast.channel_saved"));
-                    self.show_chart_full(&reason);
                 }
             }
+            SaveAs::Chart => match self.put_template_on_chart(&template) {
+                Ok(()) if saved => {
+                    self.show_toast_success(&t!("toast.channel_saved_added", name = name))
+                }
+                Ok(()) => self.show_toast_success(&t!("toast.added_to_chart", name = name)),
+                Err(reason) => {
+                    // The template is in the library; only the chart did not take it
+                    if saved {
+                        self.show_toast_success(&t!("toast.channel_saved"));
+                    }
+                    self.show_chart_full(&reason);
+                }
+            },
         }
     }
 }
@@ -572,24 +671,141 @@ mod tests {
     fn save_is_blocked_with_a_reason_until_the_form_is_whole() {
         let mut app = UltraLogApp::with_logs(&[LOG]);
         app.formula_editor_state.open_new();
-        assert_eq!(
-            app.formula_save_block().unwrap(),
-            t!("formula.save_needs_name")
-        );
+        for how in [SaveAs::Library, SaveAs::Chart] {
+            assert_eq!(
+                app.formula_save_block(how).unwrap(),
+                t!("formula.save_needs_name")
+            );
+        }
         app.formula_editor_state.name = "Double".into();
         assert_eq!(
-            app.formula_save_block().unwrap(),
+            app.formula_save_block(SaveAs::Library).unwrap(),
             t!("formula.save_needs_formula")
         );
-        app.formula_editor_state.formula = "NoSuchChannel * 2".into();
+        app.formula_editor_state.formula = "2 * (2".into();
         app.validate_current_formula();
         assert_eq!(
-            app.formula_save_block().unwrap(),
+            app.formula_save_block(SaveAs::Library).unwrap(),
             t!("formula.save_fix_error")
         );
         app.formula_editor_state.formula = "2 * 2".into();
         app.validate_current_formula();
-        assert_eq!(app.formula_save_block(), None);
+        assert_eq!(app.formula_save_block(SaveAs::Library), None);
+        assert_eq!(app.formula_save_block(SaveAs::Chart), None);
+    }
+
+    #[test]
+    fn a_channel_the_log_lacks_blocks_the_chart_and_not_the_library() {
+        let mut app = UltraLogApp::with_logs(&[LOG]);
+        app.formula_editor_state.open_new();
+        app.formula_editor_state.name = "Double".into();
+        app.formula_editor_state.formula = "NoSuchChannel * 2".into();
+        app.validate_current_formula();
+        let state = &app.formula_editor_state;
+        assert_eq!(state.validation_error, None);
+        assert_eq!(state.missing_channels, vec!["NoSuchChannel".to_string()]);
+        assert_eq!(app.formula_save_block(SaveAs::Library), None);
+        assert_eq!(
+            app.formula_save_block(SaveAs::Chart).unwrap(),
+            t!("formula.chart_needs_channels", names = "NoSuchChannel")
+        );
+        // A syntax error with an unknown name is still an error
+        app.formula_editor_state.formula = "NoSuchChannel * (2".into();
+        app.validate_current_formula();
+        assert!(app.formula_editor_state.validation_error.is_some());
+        assert!(app.formula_editor_state.missing_channels.is_empty());
+    }
+
+    #[test]
+    fn a_template_can_be_renamed_with_no_log_open() {
+        let mut app = UltraLogApp::default();
+        let template = ComputedChannelTemplate::new(
+            "Old".into(),
+            "RPM - RPM[-1]".into(),
+            String::new(),
+            String::new(),
+        );
+        app.computed_library.add_template(template.clone());
+        app.formula_editor_state.open_edit(&template);
+        app.validate_current_formula();
+        assert_eq!(app.formula_editor_state.validation_error, None);
+        assert_eq!(
+            app.formula_editor_state.missing_channels,
+            vec!["RPM".to_string()]
+        );
+        app.formula_editor_state.name = "New".into();
+        assert_eq!(app.formula_save_block(SaveAs::Library), None);
+        app.save_formula_editor(SaveAs::Library);
+        assert!(
+            app.computed_library
+                .templates
+                .iter()
+                .any(|t| t.name == "New")
+        );
+    }
+
+    /// Draw the editor once.
+    fn frame(app: &mut UltraLogApp, ctx: &egui::Context) {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            app.render_formula_editor(ui.ctx())
+        });
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn a_selection_outlives_the_click_that_takes_the_focus() {
+        use egui::text::{CCursor, CCursorRange};
+        let mut app = UltraLogApp::with_logs(&[LOG]);
+        let ctx = egui::Context::default();
+        app.sync_theme(&ctx);
+        app.sync_fonts(&ctx);
+        app.formula_editor_state.open_new();
+        app.formula_editor_state.formula = "2 + 3".into();
+        frame(&mut app, &ctx);
+
+        // The field has the focus with "2" selected, as after a double click
+        let id = formula_field_id();
+        ctx.memory_mut(|m| m.request_focus(id));
+        let mut state = egui::TextEdit::load_state(&ctx, id).unwrap_or_default();
+        state.cursor.set_char_range(Some(CCursorRange::two(
+            CCursor::new(0usize),
+            CCursor::new(1usize),
+        )));
+        egui::TextEdit::store_state(&ctx, id, state);
+        frame(&mut app, &ctx);
+        assert_eq!(app.formula_editor_state.caret, Some((1, 0)));
+
+        // A click on a button: the field has no focus in that frame, and egui drops the
+        // selection. The kept copy is what the insert uses.
+        ctx.memory_mut(|m| m.surrender_focus(id));
+        frame(&mut app, &ctx);
+        app.insert_in_formula(&ctx, "abs(", false);
+        assert_eq!(app.formula_editor_state.formula, "abs(2) + 3");
+        // A postfix goes behind a selection
+        app.formula_editor_state.caret = Some((0, 6));
+        app.insert_in_formula(&ctx, "[-1]", true);
+        assert_eq!(app.formula_editor_state.formula, "abs(2)[-1] + 3");
+    }
+
+    #[test]
+    fn a_new_formula_does_not_get_the_last_formulas_caret() {
+        let mut app = UltraLogApp::with_logs(&[LOG]);
+        let ctx = egui::Context::default();
+        app.sync_theme(&ctx);
+        app.sync_fonts(&ctx);
+        app.formula_editor_state.open_new();
+        app.formula_editor_state.formula = "2 + 3".into();
+        frame(&mut app, &ctx);
+        app.formula_editor_state.caret = Some((1, 1));
+        app.insert_in_formula(&ctx, "0", false);
+        assert_eq!(app.formula_editor_state.formula, "20 + 3");
+        app.formula_editor_state.close();
+
+        app.formula_editor_state.open_new();
+        app.formula_editor_state.formula = "4 * 5".into();
+        frame(&mut app, &ctx);
+        app.insert_in_formula(&ctx, " + 1", false);
+        assert_eq!(app.formula_editor_state.formula, "4 * 5 + 1");
     }
 
     #[test]
@@ -674,11 +890,70 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_with_a_full_chart_still_updates_the_applied_channel() {
+        let mut app = UltraLogApp::with_logs(&[LOG]);
+        let template = ComputedChannelTemplate::new(
+            "Four".into(),
+            "2 * 2".into(),
+            String::new(),
+            String::new(),
+        );
+        app.computed_library.add_template(template.clone());
+        app.apply_computed_channel_template(&template);
+        // Fill the single plot
+        app.tabs[0].stacked_mode = false;
+        let mut channel = 0;
+        while app.computed_chart_place(0).is_ok() {
+            app.add_channel(0, channel);
+            channel += 1;
+        }
+
+        app.formula_editor_state.open_edit(&template);
+        app.formula_editor_state.formula = "2 * 3".into();
+        app.validate_current_formula();
+        app.save_formula_editor(SaveAs::Chart);
+        // Not on the chart, but the log's channel is the new formula
+        let applied = &app.file_computed_channels[&0];
+        assert_eq!(applied.len(), 1);
+        assert_eq!(applied[0].cached_data.as_ref().unwrap()[0], 6.0);
+        let log_channels = app.files[0].log.channels.len();
+        assert!(
+            !app.tabs[0]
+                .selected_channels
+                .iter()
+                .any(|c| c.channel_index == log_channels)
+        );
+    }
+
+    #[test]
+    fn a_new_channel_is_not_made_when_the_chart_is_full() {
+        let mut app = UltraLogApp::with_logs(&[LOG]);
+        app.tabs[0].stacked_mode = false;
+        let mut channel = 0;
+        while app.computed_chart_place(0).is_ok() {
+            app.add_channel(0, channel);
+            channel += 1;
+        }
+        app.formula_editor_state.open_new();
+        app.formula_editor_state.name = "Four".into();
+        app.formula_editor_state.formula = "2 * 2".into();
+        app.validate_current_formula();
+        app.save_formula_editor(SaveAs::Chart);
+        assert!(
+            app.computed_library
+                .templates
+                .iter()
+                .any(|t| t.name == "Four")
+        );
+        assert!(!app.file_computed_channels.contains_key(&0));
+    }
+
+    #[test]
     fn an_opened_template_is_checked_without_an_edit() {
         let mut app = UltraLogApp::with_logs(&[LOG]);
         let template = ComputedChannelTemplate::new(
             "Bad".into(),
-            "NoSuchChannel * 2".into(),
+            "2 * (2".into(),
             String::new(),
             String::new(),
         );
@@ -687,10 +962,7 @@ mod tests {
         let ctx = egui::Context::default();
         app.sync_theme(&ctx);
         app.sync_fonts(&ctx);
-        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-            app.render_formula_editor(ui.ctx())
-        });
-        out.textures_delta.clear();
+        frame(&mut app, &ctx);
         assert!(app.formula_editor_state.validation_error.is_some());
     }
 }
