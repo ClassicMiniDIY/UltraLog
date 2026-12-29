@@ -424,6 +424,7 @@ impl UltraLogApp {
             &std::collections::BTreeMap::new(),
             &wanted,
         );
+        let rescanned = file.load_id;
         log.auto_channel = wanted
             .iter()
             .find_map(|r| roles.get(r))
@@ -451,6 +452,8 @@ impl UltraLogApp {
             .ticked
             .retain(|t| seen.insert((t.load_id, t.pull)));
         log.found = found;
+        // The bar counts the pulls of the scan before
+        self.drop_review_of(rescanned, Some(ActiveTool::Pulls));
     }
 
     /// Change what was chosen for a log, and save it.
@@ -1597,6 +1600,20 @@ impl UltraLogApp {
             Vec::new()
         };
         self.show_range_in_log(file_index, range, first, &shown, 0.0, false);
+        let file = &self.files[file_index];
+        let count = self
+            .pulls
+            .logs
+            .get(&file.load_id)
+            .map_or(0, |l| l.found.pulls.len());
+        self.review = Some(crate::ui::review::Review {
+            source: ActiveTool::Pulls,
+            load_id: file.load_id,
+            title: t!("pulls.review_title").to_string(),
+            finding: 0,
+            at: pull,
+            count,
+        });
     }
 
     /// Open a log in the Log Viewer at a range that starts at record `first`, with the given

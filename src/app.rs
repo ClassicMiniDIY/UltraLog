@@ -305,6 +305,8 @@ pub struct UltraLogApp {
     pub(crate) histogram_templates: crate::histogram_templates::HistogramTemplateLibrary,
     /// The Pulls tool: saved cars, pulls per log, what is ticked
     pub(crate) pulls: crate::ui::pulls::PullsState,
+    /// The review bar above the chart, after *Show in the Log Viewer* from Health or Pulls.
+    pub(crate) review: Option<crate::ui::review::Review>,
     /// Lap timing per log, saved tracks and the Laps window (lap delta design, D9)
     pub(crate) laps: crate::ui::laps::LapsState,
     /// The frequency window (roadmap item 13)
@@ -470,6 +472,7 @@ impl Default for UltraLogApp {
             confirm_delete_layout: None,
             histogram_templates: Default::default(),
             pulls: Default::default(),
+            review: None,
             laps: Default::default(),
             spectrum: Default::default(),
             health: Default::default(),
@@ -540,6 +543,7 @@ impl UltraLogApp {
             markers_dir: UserSettings::get_config_dir().map(|d| d.join("markers")),
             histogram_templates: crate::histogram_templates::HistogramTemplateLibrary::load(),
             pulls: crate::ui::pulls::PullsState::load(),
+            review: None,
             laps: crate::ui::laps::LapsState::load(),
             spectrum: Default::default(),
             health: crate::ui::health::HealthState::new(
@@ -1584,6 +1588,7 @@ impl UltraLogApp {
             self.table_emptied(kind);
         }
         self.pulls.forget(load_id);
+        self.drop_review_of(load_id, None);
         self.starter.forget(load_id);
         if self.files[file_index].health.is_some() {
             self.refresh_health(file_index);
@@ -2060,6 +2065,7 @@ impl UltraLogApp {
 
             let removed = self.files.remove(index);
             self.pulls.forget(removed.load_id);
+            self.drop_review_of(removed.load_id, None);
             self.laps.forget_file(removed.load_id);
             self.refresh_logs_referencing(removed.load_id);
             self.health.forget(removed.load_id);
@@ -4013,6 +4019,10 @@ impl UltraLogApp {
 
         // Escape - stop playback, in any tool
         if pressed(Shortcut::StopPlayback) {
+            // While nothing plays, Escape closes the review bar (G5)
+            if !self.is_playing && self.review_shown() {
+                self.review = None;
+            }
             self.stop_playback();
             return;
         }

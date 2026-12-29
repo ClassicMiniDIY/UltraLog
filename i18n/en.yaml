@@ -616,6 +616,7 @@ markers:
 
 # Pulls: pull finder and virtual dyno (src/ui/pulls.rs)
 pulls:
+  review_title: "Pull"
   name: "Pulls"
   description: "Finds the full-throttle pulls in every open log, draws them on one RPM axis, and estimates the power at the wheels."
   load_problem: "Saved cars or pull settings: %{details}"
@@ -1052,6 +1053,21 @@ health:
   battery_low: "Battery voltage, low"
   battery_high: "Battery voltage, high"
   reset_limits: "Reset limits"
+  limits_default: "The defaults"
+  limits_changed: "Changed from the defaults"
+  limit_tip:
+    lean: "Measured lambda this much leaner than its target, under load, is a finding."
+    duty: "Injector duty cycle above this is a finding."
+    fuel_pressure: "Fuel pressure this far below the expected pressure is a finding."
+    knock: "Knock retard above this many degrees is a finding."
+    coolant: "Coolant temperature above this is a finding."
+    battery_low: "Battery voltage below this, with the engine running, is a finding."
+    battery_high: "Battery voltage above this, with the engine running, is a finding."
+  what_this_means: "What this means"
+  change_limit: "Change limit"
+  change_limit_tip: "Opens the limit of this check in Setup. A limit is used for every log."
+  recordings_count: "%{count} recordings"
+  channels_summary: "%{total} channels · %{found} found"
   channels_hint: "Found by name. A channel chosen here is kept for this log."
   automatic_channels: "Choose channels automatically"
   check:
@@ -1399,3 +1415,9 @@ starters:
   histogram_ignition: "Ignition over RPM × MAP"
   scatter_lambda: "Lambda against RPM"
   scatter_map: "MAP against RPM"
+
+# Review bar above the chart (Show in the Log Viewer from Health or Pulls)
+review:
+  of: "%{at} of %{count}"
+  back: "Back to %{tool}"
+  close: "Close the review bar"

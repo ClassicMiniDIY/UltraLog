@@ -169,6 +169,7 @@ impl UltraLogApp {
             .map(|idx| self.tabs[idx].stacked_mode)
             .unwrap_or(false);
 
+        self.render_review_bar(ui);
         if !self.get_selected_channels().is_empty() {
             self.render_chart_toolbar(ui);
         }
