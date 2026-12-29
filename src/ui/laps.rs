@@ -847,6 +847,13 @@ impl UltraLogApp {
         };
         log.sectors = n.clamp(1, MAX_SECTORS);
         log.pending_sectors = None;
+        // New even splits are not the saved track's
+        if let Some(name) = log.saved_track.take() {
+            log.modified_track = Some(name.clone());
+            if log.save_name.is_empty() {
+                log.save_name = name;
+            }
+        }
         self.recompute_laps(file_idx, true);
     }
 
@@ -1739,6 +1746,7 @@ impl UltraLogApp {
             let tab = &mut self.tabs[tab_idx];
             tab.data_panel_state.visible = true;
             tab.data_panel_state.track_map.selected_lap = Some(pos);
+            tab.data_panel_state.track_map.pending_lap = Some(pos);
             tab.cursor_record = Some(record);
             tab.cursor_time = Some(time);
             self.is_playing = false;
@@ -2218,6 +2226,13 @@ pub(crate) mod tests {
         app.set_lap_gate(0, Some(line));
         app.set_lap_gate(0, None);
         assert_eq!(app.laps_of(0).unwrap().modified_track, None);
+
+        // New even splits are a change too
+        app.use_saved_track(0, "Ring");
+        app.set_lap_sectors(0, 3);
+        let log = app.laps_of(0).unwrap();
+        assert_eq!(log.saved_track, None);
+        assert_eq!(log.modified_track.as_deref(), Some("Ring"));
     }
 
     /// F6: the lap link brings the Track Map on screen from another tool.
@@ -2237,6 +2252,22 @@ pub(crate) mod tests {
         assert!(app.tabs[0].data_panel_state.visible);
         assert_eq!(app.tabs[0].data_panel_state.track_map.selected_lap, Some(1));
         assert_eq!(app.tabs[0].cursor_record, Some(record));
+
+        // The map's first draw builds its track and laps; the lap asked for is still chosen
+        let ctx = egui::Context::default();
+        app.sync_theme(&ctx);
+        app.sync_fonts(&ctx);
+        for _ in 0..2 {
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                use crate::ui::widgets::DataWidget;
+                crate::ui::widgets::track_map::TrackMapWidget.render(ui, &mut app);
+            });
+            out.textures_delta.clear();
+        }
+        let map = &app.tabs[0].data_panel_state.track_map;
+        assert!(map.cache.is_some());
+        assert_eq!(map.selected_lap, Some(1));
+        assert_eq!(map.pending_lap, None);
     }
 
     #[test]

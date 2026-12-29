@@ -307,6 +307,8 @@ pub struct UltraLogApp {
     pub(crate) pulls: crate::ui::pulls::PullsState,
     /// The review bar above the chart, after *Show in the Log Viewer* from Health or Pulls.
     pub(crate) review: Option<crate::ui::review::Review>,
+    /// A widget had the keyboard focus when the last frame's shortcuts were read.
+    focus_last_frame: bool,
     /// Lap timing per log, saved tracks and the Laps window (lap delta design, D9)
     pub(crate) laps: crate::ui::laps::LapsState,
     /// The frequency window (roadmap item 13)
@@ -475,6 +477,7 @@ impl Default for UltraLogApp {
             histogram_templates: Default::default(),
             pulls: Default::default(),
             review: None,
+            focus_last_frame: false,
             laps: Default::default(),
             spectrum: Default::default(),
             health: Default::default(),
@@ -548,6 +551,7 @@ impl UltraLogApp {
             histogram_templates: crate::histogram_templates::HistogramTemplateLibrary::load(),
             pulls: crate::ui::pulls::PullsState::load(),
             review: None,
+            focus_last_frame: false,
             laps: crate::ui::laps::LapsState::load(),
             spectrum: Default::default(),
             health: crate::ui::health::HealthState::new(
@@ -3930,9 +3934,13 @@ impl UltraLogApp {
     // ========================================================================
 
     /// Handle keyboard shortcuts
-    fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
+    pub(crate) fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
         use crate::ui::shortcuts::Shortcut;
         let pressed = |shortcut: Shortcut| ctx.input(|i| shortcut.pressed(i));
+        // egui gives up the focus on Escape before this runs, so "a field had the focus"
+        // is read from the frame before
+        let focus_now = ctx.memory(|m| m.focused().is_some());
+        let had_focus = std::mem::replace(&mut self.focus_last_frame, focus_now);
 
         // ⌘F - Find by condition; ⌘G / ⇧⌘G - next / previous place. Before the focus check:
         // the find box keeps the focus after Enter, and a text field uses neither key.
@@ -4025,7 +4033,21 @@ impl UltraLogApp {
         // Escape - stop playback, in any tool
         if pressed(Shortcut::StopPlayback) {
             // While nothing plays, Escape closes the review bar (G5)
-            if !self.is_playing && self.review_shown() {
+            // and nothing else on screen takes the key: a window, a popup, a range being
+            // selected or an alignment pick. (A text field never gets here: see above.)
+            let window_open = ctx.memory(|m| {
+                m.areas()
+                    .visible_layer_ids()
+                    .iter()
+                    .any(|l| l.order == egui::Order::Middle)
+            });
+            let taken = window_open
+                || had_focus
+                || egui::Popup::is_any_open(ctx)
+                || self.range_armed
+                || self.range_anchor.is_some()
+                || self.picking_alignment();
+            if !self.is_playing && !taken && self.review_shown() {
                 self.review = None;
             }
             self.stop_playback();

@@ -84,6 +84,13 @@ impl DataWidget for TrackMapWidget {
             ui.weak(t!("track_map.no_gps"));
             return;
         }
+        // The lap the Laps window asked for, now that the laps are the line's
+        let st = &mut app.tabs[tab_idx].data_panel_state.track_map;
+        if let Some(lap) = st.pending_lap.take()
+            && lap < st.laps.len()
+        {
+            st.selected_lap = Some(lap);
+        }
 
         render_toolbar(ui, app, tab_idx);
         ui.add_space(2.0);
@@ -1469,22 +1476,25 @@ fn draw_lap_lines(
     // Once: the lines look fixed, and nothing else says they can be dragged (D-11). The
     // hint goes when a line is dragged, or after it has been on screen for a while.
     const HINT: &str = "lap_line_drag";
-    const HINT_S: f64 = 12.0;
+    const HINT_S: f32 = 12.0;
     if !app.hints_seen.iter().any(|h| h == HINT)
         && let Some((_, at)) = handles.first().copied()
     {
-        let now = ui.input(|i| i.time);
+        // Only time with the handle on screen counts, or the hint is used up unseen
         let st = &mut app.tabs[tab_idx].data_panel_state.track_map;
-        let since = *st.hint_since.get_or_insert(now);
-        if dragging.is_some() || now - since > HINT_S {
+        if !response.rect.contains(at) {
+            // Panned away: nothing to point at
+        } else if dragging.is_some() || st.hint_shown_s > HINT_S {
             app.hints_seen.push(HINT.to_string());
         } else {
+            st.hint_shown_s += ui.input(|i| i.stable_dt).min(0.1);
             let font = egui::TextStyle::Small.resolve(ui.style());
             let text = t!("track_map.drag_line_hint").to_string();
             let galley = painter.layout_no_wrap(text, font, t.ink);
-            let pos = at + egui::vec2(12.0, 8.0);
-            let rect = egui::Rect::from_min_size(pos, galley.size()).expand(4.0);
-            painter.rect_filled(rect, 4.0, t.bg_void);
+            use crate::ui::theme::tokens::{radius, space};
+            let pos = at + egui::vec2(space::SPACE_3, space::SPACE_2);
+            let rect = egui::Rect::from_min_size(pos, galley.size()).expand(space::SPACE_1);
+            painter.rect_filled(rect, radius::RADIUS_SM, t.bg_void);
             painter.galley(pos, galley, t.ink);
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_secs(1));

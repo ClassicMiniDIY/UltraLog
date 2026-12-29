@@ -1641,6 +1641,11 @@ power. Design and differences: `docs/plans/2026-12-15-pull-finder-virtual-dyno.m
 - **The lower plot has a default channel** (`LogPulls::auto_channel`: boost, else lambda, from
   `starter_views::find_roles` at scan time). It is used until the user picks one
   (`PullsState::channel_picked`). *Show in the Log Viewer* and *Mark all* add it beside RPM.
+  The plot has one axis, so the default is one kind for all ticked logs: when a ticked log has
+  boost (`auto_boost`), a log with lambda only shows nothing there (`pull_channel_name`).
+- **A number on the card or in the list must not remove its own field mid-drag**: the weight of
+  a car without one is a draft until the pointer is up and the field has lost the focus, and the
+  list's threshold control stays while a level is set by hand.
 - **No pull found says what the scan saw** (`Found::top_throttle`, `Found::longest_rejected`,
   `pull_minimums`): the highest throttle and the longest run that was too short, with the
   threshold control beside it.
@@ -1697,7 +1702,10 @@ finding, gives "3 of 31", steps to the next and previous place and goes back to 
   (Pulls), file removal and the time-unit switch call `drop_review_of`. A finding index or a pull
   number from the report before would point at another place.
 - **Shown only in the Log Viewer on that log's tab** (`review_shown`). Escape closes it when
-  nothing plays (the Escape that stops playback does not). *Back* switches to the log's tab and
+  nothing plays (the Escape that stops playback does not) and nothing else takes the key: a
+  floating window, an open popup, *Select range*, *Start range here*, an Align-at-cursor pick or a
+  widget that had the focus in the frame before (`focus_last_frame`; egui gives up the focus on
+  Escape before the key handler runs). *Back* switches to the log's tab and
   the source tool; Health then shows the place the user stopped at (`HealthState::place`).
 - MCP never sets it: both setters are GUI actions.
 
@@ -1920,7 +1928,10 @@ Laps on a start/finish line, sector times and the delta to a reference lap. Desi
 - **Overlay default:** the last lap against the reference; when the last lap *is* the reference
   (the best lap), against the fastest other lap, never a lap against itself.
 - **`show_lap_on_map`** switches to the log's tab and the Log Viewer and shows the data panel
-  (it also takes `track_map` out of `hidden_widgets`).
+  (it also takes `track_map` out of `hidden_widgets`). The lap goes in
+  `TrackMapState::pending_lap` too: the map's first draw builds its track and laps and resets
+  `selected_lap`, and takes the pending lap after that.
+- `set_lap_sectors` (GUI and MCP) marks a saved track modified as a moved split does.
 - **Map lines**: drawn from degrees through `TrackProjection::project_deg` (both local and
   Mercator), dragged by their handle (a drag elsewhere pans), and placed on release square to the
   track at the nearest point (`Track::gate_near`).

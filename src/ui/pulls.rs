@@ -65,6 +65,8 @@ struct LogPulls {
     load_warning: Option<String>,
     /// The channel the lower plot shows while the user has picked none: boost, else lambda.
     auto_channel: Option<String>,
+    /// `auto_channel` is boost (else lambda).
+    auto_boost: bool,
 }
 
 impl LogPulls {
@@ -361,6 +363,7 @@ impl UltraLogApp {
                     unseen: true,
                     load_warning: warning,
                     auto_channel: None,
+                    auto_boost: false,
                 },
             );
             self.rescan_pulls(file_index);
@@ -425,11 +428,14 @@ impl UltraLogApp {
             &wanted,
         );
         let rescanned = file.load_id;
+        log.auto_boost = roles.contains_key(&ChannelRole::Map);
         log.auto_channel = wanted
             .iter()
             .find_map(|r| roles.get(r))
             .and_then(|i| file.log.channels.get(*i))
             .map(|c| c.name());
+        // The cause of a missing ratio is read from the mapping made above
+        self.pulls.view = None;
         let channels = pull_channels(file, &log.mapping, &setup);
         let found = pulls::find_pulls(&channels, setup.full_throttle);
         // Ticks stay on pulls that are still there
@@ -590,7 +596,19 @@ impl UltraLogApp {
             return self.pulls.channel.clone();
         }
         let file = self.files.get(file_index)?;
-        self.pulls.logs.get(&file.load_id)?.auto_channel.clone()
+        let log = self.pulls.logs.get(&file.load_id)?;
+        // One plot has one axis and one title: when a ticked log has boost, a log with
+        // lambda only shows nothing there, never lambda on a kPa axis
+        let boost = self.pulls.ticked.iter().any(|t| {
+            self.pulls
+                .logs
+                .get(&t.load_id)
+                .is_some_and(|l| l.auto_boost && l.auto_channel.is_some())
+        });
+        if boost && !log.auto_boost {
+            return None;
+        }
+        log.auto_channel.clone()
     }
 
     fn pull_channel_index(&self, file_index: usize) -> Option<usize> {
@@ -877,7 +895,9 @@ impl UltraLogApp {
                         }
                         // No pull: the level that counts as full throttle is the one thing
                         // the user can change, so it is here and not only in Setup (H1)
-                        if own.is_empty()
+                        // It stays while a level is set by hand, or it would go from under
+                        // the pointer at the first dragged level that finds a pull
+                        if (own.is_empty() || log.setup().full_throttle.is_some())
                             && let Some(level) = threshold_control(ui, &t, &log.setup(), &log.found)
                         {
                             action = Some(Action::Threshold(file_index, level));
@@ -1209,9 +1229,13 @@ impl UltraLogApp {
                             false,
                             t!("pulls.card_weight_missing", car = c.name.as_str()).into(),
                         );
-                        let mut mass = c.mass_kg;
-                        if mass_fields(ui, &mut mass) {
-                            fix = Some(Fix::Mass(c.id.clone(), mass));
+                        // Kept as a draft until the pointer is up and the field has lost
+                        // the focus: the first dragged kilogram would end the line
+                        mass_fields(ui, &mut draft);
+                        let busy = ui.input(|i| i.pointer.any_down())
+                            || ui.memory(|m| m.focused().is_some());
+                        if draft > 0.0 && !busy {
+                            fix = Some(Fix::Mass(c.id.clone(), draft));
                         }
                     }
                     None => {
@@ -1339,11 +1363,14 @@ impl UltraLogApp {
                 self.create_pull_car(file_index, mass);
                 self.pulls.new_mass_kg = 0.0;
             }
-            Some(Fix::Mass(id, mass)) => self.change_vehicles(|cars| {
-                if let Some(c) = cars.iter_mut().find(|c| c.id == id) {
-                    c.mass_kg = mass;
-                }
-            }),
+            Some(Fix::Mass(id, mass)) => {
+                self.pulls.new_mass_kg = 0.0;
+                self.change_vehicles(|cars| {
+                    if let Some(c) = cars.iter_mut().find(|c| c.id == id) {
+                        c.mass_kg = mass;
+                    }
+                })
+            }
             Some(Fix::Car(id)) => self.choose_pull_car(file_index, Some(id)),
             Some(Fix::Unit(unit)) => {
                 self.change_pull_setup(file_index, true, |s| s.speed_unit_mps = Some(unit));
@@ -2555,7 +2582,7 @@ impl UltraLogApp {
                 });
                 ui.end_row();
             });
-        // Values most users leave alone (B3). Open by itself when one is set.
+        // Values most users leave alone (B3); the summary gives the two that matter most
         let advanced = format!(
             "CdA {:.2} m² \u{00B7} {} {:.0} %",
             edited.cda_m2,
@@ -2976,7 +3003,15 @@ fn none_found_text(found: &Found) -> String {
     if let Some(top) = found.top_throttle {
         text.push_str(&format!(
             " \u{00B7} {}",
-            t!("pulls.seen_throttle", value = format!("{top:.0}"))
+            // A throttle logged as 0 to 1 would read "1"
+            t!(
+                "pulls.seen_throttle",
+                value = if top <= 1.05 {
+                    format!("{top:.2}")
+                } else {
+                    format!("{top:.0}")
+                }
+            )
         ));
     }
     if let Some((seconds, gain)) = found.longest_rejected {
@@ -3558,6 +3593,42 @@ mod tests {
         app.pulls.channel_picked = true;
         assert_eq!(app.pull_channel_name(0), None);
         assert!(app.pull_views().iter().all(|v| v.channel.is_empty()));
+    }
+
+    /// The lower plot has one axis: boost of one log and lambda of another never share it.
+    #[test]
+    fn the_default_channel_is_one_kind_for_all_ticked_logs() {
+        let log = "exampleLogs/mhd/mhd-n55-pull.csv";
+        let mut app = app_with(&[log, log]);
+        app.settle_new_pulls();
+        app.find_all_pulls();
+        let ids: Vec<u64> = app.files.iter().map(|f| f.load_id).collect();
+        // The first log's default is boost, the second's is lambda
+        app.pulls.logs.get_mut(&ids[0]).unwrap().auto_boost = true;
+        let second = app.pulls.logs.get_mut(&ids[1]).unwrap();
+        second.auto_boost = false;
+        let lambda = second.auto_channel.clone();
+        assert!(lambda.is_some());
+        app.pulls.ticked.clear();
+        assert_eq!(
+            app.pull_channel_name(1),
+            lambda,
+            "alone, it shows its lambda"
+        );
+        app.pulls.ticked = ids
+            .iter()
+            .enumerate()
+            .map(|(slot, &load_id)| Ticked {
+                load_id,
+                pull: 0,
+                slot,
+            })
+            .collect();
+        assert!(app.pull_channel_name(0).is_some());
+        assert_eq!(app.pull_channel_name(1), None);
+        // With only the lambda log ticked, its lambda is the plot
+        app.pulls.ticked.remove(0);
+        assert_eq!(app.pull_channel_name(1), lambda);
     }
 
     /// A2, H7: the card's *Create car* makes a car with the typed weight for this log only;

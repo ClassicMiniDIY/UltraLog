@@ -1390,8 +1390,11 @@ pub struct TrackMapState {
     /// The record under the pointer: a preview, drawn as a ring. A click makes it the
     /// cursor; the hover alone does not (F9).
     pub preview_record: Option<usize>,
-    /// When the "drag the line" hint was first drawn (`InputState::time`), to end it.
-    pub hint_since: Option<f64>,
+    /// How long the "drag the line" hint has been on screen, in seconds.
+    pub hint_shown_s: f32,
+    /// A lap asked for by the Laps window (position among the full laps), chosen once the
+    /// map has its track and laps: a first draw resets `selected_lap`.
+    pub pending_lap: Option<usize>,
 }
 
 impl Default for TrackMapState {
@@ -1415,7 +1418,8 @@ impl Default for TrackMapState {
             line_drag: None,
             line_handles: Vec::new(),
             preview_record: None,
-            hint_since: None,
+            hint_shown_s: 0.0,
+            pending_lap: None,
         }
     }
 }

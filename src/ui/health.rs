@@ -1218,6 +1218,27 @@ mod tests {
         assert!(app.active_tool == ActiveTool::Health);
         assert!(app.review.is_none());
 
+        // Escape closes the bar, but not when it is for something else on screen
+        let escape = || egui::RawInput {
+            events: vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }],
+            ..Default::default()
+        };
+        app.show_finding_in_log(0, 0, 0);
+        app.range_armed = true;
+        let mut out = ctx.run_ui(escape(), |ui| app.handle_keyboard_shortcuts(ui.ctx()));
+        out.textures_delta.clear();
+        assert!(app.review.is_some(), "Escape was for Select range");
+        app.range_armed = false;
+        let mut out = ctx.run_ui(escape(), |ui| app.handle_keyboard_shortcuts(ui.ctx()));
+        out.textures_delta.clear();
+        assert!(app.review.is_none());
+
         // A report made again has other places: the bar goes
         app.show_finding_in_log(0, 0, 0);
         assert!(app.review.is_some());
