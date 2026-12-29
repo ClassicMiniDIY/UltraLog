@@ -404,6 +404,7 @@ toast:
   total_full: "Das Diagramm hält %{max} Kanäle. Entfernen Sie einen, um einen anderen hinzuzufügen."
 
 # Common/shared strings
+  tunes_not_attached: "Nicht zugeordnet: %{names}. Eine Tune-Datei gehört zum Log mit demselben Dateinamen. Ziehen Sie jede dieser Dateien allein auf den Tab ihres Logs oder zusammen mit ihrem Log."
 common:
   loading: "Laden..."
   error: "Fehler"
@@ -851,6 +852,7 @@ chart:
   lean: "mager"
 
 # Export dialog (src/ui/export_dialog.rs, src/ui/tools_panel.rs)
+  plot_name: "Diagramm %{number}"
 export:
   open: "Exportieren..."
   title_chart: "Diagramm exportieren"
@@ -1090,6 +1092,36 @@ analysis:
         tip: "Stöchiometrisches AFR für Ihren Kraftstoff. Benzin: 14,7, E85: 9,8, E10: 14,1, Methanol: 6,4"
 
 # Fuel Correction tool (src/ui/table_generator.rs)
+  name:
+    moving_average: "Gleitender Mittelwert"
+    exponential_moving_average: "Exponentieller gleitender Mittelwert"
+    median_filter: "Medianfilter"
+    butterworth_lowpass: "Butterworth-Tiefpass"
+    butterworth_highpass: "Butterworth-Hochpass"
+    descriptive_stats: "Deskriptive Statistik"
+    correlation: "Kanalkorrelation"
+    rate_of_change: "Änderungsrate"
+    fuel_trim_drift: "Erkennung von Kraftstoffkorrektur-Drift"
+    rich_lean_zone: "Erkennung fetter/magerer Zonen"
+    afr_deviation: "AFR/Lambda-Abweichung %"
+    volumetric_efficiency: "Volumetrischer Wirkungsgrad"
+    injector_duty_cycle: "Injektor-Tastverhältnis"
+    lambda_calculator: "Lambda-Rechner"
+  desc:
+    moving_average: "Einfacher gleitender Mittelwert zum Glätten verrauschter Signale. Mittelt die letzten N Messwerte, um hochfrequentes Rauschen zu reduzieren."
+    exponential_moving_average: "Exponentiell gewichteter gleitender Mittelwert. Neuere Messwerte haben ein höheres Gewicht. Der Alpha-Parameter steuert die Glättung (0,1 = stark, 0,5 = schwach)."
+    median_filter: "Medianfilter zum Entfernen von Impulsrauschen (Ausreißer). Ersetzt jeden Wert durch den Median seiner Nachbarn. Erhält Kanten besser als eine Mittelung."
+    butterworth_lowpass: "Butterworth-Tiefpassfilter mit maximal flachem Durchlassbereich. Verwendet Nullphasenfilterung (filtfilt), um Phasenverzerrung zu vermeiden. Die Grenzfrequenz ist normiert (0-0,5, wobei 0,5 der Nyquist-Frequenz entspricht)."
+    butterworth_highpass: "Butterworth-Hochpassfilter zum Entfernen von niederfrequentem Drift und DC-Offset. Verwendet Nullphasenfilterung (filtfilt), um Phasenverzerrung zu vermeiden."
+    descriptive_stats: "Berechnet Basisstatistiken für einen Kanal: Mittelwert, Median, Standardabweichung, Minimum, Maximum, Spannweite und Variationskoeffizient."
+    correlation: "Berechnet den Pearson-Korrelationskoeffizienten zwischen zwei Kanälen. Werte nahe ±1 zeigen einen starken linearen Zusammenhang."
+    rate_of_change: "Berechnet die Ableitung (Änderungsrate) eines Kanals. Der zeitbasierte Modus liefert Einheiten pro Sekunde, der probenbasierte Modus Einheiten pro Messwert."
+    fuel_trim_drift: "Der CUSUM-Algorithmus erkennt langsamen, langfristigen Drift der Kraftstoffkorrektur. Das kann auf Injektorverschleiß, Undichtigkeiten oder gealterte Sensoren hindeuten. Anzeige: +1 = fetter Drift, -1 = magerer Drift, 0 = normal."
+    rich_lean_zone: "Ordnet AFR-/Lambda-Messwerte je nach Abweichung vom Ziel den Zonen fett (-1), stöchiometrisch (0) und mager (+1) zu. Erkennt AFR- oder Lambda-Einheiten automatisch."
+    afr_deviation: "Berechnet die prozentuale Abweichung vom Soll-AFR/Lambda. Positiv = mager, negativ = fett. Erkennt AFR- oder Lambda-Einheiten automatisch. Nützlich für Korrekturen der Kraftstofftabelle."
+    volumetric_efficiency: "Schätzt den Volumetrischen Wirkungsgrad (VE) aus MAP, Drehzahl und IAT mit der Speed-Density-Gleichung. VE = (MAP × 2) / (ρ_ref × Hubraum × RPM × 60). Der Hubraum muss eingestellt sein."
+    injector_duty_cycle: "Berechnet die Injektor-Einschaltdauer (%) aus Einspritzzeit und Drehzahl. Formel: IDC = (PW_ms × RPM) / 1200 für Viertakter. Warnung ab 80 % (üblich) bzw. 95 % (Hochleistung)."
+    lambda_calculator: "Rechnet AFR in Lambda um (λ = AFR / Stöchiometrie). Lambda 1,0 = stöchiometrisch. Nützlich für den Vergleich der Gemischbildung bei verschiedenen Kraftstoffen."
 fuel:
   table: "Kraftstofftabelle"
   paste: "Kraftstofftabelle einfügen"
@@ -1249,6 +1281,201 @@ table_gen:
     not_running: "Der Motor startete gerade oder war dabei abzustellen."
 
 # Health: the log health report (src/ui/health.rs)
+  name:
+    lambda_delay: "Tabelle Lambda-Verzögerung"
+    accel_enrich: "Tabelle Beschleunigungsanreicherung"
+    fuel_correction: "Tabelle Kraftstoffkorrektur"
+    knock_map: "Klopfkarte"
+  desc:
+    lambda_delay: "Misst die Zeit zwischen Sprüngen der Einspritzzeit und der Breitband-Lambda-Antwort, gruppiert nach Drehzahl und Last, für Tabellen der O2-Regelverzögerung im geschlossenen Kreis."
+    accel_enrich: "Erkennt Tip-in-Ereignisse, misst die magere/fette Abweichung vom Ziel nach der Lambda-Verzögerung und schlägt eine Anfangskorrektur der Anreicherung vor, nach Drehzahl und Drosselklappenrate gruppiert."
+    fuel_correction: "Schlägt die Kraftstoffänderung je Zelle vor, mit der das gemessene Lambda den Sollwert erreicht hätte. Nur aus stationären Messwerten, mit den Trims des Steuergeräts."
+    knock_map: "Wo der Motor geklopft hat: die vom Steuergerät gezählten Klopfereignisse und die größte Zündrücknahme, je Drehzahl- und Lastzelle."
+  measure:
+    lambda_delay:
+      dead_time_ms: "Totzeit"
+      t63_ms: "Anstiegszeit (t63)"
+      response_magnitude: "Antwortgröße"
+      step_pct: "PW-Schritt"
+    accel_enrich:
+      correction_pct: "Vorgeschlagene Korrektur"
+      depth_lambda: "Abweichungstiefe"
+      duration_ms: "Abweichungsdauer"
+      area_pct: "Flächenbasierte Korrektur"
+      area_lambda_s: "Abweichungsfläche"
+      delay_used_ms: "Verzögerungskompensation"
+    fuel_correction:
+      correction_pct: "Vorgeschlagene Korrektur"
+      lambda_error: "Lambda-Abweichung"
+      measured_lambda: "Gemessenes Lambda"
+      target_lambda: "Soll-Lambda"
+      trim_pct: "Steuergerät-Trim"
+      dwell_s: "Verweildauer"
+      delay_used_ms: "Verzögerungskompensation"
+      duty_max_pct: "Injektor-Tastverhältnis (max.)"
+      fuel_pressure_deficit_pct: "Kraftstoffdruck unter Erwartung"
+    knock_map:
+      knocks: "Klopfereignisse"
+      worst_retard: "Größte Rücknahme"
+  reject:
+    unsteady: "instabil"
+    overlap: "Überlappung"
+    no_response: "keine Reaktion"
+    wrong_direction: "falsche Richtung"
+    fuel_cut: "Schubabschaltung"
+    low_pw: "geringe Einspritzzeit"
+    closed_loop_active: "Regelung aktiv"
+    cold_engine: "kalter Motor"
+    clutch: "Kupplung"
+    invalid_samples: "ungültige Messwerte"
+    out_of_axis: "außerhalb der Achse"
+    gear_shift: "Gangwechsel"
+    ae_kind_mismatch: "AE-Art passt nicht"
+    sensor_not_ready: "Sensor nicht bereit"
+    cut_active: "Abschaltung aktiv"
+    ae_active: "AE aktiv"
+    too_short: "zu kurz"
+    filtered: "herausgefiltert"
+    not_running: "Motor läuft nicht"
+  confidence:
+    empty: "leer"
+    low: "niedrig"
+    medium: "mittel"
+    high: "hoch"
+  delay_unit:
+    engine_cycles: "Motorzyklen"
+    ignition_events: "Zündereignisse"
+  param:
+    lambda_delay:
+      profile:
+        label: "Filterprofil"
+        tip: "Streng für Trim-Sprung-Logs (RPM ±200, Abstand 600 ms); locker für Fahrt-Logs (RPM ±400, 400 ms)."
+      min_step_pct:
+        label: "Min. PW-Schritt (%)"
+        tip: "Mindeständerung der Einspritzzeit relativ zum Median vor dem Sprung."
+      step_window_ms:
+        label: "Sprung-Fenster (ms)"
+        tip: "Der Sprung muss innerhalb dieser Zeit abgeschlossen sein."
+      min_event_spacing_ms:
+        label: "Ereignisabstand (ms)"
+        tip: "Schritte, die näher beieinander liegen, werden als überlappend verworfen."
+      response_k:
+        label: "Antwort-k (× Rauschen σ)"
+        tip: "Antwortschwelle als Vielfaches des Sensorrauschens."
+      min_response_delta:
+        label: "Mindestantwort (λ)"
+        tip: "Untergrenze der Antwortschwelle in Lambda-Einheiten (für AFR-Kanäle ×14,7)."
+      response_timeout_ms:
+        label: "Antwort-Timeout (ms)"
+        tip: "Das Ereignis wird verworfen, wenn der Sensor nicht innerhalb dieser Zeit reagiert."
+      pw_floor:
+        label: "PW-Untergrenze"
+        tip: "Eine Einspritzzeit unter diesem Wert (Kanaleinheiten) gilt als Schubabschaltung."
+      injector_deadtime_ms:
+        label: "Totzeit des Injektors (ms)"
+        tip: "Wird vor dem relativen Schritttest abgezogen, wenn der PW-Kanal die Totzeit enthält."
+      steady_rpm_band:
+        label: "Stabile Drehzahl ±"
+        tip: "Halbes Drehzahlband, innerhalb dessen das Ereignisfenster bleiben muss."
+      steady_map_band:
+        label: "Stabiles MAP ± (kPa)"
+        tip: "Halbes MAP-Band, innerhalb dessen das Ereignisfenster bleiben muss."
+      steady_tps_band:
+        label: "Stabile TPS ± (%)"
+        tip: "Halbes Drosselklappenband, innerhalb dessen das Ereignisfenster bleiben muss."
+      closed_loop_band:
+        label: "Bewegung im geschlossenen Kreis"
+        tip: "Bewegung des Korrekturkanals um den Sprung, der das Ereignis verwirft."
+      min_coolant_temp:
+        label: "Mindest-Kühlmitteltemperatur"
+        tip: "Ereignisse unter dieser Kühlmitteltemperatur werden verworfen (Einheiten des Kanals)."
+    accel_enrich:
+      tps_rate_threshold:
+        label: "Drosselraten-Schwelle (%/s)"
+        tip: "Drosselrate, die ein Tip-in-Ereignis auslöst."
+      map_rate_threshold:
+        label: "MAP-Änderungsschwelle (kPa/s)"
+        tip: "Ersatzauslöser, wenn kein Drosselklappenkanal zugeordnet ist."
+      assumed_delay_ms:
+        label: "Angenommene Lambda-Verzögerung (ms)"
+        tip: "Wird verwendet, wenn keine Lambda-Verzögerungstabelle die Zelle abdeckt."
+      lean_band:
+        label: "Mageres Band (λ)"
+        tip: "Relative Abweichung, die für die Dauer-Messung als Ausschlag zählt."
+      recovery_band:
+        label: "Erholungsband (λ)"
+        tip: "Abweichung, innerhalb der das Ereignis als erholt gilt."
+      max_event_ms:
+        label: "Fenster (ms)"
+        tip: "Länge des AFR-Fensters nach dem um die Verzögerung verschobenen Tip-in."
+      max_rpm_change_pct:
+        label: "Drehzahländerung beim Gangwechsel (%)"
+        tip: "RPM-Abfall im Fenster, der das Ereignis als Gangwechsel verwirft."
+      correction_clamp_pct:
+        label: "Korrekturbegrenzung (%)"
+        tip: "Vorschläge werden auf ± diesen Wert begrenzt."
+      area_over_ms:
+        label: "Fläche verteilt über (ms)"
+        tip: "Beschleunigungszeit, über die der flächenbasierte Vorschlag verteilt wird (Beschleunigungszeit der ECU)."
+      tps_rate_scale:
+        label: "Skalierung der nativen Drosselrate (0 = auto)"
+        tip: "Multiplikator für einen nativen Drosselraten-Kanal; 0 erkennt ihn automatisch (Haltech protokolliert ×10)."
+      merge_gap_ms:
+        label: "Zusammenführungslücke (ms)"
+        tip: "Tip-ins, die näher beieinander liegen, werden zu einem Ereignis zusammengeführt."
+      min_coolant_temp:
+        label: "Mindest-Kühlmitteltemperatur"
+        tip: "Ereignisse unter dieser Kühlmitteltemperatur werden verworfen (Einheiten des Kanals)."
+    fuel_correction:
+      trim_scale:
+        label: "Trim-Skalierung"
+        tip: "Wie die Trim-Kanäle ihre Korrektur kodieren. Auto liest Einheit und Bereich und bezieht keinen Trim ein, den es nicht sicher bestimmen kann."
+      trim_sign:
+        label: "Trim-Vorzeichen"
+        tip: "Welches Trim-Vorzeichen Kraftstoff hinzufügt. Auto behält das Vorzeichen, das die engeren Zellen ergibt."
+      display_stoich:
+        label: "Stöchiometrie der Breitbandanzeige"
+        tip: "Der AFR, den das Breitband bei Lambda 1 anzeigt (14,7 für Benzin-Anzeige, unabhängig vom Kraftstoff)."
+      max_tps_rate:
+        label: "Max. Drosselrate (%/s)"
+        tip: "Messwerte mit schnellerer Drosselklappenbewegung und 0,3 s danach werden verworfen."
+      max_map_rate_frac:
+        label: "Max. MAP-Rate (× abs. MAP / s)"
+        tip: "Messwerte, bei denen sich MAP schneller ändert (als Anteil des absoluten MAP pro Sekunde), werden verworfen."
+      shift_drop_rpm:
+        label: "Schalten: Drehzahlabfall in 0,2 s"
+        tip: "Ein so großer Drehzahlabfall kennzeichnet einen Gangwechsel."
+      max_rpm_rise_rate:
+        label: "Max. Drehzahlanstieg (U/min/s)"
+        tip: "Ein schnellerer Anstieg bedeutet Schaltvorgang oder Radschlupf. Ein gleichmäßiger Zug besteht."
+      settle_s:
+        label: "Einschwingzeit nach Übergang (s)"
+        tip: "Sperrzeit, nachdem eine Raten- oder Schaltschranke versagt."
+      warmup_s:
+        label: "Motorlaufzeit vor Verwendung (s)"
+        tip: "Aufwärmen von Breitband und Motor nach dem Start."
+      min_coolant_temp:
+        label: "Mindest-Kühlmittel (°C)"
+        tip: "Kältere Messwerte werden verworfen (Warmlauf-Anreicherung ist nicht in der Tabelle)."
+      min_visit_s:
+        label: "Kürzester Aufenthalt (s)"
+        tip: "Ein Aufenthalt in einer Zelle, der kürzer ist, zählt nicht."
+      delay_k_ms_rpm:
+        label: "Verzögerung k (ms × U/min)"
+        tip: "Verzögerung ohne Lambda-Verzögerungstabelle: k / Drehzahl."
+      delay_min_ms:
+        label: "Minimale Verzögerung (ms)"
+        tip: "Untergrenze der drehzahlabhängigen Verzögerung."
+      delay_max_ms:
+        label: "Maximale Verzögerung (ms)"
+        tip: "Obergrenze der drehzahlabhängigen Verzögerung."
+    knock_map:
+      threshold_deg:
+        label: "Rücknahme-Schwelle (°)"
+        tip: "Ohne Klopfzähler gilt eine Folge von Rücknahme über diesem Wert als ein Klopfereignis."
+      retard_window_s:
+        label: "Rücknahme-Fenster (s)"
+        tip: "Mit Klopfzähler wird der größte Rücknahmewert über diese Dauer ab jedem Ereignis gelesen."
 health:
   name: "Zustand"
   description: "Prüft jedes Log beim Öffnen und listet die Stellen, die einen Blick wert sind."
@@ -1498,6 +1725,7 @@ tune:
   open_failed: "Der Tune konnte nicht gelesen werden"
   file_filter: "TunerStudio-Abstimmung"
   bad_axes: "Die Achsen der Tune-Tabelle können nicht verwendet werden."
+  attached_file: "Tune %{tune} an %{log} angehängt"
 laps:
   title: "Runden"
   open: "Runden…"
@@ -1616,6 +1844,12 @@ table_block:
   ignition_empty: "Die Zündtabelle aus dem Tune übernehmen, um Klopfen an ihren Stützstellen abzubilden."
 
 # Empty states, recent files, drop overlay (src/ui/empty_state.rs)
+  unit_map:
+    same: "Gleiche Einheit wie das Log"
+    kpa_abs_to_gauge: "kPa absolut → kPa Relativdruck des Logs"
+    kpa_gauge_to_abs: "kPa Relativdruck → kPa absolut des Logs"
+    psi_to_kpa: "psi → kPa des Logs"
+    bar_to_kpa: "bar → kPa des Logs"
 empty:
   drop_to_open: "Zum Öffnen ablegen"
   reads: "Liest Logs von"
@@ -1640,7 +1874,7 @@ recent:
 # Show in log: a Histogram or Scatter Plot cell as a Find condition (src/ui/tool_starters.rs)
 cells:
   show_in_log: "Im Log anzeigen"
-  show_in_log_tip: "Findet die Datensätze in den X- und Y-Bereichen dieser Zelle im Log-Betrachter. Die Filter des Histogramms werden nicht angewendet. Sie ersetzt die Suchbedingung."
+  show_in_log_tip: "Findet die Datensätze dieser Zelle im Log-Viewer: deren X- und Y-Bereiche und die aktiven Filter. Ersetzt die Suchbedingung."
   shown: "Suche ist auf diese Zelle gesetzt: %{count} Stellen"
   computed: "Eine Suchbedingung liest nur die eigenen Kanäle des Logs, und diese Zelle hat einen berechneten Kanal."
   unnamed: "Eine Formel kann den Kanal %{channel} nicht benennen."
@@ -1648,6 +1882,8 @@ cells:
   click_hint: "Eine Zelle anklicken, um ihre Werte zu sehen"
 
 # Starter buttons of the Histogram and the Scatter Plot (src/ui/tool_starters.rs)
+  z_computed: "Im Modus Mittel-Z liegt ein Datensatz ohne Z-Wert in keiner Zelle, und eine Suchbedingung kann diesen berechneten Z-Kanal nicht lesen."
+  filter_computed: "Eine Suchbedingung liest nur die eigenen Kanäle des Logs, und der Filter auf %{channel} liegt auf einem berechneten Kanal."
 starters:
   histogram_title: "X und Y unter Einrichtung wählen"
   or_start: "Oder starte mit einem davon:"
@@ -1685,3 +1921,112 @@ what_moved:
   recent_text: "Datei → Zuletzt geöffnet und der Startbildschirm listen die letzten zehn geöffneten Logs."
   reopen: "Hilfe → Änderungen in 4.2 öffnet dieses Fenster erneut."
   close: "Verstanden"
+role:
+  rpm:
+    label: "Motordrehzahl"
+    hint: "Motordrehzahl in U/min."
+  map:
+    label: "Saugrohrdruck"
+    hint: "Absolutdruck im Saugrohr in kPa."
+  tps:
+    label: "Drosselklappenstellung"
+    hint: "Drosselklappenstellung in Prozent."
+  pulse_width:
+    label: "Einspritzzeit"
+    hint: "Einspritzdauer des Injektors (ms oder us) oder Tastverhältnis (%). Es werden nur relative Schritte verwendet."
+  lambda:
+    label: "Lambda / AFR"
+    hint: "Breitband-Lambda (~1,0) oder AFR (~14,7). Ein einzelner Sensor ist einem gemittelten Kanal vorzuziehen."
+  lambda_target:
+    label: "Lambda- / AFR-Sollwert"
+    hint: "Vorgegebenes Lambda oder AFR des Steuergeräts. Optional: Abweichungen werden dagegen statt gegen die Basislinie vor dem Ereignis gemessen."
+  tps_rate:
+    label: "Drosselklappen-Änderungsrate"
+    hint: "Die vom Steuergerät protokollierte Drosselklappen-Ableitung in %/s. Optional: sonst aus der Drosselklappenstellung berechnet."
+  fuel_cut:
+    label: "Schubabschalt-Flag"
+    hint: "Schubabschaltungs-Flag (DFCO). Optional: Ereignisse während der Kraftstoffabschaltung werden verworfen."
+  closed_loop_state:
+    label: "Regelung im geschlossenen Kreis"
+    hint: "Kurzzeit-Trim, EGO-Korrektur oder O2-Regelzustand. Optional: Ereignisse, bei denen er sich bewegt, werden verworfen."
+  coolant_temp:
+    label: "Kühlmitteltemperatur"
+    hint: "Kühlmitteltemperatur. Optional: Ereignisse bei kaltem Motor werden verworfen."
+  clutch:
+    label: "Kupplungszustand"
+    hint: "Kupplungsschalter. Optional: Ereignisse mit getretener Kupplung werden verworfen."
+  ae_active:
+    label: "ECU-Beschleunigungsanreicherung"
+    hint: "Aktivität der Beschleunigungsanreicherung des Steuergeräts. Optional: Vorschläge werden zu 'zusätzlich zum' aktuellen Wert des Steuergeräts."
+  long_term_trim:
+    label: "Langzeit-Kraftstoffkorrektur"
+    hint: "Langzeit-Kraftstoffkorrektur. Optional: wird mit dem Kurzzeit-Trim in die Korrektur einberechnet."
+  cut_active:
+    label: "Begrenzer- / Launch-Abschaltung"
+    hint: "Abschaltung durch Drehzahlbegrenzer, Launch, Flat Shift oder Traktionskontrolle. Optional: Messwerte während einer Abschaltung werden verworfen."
+  injector_duty:
+    label: "Injektor-Tastverhältnis"
+    hint: "Höchstes Injektor-Tastverhältnis (%). Optional: Zellen über 85 % werden markiert, nicht kopiert."
+  fuel_pressure:
+    label: "Kraftstoffdruck"
+    hint: "Gemessener Kraftstoffdruck. Optional: Mit dem erwarteten Druck werden Zellen mit niedrigem Kraftstoffdruck markiert."
+  fuel_pressure_expected:
+    label: "Erwarteter Kraftstoffdruck"
+    hint: "Vom Steuergerät erwarteter Kraftstoffdruck. Optional: Vergleich mit dem gemessenen Kraftstoffdruck."
+  accelerator_pedal:
+    label: "Fahrpedal"
+    hint: "Fahrpedalstellung. Wird vor der Drosselklappe verwendet, die das Steuergerät bei gedrücktem Pedal schließen kann."
+  vehicle_speed:
+    label: "Fahrzeuggeschwindigkeit"
+    hint: "Geschwindigkeit auf der Straße. Ein angetriebenes Rad ist am besten: Es dreht sich mit dem Motor."
+  gear:
+    label: "Gang"
+    hint: "Der eigene Gangkanal des Logs. Nur zur Anzeige."
+  barometer:
+    label: "Luftdruck"
+    hint: "Außenluftdruck."
+  battery:
+    label: "Batteriespannung"
+    hint: "Spannung der Batterie oder der Steuergeräte-Versorgung."
+  knock_count:
+    label: "Klopfzähler"
+    hint: "Der Zähler der Klopfereignisse des Steuergeräts. Nicht der Geräuschpegel."
+  knock_retard:
+    label: "Klopfrücknahme"
+    hint: "Die Zündverstellung, die das Steuergerät wegen Klopfens zurücknimmt, in Grad."
+  trigger_errors:
+    label: "Trigger-Fehler"
+    hint: "Zähler für Trigger- oder Synchronisationsfehler."
+  warning_lamp:
+    label: "Warnleuchte"
+    hint: "Motorkontrollleuchte oder Schweregrad des Motorschutzes."
+  ignition_timing:
+    label: "Zündzeitpunkt"
+    hint: "Zündwinkel in Grad."
+  intake_air_temp:
+    label: "Ansauglufttemperatur"
+    hint: "Lufttemperatur im Ansaugtrakt oder Saugrohr."
+  boost_target:
+    label: "Ladedruck-Sollwert"
+    hint: "Der Ladedruck, den das Steuergerät anstrebt."
+  boost_output:
+    label: "Ladedruck-Regelausgang"
+    hint: "Ladedruck-Regelmagnetventil oder Ausgang des Wastegates."
+  oil_pressure:
+    label: "Öldruck"
+    hint: "Motoröldruck."
+  oil_temp:
+    label: "Öltemperatur"
+    hint: "Motoröltemperatur."
+  lateral_g:
+    label: "Querbeschleunigung"
+    hint: "Beschleunigung seitlich zum Fahrzeug."
+  longitudinal_g:
+    label: "Längsbeschleunigung"
+    hint: "Beschleunigen und Bremsen in Fahrtrichtung."
+  brake:
+    label: "Bremse"
+    hint: "Bremsdruck oder Bremspedalschalter."
+  short_term_trim:
+    label: "Kurzzeit-Kraftstoffkorrektur"
+    hint: "Kurzzeit-Kraftstoffkorrektur."

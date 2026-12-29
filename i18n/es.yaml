@@ -404,6 +404,7 @@ toast:
   total_full: "El diagrama admite %{max} canales. Quite uno para añadir otro."
 
 # Common/shared strings
+  tunes_not_attached: "No adjuntado: %{names}. Un tune va al log con el mismo nombre de archivo. Suelte cada uno de estos solo en la pestaña de su log, o junto con su log."
 common:
   loading: "Cargando..."
   error: "Error"
@@ -851,6 +852,7 @@ chart:
   lean: "pobre"
 
 # Export dialog (src/ui/export_dialog.rs, src/ui/tools_panel.rs)
+  plot_name: "Gráfico %{number}"
 export:
   open: "Exportar..."
   title_chart: "Exportar gráfico"
@@ -1090,6 +1092,36 @@ analysis:
         tip: "AFR estequiométrico de su combustible. Gasolina: 14,7, E85: 9,8, E10: 14,1, Metanol: 6,4"
 
 # Fuel Correction tool (src/ui/table_generator.rs)
+  name:
+    moving_average: "Media móvil"
+    exponential_moving_average: "Media móvil exponencial"
+    median_filter: "Filtro de mediana"
+    butterworth_lowpass: "Paso bajo Butterworth"
+    butterworth_highpass: "Paso alto Butterworth"
+    descriptive_stats: "Estadística descriptiva"
+    correlation: "Correlación de canales"
+    rate_of_change: "Tasa de cambio"
+    fuel_trim_drift: "Detección de deriva del ajuste de combustible"
+    rich_lean_zone: "Detección de zonas rica/pobre"
+    afr_deviation: "Desviación AFR/lambda %"
+    volumetric_efficiency: "Eficiencia volumétrica"
+    injector_duty_cycle: "Ciclo de trabajo del inyector"
+    lambda_calculator: "Calculadora de lambda"
+  desc:
+    moving_average: "Filtro de media móvil simple para suavizar señales ruidosas. Promedia las últimas N muestras para reducir el ruido de alta frecuencia."
+    exponential_moving_average: "Filtro de media móvil exponencial. Las muestras más recientes tienen mayor peso. El parámetro alfa controla el suavizado (0,1 = fuerte, 0,5 = ligero)."
+    median_filter: "Filtro de mediana para eliminar el ruido impulsivo (picos). Sustituye cada valor por la mediana de sus vecinos. Conserva mejor los bordes que el promedio."
+    butterworth_lowpass: "Filtro paso bajo Butterworth con respuesta de banda de paso máximamente plana. Usa filtrado de fase cero (filtfilt) para eliminar la distorsión de fase. La frecuencia de corte está normalizada (0-0,5, donde 0,5 = frecuencia de Nyquist)."
+    butterworth_highpass: "Filtro paso alto Butterworth para eliminar la deriva de baja frecuencia y el offset DC. Usa filtrado de fase cero (filtfilt) para eliminar la distorsión de fase."
+    descriptive_stats: "Calcula estadísticas básicas de un canal: media, mediana, desviación estándar, mínimo, máximo, rango y coeficiente de variación."
+    correlation: "Calcula el coeficiente de correlación de Pearson entre dos canales. Los valores cercanos a ±1 indican una relación lineal fuerte."
+    rate_of_change: "Calcula la derivada (tasa de cambio) de un canal. El modo basado en tiempo da unidades por segundo; el basado en muestras, unidades por muestra."
+    fuel_trim_drift: "El algoritmo CUSUM detecta la deriva gradual a largo plazo del ajuste de combustible, que puede indicar degradación de inyectores, fugas de aire o envejecimiento del sensor. Indicador: +1 = deriva rica, -1 = deriva pobre, 0 = normal."
+    rich_lean_zone: "Clasifica las lecturas AFR/lambda en zonas rica (-1), estequiométrica (0) y pobre (+1), según la desviación respecto al objetivo. Detecta automáticamente las unidades AFR o lambda."
+    afr_deviation: "Calcula la desviación porcentual respecto al AFR/lambda objetivo. Positivo = pobre, negativo = rico. Detecta automáticamente las unidades AFR o lambda. Útil para corregir tablas de combustible."
+    volumetric_efficiency: "Estima la eficiencia volumétrica (VE) a partir de MAP, RPM e IAT con la ecuación de velocidad-densidad. VE = (MAP × 2) / (ρ_ref × cilindrada × RPM × 60). Requiere configurar la cilindrada del motor."
+    injector_duty_cycle: "Calcula el ciclo de trabajo del inyector (%) a partir del ancho de pulso y las RPM. Fórmula: IDC = (PW_ms × RPM) / 1200 para motores de 4 tiempos. Aviso por encima del 80 % (tradicional) o del 95 % (alto rendimiento)."
+    lambda_calculator: "Convierte AFR a lambda (λ = AFR / estequiométrico). Lambda 1,0 = estequiométrico. Útil para comparar la mezcla entre distintos combustibles."
 fuel:
   table: "Tabla de combustible"
   paste: "Pegar tabla de combustible"
@@ -1249,6 +1281,201 @@ table_gen:
     not_running: "El motor estaba arrancando o a punto de parar."
 
 # Health: the log health report (src/ui/health.rs)
+  name:
+    lambda_delay: "Tabla de retardo de lambda"
+    accel_enrich: "Tabla de enriquecimiento por aceleración"
+    fuel_correction: "Tabla de corrección de combustible"
+    knock_map: "Mapa de detonación"
+  desc:
+    lambda_delay: "Mide el tiempo entre los saltos de ancho de pulso del inyector y la respuesta de la lambda de banda ancha, agrupado por RPM y carga, para tablas de retardo del control O2 en lazo cerrado."
+    accel_enrich: "Detecta eventos de apertura brusca, mide la desviación pobre/rica respecto al objetivo tras el retardo de lambda y sugiere una corrección inicial de enriquecimiento agrupada por RPM y velocidad de la mariposa."
+    fuel_correction: "Sugiere el cambio de combustible por celda que habría llevado la lambda medida al objetivo, solo a partir de muestras en régimen estable, incorporando los ajustes propios de la ECU."
+    knock_map: "Dónde detonó el motor: las detonaciones que contó la ECU y el mayor retardo de encendido que aplicó, por celda de RPM y carga."
+  measure:
+    lambda_delay:
+      dead_time_ms: "Tiempo muerto"
+      t63_ms: "Tiempo de subida (t63)"
+      response_magnitude: "Magnitud de la respuesta"
+      step_pct: "Paso de PW"
+    accel_enrich:
+      correction_pct: "Corrección sugerida"
+      depth_lambda: "Profundidad del desvío"
+      duration_ms: "Duración del desvío"
+      area_pct: "Corrección basada en el área"
+      area_lambda_s: "Área de desviación"
+      delay_used_ms: "Compensación del retardo"
+    fuel_correction:
+      correction_pct: "Corrección sugerida"
+      lambda_error: "Error de lambda"
+      measured_lambda: "Lambda medida"
+      target_lambda: "Lambda objetivo"
+      trim_pct: "Ajuste de la ECU"
+      dwell_s: "Permanencia"
+      delay_used_ms: "Compensación del retardo"
+      duty_max_pct: "Ciclo del inyector (máx.)"
+      fuel_pressure_deficit_pct: "Presión de combustible bajo lo esperado"
+    knock_map:
+      knocks: "Detonaciones"
+      worst_retard: "Mayor retardo"
+  reject:
+    unsteady: "inestable"
+    overlap: "solapamiento"
+    no_response: "sin respuesta"
+    wrong_direction: "dirección incorrecta"
+    fuel_cut: "corte de combustible"
+    low_pw: "ancho de pulso bajo"
+    closed_loop_active: "lazo cerrado activo"
+    cold_engine: "motor frío"
+    clutch: "embrague"
+    invalid_samples: "muestras no válidas"
+    out_of_axis: "fuera de los ejes"
+    gear_shift: "cambio de marcha"
+    ae_kind_mismatch: "tipo de AE no coincide"
+    sensor_not_ready: "sensor no listo"
+    cut_active: "corte activo"
+    ae_active: "AE activo"
+    too_short: "demasiado corto"
+    filtered: "filtrado"
+    not_running: "motor no en marcha"
+  confidence:
+    empty: "vacío"
+    low: "baja"
+    medium: "media"
+    high: "alta"
+  delay_unit:
+    engine_cycles: "ciclos de motor"
+    ignition_events: "eventos de encendido"
+  param:
+    lambda_delay:
+      profile:
+        label: "Perfil de filtrado"
+        tip: "Estricto para registros de impulsos de ajuste (RPM ±200, separación 600 ms); relajado para registros de conducción (RPM ±400, 400 ms)."
+      min_step_pct:
+        label: "Paso mínimo de PW (%)"
+        tip: "Cambio mínimo del ancho de pulso respecto a la mediana previa al escalón."
+      step_window_ms:
+        label: "Ventana del escalón (ms)"
+        tip: "El escalón debe completarse dentro de este tiempo."
+      min_event_spacing_ms:
+        label: "Separación entre eventos (ms)"
+        tip: "Los escalones más cercanos que esto se rechazan por solaparse."
+      response_k:
+        label: "k de respuesta (× σ de ruido)"
+        tip: "Umbral de respuesta como múltiplo del ruido del sensor."
+      min_response_delta:
+        label: "Respuesta mínima (λ)"
+        tip: "Límite inferior del umbral de respuesta en unidades lambda (×14,7 para canales AFR)."
+      response_timeout_ms:
+        label: "Tiempo límite de respuesta (ms)"
+        tip: "Se rechaza el evento si el sensor no responde en este tiempo."
+      pw_floor:
+        label: "Mínimo de PW"
+        tip: "Un ancho de pulso por debajo de esto (unidades del canal) se trata como corte de combustible."
+      injector_deadtime_ms:
+        label: "Tiempo muerto del inyector (ms)"
+        tip: "Se resta antes de la prueba de escalón relativo cuando el canal de PW incluye el tiempo muerto."
+      steady_rpm_band:
+        label: "RPM estables ±"
+        tip: "Semibanda de RPM dentro de la cual debe mantenerse la ventana del evento."
+      steady_map_band:
+        label: "MAP estable ± (kPa)"
+        tip: "Semibanda de MAP dentro de la cual debe mantenerse la ventana del evento."
+      steady_tps_band:
+        label: "TPS estable ± (%)"
+        tip: "Semibanda de mariposa dentro de la cual debe mantenerse la ventana del evento."
+      closed_loop_band:
+        label: "Movimiento en lazo cerrado"
+        tip: "Movimiento del canal de corrección alrededor del escalón que rechaza el evento."
+      min_coolant_temp:
+        label: "Temp. mínima del refrigerante"
+        tip: "Se rechazan los eventos por debajo de esta temperatura del refrigerante (unidades del canal)."
+    accel_enrich:
+      tps_rate_threshold:
+        label: "Disparador de tasa de mariposa (%/s)"
+        tip: "Tasa de mariposa que inicia un evento de apertura brusca."
+      map_rate_threshold:
+        label: "Disparador de tasa de MAP (kPa/s)"
+        tip: "Disparador alternativo cuando no hay canal de mariposa asignado."
+      assumed_delay_ms:
+        label: "Retardo de lambda supuesto (ms)"
+        tip: "Se usa cuando ninguna tabla de retardo de lambda cubre la celda."
+      lean_band:
+        label: "Banda pobre (λ)"
+        tip: "Desviación relativa que cuenta como excursión para la medida de duración."
+      recovery_band:
+        label: "Banda de recuperación (λ)"
+        tip: "Desviación dentro de la cual se considera que el evento se ha recuperado."
+      max_event_ms:
+        label: "Ventana (ms)"
+        tip: "Longitud de la ventana de AFR tras la apertura brusca desplazada por el retardo."
+      max_rpm_change_pct:
+        label: "Cambio de RPM por cambio de marcha (%)"
+        tip: "Caída de RPM en la ventana que rechaza el evento como cambio de marcha."
+      correction_clamp_pct:
+        label: "Límite de corrección (%)"
+        tip: "Las sugerencias se limitan a ± este valor."
+      area_over_ms:
+        label: "Área repartida en (ms)"
+        tip: "Tiempo de aceleración sobre el que se reparte la sugerencia basada en el área (tiempo de aceleración de la ECU)."
+      tps_rate_scale:
+        label: "Escala nativa de tasa de mariposa (0 = automático)"
+        tip: "Multiplicador para un canal nativo de tasa de mariposa; 0 lo detecta (Haltech registra ×10)."
+      merge_gap_ms:
+        label: "Intervalo de fusión (ms)"
+        tip: "Las aperturas más cercanas que esto se fusionan en un solo evento."
+      min_coolant_temp:
+        label: "Temp. mínima del refrigerante"
+        tip: "Se rechazan los eventos por debajo de esta temperatura del refrigerante (unidades del canal)."
+    fuel_correction:
+      trim_scale:
+        label: "Escala del ajuste"
+        tip: "Cómo codifican los canales de ajuste su corrección. Automático lee la unidad y el rango, y no incorpora un ajuste que no puede determinar."
+      trim_sign:
+        label: "Signo del ajuste"
+        tip: "Qué signo de ajuste añade combustible. Automático mantiene el signo que da celdas más ajustadas."
+      display_stoich:
+        label: "Estequiometría mostrada por la banda ancha"
+        tip: "El AFR que muestra la banda ancha con lambda 1 (14,7 para visualización de gasolina, sea cual sea el combustible)."
+      max_tps_rate:
+        label: "Tasa máx. de mariposa (%/s)"
+        tip: "Se rechazan las muestras con movimiento de mariposa más rápido, y 0,3 s después."
+      max_map_rate_frac:
+        label: "Tasa máx. de MAP (× MAP absoluto / s)"
+        tip: "Se rechazan las muestras en las que MAP cambia más rápido, como fracción del MAP absoluto por segundo."
+      shift_drop_rpm:
+        label: "Cambio: caída de RPM en 0,2 s"
+        tip: "Una caída de RPM tan grande indica un cambio de marcha."
+      max_rpm_rise_rate:
+        label: "Subida máx. de RPM (rpm/s)"
+        tip: "Una subida más rápida indica cambio o patinaje. Una aceleración constante pasa."
+      settle_s:
+        label: "Estabilización tras transitorio (s)"
+        tip: "Espera tras fallar una puerta de tasa o de cambio."
+      warmup_s:
+        label: "Motor en marcha antes del uso (s)"
+        tip: "Calentamiento de la banda ancha y del motor tras el arranque."
+      min_coolant_temp:
+        label: "Refrigerante mínimo (°C)"
+        tip: "Se rechazan las muestras más frías (el enriquecimiento de calentamiento no está en la tabla)."
+      min_visit_s:
+        label: "Visita más corta (s)"
+        tip: "Una estancia en una celda más corta que esto no cuenta."
+      delay_k_ms_rpm:
+        label: "Retardo k (ms × rpm)"
+        tip: "Retardo sin tabla de retardo de lambda: k / RPM."
+      delay_min_ms:
+        label: "Retardo mínimo (ms)"
+        tip: "Límite inferior del retardo escalado por RPM."
+      delay_max_ms:
+        label: "Retardo máximo (ms)"
+        tip: "Límite superior del retardo escalado por RPM."
+    knock_map:
+      threshold_deg:
+        label: "Umbral de retardo (°)"
+        tip: "Sin contador de detonaciones, una serie de retardo por encima de esto es un evento de detonación."
+      retard_window_s:
+        label: "Ventana de retardo (s)"
+        tip: "Con contador de detonaciones, se lee el mayor retardo durante este tiempo desde cada evento."
 health:
   name: "Salud"
   description: "Revisa cada registro al abrirlo y lista los puntos que vale la pena mirar."
@@ -1498,6 +1725,7 @@ tune:
   open_failed: "No se pudo leer la calibración"
   file_filter: "Ajuste de TunerStudio"
   bad_axes: "No se pueden usar los ejes de la tabla del tune."
+  attached_file: "Tune %{tune} adjuntado a %{log}"
 laps:
   title: "Vueltas"
   open: "Vueltas…"
@@ -1616,6 +1844,12 @@ table_block:
   ignition_empty: "Tome la tabla de encendido de la calibración para asociar el picado a sus puntos de quiebre."
 
 # Empty states, recent files, drop overlay (src/ui/empty_state.rs)
+  unit_map:
+    same: "Misma unidad que el log"
+    kpa_abs_to_gauge: "kPa absoluto → kPa manométrico del log"
+    kpa_gauge_to_abs: "kPa manométrico → kPa absoluto del log"
+    psi_to_kpa: "psi → kPa del log"
+    bar_to_kpa: "bar → kPa del log"
 empty:
   drop_to_open: "Suelte para abrir"
   reads: "Lee logs de"
@@ -1640,7 +1874,7 @@ recent:
 # Show in log: a Histogram or Scatter Plot cell as a Find condition (src/ui/tool_starters.rs)
 cells:
   show_in_log: "Mostrar en el log"
-  show_in_log_tip: "Busca los registros en los rangos X e Y de esta celda en el Visor de Log. No se aplican los filtros del Histograma. Reemplaza la condición de Buscar."
+  show_in_log_tip: "Busca los registros de esta celda en el visor de logs: sus rangos de X e Y y los filtros activos. Reemplaza la condición de Buscar."
   shown: "Buscar está puesto en esta celda: %{count} lugares"
   computed: "Una condición de Buscar solo lee los canales propios del log, y esta celda tiene un canal calculado."
   unnamed: "Una fórmula no puede nombrar el canal %{channel}."
@@ -1648,6 +1882,8 @@ cells:
   click_hint: "Haga clic en una celda para ver sus números"
 
 # Starter buttons of the Histogram and the Scatter Plot (src/ui/tool_starters.rs)
+  z_computed: "En el modo Z promedio, un registro sin valor Z no está en ninguna celda, y una condición de Buscar no puede leer este canal Z calculado."
+  filter_computed: "Una condición de Buscar lee solo los canales propios del log, y el filtro de %{channel} está en un canal calculado."
 starters:
   histogram_title: "Elija X e Y en Ajustes"
   or_start: "O empiece con una de estas:"
@@ -1685,3 +1921,112 @@ what_moved:
   recent_text: "Archivo → Abrir recientes y la pantalla inicial enumeran los últimos diez logs abiertos."
   reopen: "Ayuda → Novedades en 4.2 vuelve a abrir esto."
   close: "Entendido"
+role:
+  rpm:
+    label: "Régimen del motor"
+    hint: "RPM del motor."
+  map:
+    label: "Presión del colector"
+    hint: "Presión absoluta del colector en kPa."
+  tps:
+    label: "Posición de la mariposa"
+    hint: "Posición de la mariposa en porcentaje."
+  pulse_width:
+    label: "Ancho de pulso del inyector"
+    hint: "Tiempo de apertura del inyector (ms o us) o ciclo de trabajo (%). Solo se usan pasos relativos."
+  lambda:
+    label: "Lambda / AFR"
+    hint: "Lambda de banda ancha (~1,0) o AFR (~14,7). Prefiera un solo sensor frente a un canal promediado."
+  lambda_target:
+    label: "Objetivo de lambda / AFR"
+    hint: "Lambda o AFR ordenado por la ECU. Opcional: las desviaciones se miden respecto a él en lugar de la línea base previa al evento."
+  tps_rate:
+    label: "Tasa de la mariposa"
+    hint: "Derivada nativa de la mariposa en %/s si la ECU la registra. Opcional: si no, se calcula a partir de la posición de la mariposa."
+  fuel_cut:
+    label: "Indicador de corte de combustible"
+    hint: "Indicador de corte de combustible en deceleración (DFCO). Opcional: se descartan los eventos durante el corte de combustible."
+  closed_loop_state:
+    label: "Corrección en lazo cerrado"
+    hint: "Ajuste a corto plazo, corrección EGO o estado de control O2. Opcional: se descartan los eventos en los que se mueve."
+  coolant_temp:
+    label: "Temperatura del refrigerante"
+    hint: "Temperatura del refrigerante. Opcional: se descartan los eventos con el motor frío."
+  clutch:
+    label: "Estado del embrague"
+    hint: "Interruptor de embrague. Opcional: se descartan los eventos con el embrague pisado."
+  ae_active:
+    label: "Enriquecimiento de aceleración de la ECU"
+    hint: "Actividad de enriquecimiento de aceleración de la ECU. Opcional: las sugerencias pasan a ser 'adicionales a' el valor actual de la ECU."
+  long_term_trim:
+    label: "Ajuste de combustible a largo plazo"
+    hint: "Ajuste de combustible a largo plazo. Opcional: se incorpora a la corrección junto con el ajuste a corto plazo."
+  cut_active:
+    label: "Corte de limitador / lanzamiento"
+    hint: "Corte por limitador de revoluciones, lanzamiento, cambio a fondo o control de tracción. Opcional: se descartan las muestras durante un corte."
+  injector_duty:
+    label: "Ciclo de trabajo del inyector"
+    hint: "Ciclo de trabajo máximo del inyector (%). Opcional: las celdas por encima del 85 % se marcan y no se copian."
+  fuel_pressure:
+    label: "Presión de combustible"
+    hint: "Presión de combustible medida. Opcional: con la presión esperada, se marcan las celdas con presión de combustible baja."
+  fuel_pressure_expected:
+    label: "Presión de combustible esperada"
+    hint: "Presión de combustible esperada por la ECU. Opcional: se compara con la presión de combustible medida."
+  accelerator_pedal:
+    label: "Pedal del acelerador"
+    hint: "Posición del pedal del acelerador. Se usa antes de la mariposa, que la ECU puede cerrar con el pedal pisado."
+  vehicle_speed:
+    label: "Velocidad del vehículo"
+    hint: "Velocidad por carretera. Lo mejor es una rueda motriz: gira con el motor."
+  gear:
+    label: "Marcha"
+    hint: "El canal de marcha propio del log. Solo se muestra."
+  barometer:
+    label: "Presión atmosférica"
+    hint: "Presión del aire exterior."
+  battery:
+    label: "Voltaje de batería"
+    hint: "Voltaje de la batería o de la alimentación de la ECU."
+  knock_count:
+    label: "Contador de detonaciones"
+    hint: "El contador de eventos de detonación de la ECU. No es el nivel de ruido."
+  knock_retard:
+    label: "Retardo por detonación"
+    hint: "El avance que la ECU retira por detonación, en grados."
+  trigger_errors:
+    label: "Errores de disparo"
+    hint: "Contador de errores de disparo o sincronización."
+  warning_lamp:
+    label: "Testigo de aviso"
+    hint: "Testigo de avería del motor o gravedad de la protección del motor."
+  ignition_timing:
+    label: "Avance de encendido"
+    hint: "Avance de encendido en grados."
+  intake_air_temp:
+    label: "Temperatura del aire de admisión"
+    hint: "Temperatura del aire en la admisión o en el colector."
+  boost_target:
+    label: "Objetivo de sobrealimentación"
+    hint: "La presión de sobrealimentación a la que apunta la ECU."
+  boost_output:
+    label: "Salida de control de sobrealimentación"
+    hint: "Solenoide de control de sobrealimentación o salida de la válvula wastegate."
+  oil_pressure:
+    label: "Presión de aceite"
+    hint: "Presión del aceite del motor."
+  oil_temp:
+    label: "Temperatura del aceite"
+    hint: "Temperatura del aceite del motor."
+  lateral_g:
+    label: "Aceleración lateral"
+    hint: "Aceleración lateral del vehículo."
+  longitudinal_g:
+    label: "Aceleración longitudinal"
+    hint: "Aceleración y frenado a lo largo del vehículo."
+  brake:
+    label: "Freno"
+    hint: "Presión de freno o interruptor del pedal de freno."
+  short_term_trim:
+    label: "Ajuste de combustible a corto plazo"
+    hint: "Ajuste de combustible a corto plazo."
