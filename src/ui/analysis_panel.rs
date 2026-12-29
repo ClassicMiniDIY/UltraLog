@@ -2,16 +2,21 @@
 //!
 //! Provides a window for users to run analysis algorithms on the active log file,
 //! including signal processing filters and statistical analyzers.
-//! Features category tabs for filtering and clear separation between tools and results.
+//! Category tabs filter the list. Each analyzer is a card that is closed to its name and one
+//! line on what it is for; one card is open at a time (B5). The open card has its channels
+//! (the shared picker), its numbers under *Advanced* with their units, and the one primary
+//! button of the window. Until 4.2.0 every card was open with every parameter, about forty
+//! controls on one screen.
 
 use eframe::egui;
 use rust_i18n::t;
 
-use crate::analysis::{AnalysisResult, Analyzer, AnalyzerConfig, LogDataAccess};
+use crate::analysis::{AnalysisResult, Analyzer, AnalyzerConfig};
 use crate::app::UltraLogApp;
 use crate::computed::{ComputedChannel, ComputedChannelTemplate};
-use crate::normalize::sort_channels_by_priority;
-use crate::ui::components::{self, Kind};
+use crate::ui::channel_list::ChannelList;
+use crate::ui::components::{self, ChannelPicker, Kind, Picked, Section, Status, icon};
+use crate::ui::theme::tokens::{radius, space, stroke};
 
 /// Info about an analyzer for display (avoids borrow issues)
 struct AnalyzerInfo {
@@ -153,38 +158,11 @@ impl UltraLogApp {
 
     /// Render the list of available analyzers
     fn render_analyzer_list(&mut self, ui: &mut egui::Ui) {
-        // Get channel names from the currently selected file, with normalization and sorting
-        let (channel_names, channel_display_names): (Vec<String>, Vec<String>) =
-            if let Some(file_idx) = self.selected_file {
-                if let Some(file) = self.files.get(file_idx) {
-                    let raw_names = file.log.channel_names();
-
-                    // Sort channels like the main sidebar: normalized first, then alphabetically
-                    let sorted = sort_channels_by_priority(
-                        raw_names.len(),
-                        |idx| raw_names.get(idx).cloned().unwrap_or_default(),
-                        self.field_normalization,
-                        Some(&self.custom_normalizations),
-                    );
-
-                    // Build parallel vectors: raw names for matching, display names for UI
-                    let mut raw_sorted = Vec::with_capacity(sorted.len());
-                    let mut display_sorted = Vec::with_capacity(sorted.len());
-
-                    for (idx, display_name, _is_normalized) in sorted {
-                        if let Some(raw_name) = raw_names.get(idx) {
-                            raw_sorted.push(raw_name.clone());
-                            display_sorted.push(display_name);
-                        }
-                    }
-
-                    (raw_sorted, display_sorted)
-                } else {
-                    (vec![], vec![])
-                }
-            } else {
-                (vec![], vec![])
-            };
+        // The file's channels as the picker shows them, with the log's own name of each
+        let channels = self
+            .selected_file
+            .map(|file_idx| AnalysisChannels::of(self, file_idx))
+            .unwrap_or_default();
 
         // Collect analyzer info upfront to avoid borrow issues
         let analyzer_infos: Vec<AnalyzerInfo> = self
@@ -215,6 +193,7 @@ impl UltraLogApp {
         let mut config_updates: Vec<(String, AnalyzerConfig)> = Vec::new();
         let mut result_to_add: Option<usize> = None;
         let mut result_to_remove: Option<usize> = None;
+        let mut card_to_toggle: Option<String> = None;
 
         egui::ScrollArea::vertical()
             .id_salt("analysis_panel_scroll")
@@ -303,13 +282,14 @@ impl UltraLogApp {
                 } else {
                     // Render analyzer cards
                     for info in filtered_infos {
-                        if let Some((id, action)) = Self::render_analyzer_card_with_config(
-                            ui,
-                            info,
-                            &channel_names,
-                            &channel_display_names,
-                        ) {
+                        let open = self.analysis_open_card.as_deref() == Some(info.id.as_str());
+                        if let Some((id, action)) =
+                            Self::render_analyzer_card_with_config(ui, info, &channels, open)
+                        {
                             match action {
+                                AnalyzerAction::Toggle => {
+                                    card_to_toggle = Some(id);
+                                }
                                 AnalyzerAction::Run => {
                                     analyzer_to_run = Some(id);
                                 }
@@ -326,6 +306,9 @@ impl UltraLogApp {
             });
 
         // Handle deferred actions
+        if let Some(id) = card_to_toggle {
+            self.toggle_analysis_card(&id);
+        }
 
         // Apply config updates
         for (id, config) in config_updates {
@@ -363,253 +346,214 @@ impl UltraLogApp {
         }
     }
 
-    /// Render a single analyzer card with configuration options
+    /// Open an analyzer's card, or close it when it is the open one. One card is open at a
+    /// time, so the window has one primary button.
+    pub(crate) fn toggle_analysis_card(&mut self, id: &str) {
+        self.analysis_open_card = match self.analysis_open_card.as_deref() {
+            Some(open) if open == id => None,
+            _ => Some(id.to_string()),
+        };
+    }
+
+    /// Render a single analyzer card. Closed: the name and one line on what it is for.
+    /// Open: the description, the channels, the numbers under *Advanced* and the buttons.
     /// Returns Some((id, action)) if an action was triggered
-    ///
-    /// `channel_names` - raw channel names (for config storage and matching)
-    /// `channel_display_names` - display names (normalized if enabled)
     fn render_analyzer_card_with_config(
         ui: &mut egui::Ui,
         info: &AnalyzerInfo,
-        channel_names: &[String],
-        channel_display_names: &[String],
+        channels: &AnalysisChannels,
+        open: bool,
     ) -> Option<(String, AnalyzerAction)> {
         let mut action: Option<AnalyzerAction> = None;
         let t = crate::ui::theme::current(ui.ctx());
         let mut new_config = info.config.clone();
-
-        // Get parameter definitions for this analyzer
         let param_defs = get_analyzer_params(&info.id);
 
-        // Check if required channels are available
-        let channels_available = check_channels_available(
-            &new_config,
-            &param_defs,
-            channel_names,
-            channel_display_names,
-        );
-
-        let card_bg = if channels_available {
-            t.bg_raised
-        } else {
-            t.bg_field
-        };
-
         egui::Frame::NONE
-            .fill(card_bg)
-            .stroke(egui::Stroke::new(1.0, t.line))
-            .corner_radius(6)
-            .inner_margin(10.0)
+            .fill(t.bg_raised)
+            .stroke(egui::Stroke::new(
+                stroke::STROKE_HAIRLINE,
+                if open { t.line_control } else { t.line },
+            ))
+            .corner_radius(egui::CornerRadius::same(radius::RADIUS_MD))
+            .inner_margin(egui::Margin::same(space::SPACE_3 as i8))
             .outer_margin(egui::Margin::symmetric(0, 2))
             .show(ui, |ui| {
-                // Header row with name and Run buttons. The description goes on
-                // its own full-width row below: inside this row it wrapped
-                // under the right-aligned buttons and the two overlapped.
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(&info.name).strong().heading());
-
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // "Run & Chart" button (primary action)
-                        let run_chart_response = ui
-                            .add_enabled_ui(channels_available, |ui| {
-                                components::button(
-                                    ui,
-                                    Kind::Primary,
-                                    None,
-                                    t!("analysis.run_and_chart"),
-                                )
-                            })
-                            .inner;
-
-                        if run_chart_response.clicked() {
-                            action = Some(AnalyzerAction::RunAndChart);
-                        }
-
-                        // A disabled button shows only its disabled hover text (D14)
-                        run_chart_response
-                            .on_hover_text(t!("analysis.run_add_tooltip"))
-                            .on_disabled_hover_text(t!("analysis.select_valid_channels"));
-
-                        ui.add_space(4.0);
-
-                        // "Run" button (secondary - just adds to results)
-                        let run_btn = egui::Button::new(t!("analysis.run"));
-                        let run_response = ui.add_enabled(channels_available, run_btn);
-
-                        if run_response.clicked() {
-                            action = Some(AnalyzerAction::Run);
-                        }
-
-                        run_response
-                            .on_hover_text(t!("analysis.run_tooltip"))
-                            .on_disabled_hover_text(t!("analysis.select_valid_channels"));
-                    });
-                });
-
-                ui.label(
-                    egui::RichText::new(&info.description)
-                        .color(t.ink_subtle)
-                        .small(),
-                );
-
-                ui.add_space(6.0);
-
-                // Parameter configuration
-                let mut config_changed = false;
-
-                for param in &param_defs {
-                    ui.horizontal(|ui| {
-                        let label_response = ui.label(
-                            egui::RichText::new(&param.label)
-                                .color(t.ink_subtle)
-                                .small(),
-                        );
-
-                        // Show tooltip if available
-                        if let Some(tooltip) = &param.tooltip {
-                            label_response.on_hover_text(tooltip);
-                        }
-
-                        ui.add_space(4.0);
-
-                        match &param.param_type {
-                            ParamType::Channel => {
-                                let config_value = new_config
-                                    .parameters
-                                    .get(&param.key)
-                                    .cloned()
-                                    .unwrap_or_default();
-
-                                // Resolve config value to raw channel name
-                                // Config might have a normalized name (e.g., "AFR") that needs
-                                // to be resolved to the actual raw name (e.g., "Wideband O2 Overall")
-                                let (current_raw, current_display) = if let Some(idx) =
-                                    channel_names
-                                        .iter()
-                                        .position(|n| n.eq_ignore_ascii_case(&config_value))
-                                {
-                                    // Config value matches a raw name directly
-                                    (
-                                        channel_names[idx].clone(),
-                                        channel_display_names
-                                            .get(idx)
-                                            .cloned()
-                                            .unwrap_or(config_value.clone()),
-                                    )
-                                } else if let Some(idx) = channel_display_names
-                                    .iter()
-                                    .position(|n| n.eq_ignore_ascii_case(&config_value))
-                                {
-                                    // Config value matches a display/normalized name - resolve to raw
-                                    let raw = channel_names
-                                        .get(idx)
-                                        .cloned()
-                                        .unwrap_or(config_value.clone());
-                                    let display = channel_display_names[idx].clone();
-                                    // Auto-update config to use the raw name
-                                    new_config.parameters.insert(param.key.clone(), raw.clone());
-                                    config_changed = true;
-                                    (raw, display)
+                // The header is the whole first block: a click opens or closes the card
+                let header = ui
+                    .scope(|ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new(if open {
+                                    icon::CARET_DOWN
                                 } else {
-                                    // No match found, keep as-is
-                                    (config_value.clone(), config_value)
-                                };
-
-                                let combo_response = egui::ComboBox::from_id_salt(format!(
-                                    "{}_{}_combo",
-                                    info.id, param.key
-                                ))
-                                .width(180.0)
-                                .selected_text(&current_display)
-                                .show_ui(ui, |ui| {
-                                    // Show display names but store raw names
-                                    for (raw_name, display_name) in
-                                        channel_names.iter().zip(channel_display_names.iter())
-                                    {
-                                        if ui
-                                            .selectable_label(
-                                                current_raw == *raw_name,
-                                                display_name,
-                                            )
-                                            .clicked()
-                                        {
-                                            new_config
-                                                .parameters
-                                                .insert(param.key.clone(), raw_name.clone());
-                                            config_changed = true;
-                                        }
-                                    }
-                                });
-
-                                // Show tooltip on combo box too
-                                if let Some(tooltip) = &param.tooltip {
-                                    combo_response.response.on_hover_text(tooltip);
-                                }
-                            }
-                            ParamType::Integer { min, max } => {
-                                let current: i32 = new_config
-                                    .parameters
-                                    .get(&param.key)
-                                    .and_then(|s| s.parse().ok())
-                                    .unwrap_or(*min);
-
-                                let mut value = current;
-                                if ui
-                                    .add(
-                                        egui::DragValue::new(&mut value)
-                                            .range(*min..=*max)
-                                            .speed(1),
-                                    )
-                                    .changed()
-                                {
-                                    new_config
-                                        .parameters
-                                        .insert(param.key.clone(), value.to_string());
-                                    config_changed = true;
-                                }
-                            }
-                            ParamType::Float { min, max } => {
-                                let current: f64 = new_config
-                                    .parameters
-                                    .get(&param.key)
-                                    .and_then(|s| s.parse().ok())
-                                    .unwrap_or(*min);
-
-                                let mut value = current;
-                                if ui
-                                    .add(
-                                        egui::DragValue::new(&mut value)
-                                            .range(*min..=*max)
-                                            .speed(0.01)
-                                            .fixed_decimals(2),
-                                    )
-                                    .changed()
-                                {
-                                    new_config
-                                        .parameters
-                                        .insert(param.key.clone(), value.to_string());
-                                    config_changed = true;
-                                }
-                            }
-                            ParamType::Boolean => {
-                                let current: bool = new_config
-                                    .parameters
-                                    .get(&param.key)
-                                    .and_then(|s| s.parse().ok())
-                                    .unwrap_or(false);
-
-                                let mut value = current;
-                                if ui.checkbox(&mut value, "").changed() {
-                                    new_config
-                                        .parameters
-                                        .insert(param.key.clone(), value.to_string());
-                                    config_changed = true;
-                                }
-                            }
-                        }
-                    });
+                                    icon::CARET_RIGHT
+                                })
+                                .color(t.ink_muted),
+                            );
+                            ui.label(egui::RichText::new(&info.name).strong().color(t.ink));
+                        });
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(purpose(&info.id, &info.description))
+                                    .small()
+                                    .color(t.ink_subtle),
+                            )
+                            .truncate(),
+                        );
+                    })
+                    .response;
+                let header = ui
+                    .interact(
+                        header.rect,
+                        ui.scope_id().with(("analysis_card", info.id.as_str())),
+                        egui::Sense::click(),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                if header.clicked() {
+                    action = Some(AnalyzerAction::Toggle);
+                }
+                if !open {
+                    return;
                 }
 
+                ui.add_space(space::SPACE_2);
+                ui.label(
+                    egui::RichText::new(&info.description)
+                        .color(t.ink_muted)
+                        .small(),
+                );
+                ui.add_space(space::SPACE_2);
+
+                let mut config_changed = false;
+
+                // The channels: what the user must look at before a run
+                egui::Grid::new(("analysis_channels", info.id.as_str()))
+                    .num_columns(2)
+                    .spacing([space::SPACE_2, space::SPACE_1])
+                    .show(ui, |ui| {
+                        for param in param_defs
+                            .iter()
+                            .filter(|p| matches!(p.param_type, ParamType::Channel))
+                        {
+                            let label = ui.label(
+                                egui::RichText::new(&param.label)
+                                    .color(t.ink_subtle)
+                                    .small(),
+                            );
+                            if let Some(tooltip) = &param.tooltip {
+                                label.on_hover_text(tooltip);
+                            }
+                            let value = new_config
+                                .parameters
+                                .get(&param.key)
+                                .cloned()
+                                .unwrap_or_default();
+                            let at = channels.position(&value);
+                            // A default such as "AFR" is the name the app shows: store the
+                            // log's own name, which is what the analyzer reads
+                            if let Some(at) = at
+                                && channels.raw[at] != value
+                            {
+                                new_config
+                                    .parameters
+                                    .insert(param.key.clone(), channels.raw[at].clone());
+                                config_changed = true;
+                            }
+                            let mut picker = ChannelPicker::new(
+                                (info.id.as_str(), param.key.as_str()),
+                                &channels.list.options,
+                                at,
+                            )
+                            .placeholder(t!("analysis.pick_channel"))
+                            .width(220.0);
+                            if at.is_none() && !value.is_empty() {
+                                picker = picker.stored(value);
+                            }
+                            if let Some(Picked::Channel(picked)) = picker.show(ui) {
+                                new_config
+                                    .parameters
+                                    .insert(param.key.clone(), channels.raw[picked].clone());
+                                config_changed = true;
+                            }
+                            ui.end_row();
+                        }
+                    });
+
+                // The numbers have working defaults, so they are one step away
+                let numbers: Vec<&ParamDef> = param_defs
+                    .iter()
+                    .filter(|p| !matches!(p.param_type, ParamType::Channel))
+                    .collect();
+                if !numbers.is_empty() {
+                    ui.add_space(space::SPACE_1);
+                    let summary = numbers
+                        .iter()
+                        .map(|p| format!("{} {}", p.label, param_text(&info.id, p, &new_config)))
+                        .collect::<Vec<_>>()
+                        .join(" \u{00B7} ");
+                    Section::new("analysis.advanced", t!("analysis.advanced"))
+                        .summary(summary)
+                        .show(ui, |ui| {
+                            egui::Grid::new(("analysis_numbers", info.id.as_str()))
+                                .num_columns(2)
+                                .spacing([space::SPACE_2, space::SPACE_1])
+                                .show(ui, |ui| {
+                                    for param in &numbers {
+                                        let label = ui.label(
+                                            egui::RichText::new(&param.label)
+                                                .color(t.ink_subtle)
+                                                .small(),
+                                        );
+                                        if let Some(tooltip) = &param.tooltip {
+                                            label.on_hover_text(tooltip);
+                                        }
+                                        if number_param(ui, &info.id, param, &mut new_config) {
+                                            config_changed = true;
+                                        }
+                                        ui.end_row();
+                                    }
+                                });
+                        });
+                }
+
+                ui.add_space(space::SPACE_2);
+
+                // Why the run is off, on the screen, and the two buttons
+                let block = missing_channel(&new_config, &param_defs, channels);
+                if let Some(reason) = &block {
+                    ui.label(
+                        egui::RichText::new(format!("{} {reason}", Status::Warning.icon()))
+                            .small()
+                            .color(t.ink_muted),
+                    );
+                    ui.add_space(space::SPACE_1);
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let reason = block.clone().unwrap_or_default();
+                    // "Run & Chart" (primary): the result goes on the chart at once
+                    if components::disabled_reason(ui, block.is_none(), reason.as_str(), |ui| {
+                        components::button(ui, Kind::Primary, None, t!("analysis.run_and_chart"))
+                    })
+                    .on_hover_text(t!("analysis.run_add_tooltip"))
+                    .clicked()
+                    {
+                        action = Some(AnalyzerAction::RunAndChart);
+                    }
+                    // "Run": the result is listed, for the chart later
+                    if components::disabled_reason(ui, block.is_none(), reason.as_str(), |ui| {
+                        components::button(ui, Kind::Secondary, None, t!("analysis.run"))
+                    })
+                    .on_hover_text(t!("analysis.run_tooltip"))
+                    .clicked()
+                    {
+                        action = Some(AnalyzerAction::Run);
+                    }
+                });
+
+                // A run reads the registry's config, so a change made in this frame must
+                // not be lost to a click in the same frame
                 if config_changed && action.is_none() {
                     action = Some(AnalyzerAction::UpdateConfig(new_config.clone()));
                 }
@@ -857,6 +801,8 @@ impl UltraLogApp {
 
 /// Actions that can be triggered by analyzer card
 enum AnalyzerAction {
+    /// Open the card, or close it when it is open
+    Toggle,
     Run,
     RunAndChart,
     UpdateConfig(AnalyzerConfig),
@@ -1013,7 +959,7 @@ fn get_analyzer_params(analyzer_id: &str) -> Vec<ParamDef> {
             },
             ParamDef {
                 key: "baseline_pct".to_string(),
-                label: "Baseline %:".to_string(),
+                label: "Baseline:".to_string(),
                 param_type: ParamType::Float { min: 1.0, max: 50.0 },
                 tooltip: Some("% of data from start to use as baseline. Default 10%".to_string()),
             },
@@ -1081,7 +1027,7 @@ fn get_analyzer_params(analyzer_id: &str) -> Vec<ParamDef> {
             },
             ParamDef {
                 key: "displacement_l".to_string(),
-                label: "Displacement (L):".to_string(),
+                label: "Displacement:".to_string(),
                 param_type: ParamType::Float { min: 0.1, max: 10.0 },
                 tooltip: Some("Engine displacement in liters. E.g., 2.0, 3.5, 5.7".to_string()),
             },
@@ -1125,34 +1071,317 @@ fn get_analyzer_params(analyzer_id: &str) -> Vec<ParamDef> {
     }
 }
 
-/// Check if required channels are available in the log
-///
-/// Checks both raw channel names and normalized display names to handle
-/// cases where analyzer defaults (e.g., "AFR") need to match normalized names
-/// (e.g., "Wideband O2 Overall" -> "AFR")
-fn check_channels_available(
-    config: &AnalyzerConfig,
-    param_defs: &[ParamDef],
-    channel_names: &[String],
-    channel_display_names: &[String],
-) -> bool {
-    for param in param_defs {
-        if matches!(param.param_type, ParamType::Channel)
-            && let Some(ch) = config.parameters.get(&param.key)
-            && !ch.is_empty()
-        {
-            // Check if configured channel matches raw name OR display name
-            let found_in_raw = channel_names
-                .iter()
-                .any(|name| name.eq_ignore_ascii_case(ch));
-            let found_in_display = channel_display_names
-                .iter()
-                .any(|name| name.eq_ignore_ascii_case(ch));
+/// The channels of the analysed file for the pickers, with the log's own name of each
+/// option: an analyzer reads a channel by that name.
+#[derive(Default)]
+struct AnalysisChannels {
+    list: ChannelList,
+    /// `raw[i]` is the log's own name of `list.options[i]`
+    raw: Vec<String>,
+}
 
-            if !found_in_raw && !found_in_display {
-                return false;
+impl AnalysisChannels {
+    fn of(app: &UltraLogApp, file_idx: usize) -> Self {
+        let list = app.channel_list(file_idx, false);
+        let raw = match app.files.get(file_idx) {
+            Some(file) => list
+                .indices
+                .iter()
+                .map(|&i| file.log.channels[i].name())
+                .collect(),
+            None => Vec::new(),
+        };
+        Self { list, raw }
+    }
+
+    /// The option a configured name means: the log's own name first, then the name the app
+    /// shows (an analyzer's default such as "AFR" is a standard name). Case is ignored.
+    fn position(&self, name: &str) -> Option<usize> {
+        if name.is_empty() {
+            return None;
+        }
+        self.raw
+            .iter()
+            .position(|raw| raw.eq_ignore_ascii_case(name))
+            .or_else(|| {
+                self.list
+                    .options
+                    .iter()
+                    .position(|option| option.name.eq_ignore_ascii_case(name))
+            })
+    }
+}
+
+/// One line on what an analyzer is for, shown on its closed card. A new analyzer without a
+/// line of its own gets the first sentence of its description.
+fn purpose(id: &str, description: &str) -> String {
+    let key = format!("analysis.purpose.{id}");
+    let text = t!(key.as_str());
+    if text == key {
+        let end = description.find(". ").map_or(description.len(), |i| i + 1);
+        description[..end].to_string()
+    } else {
+        text.to_string()
+    }
+}
+
+/// The unit shown after a number, by analyzer and parameter. `None` for a count with no
+/// unit (a filter order).
+fn param_unit(analyzer_id: &str, key: &str) -> Option<String> {
+    let unit = match (analyzer_id, key) {
+        (_, "window_size") => t!("analysis.unit.samples").to_string(),
+        (_, "cutoff_normalized") => t!("analysis.unit.of_sample_rate").to_string(),
+        // The drift limits are in the trim channel's own unit
+        ("fuel_trim_drift", "k" | "h") => "%".to_string(),
+        (_, "baseline_pct") => "%".to_string(),
+        (_, "target" | "rich_threshold" | "lean_threshold") => {
+            t!("analysis.unit.afr_or_lambda").to_string()
+        }
+        (_, "displacement_l") => "L".to_string(),
+        (_, "stoich_afr") => "AFR".to_string(),
+        _ => return None,
+    };
+    Some(unit)
+}
+
+/// A number or switch as text, for the closed *Advanced* line.
+fn param_text(analyzer_id: &str, param: &ParamDef, config: &AnalyzerConfig) -> String {
+    let stored = config.parameters.get(&param.key);
+    let value = match &param.param_type {
+        ParamType::Integer { min, .. } => stored
+            .and_then(|s| s.parse::<i32>().ok())
+            .unwrap_or(*min)
+            .to_string(),
+        ParamType::Float { min, .. } => {
+            let value = stored.and_then(|s| s.parse::<f64>().ok()).unwrap_or(*min);
+            format!("{value:.2}")
+        }
+        ParamType::Boolean => {
+            if stored.and_then(|s| s.parse().ok()).unwrap_or(false) {
+                t!("analysis.switch_on").to_string()
+            } else {
+                t!("analysis.switch_off").to_string()
             }
         }
+        ParamType::Channel => stored.cloned().unwrap_or_default(),
+    };
+    match param_unit(analyzer_id, &param.key) {
+        Some(unit) => format!("{value} {unit}"),
+        None => value,
     }
-    true
+}
+
+/// The control of one number or switch. Returns whether the value changed.
+fn number_param(
+    ui: &mut egui::Ui,
+    analyzer_id: &str,
+    param: &ParamDef,
+    config: &mut AnalyzerConfig,
+) -> bool {
+    let unit = param_unit(analyzer_id, &param.key)
+        .map(|unit| format!(" {unit}"))
+        .unwrap_or_default();
+    let stored = config.parameters.get(&param.key);
+    let changed = match &param.param_type {
+        ParamType::Integer { min, max } => {
+            let mut value: i32 = stored.and_then(|s| s.parse().ok()).unwrap_or(*min);
+            let response = ui.add(
+                egui::DragValue::new(&mut value)
+                    .range(*min..=*max)
+                    .speed(1)
+                    .suffix(unit),
+            );
+            response.changed().then(|| value.to_string())
+        }
+        ParamType::Float { min, max } => {
+            let mut value: f64 = stored.and_then(|s| s.parse().ok()).unwrap_or(*min);
+            let response = ui.add(
+                egui::DragValue::new(&mut value)
+                    .range(*min..=*max)
+                    .speed(0.01)
+                    .fixed_decimals(2)
+                    .suffix(unit),
+            );
+            response.changed().then(|| value.to_string())
+        }
+        ParamType::Boolean => {
+            let mut value: bool = stored.and_then(|s| s.parse().ok()).unwrap_or(false);
+            ui.checkbox(&mut value, "")
+                .changed()
+                .then(|| value.to_string())
+        }
+        ParamType::Channel => None,
+    };
+    match changed {
+        Some(value) => {
+            config.parameters.insert(param.key.clone(), value);
+            true
+        }
+        None => false,
+    }
+}
+
+/// Why an analyzer cannot run on this log: the first of its channels that is not picked, or
+/// that the log does not have. `None` when every channel resolves. Until 4.2.0 a channel
+/// that was not picked passed, and the run then failed with the analyzer's own error.
+fn missing_channel(
+    config: &AnalyzerConfig,
+    param_defs: &[ParamDef],
+    channels: &AnalysisChannels,
+) -> Option<String> {
+    for param in param_defs {
+        if !matches!(param.param_type, ParamType::Channel) {
+            continue;
+        }
+        let role = param.label.trim_end_matches(':');
+        match config.parameters.get(&param.key).map(String::as_str) {
+            None | Some("") => {
+                return Some(t!("analysis.needs_channel", role = role).to_string());
+            }
+            Some(name) if channels.position(name).is_none() => {
+                return Some(t!("analysis.channel_missing", name = name, role = role).to_string());
+            }
+            Some(_) => {}
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LOG: &str = "exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv";
+
+    fn config(pairs: &[(&str, &str)]) -> AnalyzerConfig {
+        AnalyzerConfig {
+            id: "test".into(),
+            name: "Test".into(),
+            parameters: pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn one_card_is_open_at_a_time() {
+        let mut app = UltraLogApp::default();
+        assert_eq!(app.analysis_open_card, None);
+        app.toggle_analysis_card("moving_average");
+        assert_eq!(app.analysis_open_card.as_deref(), Some("moving_average"));
+        app.toggle_analysis_card("correlation");
+        assert_eq!(app.analysis_open_card.as_deref(), Some("correlation"));
+        app.toggle_analysis_card("correlation");
+        assert_eq!(app.analysis_open_card, None);
+    }
+
+    #[test]
+    fn every_analyzer_has_a_purpose_line_and_parameters() {
+        let app = UltraLogApp::default();
+        for analyzer in app.analyzer_registry.all() {
+            let id = analyzer.id();
+            let key = format!("analysis.purpose.{id}");
+            assert_ne!(t!(key.as_str()), key, "no purpose line for {id}");
+            assert!(
+                !get_analyzer_params(id).is_empty(),
+                "no parameters for {id}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_new_analyzer_gets_the_first_sentence_as_its_purpose() {
+        assert_eq!(
+            purpose("not_an_analyzer", "Does one thing. And then more."),
+            "Does one thing."
+        );
+        assert_eq!(purpose("not_an_analyzer", "No full stop"), "No full stop");
+    }
+
+    #[test]
+    fn a_run_is_blocked_until_every_channel_is_in_the_log() {
+        let app = UltraLogApp::with_logs(&[LOG]);
+        let channels = AnalysisChannels::of(&app, 0);
+        let raw = channels.raw[0].clone();
+        let params = get_analyzer_params("correlation");
+
+        // Nothing picked: the first channel is named
+        let block = missing_channel(&config(&[]), &params, &channels).unwrap();
+        assert_eq!(block, t!("analysis.needs_channel", role = "Channel X"));
+        // One picked, one that this log does not have
+        let block = missing_channel(
+            &config(&[("channel_x", &raw), ("channel_y", "No Such Channel")]),
+            &params,
+            &channels,
+        )
+        .unwrap();
+        assert_eq!(
+            block,
+            t!(
+                "analysis.channel_missing",
+                name = "No Such Channel",
+                role = "Channel Y"
+            )
+        );
+        // Both in the log, in any case
+        let upper = raw.to_uppercase();
+        assert_eq!(
+            missing_channel(
+                &config(&[("channel_x", &raw), ("channel_y", &upper)]),
+                &params,
+                &channels
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_shown_name_resolves_to_the_logs_own_name() {
+        let mut app = UltraLogApp::with_logs(&[LOG]);
+        app.field_normalization = true;
+        app.custom_normalizations.insert(
+            app.files[0].log.channels[0].name().to_lowercase(),
+            "My Name".into(),
+        );
+        let channels = AnalysisChannels::of(&app, 0);
+        let at = channels.position("my name").unwrap();
+        assert_eq!(channels.raw[at], app.files[0].log.channels[0].name());
+        assert_eq!(channels.position(""), None);
+    }
+
+    #[test]
+    fn numbers_carry_their_units() {
+        let params = get_analyzer_params("moving_average");
+        let window = params.iter().find(|p| p.key == "window_size").unwrap();
+        let text = param_text("moving_average", window, &config(&[("window_size", "7")]));
+        assert_eq!(text, format!("7 {}", t!("analysis.unit.samples")));
+        assert_eq!(param_unit("fuel_trim_drift", "k").as_deref(), Some("%"));
+        assert_eq!(
+            param_unit("volumetric_efficiency", "displacement_l").as_deref(),
+            Some("L")
+        );
+        // A filter order is a count without a unit
+        assert_eq!(param_unit("butterworth_lowpass", "order"), None);
+    }
+
+    #[test]
+    fn the_window_draws_closed_and_with_a_card_open() {
+        let mut app = UltraLogApp::with_logs(&[LOG]);
+        app.selected_file = Some(0);
+        app.show_analysis_panel = true;
+        let ctx = egui::Context::default();
+        app.sync_theme(&ctx);
+        app.sync_fonts(&ctx);
+        for open in [None, Some("volumetric_efficiency"), Some("correlation")] {
+            app.analysis_open_card = open.map(str::to_string);
+            for _ in 0..2 {
+                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    app.render_analysis_panel(ui.ctx())
+                });
+                out.textures_delta.clear();
+            }
+        }
+        assert!(app.show_analysis_panel);
+    }
 }

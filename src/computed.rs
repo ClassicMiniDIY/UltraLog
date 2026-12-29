@@ -467,10 +467,50 @@ pub struct FormulaEditorState {
     pub unit: String,
     /// Validation error message
     pub validation_error: Option<String>,
-    /// Preview values (first few computed values)
-    pub preview_values: Option<Vec<f64>>,
+    /// The formula's result over the whole log
+    pub preview: Option<FormulaPreview>,
+    /// The formula text and the log (`load_id`) the validation and preview were made for.
+    /// The editor checks again when either differs, so an opened template is checked at once.
+    pub checked: Option<(String, Option<u64>)>,
     /// Whether the dialog is open
     pub is_open: bool,
+}
+
+/// What a formula gives over every record of a log: the editor's preview. Until 4.2.0 the
+/// preview was the first 100 records, so a log that starts with the engine off showed
+/// "0.00 / 0.00 / 0.00" for a formula that was right.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FormulaPreview {
+    /// Records the formula was worked out for
+    pub records: usize,
+    pub min: f64,
+    pub mean: f64,
+    pub max: f64,
+    /// The first values, as an example
+    pub first: Vec<f64>,
+}
+
+impl FormulaPreview {
+    /// Values shown as an example.
+    pub const FIRST: usize = 5;
+
+    /// `None` when there is no finite value.
+    pub fn of(values: &[f64]) -> Option<Self> {
+        let (mut min, mut max, mut sum, mut count) = (f64::INFINITY, f64::NEG_INFINITY, 0.0, 0);
+        for value in values.iter().copied().filter(|v| v.is_finite()) {
+            min = min.min(value);
+            max = max.max(value);
+            sum += value;
+            count += 1;
+        }
+        (count > 0).then(|| Self {
+            records: values.len(),
+            min,
+            mean: sum / count as f64,
+            max,
+            first: values.iter().copied().take(Self::FIRST).collect(),
+        })
+    }
 }
 
 /// A Quick Create pattern with `{channel}` replaced by a reference to `channel`, quoted when
@@ -489,7 +529,8 @@ impl FormulaEditorState {
         self.description = String::new();
         self.unit = String::new();
         self.validation_error = None;
-        self.preview_values = None;
+        self.preview = None;
+        self.checked = None;
         self.is_open = true;
     }
 
@@ -501,7 +542,8 @@ impl FormulaEditorState {
         self.description = template.description.clone();
         self.unit = template.unit.clone();
         self.validation_error = None;
-        self.preview_values = None;
+        self.preview = None;
+        self.checked = None;
         self.is_open = true;
     }
 
@@ -531,7 +573,8 @@ impl FormulaEditorState {
         self.unit = unit.to_string();
         self.description = description.to_string();
         self.validation_error = None;
-        self.preview_values = None;
+        self.preview = None;
+        self.checked = None;
         self.is_open = true;
     }
 
@@ -540,7 +583,8 @@ impl FormulaEditorState {
         self.is_open = false;
         self.editing_template_id = None;
         self.validation_error = None;
-        self.preview_values = None;
+        self.preview = None;
+        self.checked = None;
     }
 
     /// Check if we're editing an existing template

@@ -27,12 +27,16 @@ struct ChannelRow {
     unit: String,
     empty: bool,
     favourite: bool,
+    /// A computed channel applied to the log (`index` is past the log's own channels)
+    computed: bool,
 }
 
 /// The list, grouped and already cut down to the search.
 #[derive(Default)]
 struct ChannelRows {
     favourites: Vec<ChannelRow>,
+    /// The computed channels applied to the log, marked ƒ
+    computed: Vec<ChannelRow>,
     with_data: Vec<ChannelRow>,
     empty: Vec<ChannelRow>,
     searching: bool,
@@ -40,13 +44,17 @@ struct ChannelRows {
 
 impl ChannelRows {
     fn is_empty(&self) -> bool {
-        self.favourites.is_empty() && self.with_data.is_empty() && self.empty.is_empty()
+        self.favourites.is_empty()
+            && self.computed.is_empty()
+            && self.with_data.is_empty()
+            && self.empty.is_empty()
     }
 
     /// The first channel in list order that is not on the chart: what Enter adds.
     fn first_unselected(&self, tab: &crate::state::Tab, file_index: usize) -> Option<usize> {
         self.favourites
             .iter()
+            .chain(&self.computed)
             .chain(&self.with_data)
             .chain(&self.empty)
             .map(|row| row.index)
@@ -69,6 +77,8 @@ enum ListAction {
     DeletePlot(usize),
     Activate(usize),
     Favourite(String),
+    /// Open the Channel names form on this log name
+    Rename(String),
 }
 
 impl UltraLogApp {
@@ -188,7 +198,7 @@ impl UltraLogApp {
         }
         let rows = self.channel_rows(file_index, &search);
         if add_first && let Some(row) = rows.first_unselected(&self.tabs[tab_idx], file_index) {
-            self.add_channel_from_list(file_index, row);
+            self.add_listed_channel(file_index, row);
         }
 
         ui.add_space(4.0);
@@ -414,6 +424,7 @@ impl UltraLogApp {
                 unit: self.unit_preferences.convert_value(0.0, unit).1.to_string(),
                 empty: !file.channels_with_data[index],
                 favourite: self.favourite_channels.contains(&raw),
+                computed: false,
                 name,
                 raw,
             };
@@ -425,8 +436,44 @@ impl UltraLogApp {
                 rows.with_data.push(row);
             }
         }
+        // The log's computed channels, on the tab's own log only: a compared log's cannot
+        // be put on this chart
+        let own_log = self
+            .active_tab
+            .is_some_and(|i| self.tabs[i].file_index == file_index);
+        if own_log && let Some(computed) = self.file_computed_channels.get(&file_index) {
+            let base = file.log.channels.len();
+            for (i, channel) in computed.iter().enumerate() {
+                let name = channel.name().to_string();
+                if !needle.is_empty() && !name.to_lowercase().contains(&needle) {
+                    continue;
+                }
+                rows.computed.push(ChannelRow {
+                    index: base + i,
+                    unit: channel.unit().to_string(),
+                    empty: false,
+                    favourite: false,
+                    computed: true,
+                    raw: name.clone(),
+                    name,
+                });
+            }
+        }
         rows.searching = !needle.is_empty();
         rows
+    }
+
+    /// Add a channel of the list to the chart: a log channel, or a computed one (its index
+    /// is past the log's own channels).
+    fn add_listed_channel(&mut self, file_index: usize, index: usize) {
+        let log_channels = self
+            .files
+            .get(file_index)
+            .map_or(0, |f| f.log.channels.len());
+        match index.checked_sub(log_channels) {
+            Some(computed) => self.add_computed_channel_to_chart(computed),
+            None => self.add_channel_from_list(file_index, index),
+        }
     }
 
     /// The channel list: in stacked mode the plots first, then the channel groups. One list
@@ -452,6 +499,7 @@ impl UltraLogApp {
                 }
                 let groups = [
                     ("favourites", "channels.favourites", &rows.favourites, true),
+                    ("computed", "channels.computed_list", &rows.computed, true),
                     ("with_data", "channels.with_data", &rows.with_data, true),
                     ("empty", "channels.empty", &rows.empty, false),
                 ];
@@ -485,13 +533,14 @@ impl UltraLogApp {
             });
         for action in actions {
             match action {
-                ListAction::Add(channel) => self.add_channel_from_list(file_index, channel),
+                ListAction::Add(channel) => self.add_listed_channel(file_index, channel),
                 ListAction::Remove(selected) => self.remove_channel(selected),
                 ListAction::Drop(file, channel, plot) => {
                     self.add_channel_to_plot(file, channel, plot)
                 }
                 ListAction::DeletePlot(plot) => self.delete_plot_area(plot),
                 ListAction::Activate(plot) => self.tabs[tab_idx].active_plot = Some(plot),
+                ListAction::Rename(raw) => self.open_channel_names_for(&raw),
                 ListAction::Favourite(raw) => {
                     if !self.favourite_channels.remove(&raw) {
                         self.favourite_channels.insert(raw);
@@ -526,7 +575,8 @@ impl UltraLogApp {
         };
         let (rect, response) =
             ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), sense);
-        if tab.stacked_mode && selected_idx.is_none() {
+        // A computed channel is added with a click: a drop takes a log channel only
+        if tab.stacked_mode && selected_idx.is_none() && !row.computed {
             response.dnd_set_drag_payload((file_index, row.index));
         }
         let painter = ui.painter();
@@ -567,15 +617,24 @@ impl UltraLogApp {
             egui::pos2(rect.right() - space::SPACE_2 - 8.0, rect.center().y),
             egui::vec2(20.0, 20.0),
         );
-        let star_response = ui
-            .interact(star, response.id.with("star"), egui::Sense::click())
-            .on_hover_text(if row.favourite {
+        // A favourite is a log channel's own name, so a computed channel has no star
+        let star_sense = if row.computed {
+            egui::Sense::hover()
+        } else {
+            egui::Sense::click()
+        };
+        let star_response = ui.interact(star, response.id.with("star"), star_sense);
+        let star_response = if row.computed {
+            star_response
+        } else {
+            star_response.on_hover_text(if row.favourite {
                 t!("channels.favourite_remove")
             } else {
                 t!("channels.favourite_add")
-            });
+            })
+        };
         let painter = ui.painter();
-        if row.favourite || response.hovered() || star_response.hovered() {
+        if !row.computed && (row.favourite || response.hovered() || star_response.hovered()) {
             let family = if row.favourite {
                 egui::FontFamily::Name(fonts::PHOSPHOR_FILL.into())
             } else {
@@ -624,7 +683,12 @@ impl UltraLogApp {
         // The name, cut where the right side starts
         let left = boxr.right() + space::SPACE_3;
         let body = egui::TextStyle::Body.resolve(ui.style());
-        let galley = painter.layout_no_wrap(row.name.clone(), body, text_color);
+        let shown = if row.computed {
+            format!("\u{0192} {}", row.name)
+        } else {
+            row.name.clone()
+        };
+        let galley = painter.layout_no_wrap(shown, body, text_color);
         painter
             .with_clip_rect(egui::Rect::from_min_max(
                 egui::pos2(left, rect.top()),
@@ -642,6 +706,27 @@ impl UltraLogApp {
             actions.push(match selected_idx {
                 Some(idx) => ListAction::Remove(idx),
                 None => ListAction::Add(row.index),
+            });
+        }
+        if !row.computed {
+            response.context_menu(|ui| {
+                let on_chart = selected_idx.is_some();
+                let toggle = if on_chart {
+                    t!("channels.remove")
+                } else {
+                    t!("channels.add_to_chart")
+                };
+                if ui.button(toggle).clicked() {
+                    actions.push(match selected_idx {
+                        Some(idx) => ListAction::Remove(idx),
+                        None => ListAction::Add(row.index),
+                    });
+                    ui.close();
+                }
+                if ui.button(t!("channels.rename")).clicked() {
+                    actions.push(ListAction::Rename(row.raw.clone()));
+                    ui.close();
+                }
             });
         }
         // The log's own name, when normalization shows another
@@ -1231,6 +1316,41 @@ mod tests {
     use super::*;
 
     const HALTECH: &str = "exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv";
+
+    #[test]
+    fn an_applied_computed_channel_is_in_the_list_and_a_click_plots_it() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        let log_channels = app.files[0].log.channels.len();
+        assert!(app.channel_rows(0, "").computed.is_empty());
+
+        let template = crate::computed::ComputedChannelTemplate::new(
+            "Twice Two".into(),
+            "2 * 2".into(),
+            "x".into(),
+            String::new(),
+        );
+        app.apply_computed_channel_template(&template);
+        let rows = app.channel_rows(0, "");
+        assert_eq!(rows.computed.len(), 1);
+        let row = &rows.computed[0];
+        assert!(row.computed && !row.favourite);
+        assert_eq!((row.index, row.name.as_str()), (log_channels, "Twice Two"));
+        // A search finds it by name, and another search leaves it out
+        assert_eq!(app.channel_rows(0, "twice").computed.len(), 1);
+        assert!(app.channel_rows(0, "no such name").computed.is_empty());
+
+        // A click (and Enter on a search) adds it through the computed path
+        let before = app.tabs[0].selected_channels.len();
+        app.add_listed_channel(0, row.index);
+        let tab = &app.tabs[0];
+        assert_eq!(tab.selected_channels.len(), before + 1);
+        let added = tab.selected_channels.last().unwrap();
+        assert_eq!(added.channel_index, log_channels);
+        assert!(added.channel.is_computed());
+        // On the chart it is no longer "the first not selected"
+        let rows = app.channel_rows(0, "twice");
+        assert_eq!(rows.first_unselected(&app.tabs[0], 0), None);
+    }
 
     #[test]
     fn the_list_puts_favourites_first_and_a_search_cuts_it() {

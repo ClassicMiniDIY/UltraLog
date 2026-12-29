@@ -1,14 +1,15 @@
-//! Field Normalization Editor UI.
-//!
-//! Provides a window for users to view and customize field name mappings.
+//! The Channel names window (G9): one form that shows a channel of the user's logs under
+//! another name. Until 4.2.0 it had two forms ("extend built-in" and "create new") that wrote
+//! the same map, and the source name had to be typed from memory.
 
 use eframe::egui;
 use rust_i18n::t;
 
 use crate::app::UltraLogApp;
-use crate::normalize::get_builtin_mappings;
+use crate::normalize::{get_builtin_mappings, normalize_channel_name_with_custom};
 use crate::state::ToastType;
-use crate::ui::components;
+use crate::ui::components::{self, ChannelOption, ChannelPicker, Kind, Picked, Status};
+use crate::ui::theme::tokens::space;
 use crate::ui::undo::UndoSnapshot;
 
 impl UltraLogApp {
@@ -25,7 +26,62 @@ impl UltraLogApp {
         );
     }
 
-    /// Render the field normalization editor window
+    /// Open the Channel names window with the form filled in for one channel of a log:
+    /// *Rename channel…* on a channel row or card. `raw` is the log's own name. The name
+    /// shown now is the start of the new one, and its field has the focus.
+    pub(crate) fn open_channel_names_for(&mut self, raw: &str) {
+        let shown = normalize_channel_name_with_custom(raw, Some(&self.custom_normalizations));
+        self.norm_editor_custom_source = raw.to_string();
+        self.norm_editor_custom_target = shown;
+        self.norm_editor_focus_target = true;
+        self.show_normalization_editor = true;
+    }
+
+    /// Why the form's *Add* is off, or `None` when it can add.
+    pub(crate) fn name_mapping_block(&self) -> Option<String> {
+        let source = self.norm_editor_custom_source.trim();
+        let target = self.norm_editor_custom_target.trim();
+        if source.is_empty() {
+            Some(t!("normalization.add_needs_source").to_string())
+        } else if target.is_empty() {
+            Some(t!("normalization.add_needs_target").to_string())
+        } else if source == target {
+            Some(t!("normalization.add_same").to_string())
+        } else if self
+            .custom_normalizations
+            .get(&source.to_lowercase())
+            .map(String::as_str)
+            == Some(target)
+        {
+            Some(t!("normalization.add_exists").to_string())
+        } else {
+            None
+        }
+    }
+
+    /// Add the form's mapping and clear the form. `false`, and nothing changes, while the
+    /// form is not whole.
+    pub(crate) fn add_name_mapping(&mut self) -> bool {
+        if self.name_mapping_block().is_some() {
+            return false;
+        }
+        let source = self.norm_editor_custom_source.trim().to_string();
+        let target = self.norm_editor_custom_target.trim().to_string();
+        self.health.stale = true;
+        self.pulls.stale = true;
+        self.custom_normalizations
+            .insert(source.to_lowercase(), target.clone());
+        self.norm_editor_custom_source.clear();
+        self.norm_editor_custom_target.clear();
+        self.show_toast_success(&t!(
+            "normalization.added",
+            source = source.as_str(),
+            target = target.as_str()
+        ));
+        true
+    }
+
+    /// Render the Channel names window
     pub fn render_normalization_editor(&mut self, ctx: &egui::Context) {
         if !self.show_normalization_editor {
             return;
@@ -45,150 +101,79 @@ impl UltraLogApp {
             .default_height(500.0)
             .order(egui::Order::Foreground) // Ensure window is on top of chart overlays
             .show(ctx, |ui| {
-                // Header with reset button
-                ui.horizontal(|ui| {
-                    ui.heading(t!("normalization.field_mappings"));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if !self.custom_normalizations.is_empty()
-                            && ui.button(t!("normalization.reset_defaults")).clicked()
-                        {
-                            self.reset_name_mappings();
-                            self.norm_editor_extend_source.clear();
-                            self.norm_editor_selected_target = None;
-                            self.norm_editor_custom_source.clear();
-                            self.norm_editor_custom_target.clear();
-                        }
-                    });
-                });
-                ui.add_space(4.0);
-
-                // --- Extend Built-in Mappings Section ---
-                ui.separator();
-                ui.add_space(4.0);
-                ui.label(egui::RichText::new(t!("normalization.extend_builtin")).strong());
+                let t = self.tokens;
                 ui.label(
-                    egui::RichText::new(t!("normalization.extend_description"))
-                        .color(self.tokens.ink_subtle),
+                    egui::RichText::new(t!("normalization.intro"))
+                        .small()
+                        .color(t.ink_subtle),
                 );
-                ui.add_space(8.0);
+                ui.add_space(space::SPACE_2);
 
-                // Get built-in mapping names for the dropdown
-                let builtin_mappings = get_builtin_mappings();
-                let builtin_names: Vec<&str> = builtin_mappings.iter().map(|(n, _)| *n).collect();
-
-                ui.horizontal(|ui| {
-                    ui.label(t!("normalization.source_name"));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.norm_editor_extend_source)
-                            .hint_text(t!("normalization.source_hint"))
-                            .desired_width(150.0),
+                // A name added here shows nowhere while the setting is off
+                if !self.field_normalization {
+                    let turn_on = components::notice_inline(
+                        ui,
+                        Status::Warning,
+                        &t!("normalization.off_lead"),
+                        &t!("normalization.off_rest"),
+                        |ui| {
+                            components::button_sm(
+                                ui,
+                                Kind::Secondary,
+                                None,
+                                t!("normalization.turn_on"),
+                            )
+                            .clicked()
+                        },
                     );
-                    ui.label("→");
-                    ui.label(t!("normalization.maps_to"));
-
-                    // Dropdown for selecting existing normalized name
-                    let default_select = t!("normalization.select");
-                    let selected_text = self
-                        .norm_editor_selected_target
-                        .as_deref()
-                        .unwrap_or(&default_select);
-                    egui::ComboBox::from_id_salt("extend_builtin_combo")
-                        .selected_text(selected_text)
-                        .width(120.0)
-                        .show_ui(ui, |ui| {
-                            for name in &builtin_names {
-                                let is_selected =
-                                    self.norm_editor_selected_target.as_deref() == Some(*name);
-                                if ui.selectable_label(is_selected, *name).clicked() {
-                                    self.norm_editor_selected_target = Some(name.to_string());
-                                }
-                            }
-                        });
-
-                    if ui.button(t!("common.add")).clicked()
-                        && !self.norm_editor_extend_source.is_empty()
-                        && let Some(target) = &self.norm_editor_selected_target
-                    {
+                    if turn_on {
+                        self.field_normalization = true;
                         self.health.stale = true;
                         self.pulls.stale = true;
-                        self.custom_normalizations.insert(
-                            self.norm_editor_extend_source.to_lowercase(),
-                            target.clone(),
-                        );
-                        self.norm_editor_extend_source.clear();
                     }
-                });
+                    ui.add_space(space::SPACE_2);
+                }
 
-                ui.add_space(12.0);
+                self.render_name_mapping_form(ui);
+                ui.add_space(space::SPACE_3);
 
-                // --- Custom Mappings Section ---
-                ui.separator();
-                ui.add_space(4.0);
-                ui.label(egui::RichText::new(t!("normalization.create_new")).strong());
-                ui.label(
-                    egui::RichText::new(t!("normalization.create_description"))
-                        .color(self.tokens.ink_subtle),
-                );
-                ui.add_space(8.0);
-
-                ui.horizontal(|ui| {
-                    ui.label(t!("normalization.source_name"));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.norm_editor_custom_source)
-                            .hint_text(t!("normalization.custom_source_hint"))
-                            .desired_width(150.0),
-                    );
-                    ui.label("→");
-                    ui.label(t!("normalization.display_as"));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.norm_editor_custom_target)
-                            .hint_text(t!("normalization.custom_target_hint"))
-                            .desired_width(150.0),
-                    );
-                    if ui.button(t!("common.add")).clicked()
-                        && !self.norm_editor_custom_source.is_empty()
-                        && !self.norm_editor_custom_target.is_empty()
-                    {
-                        self.health.stale = true;
-                        self.pulls.stale = true;
-                        self.custom_normalizations.insert(
-                            self.norm_editor_custom_source.to_lowercase(),
-                            self.norm_editor_custom_target.clone(),
-                        );
-                        self.norm_editor_custom_source.clear();
-                        self.norm_editor_custom_target.clear();
-                    }
-                });
-
-                ui.add_space(12.0);
-
-                // --- Your Custom Mappings ---
+                // --- The user's names ---
                 if !self.custom_normalizations.is_empty() {
                     ui.separator();
-                    ui.add_space(4.0);
+                    ui.add_space(space::SPACE_1);
                     ui.horizontal(|ui| {
                         ui.label(egui::RichText::new(t!("normalization.your_mappings")).strong());
                         ui.label(
                             egui::RichText::new(format!("({})", self.custom_normalizations.len()))
-                                .color(self.tokens.ink_subtle),
+                                .color(t.ink_subtle),
                         );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .small_button(t!("normalization.reset_defaults"))
+                                .clicked()
+                            {
+                                self.reset_name_mappings();
+                            }
+                        });
                     });
-                    ui.add_space(4.0);
+                    ui.add_space(space::SPACE_1);
 
                     let mut to_remove: Option<String> = None;
+                    let mut to_edit: Option<(String, String)> = None;
 
                     egui::ScrollArea::vertical()
                         .id_salt("custom_mappings_scroll")
-                        .max_height(120.0)
+                        .max_height(140.0)
                         .show(ui, |ui| {
                             egui::Grid::new("custom_mappings_grid")
                                 .striped(true)
                                 .num_columns(3)
                                 .min_col_width(100.0)
-                                .spacing([16.0, 8.0])
+                                .spacing([space::SPACE_4, space::SPACE_2])
                                 .show(ui, |ui| {
                                     ui.label(
-                                        egui::RichText::new(t!("normalization.source")).strong(),
+                                        egui::RichText::new(t!("normalization.source_name"))
+                                            .strong(),
                                     );
                                     ui.label(
                                         egui::RichText::new(t!("normalization.display_as"))
@@ -200,21 +185,29 @@ impl UltraLogApp {
                                     // Sort by target name for better organization
                                     let mut sorted: Vec<_> =
                                         self.custom_normalizations.iter().collect();
-                                    sorted.sort_by(|a, b| a.1.cmp(b.1));
+                                    sorted.sort_by(|a, b| a.1.cmp(b.1).then(a.0.cmp(b.0)));
 
                                     for (source, target) in sorted {
                                         ui.label(source);
-                                        ui.label(
-                                            egui::RichText::new(target).color(self.tokens.ink),
-                                        );
-                                        if ui.small_button(t!("common.remove")).clicked() {
-                                            to_remove = Some(source.clone());
-                                        }
+                                        ui.label(egui::RichText::new(target).color(t.ink));
+                                        ui.horizontal(|ui| {
+                                            if ui.small_button(t!("common.edit")).clicked() {
+                                                to_edit = Some((source.clone(), target.clone()));
+                                            }
+                                            if ui.small_button(t!("common.remove")).clicked() {
+                                                to_remove = Some(source.clone());
+                                            }
+                                        });
                                         ui.end_row();
                                     }
                                 });
                         });
 
+                    if let Some((source, target)) = to_edit {
+                        self.norm_editor_custom_source = source;
+                        self.norm_editor_custom_target = target;
+                        self.norm_editor_focus_target = true;
+                    }
                     if let Some(key) = to_remove {
                         self.health.stale = true;
                         self.pulls.stale = true;
@@ -222,34 +215,32 @@ impl UltraLogApp {
                     }
                 }
 
-                ui.add_space(12.0);
+                ui.add_space(space::SPACE_3);
                 ui.separator();
 
-                // Built-in mappings reference (collapsible)
+                // Built-in names reference (collapsible)
                 egui::CollapsingHeader::new(t!("normalization.builtin_reference"))
                     .default_open(false)
                     .show(ui, |ui| {
                         ui.label(
                             egui::RichText::new(t!("normalization.builtin_description"))
-                                .color(self.tokens.ink_subtle),
+                                .color(t.ink_subtle),
                         );
-                        ui.add_space(8.0);
+                        ui.add_space(space::SPACE_2);
 
                         egui::ScrollArea::vertical()
                             .id_salt("builtin_mappings_scroll")
                             .max_height(200.0)
                             .show(ui, |ui| {
-                                for (normalized, sources) in &builtin_mappings {
+                                for (normalized, sources) in &get_builtin_mappings() {
                                     ui.horizontal_wrapped(|ui| {
                                         ui.label(
-                                            egui::RichText::new(*normalized)
-                                                .strong()
-                                                .color(self.tokens.ink),
+                                            egui::RichText::new(*normalized).strong().color(t.ink),
                                         );
-                                        ui.label("←");
+                                        ui.label("\u{2190}");
                                         ui.label(
                                             egui::RichText::new(sources.join(", "))
-                                                .color(self.tokens.ink_subtle),
+                                                .color(t.ink_subtle),
                                         );
                                     });
                                     ui.add_space(2.0);
@@ -266,5 +257,197 @@ impl UltraLogApp {
         if !open {
             self.show_normalization_editor = false;
         }
+    }
+
+    /// The one form: the name in the log (typed, or picked from the open log), the name to
+    /// show (typed, or a standard name) and *Add* with its reason while it is off.
+    fn render_name_mapping_form(&mut self, ui: &mut egui::Ui) {
+        const FIELD: f32 = 210.0;
+        let t = self.tokens;
+        let file_idx = self
+            .active_tab
+            .map(|i| self.tabs[i].file_index)
+            .filter(|&i| i < self.files.len());
+        let mut add = false;
+
+        egui::Grid::new("name_mapping_form")
+            .num_columns(3)
+            .spacing([space::SPACE_2, space::SPACE_2])
+            .show(ui, |ui| {
+                ui.label(t!("normalization.source_name"));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.norm_editor_custom_source)
+                        .hint_text(t!("normalization.source_hint"))
+                        .desired_width(FIELD),
+                );
+                // The open log's channels, so the name need not be typed from memory
+                match file_idx {
+                    Some(file_idx) => {
+                        let list = self.channel_list(file_idx, false);
+                        let picked = list.pick(
+                            ui,
+                            |p| p.placeholder(t!("normalization.from_log")).width(150.0),
+                            "name_mapping_from_log",
+                            None,
+                        );
+                        if let Some(Some(index)) = picked {
+                            self.norm_editor_custom_source =
+                                self.files[file_idx].log.channels[index].name();
+                            self.norm_editor_focus_target = true;
+                        }
+                    }
+                    None => {
+                        ui.label(
+                            egui::RichText::new(t!("normalization.no_log"))
+                                .small()
+                                .color(t.ink_subtle),
+                        );
+                    }
+                }
+                ui.end_row();
+
+                ui.label(t!("normalization.display_as"));
+                let target = ui.add(
+                    egui::TextEdit::singleline(&mut self.norm_editor_custom_target)
+                        .hint_text(t!("normalization.custom_target_hint"))
+                        .desired_width(FIELD),
+                );
+                if std::mem::take(&mut self.norm_editor_focus_target) {
+                    target.request_focus();
+                }
+                if target.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    add = true;
+                }
+                // A standard name puts the channel where the tools look for it
+                let standard: Vec<ChannelOption> = get_builtin_mappings()
+                    .iter()
+                    .map(|(name, _)| ChannelOption::new(*name))
+                    .collect();
+                let picked = ChannelPicker::new("name_mapping_standard", &standard, None)
+                    .placeholder(t!("normalization.standard_names"))
+                    .width(150.0)
+                    .show(ui);
+                if let Some(Picked::Channel(i)) = picked {
+                    self.norm_editor_custom_target = standard[i].name.clone();
+                }
+                ui.end_row();
+            });
+
+        ui.add_space(space::SPACE_2);
+        let block = self.name_mapping_block();
+        ui.horizontal(|ui| {
+            let reason = block.clone().unwrap_or_default();
+            if components::disabled_reason(ui, block.is_none(), reason.as_str(), |ui| {
+                components::button(ui, Kind::Primary, None, t!("common.add"))
+            })
+            .clicked()
+            {
+                add = true;
+            }
+            // The reason is on the screen once the user has started the form
+            let started = !self.norm_editor_custom_source.trim().is_empty()
+                || !self.norm_editor_custom_target.trim().is_empty();
+            if let Some(reason) = block.as_ref().filter(|_| started) {
+                ui.label(egui::RichText::new(reason).small().color(t.ink_muted));
+            } else if let Some(old) = self
+                .custom_normalizations
+                .get(&self.norm_editor_custom_source.trim().to_lowercase())
+            {
+                ui.label(
+                    egui::RichText::new(t!("normalization.replaces", old = old.as_str()))
+                        .small()
+                        .color(t.ink_muted),
+                );
+            }
+        });
+        if add {
+            self.add_name_mapping();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LOG: &str = "exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv";
+
+    #[test]
+    fn add_is_blocked_with_a_reason_until_the_form_is_whole() {
+        let mut app = UltraLogApp::default();
+        assert_eq!(
+            app.name_mapping_block().unwrap(),
+            t!("normalization.add_needs_source")
+        );
+        app.norm_editor_custom_source = " Sensor_XYZ ".into();
+        assert_eq!(
+            app.name_mapping_block().unwrap(),
+            t!("normalization.add_needs_target")
+        );
+        app.norm_editor_custom_target = "Sensor_XYZ".into();
+        assert_eq!(
+            app.name_mapping_block().unwrap(),
+            t!("normalization.add_same")
+        );
+        assert!(!app.add_name_mapping());
+        assert!(app.custom_normalizations.is_empty());
+
+        app.norm_editor_custom_target = " Oil Temp ".into();
+        assert_eq!(app.name_mapping_block(), None);
+        assert!(app.add_name_mapping());
+        // Stored under the lowercase log name, without the spaces round either name
+        assert_eq!(app.custom_normalizations["sensor_xyz"], "Oil Temp");
+        assert!(app.norm_editor_custom_source.is_empty());
+        assert!(app.norm_editor_custom_target.is_empty());
+        assert!(app.health.stale && app.pulls.stale);
+
+        // The same mapping again is refused; another target replaces it
+        app.norm_editor_custom_source = "SENSOR_XYZ".into();
+        app.norm_editor_custom_target = "Oil Temp".into();
+        assert_eq!(
+            app.name_mapping_block().unwrap(),
+            t!("normalization.add_exists")
+        );
+        app.norm_editor_custom_target = "Gearbox Temp".into();
+        assert!(app.add_name_mapping());
+        assert_eq!(app.custom_normalizations.len(), 1);
+        assert_eq!(app.custom_normalizations["sensor_xyz"], "Gearbox Temp");
+    }
+
+    #[test]
+    fn rename_opens_the_form_filled_in() {
+        let mut app = UltraLogApp::with_logs(&[LOG]);
+        let raw = app.files[0].log.channels[0].name();
+        app.open_channel_names_for(&raw);
+        assert!(app.show_normalization_editor);
+        assert_eq!(app.norm_editor_custom_source, raw);
+        assert_eq!(
+            app.norm_editor_custom_target,
+            normalize_channel_name_with_custom(&raw, None)
+        );
+        assert!(app.norm_editor_focus_target);
+
+        // The window draws, and the focus request is used up by the field
+        let ctx = egui::Context::default();
+        app.sync_theme(&ctx);
+        app.sync_fonts(&ctx);
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            app.render_normalization_editor(ui.ctx())
+        });
+        out.textures_delta.clear();
+        assert!(!app.norm_editor_focus_target);
+    }
+
+    #[test]
+    fn a_renamed_channel_shows_under_the_new_name() {
+        let mut app = UltraLogApp::with_logs(&[LOG]);
+        app.field_normalization = true;
+        let raw = app.files[0].log.channels[0].name();
+        app.open_channel_names_for(&raw);
+        app.norm_editor_custom_target = "My Own Name".into();
+        assert!(app.add_name_mapping());
+        let list = app.channel_list(0, false);
+        let at = list.indices.iter().position(|&i| i == 0).unwrap();
+        assert_eq!(list.options[at].name, "My Own Name");
     }
 }
