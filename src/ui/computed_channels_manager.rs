@@ -604,36 +604,35 @@ impl UltraLogApp {
         );
     }
 
+    /// A template's bindings and values for one file, or why it cannot be worked out there.
+    fn evaluate_template(
+        &self,
+        file_idx: usize,
+        template: &ComputedChannelTemplate,
+    ) -> Result<(std::collections::HashMap<String, usize>, Vec<f64>), String> {
+        let file = self
+            .files
+            .get(file_idx)
+            .ok_or_else(|| t!("toast.no_file_selected").to_string())?;
+        let available_channels: Vec<String> = file.log.channels.iter().map(|c| c.name()).collect();
+        let refs = extract_channel_references(&template.formula);
+        let bindings = build_channel_bindings(&refs, &available_channels)
+            .map_err(|e| t!("toast.failed_to_apply", error = e).to_string())?;
+        let data = evaluate_for_log(&template.formula, &bindings, &file.log)
+            .map_err(|e| t!("toast.evaluation_failed", error = e).to_string())?;
+        Ok((bindings, data))
+    }
+
     pub fn apply_computed_channel_template(&mut self, template: &ComputedChannelTemplate) {
         let Some(tab_idx) = self.active_tab else {
             self.show_toast_warning(&t!("toast.no_active_tab"));
             return;
         };
-
         let file_idx = self.tabs[tab_idx].file_index;
-        if file_idx >= self.files.len() {
-            self.show_toast_error(&t!("toast.no_file_selected"));
-            return;
-        }
-        let file = &self.files[file_idx];
-
-        // Get available channel names
-        let available_channels: Vec<String> = file.log.channels.iter().map(|c| c.name()).collect();
-
-        // Extract channel references and build bindings
-        let refs = extract_channel_references(&template.formula);
-        let bindings = match build_channel_bindings(&refs, &available_channels) {
-            Ok(b) => b,
-            Err(e) => {
-                self.show_toast_error(&t!("toast.failed_to_apply", error = e));
-                return;
-            }
-        };
-
-        let cached_data = match evaluate_for_log(&template.formula, &bindings, &file.log) {
-            Ok(data) => Some(data),
-            Err(e) => {
-                self.show_toast_error(&t!("toast.evaluation_failed", error = e));
+        let (bindings, data) = match self.evaluate_template(file_idx, template) {
+            Ok(done) => done,
+            Err(reason) => {
+                self.show_toast_error(&reason);
                 return;
             }
         };
@@ -641,7 +640,7 @@ impl UltraLogApp {
         // Create the computed channel
         let mut channel = ComputedChannel::from_template(template.clone());
         channel.channel_bindings = bindings;
-        channel.cached_data = cached_data;
+        channel.cached_data = Some(data);
 
         // Add to file's computed channels
         self.file_computed_channels
@@ -650,6 +649,95 @@ impl UltraLogApp {
             .push(channel);
 
         self.show_toast_success(&t!("toast.applied_template", name = template.name.as_str()));
+    }
+
+    /// Apply a template to the active log and put the channel on its chart: the formula
+    /// editor's *Save and add to chart*. A channel this log already has from the same
+    /// template (the template was edited) is worked out again in place, so the log never
+    /// gets two channels from one template here. Room on the chart is checked before a
+    /// channel is made, so a refusal leaves no channel behind. No toast: the caller reports.
+    pub(crate) fn put_template_on_chart(
+        &mut self,
+        template: &ComputedChannelTemplate,
+    ) -> Result<(), String> {
+        let tab_idx = self
+            .active_tab
+            .ok_or_else(|| t!("toast.no_active_tab").to_string())?;
+        let file_idx = self.tabs[tab_idx].file_index;
+        let log_channels = self
+            .files
+            .get(file_idx)
+            .ok_or_else(|| t!("toast.no_file_selected").to_string())?
+            .log
+            .channels
+            .len();
+        let existing = self.file_computed_channels.get(&file_idx).and_then(|list| {
+            list.iter().position(|c| {
+                c.template.id == template.id && c.source == crate::computed::ComputedSource::Formula
+            })
+        });
+        let on_chart = existing.is_some_and(|i| {
+            self.tabs[tab_idx]
+                .selected_channels
+                .iter()
+                .any(|c| c.file_index == file_idx && c.channel_index == log_channels + i)
+        });
+        // A new channel is made only when the chart has room for it. A channel the log
+        // already has is brought up to date first, whatever the chart says: the library
+        // holds the new formula, and the log must not keep the old one under the same name.
+        if existing.is_none() {
+            self.computed_chart_place(tab_idx)?;
+        }
+        let (bindings, data) = self.evaluate_template(file_idx, template)?;
+
+        let computed_idx = match existing {
+            Some(i) => {
+                let channel = &mut self.file_computed_channels.get_mut(&file_idx).unwrap()[i];
+                channel.template = template.clone();
+                channel.channel_bindings = bindings;
+                channel.cached_data = Some(data);
+                channel.error = None;
+                // The values changed under the same channel index
+                self.downsample_cache.clear();
+                self.spectrum.clear();
+                self.range_stats_cache.clear();
+                self.minmax_cache.clear();
+                self.scatter_histogram_cache.clear();
+                self.histogram_grid_cache.clear();
+                // A selected channel keeps a copy of the name, formula and unit: in every
+                // tab here, and in the undo slot and the closed tab, which are dropped
+                self.clear_undo();
+                self.closed_tab = None;
+                let info = crate::parsers::types::ComputedChannelInfo {
+                    name: template.name.clone(),
+                    formula: template.formula.clone(),
+                    unit: template.unit.clone(),
+                };
+                for tab in &mut self.tabs {
+                    for selected in &mut tab.selected_channels {
+                        if selected.file_index == file_idx
+                            && selected.channel_index == log_channels + i
+                        {
+                            selected.channel = crate::parsers::Channel::Computed(info.clone());
+                        }
+                    }
+                }
+                i
+            }
+            None => {
+                let mut channel = ComputedChannel::from_template(template.clone());
+                channel.channel_bindings = bindings;
+                channel.cached_data = Some(data);
+                let list = self.file_computed_channels.entry(file_idx).or_default();
+                list.push(channel);
+                list.len() - 1
+            }
+        };
+        if on_chart {
+            Ok(())
+        } else {
+            self.add_computed_to_chart(file_idx, computed_idx)
+        }
     }
 
     /// Add a computed channel of the active tab's file to the chart, with the toast.

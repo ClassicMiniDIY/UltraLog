@@ -241,8 +241,7 @@ impl UltraLogApp {
             }
             UndoSnapshot::NameMappings(mappings) => {
                 self.custom_normalizations = mappings;
-                self.health.stale = true;
-                self.pulls.stale = true;
+                self.names_changed();
             }
             UndoSnapshot::FindFormula { tab_id, formula } => {
                 let Some(at) = self.tabs.iter().position(|t| t.id == tab_id) else {

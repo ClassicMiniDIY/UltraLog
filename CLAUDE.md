@@ -190,7 +190,7 @@ src/
     ├── settings_panel.rs             # Settings in eight sections (SettingsSection) with a filter box
     ├── shortcuts.rs                  # Shortcut: the one table of keys; menu items, tooltips, Help > Keyboard shortcuts
     ├── tool_properties_panel.rs      # The second panel ("Channels" in the Log Viewer, "Setup" elsewhere): the active tool's controls
-    ├── analysis_panel.rs             # Window for running analysis algorithms (src/analysis) on the active log
+    ├── analysis_panel.rs             # Analysis window: one open card at a time, channels, Advanced numbers with units
     ├── table_generator.rs            # Table tools: Setup panel + central heatmap / inspector view
     ├── table_export.rs               # ExportSheet model for generated tables (`table_sheet`)
     ├── data_panel.rs                 # Right-side data panel hosting DataWidget panes (rail, header, hide/restore)
@@ -246,9 +246,9 @@ src/
     │   ├── text.rs                   # skrifa layout, font fallback, glyph outlines
     │   ├── png.rs                    # vello_cpu back end (2×), lockup composited after render
     │   └── pdf.rs                    # printpdf back end, bundled TTFs embedded
-    ├── normalization_editor.rs       # Custom field mapping editor
-    ├── computed_channels_manager.rs  # Computed channels library UI
-    ├── formula_editor.rs             # Formula creation and editing
+    ├── normalization_editor.rs       # Channel names window: one form (log name, name to show), Rename channel…
+    ├── computed_channels_manager.rs  # Computed channels library UI, put_template_on_chart
+    ├── formula_editor.rs             # Formula editor: insert at the caret, full-log preview, Save and add to chart
     └── update_dialog.rs              # Auto-update notification dialog
 ```
 
@@ -1189,6 +1189,71 @@ unless there is an update.
 `HistogramConfig::effective_grid_size` resolves columns and rows separately (a custom value above
 0, else the preset), so one custom dimension is not dropped.
 
+### Editors Contract (4.2.0: formula editor, Channel names, Analysis window)
+
+Plan: `docs/plans/2026-12-27-ux-release-plan.md` section 11.
+
+- **Formula editor: every insert goes in at the caret.** `insert_in_formula` calls the pure
+  `insert_at` (character indices; a selection is replaced, a function opener such as `abs(`
+  goes round it, a postfix such as `[-1]` goes behind it), puts the caret after the insert
+  and gives the field the focus. **The caret is `FormulaEditorState::caret`, never the field's
+  `TextEditState` read at click time:** egui turns a selection into a plain caret in any
+  frame where the field has no focus, and the click on a button is such a frame.
+  `note_formula_caret` copies it before the field is drawn, while the field has the focus. A
+  fresh open clears both, or the last formula's caret is used. A new insert button sets the
+  row's `insert` value; never `push_str` onto the formula. A channel is inserted with the shared picker and
+  goes in as `channel_ref(log's own name)`: a formula binds the log's names, not the shown ones.
+- **The formula is checked for what is on screen.** `FormulaEditorState::checked` holds the
+  formula text and the active log's `load_id` of the last check; `render_formula_editor` checks
+  again when either differs, so an opened template, a new log and a tab switch need no
+  *Validate* button. `validate_current_formula` always sets `checked`, also for an empty
+  formula or a failed evaluation, or the check would run on every frame. Every way to open or
+  close the editor clears `checked`.
+- **The preview is the whole log** (`FormulaPreview::of`: records, min, mean, max, the first
+  five values). Until 4.2.0 it was the first 100 records, so a log that starts with the engine
+  off showed zeros for a correct formula. The evaluation is one pass per change of the text.
+- **Two saves.** `SaveAs::Library` is the old save. `SaveAs::Chart` (the primary button while a
+  log is open) saves, then `put_template_on_chart`: room on the chart is checked first, then
+  the template is applied to the active log and put on the chart. A channel that log already
+  has from the same template id is **worked out again in place** (same index), with the six
+  channel caches and the spectrum cleared and every tab's `SelectedChannel` copy of its name,
+  formula and unit updated, so one log never has two channels from one template through this
+  path. When the chart cannot take it the template is still saved, and the toast says both.
+  `formula_save_block(how)` is the one reason a save is off; it is drawn above the buttons.
+  A channel the log already has is updated **before** the room check (the library holds the
+  new formula, so the log must not keep the old one); only a new channel waits for room. The
+  in-place update also drops the undo slot and the closed tab, which hold copies of the name.
+- **A name the open log does not have is not an error** (`missing_channels`): the template
+  can be saved to the library, with a note, and only *Save and add to chart* is off. With no
+  log every name is unchecked. So a template can be opened and renamed with any log open or
+  none, as before 4.2.0. A syntax error blocks both saves.
+- **Applied computed channels are in the Channels list** (`ChannelRows::computed`, marked ƒ, the
+  tab's own log only). Their index is past the log's channels, so **every action of a list row
+  goes through `add_listed_channel`**, which sends such an index to the computed path (into
+  the active plot, `add_computed_to_plot`). They
+  have no star (a favourite is a log channel's own name) and no drag payload
+  (`add_channel_to_plot` takes log channels).
+- **Channel names is one form and one name.** The window, the Settings section and the button
+  all say "Channel names"; the code still says normalization. `name_mapping_block` is the one
+  reason *Add* is off, `add_name_mapping` the one writer of the form (key: the log name in
+  lowercase, both names trimmed). *Rename channel…* (a channel row's right-click menu and a
+  card's menu) calls `open_channel_names_for(raw)`. While the setting is off the window says
+  so with *Turn on*: a name added then shows nowhere. Anything that changes
+  `custom_normalizations` calls `names_changed()` (Health and Pulls stale, starter views and
+  starter buttons forgotten for every log; the table tools' role mappings are kept). *Add* is
+  off only when it would change nothing (`mapped_name(source) == target`): a channel's own
+  log name as the target is allowed, because that turns a standard name off for it.
+- **Analysis window: one open card** (`analysis_open_card`, `toggle_analysis_card`). A closed
+  card is the name and `analysis.purpose.<id>` (a new analyzer without one gets the first
+  sentence of its description; `every_analyzer_has_a_purpose_line_and_parameters` fails first).
+  The open card has the channels (the shared picker over `AnalysisChannels`, which keeps the
+  log's own name of each option, because an analyzer reads by that name), the numbers in the
+  `analysis.advanced` section with `param_unit` as suffix, and the two run buttons.
+  `missing_channel` is the one gate of both: a channel not picked, or not in this log, blocks
+  the run with the reason on the card. A new numeric parameter adds its unit to `param_unit`
+  (the drift limits have none: they are in the picked trim channel's unit). A card returns
+  its action and its changed config separately, and the config is applied first.
+
 ### Follow Contract (4.2.0: Follow, linked time, chart toolbar; src/ui/chart.rs)
 
 How the Log Viewer decides the time range a plot shows. Plan:
@@ -1294,7 +1359,7 @@ How the user gets around. Plan: `docs/plans/2026-12-27-ux-release-plan.md` secti
   (Cmd+F opens `log.find`, or its field has nowhere to draw); Markers is forced open while a
   note is typed and Compare while an Align-at-cursor pick waits.
 - **The Channels panel is one list** (`render_log_viewer_properties`): search, the count, the
-  list, then the sections. The list takes the height the sections leave (their height is
+  list (favourites, computed channels marked ƒ, with data, empty), then the sections. The list takes the height the sections leave (their height is
   last frame's, at most 60 % of the panel). In stacked mode the plots come first in the
   list, and the A | B | C switch sits above the list while logs are compared (not in the
   Compare section, which may be closed). Rows are `ChannelRows` (favourites, with data,
@@ -1333,8 +1398,8 @@ One part per job, so every tool behaves the same. Plan: `docs/plans/2026-12-27-u
   Enter). Callers use the helpers in `src/ui/channel_list.rs`: `UltraLogApp::channel_list(file,
   computed)` and `ChannelList::pick` for a pick stored as a channel index; `name_list` and
   `pick_name` for a pick stored by raw name (table roles, Pulls, Health). `pick_name` calls its
-  `suggest` closure only while the popup is open: a suggestion copies and sorts columns. The one
-  channel `ComboBox` left is in the Analysis window (PR H).
+  `suggest` closure only while the popup is open: a suggestion copies and sorts columns. No
+  channel `ComboBox` is left (the Analysis window's went in 4.2.0).
 - **The picker's state is in egui temp memory** under its popup id and is removed when the
   popup closes. Text typed in the frame the popup opens is put in the search by hand
   (the field has the focus one frame later); do not remove that, or a fast typist loses keys.

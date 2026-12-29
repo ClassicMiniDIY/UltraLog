@@ -231,13 +231,11 @@ pub struct UltraLogApp {
     pub(crate) custom_normalizations: HashMap<String, String>,
     /// Whether to show the normalization editor window
     pub(crate) show_normalization_editor: bool,
-    /// Input field for source name in "Extend Built-in" section
-    pub(crate) norm_editor_extend_source: String,
-    /// Selected built-in target in the extend dropdown
-    pub(crate) norm_editor_selected_target: Option<String>,
-    /// Input field for source name in "Create New Mapping" section
+    /// Channel names form: give the "Show as" field the focus on the next draw
+    pub(crate) norm_editor_focus_target: bool,
+    /// Channel names form: the channel's name in the log
     pub(crate) norm_editor_custom_source: String,
-    /// Input field for new normalized name in "Create New Mapping" section
+    /// Channel names form: the name to show
     pub(crate) norm_editor_custom_target: String,
     // === Tool/View Selection ===
     /// Currently active tool/view
@@ -290,6 +288,8 @@ pub struct UltraLogApp {
     pub(crate) show_analysis_panel: bool,
     /// Selected category in analysis panel (None = show all)
     pub(crate) analysis_selected_category: Option<String>,
+    /// The analyzer whose card is open in the Analysis window (id). One at a time.
+    pub(crate) analysis_open_card: Option<String>,
     // === Plot Layouts (issue #124) ===
     /// Saved plot layouts, written to `plot_layouts.json` on every change. In memory until
     /// `new` loads it, so tests never touch the user's file.
@@ -444,8 +444,7 @@ impl Default for UltraLogApp {
             font_scale: FontScale::default(),
             custom_normalizations: HashMap::new(),
             show_normalization_editor: false,
-            norm_editor_extend_source: String::new(),
-            norm_editor_selected_target: None,
+            norm_editor_focus_target: false,
             norm_editor_custom_source: String::new(),
             norm_editor_custom_target: String::new(),
             active_tool: ActiveTool::default(),
@@ -470,6 +469,7 @@ impl Default for UltraLogApp {
             analysis_results: HashMap::new(),
             show_analysis_panel: false,
             analysis_selected_category: None,
+            analysis_open_card: None,
             plot_layouts: PlotLayoutLibrary::default(),
             selected_plot_layout: None,
             plot_layout_name: String::new(),
@@ -1662,6 +1662,10 @@ impl UltraLogApp {
             self.update_tab_time_range(tab_idx);
         }
         self.update_time_range();
+        // An open formula editor shows a preview made on the old time axis
+        if self.formula_editor_state.is_open {
+            self.validate_current_formula();
+        }
         true
     }
 
@@ -2215,6 +2219,18 @@ impl UltraLogApp {
         file_idx: usize,
         computed_idx: usize,
     ) -> Result<(), String> {
+        self.add_computed_to_plot(file_idx, computed_idx, None)
+    }
+
+    /// [`Self::add_computed_to_chart`] with the plot the user works in (`prefer`, a plot
+    /// area id): the Channels list sends a clicked channel to the active plot. The plot is
+    /// used when the tab is stacked and it has room; else the usual first plot with room.
+    pub(crate) fn add_computed_to_plot(
+        &mut self,
+        file_idx: usize,
+        computed_idx: usize,
+        prefer: Option<usize>,
+    ) -> Result<(), String> {
         let tab_idx = self
             .active_tab
             .ok_or_else(|| t!("toast.no_active_tab").to_string())?;
@@ -2241,7 +2257,13 @@ impl UltraLogApp {
         {
             return Err(t!("toast.channel_already_on_chart").to_string());
         }
-        let plot = self.computed_chart_place(tab_idx)?;
+        let mut plot = self.computed_chart_place(tab_idx)?;
+        let tab = &self.tabs[tab_idx];
+        if let Some(id) = prefer.filter(|&id| tab.stacked_mode && tab.plot_has_capacity(id))
+            && let Some(at) = tab.plot_areas.iter().position(|p| p.id == id)
+        {
+            plot = Some(at);
+        }
         let color_index = self.new_color_index(tab_idx);
         let tab = &mut self.tabs[tab_idx];
         tab.selected_channels.push(SelectedChannel {

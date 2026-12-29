@@ -67,6 +67,8 @@ impl UltraLogApp {
         enum CardAction {
             Colour(usize, usize),
             Move(usize, usize),
+            /// Open the Channel names form on this channel
+            Rename(usize),
         }
 
         // Cached min/max per card; fills the cache on first sight of a channel.
@@ -365,6 +367,12 @@ impl UltraLogApp {
                                                     }
                                                 });
                                             }
+                                            if !card.is_computed
+                                                && ui.button(t!("channels.rename")).clicked()
+                                            {
+                                                card_action = Some(CardAction::Rename(i));
+                                                ui.close();
+                                            }
                                             for stat in &card.rows {
                                                 if let Some((record, time)) = stat.jump
                                                     && ui.button(t!(stat.hint)).clicked()
@@ -490,6 +498,16 @@ impl UltraLogApp {
         match card_action {
             Some(CardAction::Colour(index, slot)) => self.set_channel_colour(index, slot),
             Some(CardAction::Move(index, plot)) => self.move_channel_to_plot(index, plot),
+            Some(CardAction::Rename(index)) => {
+                let raw = self.active_tab.and_then(|t| {
+                    let selected = self.tabs[t].selected_channels.get(index)?;
+                    let file = self.files.get(selected.file_index)?;
+                    Some(file.log.channels.get(selected.channel_index)?.name())
+                });
+                if let Some(raw) = raw {
+                    self.open_channel_names_for(&raw);
+                }
+            }
             None => {}
         }
         if let Some(index) = pair_to_remove {
