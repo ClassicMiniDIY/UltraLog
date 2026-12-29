@@ -189,7 +189,6 @@ impl Sheet {
     fn footer_right() -> String {
         t!(
             "export.meta.footer",
-            locale = &crate::i18n::sheet_locale(),
             version = env!("CARGO_PKG_VERSION"),
             date = chrono::Local::now().format("%Y-%m-%d")
         )

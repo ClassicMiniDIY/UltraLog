@@ -321,6 +321,67 @@ impl UltraLogApp {
         Ok(parts.join(" && "))
     }
 
+    /// The Histogram's enabled sample filters as Find conditions, so *Show in log* finds the
+    /// records the cell counted and no others. `Err` is the reason there is none: a filter on
+    /// a computed channel, which a Find formula cannot read. Cheap enough for every frame.
+    pub(crate) fn histogram_filter_conditions(
+        &self,
+        tab_idx: usize,
+    ) -> Result<Vec<String>, String> {
+        let Some(tab) = self.tabs.get(tab_idx) else {
+            return Ok(Vec::new());
+        };
+        let file = self.files.get(tab.file_index).ok_or_else(String::new)?;
+        let mut parts = Vec::new();
+        for filter in &tab.histogram_state.config.sample_filters {
+            if !filter.enabled {
+                continue;
+            }
+            let Some(channel) = file.log.channels.get(filter.channel_idx) else {
+                return Err(t!(
+                    "cells.filter_computed",
+                    channel = filter.channel_name.as_str()
+                )
+                .to_string());
+            };
+            let Some(name) = crate::expression::filter::channel_ref(&channel.name()) else {
+                return Err(t!("cells.unnamed", channel = channel.name()).to_string());
+            };
+            if let Some(min) = filter.min_value {
+                parts.push(format!("{name} >= {}", number(min)));
+            }
+            if let Some(max) = filter.max_value {
+                parts.push(format!("{name} <= {}", number(max)));
+            }
+            // A filter with no limit still drops a record with no reading of its channel
+            if filter.min_value.is_none() && filter.max_value.is_none() {
+                parts.push(format!("{name} == {name}"));
+            }
+        }
+        Ok(parts)
+    }
+
+    /// The whole Find condition of a Histogram cell: the cell's ranges, the sample filters
+    /// and the formula filter when it is on and valid (an invalid one filters nothing in the
+    /// view either). It evaluates the formula filter once, so call it on the click only.
+    pub(crate) fn histogram_cell_formula(
+        &self,
+        tab_idx: usize,
+        cell: &str,
+    ) -> Result<String, String> {
+        let mut parts = vec![cell.to_string()];
+        parts.extend(self.histogram_filter_conditions(tab_idx)?);
+        if self.histogram_filter_mask(tab_idx).is_some() {
+            let formula = &self.tabs[tab_idx]
+                .histogram_state
+                .config
+                .expression_filter
+                .formula;
+            parts.push(format!("({})", formula.trim()));
+        }
+        Ok(parts.join(" && "))
+    }
+
     /// Put `formula` in the tab's Find box, go to the Log Viewer and to the first place. The
     /// formula it replaces goes to the undo slot.
     pub(crate) fn show_cell_in_log(
@@ -451,6 +512,62 @@ mod tests {
         app.tabs[0].find.formula.push_str(" && 1");
         app.settle_undo();
         assert!(!app.can_undo());
+    }
+
+    /// *Show in log* finds the records the cell counted: the sample filters and the formula
+    /// filter are part of the condition. Until 4.2.0 it used the X and Y ranges only.
+    #[test]
+    fn a_histogram_cell_condition_holds_the_filters() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        app.active_tab = Some(0);
+        let name = |i: usize| {
+            crate::expression::filter::channel_ref(&app.files[0].log.channels[i].name()).unwrap()
+        };
+        let (x, f) = (name(0), name(1));
+        let (lo, hi) = app.get_channel_min_max(0, 1).unwrap();
+        let mid = (lo + hi) / 2.0;
+        let expression = format!("{x} == {x}");
+        let config = &mut app.tabs[0].histogram_state.config;
+        let mut filter = crate::state::SampleFilter::new(1, "Filter".to_string());
+        filter.min_value = Some(mid);
+        config.sample_filters.push(filter);
+        // A filter that is off adds nothing
+        let mut off = crate::state::SampleFilter::new(0, "Off".to_string());
+        off.enabled = false;
+        config.sample_filters.push(off);
+        config.expression_filter = crate::expression::filter::ExpressionFilter::new(&expression);
+
+        let cell = format!("{x} >= 0");
+        let formula = app.histogram_cell_formula(0, &cell).unwrap();
+        assert_eq!(
+            formula,
+            format!("{cell} && {f} >= {} && ({expression})", number(mid))
+        );
+        // The same records as a count by hand
+        let log = &app.files[0].log;
+        let kept = crate::expression::filter::evaluate_filter(&formula, log).unwrap();
+        let (c0, c1) = (log.channel(0).unwrap(), log.channel(1).unwrap());
+        let by_hand = (0..log.record_count())
+            .filter(|&i| c0[i] >= 0.0 && c1[i] >= mid)
+            .count();
+        assert!(by_hand > 0 && by_hand < log.record_count());
+        assert_eq!(kept.iter().filter(|&&k| k).count(), by_hand);
+
+        // An invalid formula filter filters nothing in the view, so it is left out
+        app.tabs[0].histogram_state.config.expression_filter.formula = "((".to_string();
+        let formula = app.histogram_cell_formula(0, &cell).unwrap();
+        assert_eq!(formula, format!("{cell} && {f} >= {}", number(mid)));
+
+        // A filter on a computed channel cannot be a Find condition: the reason is given
+        let n = app.files[0].log.channels.len();
+        let computed = crate::state::SampleFilter::new(n, "Computed".to_string());
+        app.tabs[0]
+            .histogram_state
+            .config
+            .sample_filters
+            .push(computed);
+        assert!(app.histogram_filter_conditions(0).is_err());
+        assert!(app.histogram_cell_formula(0, &cell).is_err());
     }
 
     /// A2, G4: the empty Histogram and Scatter Plot draw their starters, and a started

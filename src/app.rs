@@ -3043,7 +3043,7 @@ impl UltraLogApp {
         } else {
             let first = tab.plot_areas.first();
             vec![LayoutPlot {
-                name: first.map_or_else(|| "Plot 1".to_string(), |p| p.name.clone()),
+                name: first.map_or_else(|| PlotArea::default_name(1), |p| p.name.clone()),
                 height_px: first.map_or(300.0, |p| p.height_pixels),
                 collapsed: false,
                 channels: (0..tab.selected_channels.len()).filter_map(entry).collect(),
@@ -3189,7 +3189,7 @@ impl UltraLogApp {
             .enumerate()
             .map(|(i, p)| {
                 let name = if p.name.trim().is_empty() {
-                    format!("Plot {}", i + 1)
+                    PlotArea::default_name(i + 1)
                 } else {
                     p.name.clone()
                 };
@@ -3206,7 +3206,8 @@ impl UltraLogApp {
             tab.single_same_scale = plots.first().is_some_and(|p| p.same_scale);
         }
         if tab.plot_areas.is_empty() {
-            tab.plot_areas.push(PlotArea::new(0, "Plot 1".to_string()));
+            tab.plot_areas
+                .push(PlotArea::new(0, PlotArea::default_name(1)));
         }
         tab.next_plot_area_id = tab.plot_areas.len();
 
@@ -3917,26 +3918,67 @@ impl UltraLogApp {
         // apart by its first bytes and attached to a log (tune design T7)
         let (tunes, logs): (Vec<PathBuf>, Vec<PathBuf>) =
             dropped_files.into_iter().partition(|p| is_tune_file(p));
-        if let Some(tune) = tunes.into_iter().next() {
-            // A tune dropped by itself while a log loads is for that log (the newest one
-            // dropped), not for the tab that happens to be in front
+        // A tune with the file name of a log in the drop is that log's (`run1.msq` with
+        // `run1.mlg`); each log takes one
+        let stem = |p: &PathBuf| p.file_stem().map(|s| s.to_string_lossy().to_lowercase());
+        let mut taken: Vec<&PathBuf> = Vec::new();
+        let mut pairs: Vec<(PathBuf, PathBuf)> = Vec::new();
+        let mut unpaired: Vec<PathBuf> = Vec::new();
+        for tune in tunes {
+            let own = logs.iter().find(|log| {
+                !taken.contains(log) && stem(log).is_some() && stem(log) == stem(&tune)
+            });
+            match own {
+                Some(log) => {
+                    taken.push(log);
+                    pairs.push((log.clone(), tune));
+                }
+                None => unpaired.push(tune),
+            }
+        }
+        let mut unpaired = unpaired.into_iter();
+        let mut left: Vec<PathBuf> = Vec::new();
+        if let Some(tune) = unpaired.next() {
+            // One tune without a log of its name goes to the first log of the drop that has
+            // no tune. Dropped by itself while a log loads it is for that log (the newest
+            // one dropped), not for the tab that happens to be in front
             let loading = self
                 .load_receiver
                 .is_some()
                 .then(|| self.pending_loads.last().or(self.loading_path.as_ref()))
                 .flatten()
                 .cloned();
-            match logs.first().or(loading.as_ref()) {
-                None => self.open_tune_file(tune),
-                // The log is open already: attach now, it will not load again
-                Some(log) => match self.files.iter().position(|f| &f.path == log) {
-                    Some(i) => self.attach_tune(i, tune),
-                    None => {
-                        // One tune per waiting log; a new drop for the same log replaces it
-                        self.pending_tunes.retain(|(l, _)| l != log);
-                        self.pending_tunes.push((log.clone(), tune));
-                    }
-                },
+            let free = logs.iter().find(|log| !taken.contains(log)).cloned();
+            match free.or(if logs.is_empty() { loading } else { None }) {
+                Some(log) => pairs.push((log, tune)),
+                None if logs.is_empty() => self.open_tune_file(tune),
+                // Every log of the drop has its tune already
+                None => left.push(tune),
+            }
+        }
+        left.extend(unpaired);
+        // Which log a second tune without a matching name is for cannot be known, and a
+        // wrong tune is not a visible fault: it is named, never guessed
+        let left: Vec<String> = left
+            .iter()
+            .map(|p| {
+                p.file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            })
+            .collect();
+        if !left.is_empty() {
+            self.show_toast_warning(&t!("toast.tunes_not_attached", names = left.join(", ")));
+        }
+        for (log, tune) in pairs {
+            // The log is open already: attach now, it will not load again
+            match self.files.iter().position(|f| f.path == log) {
+                Some(i) => self.attach_tune(i, tune),
+                None => {
+                    // One tune per waiting log; a new drop for the same log replaces it
+                    self.pending_tunes.retain(|(l, _)| *l != log);
+                    self.pending_tunes.push((log, tune));
+                }
             }
         }
         // First file loads immediately; the rest queue behind it
@@ -6660,6 +6702,65 @@ mod trust_fix_tests {
         for file in &app.files {
             assert!(file.opened_tune.is_some(), "{}", file.name);
         }
+    }
+
+    /// Several tunes in one drop: each goes to the log with its file name, one more to the
+    /// log that is left, and a tune with no log is named in a warning. Until 4.2.0 only the
+    /// first tune was used and the others were dropped with no message.
+    #[test]
+    fn each_dropped_tune_goes_to_its_own_log() {
+        let dir = std::env::temp_dir().join(format!("ultralog-tunes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let copy = |from: &str, to: &str| {
+            let path = dir.join(to);
+            std::fs::copy(from, &path).unwrap();
+            path
+        };
+        const TUNE: &str = "exampleLogs/not-a-log/BaseSpeeduinoMegaSquirt.msq";
+        let run1 = copy("exampleLogs/megasquirt/2026-04-12_12.49.36.mlg", "run1.mlg");
+        let run2 = copy(
+            "exampleLogs/megasquirt/2026-04-12_12.49.36_gps.mlg",
+            "run2.mlg",
+        );
+        // The tunes come first and in the other order: the name decides, not the order
+        let tune2 = copy(TUNE, "RUN2.msq");
+        let tune1 = copy(TUNE, "run1.msq");
+        let other = copy(TUNE, "other.msq");
+        let extra = copy(TUNE, "extra.msq");
+
+        let mut app = UltraLogApp::default();
+        app.accept_dropped_files(vec![
+            tune2.clone(),
+            other.clone(),
+            tune1.clone(),
+            extra,
+            run1.clone(),
+            run2.clone(),
+        ]);
+        let waiting = |app: &UltraLogApp, log: &PathBuf| {
+            app.pending_tunes
+                .iter()
+                .find(|(l, _)| l == log)
+                .map(|(_, t)| t.clone())
+        };
+        assert_eq!(waiting(&app, &run1), Some(tune1));
+        assert_eq!(waiting(&app, &run2), Some(tune2));
+        // Both logs have their tune, so the two others are named, not attached
+        let toast = app.last_toast().expect("a warning").0.to_string();
+        assert!(
+            toast.contains("other.msq") && toast.contains("extra.msq"),
+            "{toast}"
+        );
+        finish_loads(&mut app);
+        assert!(app.files.iter().all(|f| f.opened_tune.is_some()));
+
+        // One tune with another name and one log without a tune: as before, it is that log's
+        let mut app = UltraLogApp::default();
+        app.accept_dropped_files(vec![other.clone(), run1.clone()]);
+        assert_eq!(waiting(&app, &run1), Some(other));
+        assert!(app.toasts.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A tune dropped by itself while a log loads goes to that log, not to the open tab.

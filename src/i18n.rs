@@ -8,20 +8,6 @@ use serde::{Deserialize, Serialize};
 /// ids beside the text stay stable across versions.
 pub const MCP_LOCALE: &str = "en";
 
-/// The locale of the text an export sheet adds (meta lines, footer).
-///
-/// The sheet's text layout has no shaping (Export Contract), so Arabic and Urdu letters are
-/// not joined and Hindi and Bengali conjuncts are not formed. Those four get English there,
-/// as every export had before 4.2.0; the other languages get their own.
-pub fn sheet_locale() -> String {
-    let locale = rust_i18n::locale().to_string();
-    if matches!(locale.as_str(), "ar" | "ur" | "hi" | "bn") {
-        MCP_LOCALE.to_string()
-    } else {
-        locale
-    }
-}
-
 /// Supported application languages
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Language {

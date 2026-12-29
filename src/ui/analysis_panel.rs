@@ -171,8 +171,8 @@ impl UltraLogApp {
             .iter()
             .map(|a| AnalyzerInfo {
                 id: a.id().to_string(),
-                name: a.name().to_string(),
-                description: a.description().to_string(),
+                name: analyzer_name(a.id(), a.name()),
+                description: analyzer_description(a.id(), a.description()),
                 category: a.category().to_string(),
                 config: a.get_config(),
             })
@@ -1047,6 +1047,19 @@ impl AnalysisChannels {
     }
 }
 
+/// An analyzer's name as the window shows it, or `fallback` (its `name()`) when no locale
+/// file has it. `Analyzer::name` stays English, and so does the name of a result
+/// (`AnalysisResult::name`): that one becomes the computed channel's name, which plot layouts
+/// and MCP find by name.
+fn analyzer_name(id: &str, fallback: &str) -> String {
+    crate::ui::channel_list::shown_or(&format!("analysis.name.{id}"), fallback)
+}
+
+/// An analyzer's description as its open card shows it, or `fallback` (its `description()`).
+fn analyzer_description(id: &str, fallback: &str) -> String {
+    crate::ui::channel_list::shown_or(&format!("analysis.desc.{id}"), fallback)
+}
+
 /// One line on what an analyzer is for, shown on its closed card. A new analyzer without a
 /// line of its own gets the first sentence of its description.
 fn purpose(id: &str, description: &str) -> String {
@@ -1208,6 +1221,24 @@ mod tests {
         assert_eq!(app.analysis_open_card.as_deref(), Some("correlation"));
         app.toggle_analysis_card("correlation");
         assert_eq!(app.analysis_open_card, None);
+    }
+
+    /// English users see what `name()` and `description()` return, and a new analyzer needs
+    /// both texts in the locale file.
+    #[test]
+    fn every_analyzer_has_its_name_and_description_in_the_locale_file() {
+        let app = UltraLogApp::default();
+        for analyzer in app.analyzer_registry.all() {
+            let id = analyzer.id();
+            let name = format!("analysis.name.{id}");
+            assert_eq!(t!(name.as_str(), locale = "en"), analyzer.name(), "{name}");
+            let desc = format!("analysis.desc.{id}");
+            assert_eq!(
+                t!(desc.as_str(), locale = "en"),
+                analyzer.description(),
+                "{desc}"
+            );
+        }
     }
 
     #[test]

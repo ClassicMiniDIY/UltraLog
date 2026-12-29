@@ -3,6 +3,9 @@
 //! A tool stores a channel as an index or as a name; the picker returns a position in the
 //! list. `ChannelList` holds both, so each call site maps one to the other in one line.
 
+use rust_i18n::t;
+
+use crate::analysis::tables::ChannelRole;
 use crate::app::UltraLogApp;
 use crate::normalize::sort_channels_by_priority;
 use crate::ui::components::{ChannelOption, ChannelPicker, Picked};
@@ -152,9 +155,124 @@ impl UltraLogApp {
     }
 }
 
+/// The text of `key` in `locale`, or `fallback` when no locale file has the key (rust-i18n
+/// gives the key back then). For labels whose English text is a function outside `src/ui/`
+/// that MCP, data exports and tests read: the screen shows the translation, the function
+/// stays English (Language Contract).
+pub(crate) fn text_or(key: &str, locale: &str, fallback: &str) -> String {
+    let text = t!(key, locale = locale);
+    if text == key {
+        fallback.to_string()
+    } else {
+        text.to_string()
+    }
+}
+
+/// [`text_or`] in the user's language.
+pub(crate) fn shown_or(key: &str, fallback: &str) -> String {
+    text_or(key, &rust_i18n::locale(), fallback)
+}
+
+/// The id of each role in the locale keys `role.<id>.label` and `role.<id>.hint`. The match
+/// has no wildcard, so a new role does not compile until it has an id here; the tests then
+/// ask for its two texts. The ids are the ones MCP gives (`ipc::tables::role_id`).
+macro_rules! role_ids {
+    ($($variant:ident => $id:literal,)*) => {
+        pub(crate) fn role_id(role: ChannelRole) -> &'static str {
+            match role {
+                $(ChannelRole::$variant => $id,)*
+            }
+        }
+
+        /// Every role, for the tests.
+        #[cfg(test)]
+        pub(crate) const ALL_ROLES: &[ChannelRole] = &[$(ChannelRole::$variant,)*];
+    };
+}
+
+role_ids! {
+    Rpm => "rpm",
+    Map => "map",
+    Tps => "tps",
+    PulseWidth => "pulse_width",
+    Lambda => "lambda",
+    LambdaTarget => "lambda_target",
+    TpsRate => "tps_rate",
+    FuelCut => "fuel_cut",
+    ClosedLoopState => "closed_loop_state",
+    CoolantTemp => "coolant_temp",
+    Clutch => "clutch",
+    AeActive => "ae_active",
+    LongTermTrim => "long_term_trim",
+    CutActive => "cut_active",
+    InjectorDuty => "injector_duty",
+    FuelPressure => "fuel_pressure",
+    FuelPressureExpected => "fuel_pressure_expected",
+    AcceleratorPedal => "accelerator_pedal",
+    VehicleSpeed => "vehicle_speed",
+    Gear => "gear",
+    Barometer => "barometer",
+    Battery => "battery",
+    KnockCount => "knock_count",
+    KnockRetard => "knock_retard",
+    TriggerErrors => "trigger_errors",
+    WarningLamp => "warning_lamp",
+    IgnitionTiming => "ignition_timing",
+    IntakeAirTemp => "intake_air_temp",
+    BoostTarget => "boost_target",
+    BoostOutput => "boost_output",
+    OilPressure => "oil_pressure",
+    OilTemp => "oil_temp",
+    LateralG => "lateral_g",
+    LongitudinalG => "longitudinal_g",
+    Brake => "brake",
+    ShortTermTrim => "short_term_trim",
+}
+
+/// A role's name as the screen shows it. `ChannelRole::label` stays English for MCP.
+pub(crate) fn role_label(role: ChannelRole) -> String {
+    role_label_in(role, &rust_i18n::locale())
+}
+
+/// A role's name in one language (MCP text asks for English).
+pub(crate) fn role_label_in(role: ChannelRole, locale: &str) -> String {
+    let key = format!("role.{}.label", role_id(role));
+    text_or(&key, locale, role.label())
+}
+
+/// A role's help text as the screen shows it.
+pub(crate) fn role_hint(role: ChannelRole) -> String {
+    let key = format!("role.{}.hint", role_id(role));
+    shown_or(&key, role.hint())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// English users see what `label()` and `hint()` return, and every role has both texts.
+    #[test]
+    fn every_role_has_its_label_and_hint_in_the_locale_file() {
+        let mut ids = std::collections::BTreeSet::new();
+        for &role in ALL_ROLES {
+            let id = role_id(role);
+            assert!(ids.insert(id), "{id} is the id of two roles");
+            assert_eq!(id, crate::ipc::tables::role_id(role), "{role:?}");
+            let label = format!("role.{id}.label");
+            assert_eq!(t!(label.as_str(), locale = "en"), role.label(), "{label}");
+            let hint = format!("role.{id}.hint");
+            assert_eq!(t!(hint.as_str(), locale = "en"), role.hint(), "{hint}");
+            assert_eq!(role_label_in(role, "en"), role.label());
+        }
+    }
+
+    #[test]
+    fn a_text_without_a_key_is_the_fallback() {
+        assert_eq!(
+            text_or("role.no_such_role.label", "en", "Fallback"),
+            "Fallback"
+        );
+    }
 
     const LOG: &str = "exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv";
 

@@ -86,7 +86,7 @@ pub fn table_sheet(
     let (rows, cols) = (grid.rows(), grid.cols());
     let measure = &acc.measures[measure_idx];
     let unit = if acc.generator == GeneratorKind::LambdaDelay && measure.unit == "ms" {
-        opts.delay_unit.label().to_string()
+        crate::ui::table_generator::delay_unit_label(opts.delay_unit)
     } else {
         measure.unit.to_string()
     };
@@ -144,7 +144,6 @@ pub fn table_sheet(
         // A sum or maximum has no confidence tiers (Knock Map)
         t!(
             "export.meta.cells_events",
-            locale = &crate::i18n::sheet_locale(),
             filled = group_thousands(filled),
             total = group_thousands(rows * cols),
             events = group_thousands(acc.accepted_count())
@@ -153,7 +152,6 @@ pub fn table_sheet(
     } else {
         t!(
             "export.meta.cells_high",
-            locale = &crate::i18n::sheet_locale(),
             filled = group_thousands(filled),
             total = group_thousands(rows * cols),
             high = high
@@ -161,13 +159,7 @@ pub fn table_sheet(
         .to_string()
     };
     if opts.exclude_low && !by_events {
-        coverage.push_str(&format!(
-            " \u{00B7} {}",
-            t!(
-                "export.meta.low_blank",
-                locale = &crate::i18n::sheet_locale()
-            )
-        ));
+        coverage.push_str(&format!(" \u{00B7} {}", t!("export.meta.low_blank")));
     }
     // The scale uses the cells' decimals, which follow the delay unit (cycles have 2).
     let decimals = cells
@@ -184,10 +176,12 @@ pub fn table_sheet(
         ),
         MapKind::Sequential => (format!("{lo:.decimals$}"), format!("{hi:.decimals$}")),
     };
+    // The sheet is in the UI language (Language Contract); CSV and TSV keep `measure.label`
+    let measure_name = crate::ui::table_generator::measure_label(acc.generator, measure);
     let scale_title = if unit.is_empty() {
-        measure.label.to_string()
+        measure_name
     } else {
-        format!("{} ({unit})", measure.label)
+        format!("{measure_name} ({unit})")
     };
     Ok(Sheet {
         title: title.to_string(),
@@ -198,25 +192,15 @@ pub fn table_sheet(
                 .logs
                 .iter()
                 .map(|l| {
-                    l.report.filter.clone().unwrap_or_else(|| {
-                        t!(
-                            "export.meta.filter_none",
-                            locale = &crate::i18n::sheet_locale()
-                        )
-                        .to_string()
-                    })
+                    l.report
+                        .filter
+                        .clone()
+                        .unwrap_or_else(|| t!("export.meta.filter_none").to_string())
                 })
                 .collect();
             filters.dedup();
             if acc.logs.iter().any(|l| l.report.filter.is_some()) {
-                meta.push(
-                    t!(
-                        "export.meta.filter",
-                        locale = &crate::i18n::sheet_locale(),
-                        formula = filters.join(" | ")
-                    )
-                    .to_string(),
-                );
+                meta.push(t!("export.meta.filter", formula = filters.join(" | ")).to_string());
             }
             meta
         },

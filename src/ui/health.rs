@@ -158,7 +158,7 @@ fn reason_text_in(reason: &Reason, locale: &str) -> String {
             t!(
                 "health.reason.no_channel",
                 locale = locale,
-                what = role.label()
+                what = crate::ui::channel_list::role_label_in(*role, locale)
             )
         }
         Reason::Constant(c) => t!("health.reason.constant", locale = locale, channel = c),
@@ -1030,8 +1030,10 @@ impl UltraLogApp {
                         .color(t.ink_subtle),
                 );
                 for role in ROLES {
-                    ui.label(egui::RichText::new(role.label()).small())
-                        .on_hover_text(role.hint());
+                    ui.label(
+                        egui::RichText::new(crate::ui::channel_list::role_label(role)).small(),
+                    )
+                    .on_hover_text(crate::ui::channel_list::role_hint(role));
                     // A pick that could not be used is still shown as the pick
                     let mut chosen = setup.channels.get(&role).or(used.get(&role)).cloned();
                     let before = chosen.clone();

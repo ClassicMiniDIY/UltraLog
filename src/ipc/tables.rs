@@ -12,8 +12,8 @@ use crate::analysis::tables::channel_map::Suggestion;
 use crate::analysis::tables::fuel_correction::{self as fc, PastedLayout};
 use crate::analysis::tables::paste::{AxisUnitMap, parse_table};
 use crate::analysis::tables::{
-    AxisSpec, ChannelMapping, ChannelRole, GeneratorKind, LoadKind, RejectReason, TableAccumulator,
-    TableAnalyzer, TableGrid, mapped_column,
+    AxisBasis, AxisSpec, BasisDifference, ChannelMapping, ChannelRole, GeneratorKind, LoadKind,
+    RejectReason, TableAccumulator, TableAnalyzer, TableGrid, mapped_column,
 };
 use crate::app::UltraLogApp;
 use crate::i18n::MCP_LOCALE;
@@ -74,6 +74,40 @@ fn warn(id: &str, text: impl Into<String>) -> TextWithId {
         id: id.to_string(),
         text: text.into(),
     }
+}
+
+/// Why a file is not binned into a table that was started on another [`AxisBasis`]: the
+/// axes hold bare numbers, so a psi log on kPa edges or a gauge log on absolute ones lands
+/// in the wrong cells with no error. The GUI starts a new table for such a log
+/// (`table_run_plan`); one MCP call builds one table, so the file is left out with this text.
+fn basis_refusal(difference: &BasisDifference) -> String {
+    let unit = |u: &str| {
+        if u.is_empty() {
+            "no unit".to_string()
+        } else {
+            u.to_string()
+        }
+    };
+    let reference = |gauge: bool| if gauge { "gauge" } else { "absolute" };
+    let what = match difference {
+        BasisDifference::Load(table, log) => {
+            format!("its Y axis is {log} and the table's is {table}")
+        }
+        BasisDifference::Unit(axis, table, log) => format!(
+            "its {axis} channel is in {} and the table's is in {}",
+            unit(log),
+            unit(table)
+        ),
+        BasisDifference::Reference(table_gauge) => format!(
+            "its manifold pressure is {} and the table's is {}",
+            reference(!*table_gauge),
+            reference(*table_gauge)
+        ),
+    };
+    format!(
+        "axes_basis_differs: not binned, because {what}. The table's axes come from the first \
+         file. Run this file in its own call."
+    )
 }
 
 fn axis_info(a: &AxisSpec) -> AxisInfo {
@@ -384,6 +418,15 @@ impl UltraLogApp {
             (None, "")
         };
 
+        // The basis of the table is the first file's (its axes are). A file on another basis
+        // is left out with the reason, never binned on axes in another unit
+        let basis_of = |app: &Self, k: usize| {
+            let log = &app.files[files[k]].log;
+            let mapping = &mappings[k].0.mapping;
+            AxisBasis::of(log, mapping, &generator.default_axes(log, mapping).1)
+        };
+        let table_basis = (files.len() > 1).then(|| basis_of(self, 0));
+
         // Run each file into one accumulator
         let mut acc = TableAccumulator::new(kind, run_axes.axes.clone(), generator.measures());
         let tune_values = run_axes
@@ -396,17 +439,24 @@ impl UltraLogApp {
         for (k, &fi) in files.iter().enumerate() {
             let (suggestion, from_caller) = &mappings[k];
             let mapping = &suggestion.mapping;
-            let result = self.run_generator(
-                generator.as_ref(),
-                kind,
-                fi,
-                mapping,
-                &run_axes.axes,
-                delay.as_ref(),
-                filter,
-                tune_values,
-                MCP_LOCALE,
-            );
+            let refusal = table_basis
+                .as_ref()
+                .filter(|_| k > 0)
+                .and_then(|table| table.difference(&basis_of(self, k)));
+            let result = match &refusal {
+                Some(difference) => Err(RunError::Analysis(basis_refusal(difference))),
+                None => self.run_generator(
+                    generator.as_ref(),
+                    kind,
+                    fi,
+                    mapping,
+                    &run_axes.axes,
+                    delay.as_ref(),
+                    filter,
+                    tune_values,
+                    MCP_LOCALE,
+                ),
+            };
             let file = &self.files[fi];
             let mut info = FileRunInfo {
                 file_id: fi.to_string(),
@@ -878,6 +928,50 @@ mod tests {
         assert_ne!(
             gui.parameters.get("warmup_s").map(String::as_str),
             Some("60")
+        );
+    }
+
+    /// A log on another basis than the table's is left out with the reason: until 4.2.0 it
+    /// was binned on the first file's axes, a gauge log on absolute edges.
+    #[test]
+    fn a_file_on_another_basis_is_not_binned() {
+        let mut app = app_with(&[SHORT, RUSEFI, SHORT]);
+        let info = app
+            .table_run_info(&params("lambda_delay", &["0", "1", "2"]))
+            .unwrap();
+        let error = info.files[1]
+            .error
+            .as_deref()
+            .expect("the rusEFI log is refused");
+        assert!(error.starts_with("axes_basis_differs"), "{error}");
+        assert_eq!(info.files[1].events_found, 0);
+        // The files on the table's basis are binned as before
+        assert!(info.files[0].error.is_none() && info.files[2].error.is_none());
+        let alone = app.table_run_info(&params("lambda_delay", &["0"])).unwrap();
+        assert_eq!(info.files[0].accepted, alone.files[0].accepted);
+        // Alone, the refused log is its own table: whatever it answers, it is not this refusal
+        let own = app.table_run_info(&params("lambda_delay", &["1"]));
+        let text = match &own {
+            Ok(info) => info.files[0].error.clone().unwrap_or_default(),
+            Err(e) => e.clone(),
+        };
+        assert!(!text.contains("axes_basis_differs"), "{text}");
+    }
+
+    #[test]
+    fn every_basis_difference_names_both_sides() {
+        let load = basis_refusal(&BasisDifference::Load("MAP".into(), "TPS".into()));
+        assert!(load.contains("TPS") && load.contains("MAP"), "{load}");
+        let unit = basis_refusal(&BasisDifference::Unit(
+            "MAP".into(),
+            "kpa".into(),
+            String::new(),
+        ));
+        assert!(unit.contains("no unit") && unit.contains("kpa"), "{unit}");
+        let reference = basis_refusal(&BasisDifference::Reference(true));
+        assert!(
+            reference.contains("is absolute and the table's is gauge"),
+            "{reference}"
         );
     }
 

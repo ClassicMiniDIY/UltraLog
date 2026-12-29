@@ -370,7 +370,7 @@ impl UltraLogApp {
             .clicked()
             {
                 let next_id = self.tabs[tab_idx].next_plot_area_id;
-                self.create_plot_area(format!("Plot {}", next_id + 1));
+                self.create_plot_area(crate::state::PlotArea::default_name(next_id + 1));
             }
             // Stacked plots share one time range unless the user wants each on its own
             let mut independent = self.tabs[tab_idx].independent_time;
