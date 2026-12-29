@@ -9,7 +9,7 @@ use rust_i18n::t;
 
 use crate::app::UltraLogApp;
 use crate::starter_views::{StarterView, ViewKind, find_views};
-use crate::state::MIN_PLOT_HEIGHT;
+use crate::state::{MIN_PLOT_HEIGHT, ToastType};
 use crate::ui::components::{self, Kind, icon};
 
 /// Height of a plot's header, spacing and resize handle in stacked mode, for sharing the chart.
@@ -18,7 +18,9 @@ const PLOT_CHROME_PX: f32 = 45.0;
 #[derive(Default)]
 pub struct StarterViewsState {
     /// The views of each open log, by `load_id`, worked out when first needed (V6).
-    views: HashMap<u64, Vec<StarterView>>,
+    pub(crate) views: HashMap<u64, Vec<StarterView>>,
+    /// The channels of the Histogram and Scatter Plot starter buttons, kept the same way.
+    pub(crate) roles: HashMap<u64, crate::ui::tool_starters::ToolRoles>,
     /// Height of the chart area at the last frame, so the plots of a view can share it.
     pub(crate) chart_height: f32,
 }
@@ -27,6 +29,7 @@ impl StarterViewsState {
     /// Drop a log's views: it closed, or its picks, field names or times changed.
     pub(crate) fn forget(&mut self, load_id: u64) {
         self.views.remove(&load_id);
+        self.roles.remove(&load_id);
     }
 }
 
@@ -69,6 +72,7 @@ impl UltraLogApp {
             self.show_toast_warning(&t!("toast.no_active_tab"));
             return;
         };
+        let before = self.view_snapshot(tab_idx);
         let Some(report) = self.apply_starter_view_to(tab_idx, kind, |id| {
             t!(format!("views.plot.{id}")).to_string()
         }) else {
@@ -79,13 +83,15 @@ impl UltraLogApp {
             name = view_name(kind),
             count = report.added
         );
-        if report.over_capacity > 0 {
-            self.show_toast_warning(&format!(
-                "{message} {}",
-                t!("layouts.over_capacity", count = report.over_capacity)
-            ));
+        let (message, kind) = if report.over_capacity > 0 {
+            let over = t!("layouts.over_capacity", count = report.over_capacity);
+            (format!("{message} {over}"), ToastType::Warning)
         } else {
-            self.show_toast_success(&message);
+            (message.to_string(), ToastType::Success)
+        };
+        match before {
+            Some(before) => self.toast_with_undo(&message, kind, before),
+            None => self.show_toast_with_type(&message, kind),
         }
     }
 
@@ -184,8 +190,6 @@ impl UltraLogApp {
 
     /// The Starter views section of the Log Viewer's Tool Properties.
     pub(crate) fn render_starter_views_section(&mut self, ui: &mut egui::Ui) {
-        ui.label(egui::RichText::new(t!("views.title")).heading().strong());
-        ui.add_space(4.0);
         ui.label(
             egui::RichText::new(t!("views.hint"))
                 .small()

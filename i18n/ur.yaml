@@ -1,39 +1,48 @@
 # English translations for UltraLog
-# اردو ترجمہ برائے UltraLog
 
 # Menu bar (src/ui/menu.rs)
 menu:
   file: "فائل"
   open_log_file: "لاگ فائل کھولیں..."
+  open_recent: "حال ہی میں کھولے گئے"
   close_tab: "ٹیب بند کریں"
+  reopen_tab: "بند ٹیب دوبارہ کھولیں"
+  reopen_tab_none: "دوبارہ کھولنے کے لیے کوئی بند ٹیب نہیں۔ لاگ لوڈ ہونے تک ٹیب واپس آ سکتا ہے۔"
   export: "برآمد"
   export_ellipsis: "برآمد..."
+  edit: "ترمیم"
+  undo: "واپس کریں"
+  nothing_to_undo: "واپس کرنے کے لیے کچھ نہیں"
+  find: "شرط کے ذریعے تلاش"
+  find_first: "پہلے تلاش کے خانے میں ایک شرط لکھیں"
+  find_next: "اگلا تلاش کریں"
+  find_previous: "پچھلا تلاش کریں"
+  add_marker: "نشان شامل کریں"
   view: "منظر"
   show_grid: "گرڈ دکھائیں"
-  tool_mode: "ٹول موڈ"
-  log_viewer: "لاگ ویور"
-  scatter_plots: "سکیٹر پلاٹس"
-  histogram: "ہسٹوگرام"
-  lambda_delay: "لیمبڈا تاخیر"
-  accel_enrich: "ایکسلریشن افزودگی"
-  fuel_correction: "ایندھن کی تصحیح"
   side_panel: "سائیڈ پینل"
-  files: "فائلیں"
-  channels: "چینلز"
-  tools: "ٹولز"
-  settings: "ترتیبات"
   help: "مدد"
+  keyboard_shortcuts: "کی بورڈ شارٹ کٹس"
   documentation: "دستاویزات"
   report_issue: "مسئلہ رپورٹ کریں"
   support_development: "ترقی میں مدد کریں"
   check_for_updates: "اپڈیٹس کی جانچ کریں"
   checking_for_updates: "اپڈیٹس کی جانچ ہو رہی ہے..."
   about: "UltraLog کے بارے میں"
+  what_moved: "4.2 میں کیا بدلا"
   version: "ورژن %{version}"
+
+# Tab bar (src/ui/tab_bar.rs)
+tabs:
+  close: "ٹیب بند کریں (لاگ لوڈ رہتا ہے)"
 
 # Files panel (src/ui/files_panel.rs)
 files:
+  unload: "لاگ ان لوڈ کریں"
+  filter_logs: "لاگ فائلیں"
   loading: "%{filename} لوڈ ہو رہی ہے..."
+  loading_of: "%{name} لوڈ ہو رہی ہے... %{at} از %{total}"
+  none_open: "کوئی لاگ نہیں کھلا۔ فائل ونڈو پر چھوڑیں، یا فائل منتخب کریں استعمال کریں۔"
   loaded_files: "لوڈ شدہ فائلیں (%{count})"
   add_file: "فائل شامل کریں"
   select_file: "فائل منتخب کریں"
@@ -44,13 +53,54 @@ files:
   time_unit_switch: "وقت کے کالم کو سیکنڈ یا ملی سیکنڈ میں پڑھیں۔ اگر لاگ کا دورانیہ 1000 گنا غلط نظر آئے تو اسے استعمال کریں۔"
   time_unit_seconds: "سیکنڈ"
   time_unit_milliseconds: "ملی سیکنڈ"
+  load_failed: "%{name} لوڈ نہیں ہو سکی۔ %{reason}"
+  failed:
+    title: "%{name} لوڈ نہیں ہو سکی۔"
+    retry: "دوبارہ کوشش کریں"
+    copy: "تفصیلات کاپی کریں"
+    copied: "تفصیلات کاپی ہو گئیں"
+    report: "مسئلہ رپورٹ کریں"
+    report_hint: "GitHub پر ایک نیا ایشو کھلتا ہے۔ فائل کے بارے میں کچھ نہیں بھیجا جاتا: تفصیلات وہاں پیسٹ کریں اور مدد چاہیں تو فائل وہاں منسلک کریں۔"
+    dismiss: "مسترد کریں"
 
 # Channels panel (src/ui/channels_panel.rs)
 channels:
   computed_channels: "کمپیوٹڈ چینلز"
   computed_channels_tooltip: "ریاضیاتی فارمولوں سے ورچوئل چینلز بنائیں"
   search_hint: "چینلز تلاش کریں..."
-  selected_count: "منتخب: %{selected} / %{max} | کل: %{total}"
+  selected_count: "منتخب: %{selected} / %{max} \u00B7 کل %{total} چینلز"
+  selected_title: "منتخب چینلز"
+  click_to_add: "چارٹ میں شامل کرنے کے لیے چینلز پینل میں کسی چینل پر کلک کریں۔"
+  min: "کم سے کم"
+  max: "زیادہ سے زیادہ"
+  jump_min: "کم سے کم پر جائیں"
+  jump_max: "زیادہ سے زیادہ پر جائیں"
+  colour: "رنگ"
+  move_to_plot: "پلاٹ میں منتقل کریں"
+  remove: "چارٹ سے ہٹائیں"
+  computed_badge: "حسابی چینل (فارمولے سے)"
+  clear_search: "تلاش صاف کریں"
+  none_found: "تلاش سے کوئی چینل مطابقت نہیں رکھتا۔"
+  favourites: "پسندیدہ (%{count})"
+  computed_list: "حسابی (%{count})"
+  add_to_chart: "چارٹ میں شامل کریں"
+  rename: "چینل کا نام تبدیل کریں…"
+  favourite_add: "پسندیدہ میں شامل کریں۔ پسندیدہ چینلز ہر لاگ میں سب سے پہلے دکھائے جاتے ہیں۔"
+  favourite_remove: "پسندیدہ سے ہٹائیں"
+  plots: "پلاٹس"
+  single_plot: "واحد پلاٹ"
+  stacked_plots: "اسٹیک شدہ پلاٹس"
+  plots_stacked: "اسٹیک شدہ \u00B7 %{count} پلاٹس"
+  same_scale_on: "ایک جیسا پیمانہ آن"
+  new_plot: "نیا پلاٹ"
+  delete_plot: "یہ پلاٹ حذف کریں"
+  plot_empty: "پلاٹ کا نام کلک کریں، پھر کوئی چینل۔ یا کوئی چینل یہاں گھسیٹیں۔"
+  click_to_remove: "چارٹ سے ہٹانے کے لیے کلک کریں"
+  independent_time: "آزاد وقت"
+  independent_time_tip: "ہر پلاٹ خود پین اور زوم کرتا ہے۔ بند: تمام پلاٹ ایک ہی وقت کی حد دکھاتے ہیں۔"
+  saved_count: "%{count} محفوظ"
+  computed_count: "اس لاگ پر %{count}"
+  computed_open: "لائبریری کھولیں"
   no_file_selected: "کوئی فائل منتخب نہیں"
   load_file_to_view: "چینلز دیکھنے کے لیے فائل لوڈ کریں"
   with_data: "ڈیٹا والے (%{count})"
@@ -86,6 +136,8 @@ views:
   none: "اس لاگ میں ابتدائی ویو کے لیے کوئی چینل نہیں ہے۔"
   or_start_with: "یا کسی ویو سے شروع کریں:"
   applied: "%{name}: %{count} چینلز شامل کیے گئے۔"
+  opened: "جائزہ: %{count} چینلز"
+  opened_many: "%{count} لاگز پر جائزہ لاگو ہو گیا"
   overview: "جائزہ"
   fuel: "ایندھن"
   boost: "بوسٹ"
@@ -131,8 +183,10 @@ layouts:
   missing: "اس لاگ میں نہیں: %{names}۔"
   over_capacity: "%{count} چھوڑ دیے گئے (پلاٹ بھرا ہوا)۔"
   load_problem: "پلاٹ لے آؤٹس: %{details}"
+  needs_pick: "پہلے ایک لے آؤٹ منتخب کریں۔"
+  save_needs_name: "لے آؤٹ کا نام درج کریں۔"
 
-# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+# Histogram templates (src/histogram_templates.rs, Setup > Histogram)
 histogram_templates:
   title: "ہسٹوگرام پری سیٹس"
   none_saved: "ابھی کوئی محفوظ پری سیٹ نہیں۔ ہسٹوگرام ترتیب دیں، پھر یہاں محفوظ کریں۔"
@@ -153,12 +207,21 @@ histogram_templates:
   applied: "\"%{name}\" لاگو ہو گیا: %{total} میں سے %{matched} چینلز۔"
   missing: "اس لاگ میں نہیں: %{names}۔"
   load_problem: "ہسٹوگرام پری سیٹس: %{details}"
+  needs_pick: "پہلے ایک پری سیٹ منتخب کریں۔"
+  save_needs_name: "پری سیٹ کا نام درج کریں۔"
 
 # Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "زبان"
   language_desc: "ڈسپلے زبان منتخب کریں"
-  display: "ڈسپلے"
+  chart: "چارٹ"
+  appearance: "ظاہری شکل"
+  accessibility: "رسائی"
+  channel_names: "چینل کے نام"
+  logs: "لاگز"
+  filter_hint: "کوئی ترتیب تلاش کریں"
+  no_match: "\"%{text}\" سے کوئی ترتیب مطابقت نہیں رکھتی۔"
+  turned_off: "بند"
   ultra_intensity: "Ultra شدت"
   ultra_intensity_desc: "ایپ پر نیون اثر کتنا نظر آئے۔ آپ کے ڈیٹا کے رنگ یا متن کا کنٹراسٹ کبھی تبدیل نہیں ہوتا۔"
   ultra_intensity_locked: "ہائی کنٹراسٹ آن ہونے پر بند رہتا ہے: کوئی چمک، گریڈینٹ یا پس منظر کا گرڈ نہیں۔"
@@ -167,8 +230,8 @@ settings:
   high_contrast: "ہائی کنٹراسٹ"
   high_contrast_desc: "سیاہ پس منظر، سفید متن اور خاکہ دار کنٹرول۔ نیون اثرات بند کر دیتا ہے۔"
   font_size: "فونٹ سائز:"
-  cursor_tracking: "کرسر ٹریکنگ"
-  cursor_tracking_desc: "سکربنگ کے دوران کرسر کو مرکز میں رکھیں"
+  cursor_tracking: "کرسر فالو کریں"
+  cursor_tracking_desc: "پلے بیک، اسکربنگ، اسٹیپس اور جمپس میں چارٹ کرسر کے ساتھ چلتا ہے۔ چارٹ پر پین کرنے سے یہ رک جاتا ہے۔"
   window: "ونڈو:"
   scroll_to_zoom: "سکرول کریں تاکہ تقریب ہو"
   scroll_to_zoom_desc: "ماؤس وہیل براہ راست چارٹ کو بڑھاتا ہے بجائے پیننگ کے"
@@ -176,14 +239,19 @@ settings:
   show_grid_desc: "چار्ट کی پس منظر کی شبکہ کھینچیں"
   hover_readout: "پوائنٹر پر قدریں"
   hover_readout_desc: "چارٹ پر جہاں ماؤس ہے وہاں ایک لکیر اور ہر چینل کی قدر دکھائیں"
+  open_with: "لاگ اس کے ساتھ کھولیں"
+  open_with_overview: "جائزہ"
+  open_with_empty: "خالی چارٹ"
+  compact_cards: "مختصر چینل کارڈز"
+  compact_cards_desc: "چارٹ کے اوپر ہر چینل کے لیے ایک لائن۔ کم سے کم اور زیادہ سے زیادہ کارڈ کے ہوور کارڈ اور مینو میں ہیں۔"
+  open_with_desc: "جائزہ، لاگ میں ہونے پر انجن اسپیڈ، تھروٹل، لوڈ اور لیمبڈا چارٹ پر رکھتا ہے۔ Claude کے ذریعے کھولے گئے لاگز ہمیشہ خالی شروع ہوتے ہیں۔"
   health_auto: "لاگ کھلنے پر جانچیں"
   health_auto_desc: "لین چلنے، کم فیول پریشر، ناک اور دیکھنے کے قابل دوسری جگہوں کو تلاش کرتا ہے۔ نتیجہ فائل کارڈ پر اور صحت ٹول میں دکھتا ہے۔"
   grid_opacity: "شفافیت:"
-  field_names: "فیلڈ کے نام"
-  field_normalization: "فیلڈ نارملائزیشن"
+  field_normalization: "معیاری چینل کے نام استعمال کریں"
   field_normalization_desc: "ECU اقسام میں چینل ناموں کو معیاری بنائیں"
-  custom_mappings: "%{count} اپنی مرضی کی میپنگز"
-  edit_custom_mappings: "اپنی مرضی کی میپنگز میں ترمیم کریں"
+  custom_mappings: "%{count} اپنے نام"
+  edit_custom_mappings: "چینل کے نام میں ترمیم کریں…"
   units: "اکائیاں"
   units_desc: "ڈسپلے کے لیے پسندیدہ اکائیاں منتخب کریں"
   temperature: "درجہ حرارت:"
@@ -231,17 +299,22 @@ formula:
   unit_hint: "مثال: RPM/s"
   description: "تفصیل:"
   description_hint: "اختیاری تفصیل"
-  available_channels: "دستیاب چینلز"
-  no_channels_available: "کوئی چینل دستیاب نہیں - پہلے لاگ فائل لوڈ کریں"
-  click_to_insert: "فارمولے میں داخل کرنے کے لیے کلک کریں:"
-  preview: "پیش نظارہ"
   min: "کم از کم:"
   avg: "اوسط:"
   max: "زیادہ سے زیادہ:"
-  sample: "نمونہ:"
   cancel: "منسوخ"
-  save: "محفوظ کریں"
-  validate: "تصدیق کریں"
+  insert_channel: "چینل…"
+  preview_records: "%{count} ریکارڈز کا نتیجہ"
+  first_values: "پہلی قدریں:"
+  save_add: "محفوظ کریں اور چارٹ میں شامل کریں"
+  save_add_tip: "چینل کو لائبریری میں محفوظ کرتا ہے، اس لاگ پر لاگو کرتا ہے اور چارٹ پر رکھتا ہے"
+  save_library: "لائبریری میں محفوظ کریں"
+  channels_not_in_log: "اس لاگ میں %{names} نام کا کوئی چینل نہیں ہے۔ فارمولا لائبریری میں محفوظ کیا جا سکتا ہے۔"
+  channels_not_checked: "کوئی لاگ کھلا نہیں ہے، اس لیے یہ نام جانچے نہیں جا رہے: %{names}"
+  chart_needs_channels: "اس لاگ میں %{names} نام کا کوئی چینل نہیں ہے"
+  save_needs_name: "چینل کا نام دیں۔"
+  save_needs_formula: "ایک فارمولا درج کریں۔"
+  save_fix_error: "پہلے فارمولے کی خرابی دور کریں۔"
 
 # Update dialog (src/ui/update_dialog.rs)
 update:
@@ -272,16 +345,21 @@ update:
 
 # Toast messages (src/app.rs)
 toast:
+  error: "خرابی: %{error}"
+  plot_areas_max: "زیادہ سے زیادہ 10 پلاٹ ایریاز کی اجازت ہے"
+  plot_area_created: "پلاٹ ایریا بن گیا"
+  plot_area_last: "آخری پلاٹ ایریا حذف نہیں کیا جا سکتا"
+  plot_area_not_found: "پلاٹ ایریا نہیں ملا"
   file_already_loaded: "فائل پہلے سے لوڈ ہے"
   file_loaded: "فائل کامیابی سے لوڈ ہوگئی"
   time_unit_assumed: "فائل لوڈ ہو گئی۔ اس میں وقت کی اکائی درج نہیں، اس لیے وقت کو %{unit} کے طور پر پڑھا گیا۔ اگر دورانیہ غلط نظر آئے تو فائلز پینل میں اسے تبدیل کریں۔"
-  max_channels: "زیادہ سے زیادہ 10 چینلز تک پہنچ گئے"
   channel_already_selected: "چینل پہلے سے منتخب ہے"
   channel_from_active_tab: "چینل فعال ٹیب کی فائل سے ہونا چاہیے"
   no_active_tab: "کوئی فعال ٹیب نہیں"
   library_saved: "لائبریری محفوظ ہوگئی"
   library_save_failed: "لائبریری محفوظ کرنے میں ناکامی: %{error}"
   channel_saved: "چینل لائبریری میں محفوظ ہوگیا"
+  channel_saved_added: "'%{name}' محفوظ ہو گیا اور چارٹ میں شامل ہو گیا"
   up_to_date: "آپ تازہ ترین ورژن چلا رہے ہیں"
   update_check_failed: "اپڈیٹ کی جانچ ناکام: %{error}"
   update_downloaded: "اپڈیٹ کامیابی سے ڈاؤن لوڈ ہوگئی"
@@ -305,14 +383,28 @@ toast:
   applied_template: "'%{name}' لاگو ہوگیا"
   added_to_chart: "'%{name}' چارٹ میں شامل ہوگیا"
   channel_already_on_chart: "چینل پہلے سے چارٹ پر ہے"
-  max_channels_reached: "زیادہ سے زیادہ 10 چینلز تک پہنچ گئے"
   analysis_complete: "تجزیہ مکمل: %{name}"
   analysis_failed: "تجزیہ ناکام: %{error}"
   analyzer_not_found: "تجزیہ کار نہیں ملا: %{id}"
   no_file_selected: "کوئی فائل منتخب نہیں"
   file_not_found: "فائل نہیں ملی"
+  undone: "واپس لے لیا گیا"
+  plot_removed: "پلاٹ ہٹا دیا گیا"
+  action:
+    undo: "واپس لیں"
+    use_stacked: "اسٹیک شدہ پلاٹ استعمال کریں"
+    show_files: "فائلز میں دکھائیں"
+    dismiss: "مسترد کریں"
+  plot_full: "اس پلاٹ میں زیادہ سے زیادہ %{max} چینلز آتے ہیں۔ ایک ہٹائیں، یا %{total} تک کے لیے اسٹیک شدہ پلاٹ استعمال کریں۔"
+  single_too_many: "واحد پلاٹ میں زیادہ سے زیادہ %{max} چینلز آتے ہیں، اور اس ٹیب میں %{count} ہیں۔ پہلے کچھ ہٹائیں۔"
+  single_mode: "واحد پلاٹ۔ آپ کے اسٹیک شدہ پلاٹس محفوظ ہیں۔"
+  stacked_mode: "اسٹیک شدہ پلاٹس"
+  plot_area_full: "%{name} میں زیادہ سے زیادہ %{max} چینلز آتے ہیں۔ ایک ہٹائیں، یا کوئی دوسرا پلاٹ استعمال کریں۔"
+  plots_full: "ہر پلاٹ میں زیادہ سے زیادہ %{max} چینلز آتے ہیں۔ ایک پلاٹ شامل کریں یا ایک چینل ہٹائیں۔"
+  total_full: "چارٹ میں زیادہ سے زیادہ %{max} چینلز آتے ہیں۔ دوسرا شامل کرنے کے لیے ایک ہٹائیں۔"
 
 # Common/shared strings
+  tunes_not_attached: "منسلک نہیں: %{names}۔ ٹیون اسی فائل نام والے لاگ میں جاتا ہے۔ ان میں سے ہر ایک کو اکیلے اس کے لاگ کے ٹیب پر، یا اس کے لاگ کے ساتھ ڈراپ کریں۔"
 common:
   loading: "لوڈ ہو رہا ہے..."
   error: "خامی"
@@ -339,6 +431,9 @@ computed:
   new: "+ نیا"
   description: "ریاضیاتی فارمولوں سے ورچوئل چینلز بنائیں۔"
   quick_create: "فوری تخلیق:"
+  quick_pick_channel: "چینل…"
+  quick_needs_file: "پہلے ایک لاگ کھولیں: یہ پیٹرن اس کے کسی چینل کے لیے بنایا گیا ہے"
+  quick_bad_name: "کوئی فارمولا چینل %{name} کا نام نہیں لے سکتا، کیونکہ اس کے نام میں کوٹ کا نشان ہے"
   rate_of_change: "تبدیلی کی شرح"
   rate_of_change_hint: "بنائیں: Channel - Channel[-1]"
   rate_of_change_desc: "فی نمونہ تبدیلی کی شرح"
@@ -397,27 +492,33 @@ computed:
   help_ex_deviation: "AFR % انحراف"
   help_ex_zscore: "Z-score"
   help_ex_conditional: "3000 rpm اور 80 % تھروٹل سے اوپر AFR، ورنہ 0"
+  template_deleted: "\"%{name}\" لائبریری سے حذف ہو گیا"
 
 # Normalization editor (src/ui/normalization_editor.rs)
 normalization:
-  title: "فیلڈ نارملائزیشن ایڈیٹر"
-  field_mappings: "فیلڈ نام میپنگز"
-  reset_defaults: "پہلے سے طے شدہ پر ری سیٹ کریں"
-  extend_builtin: "بلٹ ان میپنگز میں توسیع کریں"
-  extend_description: "اپنے سورس نام شامل کریں جو موجودہ نارملائزڈ فیلڈ ناموں سے میپ ہوں۔"
-  source_name: "سورس نام:"
+  title: "چینل کے نام"
+  intro: "اپنے لاگز کا ایک چینل کسی اور نام سے دکھائیں۔ معیاری نام کے ساتھ ٹولز چینل خود بھی تلاش کر لیتے ہیں۔"
+  off_lead: "معیاری چینل کے نام بند ہیں۔"
+  off_rest: "آپ کے نام محفوظ رہتے ہیں اور آن ہونے پر دکھائے جاتے ہیں۔"
+  turn_on: "آن کریں"
+  reset_defaults: "سب ہٹائیں"
+  source_name: "لاگ میں نام"
   source_hint: "مثال: MyCustomRPM"
-  maps_to: "میپ ہوتا ہے:"
-  select: "منتخب کریں..."
-  create_new: "نئی میپنگ بنائیں"
-  create_description: "اپنے کسٹم چینلز کے لیے بالکل نئے نارملائزڈ نام بنائیں۔"
-  custom_source_hint: "مثال: Sensor_XYZ"
-  display_as: "ظاہر ہو بطور:"
-  custom_target_hint: "مثال: کسٹم سینسر"
-  your_mappings: "آپ کی کسٹم میپنگز"
-  source: "سورس"
-  builtin_reference: "بلٹ ان میپنگز حوالہ"
-  builtin_description: "یہ پہلے سے طے شدہ میپنگز ہیں۔ آپ اوپر نئے سورس نام شامل کر کے ان میں توسیع کر سکتے ہیں۔"
+  from_log: "اس لاگ سے…"
+  no_log: "چینلز میں سے چننے کے لیے لاگ کھولیں۔"
+  display_as: "اس طرح دکھائیں"
+  custom_target_hint: "مثلاً، آئل ٹمپ"
+  standard_names: "معیاری نام…"
+  add_needs_source: "لاگ میں چینل کا نام لکھیں، یا منتخب کریں۔"
+  add_needs_target: "دکھانے کے لیے نام لکھیں، یا معیاری نام منتخب کریں۔"
+  add_same: "دونوں نام ایک جیسے ہیں۔"
+  add_exists: "چینل پہلے ہی اسی نام سے دکھایا جا رہا ہے۔"
+  replaces: "یہ اس چینل کے لیے \"%{old}\" کی جگہ لیتا ہے۔"
+  added: "\"%{source}\" اب \"%{target}\" کے طور پر دکھایا جاتا ہے"
+  your_mappings: "آپ کے نام"
+  builtin_reference: "معیاری نام اور وہ لاگ نام جو وہ شامل کرتے ہیں"
+  builtin_description: "یہ نام پہلے سے بنے ہوئے ہیں۔ کسی ایک کے تحت لاگ کا کوئی اور نام رکھنے کے لیے اسے اوپر شامل کریں۔"
+  reset_done: "%{count} اپنے نام ہٹا دیے گئے"
 
 # Scatter plot (src/ui/scatter_plot.rs)
 scatter:
@@ -428,6 +529,8 @@ scatter:
   hits: "ہٹس"
   select_axes: "X اور Y محور منتخب کریں"
   no_data: "پلاٹ کرنے کے لیے کوئی ڈیٹا نہیں"
+  title_no_data: "کوئی ڈیٹا نہیں"
+  title_vs: "%{y} بمقابل %{x} بمقابل %{z}"
   mixed_lengths: "ان چینلز کی لمبائی مختلف ہے، اس لیے انہیں ایک ساتھ پلاٹ نہیں کیا جا سکتا"
   select: "منتخب کریں..."
   left_plot: "بائیں پلاٹ"
@@ -441,6 +544,14 @@ scatter:
 
 # Histogram (src/ui/histogram.rs)
 histogram:
+  range_min: "کم سے کم:"
+  range_max: "زیادہ سے زیادہ:"
+  result_left: "نتیجہ = ہسٹوگرام"
+  result_right: "ٹیبل"
+  op_hint_add: "جمع: ہر خانے میں ٹیبل کی قدر کے ساتھ لاگ کی قدر۔"
+  op_hint_subtract: "تفریق: ہر خانے میں لاگ ٹیبل سے کتنا دور ہے۔"
+  op_hint_multiply: "ضرب: ہر خانے میں ٹیبل کو لاگ کی قدر سے ضرب دے کر۔"
+  op_hint_divide: "تقسیم: ہر خانے میں لاگ کی قدر کو ٹیبل کا حصہ بنا کر۔"
   no_file_loaded: "ہسٹوگرام استعمال کرنے کے لیے لاگ فائل لوڈ کریں"
   x_axis: "X محور:"
   y_axis: "Y محور:"
@@ -453,15 +564,15 @@ histogram:
   x_range: "X رینج"
   y_range: "Y رینج"
   auto: "خودکار"
-  copy: "نقل"
   paste: "چسپاں"
-  clear: "صاف"
-  operation: "آپریشن"
   compare: "موازنہ"
   comparison_histogram: "ہسٹوگرام"
   comparison_pasted: "چسپاں"
   comparison_result: "نتیجہ"
-  copy_result: "نتیجہ کاپی کریں"
+  copied: "ہسٹوگرام کاپی ہو گیا"
+  result_copied: "نتیجہ کاپی ہو گیا"
+  copy_needs_axes: "پہلے ایک X اور ایک Y چینل منتخب کریں"
+  no_pasted_table: "پہلے ایک ٹیبل پیسٹ کریں"
   sample_filters: "نمونہ فلٹرز"
   add_filter: "فلٹر شامل کریں"
   remove_filter: "ہٹائیں"
@@ -471,12 +582,40 @@ histogram:
   no_filters: "کوئی فلٹر فعال نہیں"
   scale_hits: "ہٹ کاؤنٹ"
   scale_average: "اوسط قدر"
+  paste_failed: "ٹیبل پڑھی نہیں جا سکی۔"
+  paste_no_text: "کلپ بورڈ میں کوئی متن نہیں ہے۔"
+  pasted: "%{cols} × %{rows} ٹیبل پیسٹ ہو گئی۔"
+  paste_pick_axes: "موازنے کے لیے X اور Y منتخب کریں۔"
+  paste_map: "اس کا لوڈ محور اور لاگ مختلف پریشر حوالہ جات استعمال کرتے نظر آتے ہیں۔ استعمال ہو رہا: %{map}۔ پیسٹ شدہ ٹیبل کے نیچے جانچیں۔"
+  paste_example: "ٹیبل کو اس کے محور درکار ہیں: پہلی قطار اور پہلا کالم بریک پوائنٹس ہیں، اور کونے کا خانہ خالی ہے۔"
+  axes: "محور"
+  display: "ڈسپلے"
+  data_range: "ڈیٹا رینج"
+  table_ops: "ٹیبل آپریشنز"
+  table_cells: "سیلز چسپاں ٹیبل کے بریک پوائنٹس کی پیروی کرتے ہیں (%{cols} × %{rows})"
+  table_axes: "ٹیبل کے بریک پوائنٹس پر بِن کریں"
+  table_axes_tip: "ہر بریک پوائنٹ پر ایک سیل، اس پر مرکوز، تاکہ نتیجہ ٹیبل سے میل کھائے۔ بند: ایک یکساں گرڈ جس پر ٹیبل دوبارہ سیمپل ہوتا ہے۔"
+  table_axes_error: "ٹیبل محور"
+  axis_mismatch: "محور میل نہیں کھاتا"
+  axis_mismatch_text: "لاگ کا %{percent} % ٹیبل کے کالم محور سے باہر ہے۔ X پر چینل جانچیں اور دیکھیں کہ محور بغیر ہزار کے وقفے کے کاپی ہوا ہے۔"
+  load_mismatch: "لوڈ محور میل نہیں کھاتا"
+  load_mismatch_text: "لاگ کا %{percent} % ٹیبل کے لوڈ محور سے باہر ہے۔ لوڈ محور کی یونٹ (گیج یا مطلق) اور Y پر درست چینل جانچیں۔"
+  select_z: "اوسط موڈ کے لیے Z محور منتخب کریں"
+  cell_hits: "ہِٹس:"
+  cell_mean: "مَین:"
+  cell_avg: "اوسط:"
+  grid_cols: "کالم (X بِن)"
+  grid_rows: "قطاریں (Y بِن)"
+  range_from_table: "چسپاں ٹیبل سے طے: اس کے بیرونی بریک پوائنٹس سے آگے کا ڈیٹا بیرونی سیلز میں شمار ہوتا ہے، کیونکہ ECU کی تلاش وہاں رک جاتی ہے۔"
+  range_line: "%{name}: %{min} سے %{max}"
 
 # Chart (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
 find:
   title: "تلاش"
   hint: "مثلاً RPM > 4000 && TPS > 80"
+  log_units: "لاگ میں یونٹس: %{units}"
+  searches_a: "لاگ A میں تلاش کرتا ہے"
   tooltip: "فارمولا لکھیں اور Enter دبائیں۔ دوبارہ Enter اگلی جگہ، Shift+Enter پچھلی جگہ پر جاتا ہے۔ صرف اس ٹیب کا اپنا لاگ تلاش ہوتا ہے۔"
   previous: "پچھلی جگہ"
   next: "اگلی جگہ"
@@ -484,6 +623,7 @@ find:
   count: "%{count} جگہیں"
   position: "%{count} میں سے جگہ %{index}"
   stats_tooltip: "اس جگہ کے اعداد و شمار دکھائیں"
+  needs_condition: "پہلے ایک شرط درج کریں۔"
 
 # Markers and notes (src/ui/markers.rs)
 markers:
@@ -507,6 +647,10 @@ markers:
   save_failed: "نشانات محفوظ نہیں ہوئے: %{details}"
   exported: "%{count} نشانات برآمد ہوئے"
   import_failed: "نشانات درآمد نہیں ہو سکے: %{details}"
+  import_too_large: "فائل مارکر فائل کے لیے بہت بڑی ہے"
+  import_newer: "فائل ایک نئے UltraLog کی ہے"
+  import_empty: "فائل میں کوئی مارکر نہیں"
+  file_filter: "UltraLog مارکرز"
   imported: "%{count} نشانات درآمد ہوئے"
   imported_some: "%{count} نشانات درآمد ہوئے۔ %{skipped} اس لاگ سے باہر ہیں۔"
   marked: "%{total} میں سے %{count} جگہوں پر نشان لگایا"
@@ -516,6 +660,7 @@ markers:
 
 # Pulls: pull finder and virtual dyno (src/ui/pulls.rs)
 pulls:
+  review_title: "پل"
   name: "پل"
   description: "ہر کھلے لاگ میں فل تھروٹل پل تلاش کرتا ہے، انہیں ایک RPM محور پر بناتا ہے اور پہیوں پر پاور کا اندازہ لگاتا ہے۔"
   load_problem: "محفوظ کردہ گاڑیاں یا پل کی ترتیبات: %{details}"
@@ -523,7 +668,7 @@ pulls:
   count: "%{count} پل"
   none_found: "کوئی فل تھروٹل پل نہیں ملا"
   never_full: "فل تھروٹل ڈرائیونگ نہیں ملی: روکا گیا سب سے اونچا تھروٹل %{value} ہے"
-  no_rpm: "کوئی RPM چینل نہیں ہے۔ ٹول پراپرٹیز میں ایک منتخب کریں"
+  no_rpm: "کوئی RPM چینل نہیں ہے۔ سیٹ اپ میں ایک منتخب کریں"
   no_throttle: "تھروٹل نامعلوم: صرف RPM سے ملا"
   mark: "اس پل پر نشان لگائیں"
   mark_all: "سب پر نشان"
@@ -544,10 +689,45 @@ pulls:
   slip_hint: "کلچ یا ٹائر کی پھسلن، یا خراب رفتار کا سگنل۔ پل کا موازنہ ہو سکتا ہے مگر اس سے پاور نہیں ملتی۔ مستحکم پھسلن نظر نہیں آتی۔"
   too_short: "بہت چھوٹا"
   too_short_hint: "پاور کے لیے پل بہت کم RPM کا احاطہ کرتا ہے۔ کم ہموار کرنا منتخب کریں: یہ چھوٹے پل پر بھی کام کرتا ہے۔"
+  too_short_least_hint: "پاور کے لیے پل کم سے کم ہموار کرنے پر بھی بہت کم RPM کا احاطہ کرتا ہے۔ ایک پل کو تقریباً 1400 RPM درکار ہیں۔"
+  load_file_hint: "اس کے پل تلاش کرنے کے لیے ایک لاگ لوڈ کریں"
   needs_gear: "گیئر درکار"
-  needs_gear_hint: "گیئر معلوم نہیں۔ ٹول پراپرٹیز میں گاڑی کے گیئر شامل کریں، پھر فہرست سے پل کا گیئر منتخب کریں۔"
+  needs_gear_hint: "اس پل میں اسپیڈ اور RPM سے مستحکم تناسب نہیں ملا، اس لیے گیئر معلوم نہیں۔ سیٹ اپ میں کار کے گیئر شامل کریں، پھر فہرست میں پل کا گیئر منتخب کریں۔"
+  needs_speed: "اسپیڈ چینل درکار ہے"
+  needs_speed_hint: "لاگ میں اسپیڈ چینل نہیں ہے، اس لیے گیئر تناسب معلوم نہیں۔ سیٹ اپ میں اسپیڈ چینل منتخب کریں، یا کار کے گیئر شامل کر کے فہرست میں پل کا گیئر منتخب کریں۔"
+  needs_speed_unit: "اسپیڈ اکائی درکار ہے"
+  needs_speed_unit_hint: "لاگ اپنے اسپیڈ چینل کی اکائی نہیں دیتا، اس لیے گیئر تناسب معلوم نہیں۔ km/h یا mph منتخب کریں۔"
+  use_car: "%{name} استعمال کریں"
+  car_for_all: "اس کار کو تمام کھلے لاگز کے لیے استعمال کریں"
+  col_pull: "پل"
+  col_start: "آغاز"
+  col_time: "وقت"
+  col_gear: "گیئر · فی 1000 RPM %{unit}"
+  col_power: "زیادہ سے زیادہ پاور"
+  col_torque: "زیادہ سے زیادہ ٹارک"
+  card_title: "پاور کے لیے کار کا وزن، گیئر تناسب اور اسپیڈ کی اکائی درکار ہے"
+  card_hint: "UltraLog ان میں سے کوئی اندازہ نہیں لگاتا۔ جب تک پاور ممکن نہ ہو، گراف RPM کے مقابل بوسٹ یا لیمڈا دکھاتا ہے۔"
+  card_weight_ok: "وزن: %{mass} (%{car})"
+  card_weight_missing: "%{car} کا ابھی وزن نہیں ہے"
+  card_weight: "ڈرائیور اور ایندھن سمیت کار کا وزن"
+  card_weight_first: "پہلے وزن لکھیں"
+  create_car: "کار بنائیں"
+  card_choose_car: "یا کوئی محفوظ کار منتخب کریں"
+  card_gear_ok: "گیئر تناسب مل گیا"
+  card_gear_no_speed: "گیئر: معلوم نہیں، لاگ میں اسپیڈ چینل نہیں ہے"
+  card_gear_no_unit: "گیئر: اسپیڈ کی اکائی ملنے تک معلوم نہیں"
+  card_gear_not_steady: "گیئر: اس پل میں اسپیڈ اور RPM سے مستحکم تناسب نہیں ملا"
+  card_unit_no_speed: "اسپیڈ اکائی: کوئی اسپیڈ چینل منتخب نہیں"
+  card_unit_stated: "اسپیڈ اکائی: %{unit}، لاگ سے"
+  card_unit_chosen: "%{channel} کی اسپیڈ اکائی: آپ کا انتخاب"
+  card_unit_unknown: "%{channel} کی اسپیڈ اکائی: لاگ میں نہیں دی گئی"
+  advanced: "اعلیٰ کار کی قدریں"
+  weather_off: "استعمال نہیں ہوا"
+  channels_summary: "%{total} میں سے %{found} ملے"
+  seen_throttle: "روکا گیا سب سے بلند تھروٹل %{value}"
+  seen_run: "سب سے لمبا رن %{seconds} s، +%{gain} RPM (پل کے لیے %{need_s} s اور %{need_gain} RPM درکار ہیں)"
   needs_car: "وزن درکار"
-  needs_car_hint: "ٹول پراپرٹیز میں گاڑی منتخب کریں یا شامل کریں اور پاور دیکھنے کے لیے اس کا وزن درج کریں۔"
+  needs_car_hint: "سیٹ اپ میں گاڑی منتخب کریں یا شامل کریں اور پاور دیکھنے کے لیے اس کا وزن درج کریں۔"
   gear_auto: "خودکار"
   gear_hint: "گیئر اور رفتار %{unit} فی 1000 RPM میں"
   logged_gear: "لاگ کا گیئر چینل %{gear} بتاتا ہے"
@@ -599,6 +779,7 @@ pulls:
   speed_unit: "لاگ اس رفتار کی اکائی نہیں دیتا۔ ایک منتخب کریں۔"
   none: "کوئی نہیں"
   csv_note: "ہر 50 RPM پر ایک قطار، ہر ٹک کیے گئے پل کی پاور، ٹارک اور موازنہ کیے گئے چینل کے ساتھ۔"
+  delete_car_used: "حذف کریں؟ استعمال ہو رہا ہے: %{logs}"
 
 # Range statistics (src/ui/range_stats.rs)
 range:
@@ -611,6 +792,7 @@ range:
   copy: "کاپی کریں"
   clear: "ہٹائیں"
   copied: "رینج کے اعداد و شمار کاپی ہو گئے"
+  needs_channels: "پہلے چارٹ میں ایک چینل شامل کریں۔"
 
 # Frequency window (src/ui/spectrum.rs)
 spectrum:
@@ -640,13 +822,37 @@ spectrum:
 chart:
   select_channels: "چارٹ دکھانے کے لیے چینلز منتخب کریں"
   same_scale: "ایک جیسا پیمانہ"
+  drop_here: "چینل یہاں چھوڑیں"
+  plot_no_channels: "اس پلاٹ میں کوئی چینل نہیں"
+  delete_plot_area: "پلاٹ ایریا حذف کریں"
   same_scale_tooltip: "ایک ہی یونٹ والے چینلز ایک رینج شیئر کرتے ہیں، تاکہ قدر اور اس کا ہدف درست ترتیب میں دکھائے جائیں۔ لیمبڈا اور AFR ایک یونٹ شمار ہوتے ہیں۔"
   cursor: "کرسر"
+  plot_active: "فعال پلاٹ: چینلز پینل میں جس چینل پر کلک کریں گے وہ یہاں جائے گا۔"
+  plot_make_active: "اسے فعال پلاٹ بنانے کے لیے کلک کریں۔"
+  own_scale: "ہر لائن کا اپنا پیمانہ ہے"
+  legend_hide: "لیجنڈ چھپائیں"
+  legend_show: "لیجنڈ دکھائیں"
+  select_range: "رینج منتخب کریں"
+  select_range_tip: "پھر اعداد و شمار کے لیے پلاٹ پر گھسیٹ کر رینج منتخب کریں۔ Shift+ڈریگ بھی یہی کرتا ہے۔"
+  zoom_in: "زوم اِن"
+  zoom_out: "زوم آؤٹ"
+  fit: "لاگ فٹ کریں"
+  fit_tip: "پورا لاگ دکھائیں"
+  follow: "فالو"
+  follow_tip: "پلے بیک، اسکربنگ، اسٹیپس اور جمپس میں ویو کرسر کے ساتھ چلتا ہے۔ پین کرنے سے یہ رک جاتا ہے۔"
+  follow_paused: "فالو (روکا گیا)"
+  follow_paused_tip: "آپ نے ویو منتقل کیا ہے۔ کرسر پر واپس جانے کے لیے کلک کریں۔"
+  menu_add_marker: "یہاں نشان شامل کریں"
+  menu_start_range: "یہاں رینج شروع کریں"
+  menu_end_range: "یہاں رینج ختم کریں"
+  menu_needs_range: "پہلے کوئی رینج منتخب کریں۔"
+  menu_marker_outside: "یہاں لاگ A کا کوئی ڈیٹا نہیں ہے۔ مارکر لاگ A پر لگتا ہے۔"
   rich: "رچ"
   target: "ہدف"
   lean: "لین"
 
 # Export dialog (src/ui/export_dialog.rs, src/ui/tools_panel.rs)
+  plot_name: "پلاٹ %{number}"
 export:
   open: "برآمد..."
   title_chart: "چارٹ برآمد کریں"
@@ -668,6 +874,42 @@ export:
   csv_visible: "نظر آنے والی رینج"
   csv_note: "منتخب چینلز لیجنڈ کے مطابق، آپ کی ڈسپلے اکائیوں میں۔ ٹیب کے لاگ کے ہر ریکارڈ کے لیے ایک قطار۔"
   export_csv: "CSV برآمد کریں"
+  block_no_file: "برآمد کرنے کے لیے ایک لاگ کھولیں۔"
+  block_no_channels: "چارٹ برآمد کرنے کے لیے ایک چینل منتخب کریں۔"
+  block_no_axes: "برآمد کرنے کے لیے ایک X اور ایک Y چینل منتخب کریں۔"
+  block_no_table: "برآمد کرنے کے لیے ایک ٹیبل حاصل کرنے کو ٹول چلائیں۔"
+  block_no_pull: "اس کا چارٹ برآمد کرنے کے لیے ایک پل پر نشان لگائیں۔"
+  block_health: "صحت میں تصویر کی برآمد نہیں ہے۔ ٹول میں متن کے طور پر کاپی کریں استعمال کریں۔"
+  filter_pdf: "PDF دستاویز"
+  filter_png: "PNG تصویر"
+  err:
+    nothing: "ایکسپورٹ کرنے کے لیے کچھ نہیں"
+    no_time_range: "وقت کی کوئی رینج دستیاب نہیں"
+    no_log: "کوئی لاگ کھلا نہیں"
+    no_channels: "کوئی چینل منتخب نہیں"
+    invalid_file: "غلط فائل انڈیکس"
+    empty_range: "اس رینج میں اس ٹیب کے لاگ کا کوئی ریکارڈ نہیں"
+    no_channel_data: "کوئی چینل ڈیٹا دستیاب نہیں"
+    invalid_range: "غلط وقت کی رینج"
+    no_data: "کوئی ڈیٹا دستیاب نہیں"
+    no_file: "کوئی فائل لوڈ نہیں"
+    no_x: "X محور منتخب نہیں"
+    no_y: "Y محور منتخب نہیں"
+    scatter_axes: "اسکیٹر پلاٹ ایکسپورٹ کرنے کے لیے X اور Y چینل منتخب کریں"
+    no_measures: "ٹیبل میں کوئی پیمائش نہیں"
+    no_cells: "ٹیبل میں کوئی سیل نہیں"
+  meta:
+    records_channels: "%{records} ریکارڈز · %{channels} چینلز"
+    records: "%{count} ریکارڈز"
+    samples: "%{count} سیمپلز"
+    offset: "%{role} %{file} · آفسیٹ %{offset} s"
+    filter: "فلٹر: %{formula}"
+    filter_none: "کوئی نہیں"
+    vs: "%{x} کے مقابل %{y}"
+    cells_events: "%{filled}/%{total} سیلز · %{events} واقعات"
+    cells_high: "%{filled}/%{total} سیلز · %{high} اعلیٰ اعتماد"
+    low_blank: "کم اعتماد خالی"
+    footer: "v%{version} · ایکسپورٹ %{date}"
 
 # About window (src/ui/about_window.rs)
 about:
@@ -695,30 +937,204 @@ analysis:
   run: "چلائیں"
   add_chart: "+ چارٹ"
   remove_all_tooltip: "تمام نتائج ہٹائیں"
-  select_valid_channels: "پہلے درست چینلز منتخب کریں"
   run_add_tooltip: "تجزیہ چلائیں اور نتیجہ چارٹ میں شامل کریں"
   run_tooltip: "تجزیہ چلائیں (بعد میں چارٹ میں شامل کریں)"
   remove_result_tooltip: "نتیجہ ہٹائیں"
   add_to_chart_result: "چینل کے طور پر چارٹ میں شامل کریں"
+  advanced: "ایڈوانسڈ"
+  pick_channel: "چینل منتخب کریں…"
+  switch_on: "آن"
+  switch_off: "آف"
+  needs_channel: "%{role} کے لیے چینل منتخب کریں۔"
+  channel_missing: "اس لاگ میں \"%{name}\" چینل نہیں ہے۔ %{role} کے لیے دوسرا منتخب کریں۔"
+  result_stats: "Min: %{min}  Max: %{max}  Mean: %{mean}  (%{count} پوائنٹس)"
+  unit:
+    samples: "نمونے"
+    of_sample_rate: "× سیمپل ریٹ"
+    afr_or_lambda: "AFR یا λ"
+  purpose:
+    moving_average: "آخری چند نمونوں کے اوسط سے شور والے چینل کو ہموار کرتا ہے۔"
+    exponential_moving_average: "چینل کو ہموار کرتا ہے اور تبدیلیوں کو جلدی پکڑتا ہے۔"
+    median_filter: "چینل سے اکیلے اسپائکس ہٹاتا ہے، اس کے کناروں کو بگاڑے بغیر۔"
+    butterworth_lowpass: "تیز شور ہٹاتا ہے اور چینل کی سست شکل رکھتا ہے۔"
+    butterworth_highpass: "سست ڈرفٹ ہٹاتا ہے اور چینل کی تیز تبدیلیاں رکھتا ہے۔"
+    descriptive_stats: "ایک چینل کی کم سے کم، زیادہ سے زیادہ، اوسط اور پھیلاؤ۔"
+    correlation: "دو چینل کتنی قریب سے ایک ساتھ حرکت کرتے ہیں۔"
+    rate_of_change: "چینل کتنی تیزی سے بدلتا ہے، فی سیکنڈ یا فی نمونہ۔"
+    fuel_trim_drift: "معلوم کرتا ہے کہ فیول ٹرم کہاں آہستہ آہستہ اپنے آغاز سے دور ہوتا ہے۔"
+    rich_lean_zone: "ہر نمونے کو رچ، ہدف پر یا لین کے طور پر نشان زد کرتا ہے۔"
+    afr_deviation: "مکسچر ہدف سے کتنا دور ہے، فیصد میں۔"
+    volumetric_efficiency: "RPM، MAP اور انٹیک درجہ حرارت سے وولیومیٹرک کارکردگی کا اندازہ لگاتا ہے۔"
+    injector_duty_cycle: "پلس چوڑائی اور RPM سے انجیکٹر ڈیوٹی سائیکل۔"
+    lambda_calculator: "آپ کے فیول کے لیے AFR چینل کو لیمڈا میں بدلتا ہے۔"
+  param:
+    moving_average:
+      channel:
+        label: "چینل:"
+        tip: "ہموار کرنے کے لیے کوئی بھی عددی چینل"
+      window_size:
+        label: "ونڈو:"
+        tip: "اوسط کے لیے سیمپلز کی تعداد (بڑی = زیادہ ہموار)"
+    exponential_moving_average:
+      channel:
+        label: "چینل:"
+        tip: "ہموار کرنے کے لیے کوئی بھی عددی چینل"
+      alpha:
+        label: "Alpha:"
+        tip: "ہموار کرنے کا عامل: 0.1 = بہت ہموار، 0.5 = درمیانہ، 0.9 = تیز ردعمل"
+    median_filter:
+      channel:
+        label: "چینل:"
+        tip: "وہ چینل جس میں اسپائیک شور ہٹانا ہے"
+      window_size:
+        label: "ونڈو:"
+        tip: "طاق عدد ہونا چاہیے۔ بڑی = چوڑے اسپائیک ہٹاتی ہے"
+    butterworth_lowpass:
+      channel:
+        label: "چینل:"
+        tip: "وہ چینل جسے فلٹر کرنا ہے۔ عام: RPM, MAP, TPS, AFR, Knock"
+      cutoff_normalized:
+        label: "کٹ آف:"
+        tip: "نارملائزڈ کٹ آف (0-0.5)۔ 0.1 = سیمپل ریٹ کا 10%۔ کم = زیادہ ہموار"
+      order:
+        label: "آرڈر:"
+        tip: "فلٹر آرڈر (1-8)۔ زیادہ = تیز کٹ آف مگر زیادہ رنگنگ۔ 2-4 تجویز کیا جاتا ہے"
+    butterworth_highpass:
+      channel:
+        label: "چینل:"
+        tip: "وہ چینل جس سے DC اور ڈرفٹ ہٹانا ہے۔ عام: ناک سینسر، وائبریشن ڈیٹا"
+      cutoff_normalized:
+        label: "کٹ آف:"
+        tip: "نارملائزڈ کٹ آف (0-0.5)۔ اس سے کم فریکوئنسیاں ہٹا دی جاتی ہیں"
+      order:
+        label: "آرڈر:"
+        tip: "فلٹر آرڈر (1-8)۔ زیادہ = تیز کٹ آف۔ 2-4 تجویز کیا جاتا ہے"
+    descriptive_stats:
+      channel:
+        label: "چینل:"
+        tip: "کسی بھی چینل کے min/max/mean/stdev شمار کرنے کے لیے"
+    correlation:
+      channel_x:
+        label: "چینل X:"
+        tip: "پہلا چینل (مثلاً RPM, TPS, MAP)"
+      channel_y:
+        label: "چینل Y:"
+        tip: "تعلق جانچنے کے لیے دوسرا چینل (مثلاً AFR, Fuel Trim)"
+    rate_of_change:
+      channel:
+        label: "چینل:"
+        tip: "جس چینل کا تفرق لینا ہے۔ عام: RPM (سرعت)، TPS (تھروٹل رفتار)"
+      time_based:
+        label: "فی سیکنڈ:"
+        tip: "نشان لگا ہو تو شرح فی سیکنڈ ہوگی۔ ورنہ فی سیمپل"
+    fuel_trim_drift:
+      channel:
+        label: "Fuel Trim:"
+        tip: "فیول ٹرم چینل۔ عام نام: LTFT, STFT, Long Term FT, Short Term FT, Fuel Trim, FT Bank1"
+      k:
+        label: "حساسیت (k):"
+        tip: "CUSUM سلیک پیرامیٹر۔ کم = چھوٹے ڈرفٹ پر زیادہ حساس۔ ڈیفالٹ 2.5"
+      h:
+        label: "حد (h):"
+        tip: "شناخت کی حد۔ کم = تیز شناخت، زیادہ غلط الارم۔ ڈیفالٹ 20"
+      baseline_pct:
+        label: "بیس لائن:"
+        tip: "شروع سے کتنے % ڈیٹا کو بیس لائن بنایا جائے۔ ڈیفالٹ 10%"
+    rich_lean_zone:
+      channel:
+        label: "AFR/Lambda:"
+        tip: "AFR یا Lambda چینل۔ یونٹ کی قسم خودکار طور پر پہچانی جاتی ہے۔ عام نام: AFR, Lambda, Wideband O2, O2"
+      target:
+        label: "ہدف:"
+        tip: "ہدف قدر۔ خودکار پہچان کے لیے 0 رکھیں (AFR: 14.7، Lambda: 1.0)۔ یا خود قدر مقرر کریں۔"
+      rich_threshold:
+        label: "رچ حد:"
+        tip: "خودکار پہچان کے لیے 0 رکھیں (AFR: 0.5، Lambda: 0.03)۔ رچ = (ہدف - حد) سے نیچے"
+      lean_threshold:
+        label: "لین حد:"
+        tip: "خودکار پہچان کے لیے 0 رکھیں (AFR: 0.5، Lambda: 0.03)۔ لین = (ہدف + حد) سے اوپر"
+    afr_deviation:
+      channel:
+        label: "AFR/Lambda:"
+        tip: "AFR یا Lambda چینل۔ یونٹ کی قسم خودکار طور پر پہچانی جاتی ہے۔ عام نام: AFR, Lambda, Wideband O2, O2"
+      target:
+        label: "ہدف:"
+        tip: "ہدف قدر۔ خودکار پہچان کے لیے 0 رکھیں (AFR: 14.7، Lambda: 1.0)۔ یا خود قدر مقرر کریں۔"
+    volumetric_efficiency:
+      rpm_channel:
+        label: "RPM:"
+        tip: "انجن RPM چینل۔ عام نام: RPM, Engine Speed, Engine RPM"
+      map_channel:
+        label: "MAP (kPa):"
+        tip: "مینی فولڈ مطلق دباؤ kPa میں۔ عام نام: MAP, Manifold Pressure, Boost"
+      iat_channel:
+        label: "IAT:"
+        tip: "انٹیک ہوا کا درجہ حرارت °C میں۔ عام نام: IAT, Intake Temp, Air Temp, ACT"
+      displacement_l:
+        label: "سلنڈر حجم:"
+        tip: "انجن کا حجم لیٹر میں۔ مثلاً 2.0، 3.5، 5.7"
+      is_iat_kelvin:
+        label: "IAT کیلون میں:"
+        tip: "نشان لگائیں اگر IAT چینل پہلے ہی کیلون میں ہے (نادر)۔ عام طور پر °C۔"
+    injector_duty_cycle:
+      pulse_width_channel:
+        label: "پلس وڈتھ (ms):"
+        tip: "انجیکٹر پلس وڈتھ ملی سیکنڈ میں۔ عام نام: IPW, Inj PW, Pulse Width, Fuel PW, Inj DC"
+      rpm_channel:
+        label: "RPM:"
+        tip: "انجن RPM چینل۔ عام نام: RPM, Engine Speed, Engine RPM"
+    lambda_calculator:
+      afr_channel:
+        label: "AFR چینل:"
+        tip: "ہوا اور ایندھن کے تناسب کا چینل۔ عام نام: AFR, O2, Wideband, A/F Ratio"
+      stoich_afr:
+        label: "سٹوچ AFR:"
+        tip: "آپ کے ایندھن کا سٹوچیومیٹرک AFR۔ پٹرول: 14.7، E85: 9.8، E10: 14.1، میتھینول: 6.4"
 
+# Fuel Correction tool (src/ui/table_generator.rs)
+  name:
+    moving_average: "موونگ ایوریج"
+    exponential_moving_average: "ایکسپونینشل موونگ ایوریج"
+    median_filter: "میڈین فلٹر"
+    butterworth_lowpass: "Butterworth لو پاس"
+    butterworth_highpass: "Butterworth ہائی پاس"
+    descriptive_stats: "وضاحتی شماریات"
+    correlation: "چینل correlation"
+    rate_of_change: "تبدیلی کی شرح"
+    fuel_trim_drift: "ایندھن ٹرم ڈرفٹ کی شناخت"
+    rich_lean_zone: "رچ/لین زون کی شناخت"
+    afr_deviation: "AFR/Lambda انحراف %"
+    volumetric_efficiency: "Volumetric Efficiency"
+    injector_duty_cycle: "انجیکٹر ڈیوٹی سائیکل"
+    lambda_calculator: "Lambda کیلکولیٹر"
+  desc:
+    moving_average: "شور والے سگنلز کو ہموار کرنے کے لیے سادہ موونگ ایوریج فلٹر۔ زیادہ تعدد کا شور کم کرنے کے لیے آخری N نمونوں کا اوسط لیتا ہے۔"
+    exponential_moving_average: "ایکسپونینشل موونگ ایوریج فلٹر۔ نئے نمونوں کا وزن زیادہ ہوتا ہے۔ Alpha پیرامیٹر ہمواری طے کرتا ہے (0.1 = زیادہ ہموار، 0.5 = کم ہموار)۔"
+    median_filter: "impulse noise (اسپائکس) ہٹانے کے لیے میڈین فلٹر۔ ہر قدر کو اس کے پڑوسی نمونوں کی میڈین سے بدلتا ہے۔ اوسط کے مقابلے میں کناروں کو بہتر محفوظ رکھتا ہے۔"
+    butterworth_lowpass: "زیادہ سے زیادہ ہموار پاس بینڈ رسپانس والا Butterworth لو پاس فلٹر۔ فیز کی خرابی ختم کرنے کے لیے زیرو فیز فلٹرنگ (filtfilt) استعمال کرتا ہے۔ کٹ آف معمول پر لایا گیا ہے (0-0.5، جہاں 0.5 = Nyquist تعدد)۔"
+    butterworth_highpass: "کم تعدد کے ڈرفٹ اور DC آفسیٹ ہٹانے کے لیے Butterworth ہائی پاس فلٹر۔ فیز کی خرابی ختم کرنے کے لیے زیرو فیز فلٹرنگ (filtfilt) استعمال کرتا ہے۔"
+    descriptive_stats: "کسی چینل کے بنیادی اعداد و شمار کا حساب لگاتا ہے: اوسط، میڈین، معیاری انحراف، کم از کم، زیادہ سے زیادہ، رینج اور variation coefficient۔"
+    correlation: "دو چینلز کے درمیان Pearson correlation coefficient کا حساب لگاتا ہے۔ ±1 کے قریب قدریں مضبوط خطی تعلق ظاہر کرتی ہیں۔"
+    rate_of_change: "کسی چینل کا derivative (تبدیلی کی شرح) نکالتا ہے۔ وقت پر مبنی موڈ فی سیکنڈ اکائیاں دیتا ہے؛ نمونے پر مبنی موڈ فی نمونہ اکائیاں۔"
+    fuel_trim_drift: "CUSUM الگورتھم طویل مدتی ایندھن ٹرم کے آہستہ ڈرفٹ کا پتہ لگاتا ہے، جو انجیکٹر کی خرابی، ہوا کے رساؤ یا سینسر کی عمر کا اشارہ ہو سکتا ہے۔ اشارہ: +1 = رچ ڈرفٹ، -1 = لین ڈرفٹ، 0 = عام۔"
+    rich_lean_zone: "AFR/Lambda ریڈنگز کو ہدف سے انحراف کی بنیاد پر رچ (-1)، اسٹوکیومیٹرک (0) اور لین (+1) زونز میں درجہ بند کرتا ہے۔ AFR اور Lambda اکائیاں خودکار طور پر پہچانتا ہے۔"
+    afr_deviation: "ہدف AFR/Lambda سے فیصد انحراف کا حساب لگاتا ہے۔ مثبت = لین، منفی = رچ۔ AFR اور Lambda اکائیاں خودکار طور پر پہچانتا ہے۔ ایندھن کے جدول کی اصلاح کے لیے مفید۔"
+    volumetric_efficiency: "MAP، RPM اور IAT سے speed-density مساوات کے ذریعے volumetric efficiency (VE) کا اندازہ لگاتا ہے۔ VE = (MAP × 2) / (ρ_ref × displacement × RPM × 60)۔ انجن کا displacement مرتب ہونا ضروری ہے۔"
+    injector_duty_cycle: "پلس چوڑائی اور RPM سے انجیکٹر ڈیوٹی سائیکل (%) کا حساب لگاتا ہے۔ فارمولا: IDC = (PW_ms × RPM) / 1200 چار اسٹروک انجن کے لیے۔ 80% (روایتی) یا 95% (ہائی پرفارمنس) سے اوپر انتباہ۔"
+    lambda_calculator: "AFR کو Lambda میں تبدیل کرتا ہے (λ = AFR / Stoich)۔ Lambda 1.0 = stoichiometric۔ مختلف ایندھن کی فیولنگ کا موازنہ کرنے کے لیے مفید۔"
 fuel:
   table: "ایندھن کا ٹیبل"
   paste: "ایندھن کا ٹیبل پیسٹ کریں"
   paste_hint: "ECU سافٹ ویئر سے ایندھن (VE) کا ٹیبل، محور سمیت کاپی کریں، پھر کلک کریں۔ تصحیح اس کے بریک پوائنٹس پر تقسیم ہوگی۔"
-  clear: "صاف کریں"
   no_table: "کوئی ٹیبل پیسٹ نہیں ہوا: تصحیح برابر وقفوں کی بنیں استعمال کرتی ہے۔ اس کے بریک پوائنٹس پر تقسیم اور تصحیح شدہ کاپی کے لیے ایندھن کا ٹیبل پیسٹ کریں۔"
-  pasted_size: "%{cols} × %{rows} کا ٹیبل پیسٹ ہوا"
-  load_across_top: "اوپر لوڈ (RPM بائیں طرف)"
-  load_unit: "لوڈ محور کی اکائی"
   axes_from_table: "پیسٹ شدہ ٹیبل کے محور: %{x} RPM × %{y} لوڈ"
   bad_axes: "پیسٹ شدہ ٹیبل کے محور استعمال نہیں ہو سکتے"
   clipboard_empty: "کلپ بورڈ میں کوئی متن نہیں ہے"
   paste_failed: "ٹیبل پڑھا نہیں جا سکا"
   pasted: "ایندھن کا ٹیبل پیسٹ ہوا (%{cols} × %{rows})۔ اس کے بریک پوائنٹس پر تقسیم کے لیے چلائیں"
   pasted_with_map: "ایندھن کا ٹیبل پیسٹ ہوا (%{cols} × %{rows})۔ اس کا لوڈ محور اور لاگ مختلف پریشر حوالے استعمال کرتے نظر آتے ہیں۔ استعمال: %{map}۔ ٹیبل کے نیچے چیک کریں"
-  copy_correction: "تصحیح کاپی کریں"
-  copy_correction_hint: "تصحیح کو ضرب کے طور پر (1.05 = 5 % زیادہ ایندھن) ٹیبل کے بریک پوائنٹس پر کاپی کریں، سب سے زیادہ لوڈ پہلے۔"
-  copy_corrected: "تصحیح شدہ ٹیبل کاپی کریں"
+  copy_correction_hint: "تصحیح کو ضرب کے طور پر (1.05 = 5 % زیادہ ایندھن) ٹیبل کے بریک پوائنٹس پر کاپی کریں، سب سے زیادہ لوڈ پہلے۔ لاگو کریں % استعمال ہوتا ہے، اور نشان زدہ خانہ 1.00 ہوتا ہے جب تک نشان زدہ خانے شامل کریں آن نہ ہو۔"
+  correction_copied: "تصحیح کاپی ہو گئی: %{cells} خانے، %{flagged} نشان زدہ خانے 1.00 پر رکھے گئے"
   copy_corrected_hint: "پیسٹ شدہ ٹیبل کو تصحیح لاگو کرکے اس کی اپنی ترتیب میں کاپی کریں۔ کم، خالی اور نشان زدہ خانے اپنی قدر برقرار رکھتے ہیں۔"
   copy_corrected_needs_table: "پہلے ایندھن کا ٹیبل پیسٹ کریں"
   apply_fraction: "لاگو کریں"
@@ -735,9 +1151,7 @@ table_gen:
   section_help: "لاگ شدہ واقعات کو lambda تاخیر اور سرعت میں اضافے کی میزیں معدن سے نکالیں۔"
   load_file_hint: "ٹیبل تیار کرنے کے لیے فائل لوڈ کریں"
   status: "%{logs} لاگ، %{events} واقعات"
-  configure_hint: "ٹول پراپرٹیز پینل میں چینلز میپ کریں، پھر رن دبائیں۔"
   setup_header: "سیٹ اپ - %{file}"
-  channels: "چینلز"
   auto_detect: "خودکار دریافت"
   none: "(کوئی نہیں)"
   ambiguous_hint: "دونوں چینلز نے اس کردار کے لیے تقریباً یکساں اسکور حاصل کیے۔ اپنی پسند کی تصدیق کریں۔"
@@ -751,22 +1165,26 @@ table_gen:
   run: "موجودہ فائل پر چلائیں"
   add_file: "موجودہ فائل کو ٹیبل میں شامل کریں"
   rerun: "موجودہ فائل کو دوبارہ چلائیں"
+  start_new: "موجودہ فائل کے ساتھ نئی ٹیبل شروع کریں"
+  new_table_axes: "محور ٹیبل کے نہیں ہیں، اس لیے یہ فائل اس میں شامل نہیں کی جا سکتی۔"
+  new_table_load: "ٹیبل کا لوڈ %{table} ہے اور اس فائل کا %{log} ہے، اس لیے اسے شامل نہیں کیا جا سکتا۔"
+  new_table_unit: "%{axis} ٹیبل میں %{table} میں ہے اور اس فائل میں %{log} میں، اس لیے اسے شامل نہیں کیا جا سکتا۔"
+  new_table_reference: "مینی فولڈ پریشر ٹیبل میں %{table} اور اس فائل میں %{log} ہے، اس لیے اسے شامل نہیں کیا جا سکتا۔"
+  new_table_drops: "نئی ٹیبل یہ چھوڑ دے گی: %{logs}۔"
+  reference_gauge: "گیج"
+  reference_absolute: "مطلق"
+  no_unit: "کوئی اکائی نہیں"
   missing_roles: "ضروری کرداریں درج کریں: %{roles}"
-  results: "نتائج"
   export_csv: "CSV برآمد کریں"
-  copy: "لگانے کے لیے کاپی کریں"
   copy_hint: "ٹیب سے الگ کی گئی قدر گرڈ ٹیون کرنے والے سافٹ ویئر میں لگانے کے لیے"
   exclude_low: "کم اعتماد والے خانے خالی کریں"
   exclude_low_hint: "3 سے کم نمونوں یا وسیع پھیلاؤ والے خانے برآمد کرتے وقت خالی رہتے ہیں"
   cylinders: "سلنڈر"
   remove_log: "لاگ ہٹائیں…"
   reset: "دوبارہ سیٹ کریں"
-  coverage: "%{logs} لاگ سے %{events} قبول شدہ واقعات · %{filled}/%{total} خانے بھرے ہوئے، %{high} اعلیٰ اعتماد"
-  coverage_events: "%{logs} لاگ سے %{events} قبول شدہ واقعات · %{filled}/%{total} خانے بھرے ہوئے"
-  notes: "نوٹس (%{n})"
   no_events: "ابھی کوئی قبول شدہ واقعات نہیں۔ اوپر انکار کی تفصیل چیک کریں اور پیرامیٹرز میں ترمیم کریں یا اس آپریٹنگ رینج سے مزید لاگ کریں۔"
-  cell_title: "%{x} × %{y}: %{n} واقعات، میڈین %{median}، MAD %{mad}، %{confidence} اعتماد"
-  cell_tooltip: "میڈین %{median}، MAD %{mad}، n = %{n}، %{confidence} اعتماد"
+  cell_title: "%{x} × %{y}: %{n} واقعات، میڈین %{median}، پھیلاؤ ±%{mad}، %{confidence} اعتماد"
+  cell_tooltip: "میڈین %{median}، پھیلاؤ ±%{mad}، n = %{n}، %{confidence} اعتماد"
   cell_tooltip_events: "%{measure} %{value}، %{n} واقعات"
   cell_title_events: "%{x} × %{y}: %{n} واقعات، %{measure} %{value}"
   empty_cell: "اس خانے میں کوئی واقعات نہیں"
@@ -783,8 +1201,281 @@ table_gen:
   legend_medium: "درمیانہ اعتماد"
   legend_low: "کم اعتماد"
   legend_empty: "کوئی نمونہ نہیں"
+  run_needs_axes: "پہلے محور درست کریں: ہر ایک کو بڑھتی ترتیب کے اعداد چاہییں۔"
+  jump_closed: "جس لاگ سے یہ ایونٹ آیا وہ بند ہے۔"
+  reset_confirm: "%{count} لاگز صاف کریں؟"
+  step_channels: "1  چینلز"
+  step_table: "2  ٹیبل اور محور"
+  step_run: "3  چلائیں"
+  optional_channels: "اختیاری چینلز"
+  optional_summary: "%{total} میں سے %{found} ملے"
+  advanced: "ایڈوانس"
+  filter: "فارمولا فلٹر"
+  filter_off: "بند"
+  params_changed: "تبدیل شدہ"
+  params_default: "ڈیفالٹ"
+  reset_params: "ڈیفالٹ پر ری سیٹ کریں"
+  group_hint: "ایک رن کو اس طرح نشان زدہ چینلز میں سے ایک درکار ہے۔"
+  need_one_of: "ان میں سے ایک میپ کریں: %{roles}"
+  need_load: "لوڈ چینل میپ کریں: %{role}"
+  no_target: "کوئی لیمبڈا ہدف میپ نہیں ہے۔ رن صرف ناپا گیا لیمبڈا دیتا ہے، کوئی تصحیح نہیں۔"
+  no_target_after: "کوئی لیمبڈا ہدف میپ نہیں تھا، اس لیے کوئی تصحیح نہیں۔ ٹیبل ناپا گیا لیمبڈا دکھاتا ہے۔ سیٹ اپ میں ہدف میپ کریں اور پھر چلائیں۔"
+  channels_found: "ملے چینلز: %{total} میں سے %{found}"
+  channels_missing: "نہیں ملا: %{roles}"
+  run_on: "%{file} پر چلائیں"
+  setup_changed: "اس رن کے بعد سیٹ اپ بدلا ہے۔"
+  rerun_short: "دوبارہ چلائیں"
+  export: "ایکسپورٹ"
+  export_image: "PDF یا PNG…"
+  more: "مزید: خالی خانے، لاگ ہٹائیں، ری سیٹ"
+  status_line: "%{logs} لاگز سے %{events} واقعات \u00B7 %{total} میں سے %{filled} خانے"
+  status_samples: "چلتے ہوئے نمونوں کا %{pct} % استعمال ہوا"
+  details: "تفصیل"
+  events_found: "%{count} واقعات ملے"
+  most_rejected: "سب سے زیادہ رد: %{reason}۔ %{tip}"
+  measure_tip:
+    lambda_delay:
+      dead_time_ms: "پلس چوڑائی کے اچانک اضافے سے وائیڈ بینڈ کی پہلی حرکت تک کا وقت۔ یہی وہ تاخیر ہے جو ECU میں درج کرنی ہے۔"
+      t63_ms: "اضافے سے وائیڈ بینڈ کے اپنی حرکت کا 63 % مکمل کرنے تک کا وقت۔"
+      response_magnitude: "اضافے کے بعد لیمبڈا کتنا ہلا۔"
+      step_pct: "پلس چوڑائی کے اضافے کا حجم۔ مثبت کا مطلب ہے زیادہ ایندھن۔"
+    accel_enrich:
+      correction_pct: "افزودگی کی وہ تبدیلی جو تھروٹل کھلنے کے بعد لیمبڈا کو ہدف پر رکھتی۔ مثبت کا مطلب ہے زیادہ ایندھن۔"
+      depth_lambda: "تھروٹل کھلنے کے بعد لیمبڈا اپنے ہدف سے سب سے زیادہ کتنا ہٹا۔ مثبت کا مطلب ہے لین۔"
+      duration_ms: "لیمبڈا اپنے ہدف سے کتنی دیر دور رہا۔"
+      area_pct: "تصحیح رقبے سے نکالی جاتی ہے، گہرائی سے نہیں۔"
+      area_lambda_s: "فرق کے دوران لیمبڈا اور اس کے ہدف کے درمیان کا رقبہ۔"
+      delay_used_ms: "ہر واقعے سے منہا کی گئی سینسر تاخیر: خانہ اچھا ہو تو لیمبڈا تاخیر ٹیبل سے، ورنہ فرض کی گئی تاخیر۔"
+    fuel_correction:
+      correction_pct: "ایندھن کی وہ تبدیلی جو ECU کے ٹرِم سمیت ناپے گئے لیمبڈا کو ہدف پر لاتی۔ مثبت کا مطلب ہے زیادہ ایندھن۔"
+      lambda_error: "ناپا گیا لیمبڈا ہدف کے مقابل۔ مثبت کا مطلب ہے لین۔"
+      measured_lambda: "وائیڈ بینڈ سینسر کا پڑھا ہوا لیمبڈا، سینسر تاخیر کے برابر پیچھے کیا گیا۔"
+      target_lambda: "ECU نے جو لیمبڈا مانگا۔"
+      trim_pct: "خانے میں ECU کا ایندھن ٹرِم۔"
+      dwell_s: "استعمال شدہ نمونے خانے میں کتنا وقت رہے۔"
+      delay_used_ms: "منہا کی گئی سینسر تاخیر: خانہ اچھا ہو تو لیمبڈا تاخیر ٹیبل سے، ورنہ RPM سے نکالی گئی۔"
+      duty_max_pct: "خانے میں سب سے زیادہ انجیکٹر ڈیوٹی۔ 85 % سے زیادہ کا خانہ نشان زد ہوتا ہے۔"
+      fuel_pressure_deficit_pct: "متوقع دباؤ سے ایندھن کا دباؤ کتنا کم تھا۔ 5 % سے زیادہ کا خانہ نشان زد ہوتا ہے۔"
+    knock_map:
+      knocks: "خانے میں ناک واقعات: ناک کاؤنٹر کے اضافے، یا ناک کی وجہ سے اگنیشن ریٹارڈ کے سلسلے۔"
+      worst_retard: "خانے میں ناک واقعے کے بعد سب سے زیادہ اگنیشن ریٹارڈ۔"
+  reject_tip:
+    unsteady: "ناپ کے دوران RPM، تھروٹل، لوڈ یا لیمبڈا ہدف بہت زیادہ ہلا۔ اس علاقے میں ایک سیکنڈ یا زیادہ انجن مستحکم رکھیں۔"
+    overlap: "اس واقعے کے ختم ہونے سے پہلے ایک اور واقعہ شروع ہو گیا۔ تھروٹل یا ایندھن کے مراحل کے درمیان زیادہ وقفہ دیں۔"
+    no_response: "وائیڈ بینڈ وقت پر کافی نہیں ہلا۔ لیمبڈا چینل دیکھیں، یا پیرامیٹرز میں ردعمل کی حد کم کریں۔"
+    wrong_direction: "وائیڈ بینڈ پہلے غلط سمت میں ہلا، اس لیے اسی وقت کچھ اور بدل گیا۔"
+    fuel_cut: "فیول کٹ فعال تھا۔ اوور رن پر یہ عام ہے۔"
+    low_pw: "اوور رن کی طرح پلس چوڑائی کم از کم سے نیچے تھی۔"
+    closed_loop_active: "واقعے کے دوران کلوزڈ لوپ تصحیح ہلی، اس لیے ECU نے ایندھن بدلا۔ اس ٹیبل کے لیے کلوزڈ لوپ بند کر کے لاگ کریں۔"
+    cold_engine: "کولنٹ کم سے کم درجہ حرارت سے نیچے تھا۔ انجن گرم ہونے پر لاگ کریں۔"
+    clutch: "کلچ دبایا گیا تھا۔"
+    invalid_samples: "بہت سی ریڈنگز غائب تھیں یا حد سے باہر تھیں۔ سینسر اور اس سے میپ شدہ چینل دیکھیں۔"
+    out_of_axis: "RPM یا لوڈ ٹیبل کے محوروں سے باہر تھے۔ اگر یہ علاقہ اہم ہے تو سیٹ اپ میں محور بڑھائیں۔"
+    gear_shift: "گیئر بدلنے کی طرح RPM اچانک بدلا۔"
+    ae_kind_mismatch: "ایک افزودگی چینل میپ ہے، لیکن اس ٹپ اِن میں ECU کی ایکسلریشن افزودگی فعال نہیں تھی۔ ایسے واقعات چھوڑ دیے جاتے ہیں، تاکہ ایک خانہ کبھی دونوں قسمیں نہ ملائے۔"
+    sensor_not_ready: "انجن ابھی چالو ہوا تھا، یا وائیڈ بینڈ ایک سپاٹ قدر پڑھ رہا تھا۔ چالو ہونے کے بعد یہ عام ہے۔"
+    cut_active: "ریو لمیٹر، لانچ، فلیٹ شفٹ یا ٹریکشن کٹ فعال تھا۔"
+    ae_active: "ECU کی ایکسلریشن افزودگی ایندھن شامل کر رہی تھی۔ تھروٹل حرکت کے بعد یہ عام ہے۔"
+    too_short: "ناپنے کے لیے خانے میں قیام بہت مختصر تھا۔ ہر خانے میں زیادہ دیر مستحکم رہیں۔"
+    filtered: "ان نمونوں کے لیے آپ کا فارمولا فلٹر غلط تھا۔"
+    not_running: "انجن چالو ہو رہا تھا یا بند ہونے والا تھا۔"
 
 # Health: the log health report (src/ui/health.rs)
+  name:
+    lambda_delay: "لیمڈا ڈیلے جدول"
+    accel_enrich: "ایکسلریشن اینرچمنٹ جدول"
+    fuel_correction: "ایندھن اصلاح جدول"
+    knock_map: "نوک میپ"
+  desc:
+    lambda_delay: "انجیکٹر پلس چوڑائی کے اقدامات اور وائیڈ بینڈ لیمڈا ردعمل کے درمیان وقت ناپتا ہے، RPM اور لوڈ کے مطابق، closed-loop O2 کنٹرول ڈیلے جدولوں کے لیے۔"
+    accel_enrich: "tip-in واقعات کا پتہ لگاتا ہے، لیمڈا ڈیلے کے بعد ہدف سے لین/رچ انحراف ناپتا ہے، اور RPM اور تھروٹل کی شرح کے مطابق ایک ابتدائی اینرچمنٹ اصلاح تجویز کرتا ہے۔"
+    fuel_correction: "ہر خانے کے لیے ایندھن کی وہ تبدیلی تجویز کرتا ہے جو ناپے گئے لیمڈا کو ہدف پر لے آتی؛ صرف مستحکم حالت کے نمونوں سے، ECU کی اپنی ٹرمز شامل کر کے۔"
+    knock_map: "انجن کہاں نوک ہوا: ECU کی گنی ہوئی نوک اور سب سے زیادہ ہٹائی گئی ٹائمنگ، ہر RPM اور لوڈ خانے کے مطابق۔"
+  measure:
+    lambda_delay:
+      dead_time_ms: "ڈیڈ ٹائم"
+      t63_ms: "اٹھان کا وقت (t63)"
+      response_magnitude: "ردعمل کی شدت"
+      step_pct: "PW قدم"
+    accel_enrich:
+      correction_pct: "تجویز کردہ اصلاح"
+      depth_lambda: "انحراف کی گہرائی"
+      duration_ms: "انحراف کی مدت"
+      area_pct: "رقبے پر مبنی اصلاح"
+      area_lambda_s: "انحراف کا رقبہ"
+      delay_used_ms: "ڈیلے کی تلافی"
+    fuel_correction:
+      correction_pct: "تجویز کردہ اصلاح"
+      lambda_error: "لیمڈا خرابی"
+      measured_lambda: "ناپا گیا لیمڈا"
+      target_lambda: "ہدف لیمڈا"
+      trim_pct: "ECU ٹرم"
+      dwell_s: "قیام کا وقت"
+      delay_used_ms: "ڈیلے کی تلافی"
+      duty_max_pct: "انجیکٹر ڈیوٹی (زیادہ سے زیادہ)"
+      fuel_pressure_deficit_pct: "متوقع سے کم ایندھن دباؤ"
+    knock_map:
+      knocks: "نوک"
+      worst_retard: "بدترین ریٹارڈ"
+  reject:
+    unsteady: "غیر مستحکم"
+    overlap: "اوورلیپ"
+    no_response: "کوئی ردعمل نہیں"
+    wrong_direction: "غلط سمت"
+    fuel_cut: "فیول کٹ"
+    low_pw: "کم پلس چوڑائی"
+    closed_loop_active: "closed loop فعال"
+    cold_engine: "ٹھنڈا انجن"
+    clutch: "کلچ"
+    invalid_samples: "غلط نمونے"
+    out_of_axis: "محور سے باہر"
+    gear_shift: "گیئر شفٹ"
+    ae_kind_mismatch: "AE قسم میل نہیں کھاتی"
+    sensor_not_ready: "سینسر تیار نہیں"
+    cut_active: "کٹ فعال"
+    ae_active: "AE فعال"
+    too_short: "بہت مختصر"
+    filtered: "فلٹر سے نکالا گیا"
+    not_running: "انجن بند ہے"
+  confidence:
+    empty: "خالی"
+    low: "کم"
+    medium: "درمیانی"
+    high: "زیادہ"
+  delay_unit:
+    engine_cycles: "انجن سائیکل"
+    ignition_events: "اگنیشن واقعات"
+  param:
+    lambda_delay:
+      profile:
+        label: "گیٹنگ پروفائل"
+        tip: "ٹرم بمپ لاگز کے لیے سخت (RPM ±200، فاصلہ 600 ms)؛ ڈرائیونگ لاگز کے لیے نرم (RPM ±400، 400 ms)۔"
+      min_step_pct:
+        label: "کم از کم PW قدم (%)"
+        tip: "اقدام سے پہلے کی میڈین کے مقابلے میں کم از کم پلس چوڑائی تبدیلی۔"
+      step_window_ms:
+        label: "اقدام ونڈو (ms)"
+        tip: "یہ اقدام اس وقت میں مکمل ہونا چاہیے۔"
+      min_event_spacing_ms:
+        label: "واقعات کا فاصلہ (ms)"
+        tip: "اس سے قریب اقدامات بطور اوورلیپ رد ہوتے ہیں۔"
+      response_k:
+        label: "ردعمل k (× شور σ)"
+        tip: "سینسر شور کے ضرب کے طور پر ردعمل حد۔"
+      min_response_delta:
+        label: "کم از کم ردعمل (λ)"
+        tip: "لیمڈا اکائیوں میں ردعمل حد کی کم از کم قدر (AFR چینلز کے لیے ×14.7)۔"
+      response_timeout_ms:
+        label: "ردعمل ٹائم آؤٹ (ms)"
+        tip: "اگر سینسر اس وقت میں جواب نہ دے تو واقعہ رد ہوتا ہے۔"
+      pw_floor:
+        label: "PW کم از کم حد"
+        tip: "اس سے کم پلس چوڑائی (چینل کی اکائیاں) فیول کٹ سمجھی جاتی ہے۔"
+      injector_deadtime_ms:
+        label: "انجیکٹر ڈیڈ ٹائم (ms)"
+        tip: "جب PW چینل میں ڈیڈ ٹائم شامل ہو تو نسبتی اقدام کی جانچ سے پہلے منہا کیا جاتا ہے۔"
+      steady_rpm_band:
+        label: "مستحکم RPM ±"
+        tip: "RPM کا آدھا بینڈ جس کے اندر واقعے کی ونڈو رہنی چاہیے۔"
+      steady_map_band:
+        label: "مستحکم MAP ± (kPa)"
+        tip: "MAP کا آدھا بینڈ جس کے اندر واقعے کی ونڈو رہنی چاہیے۔"
+      steady_tps_band:
+        label: "مستحکم TPS ± (%)"
+        tip: "تھروٹل کا آدھا بینڈ جس کے اندر واقعے کی ونڈو رہنی چاہیے۔"
+      closed_loop_band:
+        label: "کلوزڈ لوپ حرکت"
+        tip: "اس اقدام کے گرد اصلاحی چینل کی حرکت جو واقعہ رد کرتی ہے۔"
+      min_coolant_temp:
+        label: "کم از کم کولنٹ درجہ حرارت"
+        tip: "اس کولنٹ درجہ حرارت سے کم واقعات رد کیے جاتے ہیں (چینل کی اکائیاں)۔"
+    accel_enrich:
+      tps_rate_threshold:
+        label: "تھروٹل شرح ٹرگر (%/s)"
+        tip: "وہ تھروٹل شرح جو tip-in واقعہ شروع کرتی ہے۔"
+      map_rate_threshold:
+        label: "MAP شرح ٹرگر (kPa/s)"
+        tip: "جب کوئی تھروٹل چینل میپ نہ ہو تو متبادل ٹرگر۔"
+      assumed_delay_ms:
+        label: "فرض کردہ لیمڈا ڈیلے (ms)"
+        tip: "جب کوئی لیمڈا ڈیلے جدول خانے کو کور نہ کرے تو استعمال ہوتا ہے۔"
+      lean_band:
+        label: "لین بینڈ (λ)"
+        tip: "وہ نسبتی انحراف جو مدت کے پیمانے کے لیے انحراف شمار ہوتا ہے۔"
+      recovery_band:
+        label: "بحالی بینڈ (λ)"
+        tip: "وہ انحراف جس کے اندر واقعہ بحال سمجھا جاتا ہے۔"
+      max_event_ms:
+        label: "ونڈو (ms)"
+        tip: "ڈیلے سے منتقل شدہ tip-in کے بعد AFR ونڈو کی لمبائی۔"
+      max_rpm_change_pct:
+        label: "گیئر شفٹ پر RPM تبدیلی (%)"
+        tip: "ونڈو میں RPM کی وہ کمی جو واقعے کو گیئر شفٹ کے طور پر رد کرتی ہے۔"
+      correction_clamp_pct:
+        label: "اصلاح کی حد (%)"
+        tip: "تجاویز ± اس قدر تک محدود ہوتی ہیں۔"
+      area_over_ms:
+        label: "رقبہ اس پر پھیلا (ms)"
+        tip: "وہ ایکسل وقت جس پر رقبے پر مبنی تجویز پھیلائی جاتی ہے (ECU کا ایکسل وقت)۔"
+      tps_rate_scale:
+        label: "مقامی تھروٹل شرح پیمانہ (0 = خودکار)"
+        tip: "مقامی تھروٹل-شرح چینل کا ضرب؛ 0 خود پہچانتا ہے (Haltech ×10 لاگ کرتا ہے)۔"
+      merge_gap_ms:
+        label: "ضم کا وقفہ (ms)"
+        tip: "اس سے قریب tip-ins ایک واقعے میں ضم ہو جاتے ہیں۔"
+      min_coolant_temp:
+        label: "کم از کم کولنٹ درجہ حرارت"
+        tip: "اس کولنٹ درجہ حرارت سے کم واقعات رد کیے جاتے ہیں (چینل کی اکائیاں)۔"
+    fuel_correction:
+      trim_scale:
+        label: "ٹرم پیمانہ"
+        tip: "ٹرم چینلز اپنی اصلاح کیسے کوڈ کرتے ہیں۔ خودکار اکائی اور رینج پڑھتا ہے، اور جس ٹرم کا فیصلہ نہ کر سکے اسے شامل نہیں کرتا۔"
+      trim_sign:
+        label: "ٹرم کا نشان"
+        tip: "کون سا ٹرم نشان ایندھن شامل کرتا ہے۔ خودکار وہ نشان رکھتا ہے جو زیادہ سخت خانے دیتا ہے۔"
+      display_stoich:
+        label: "وائیڈ بینڈ ڈسپلے stoich"
+        tip: "وائیڈ بینڈ جو AFR لیمڈا 1 پر دکھاتا ہے (پیٹرول ڈسپلے کے لیے 14.7، ایندھن کوئی بھی ہو)۔"
+      max_tps_rate:
+        label: "زیادہ سے زیادہ تھروٹل شرح (%/s)"
+        tip: "تیز تھروٹل حرکت والے نمونے، اور اس کے 0.3 s بعد کے، رد ہوتے ہیں۔"
+      max_map_rate_frac:
+        label: "زیادہ سے زیادہ MAP شرح (× مطلق MAP / s)"
+        tip: "جن نمونوں میں MAP فی سیکنڈ مطلق MAP کے حصے سے تیزی سے بدلتا ہے، وہ رد ہوتے ہیں۔"
+      shift_drop_rpm:
+        label: "شفٹ: 0.2 s میں RPM کمی"
+        tip: "RPM کی اتنی بڑی کمی گیئر تبدیلی کی نشانی ہے۔"
+      max_rpm_rise_rate:
+        label: "زیادہ سے زیادہ RPM اضافہ (rpm/s)"
+        tip: "اس سے تیز اضافہ شفٹ یا وہیل اسپن کی نشانی ہے۔ مستقل کھنچاؤ گزر جاتا ہے۔"
+      settle_s:
+        label: "عارضی حالت کے بعد سکون (s)"
+        tip: "شرح یا شفٹ گیٹ ناکام ہونے کے بعد انتظار۔"
+      warmup_s:
+        label: "استعمال سے پہلے انجن چلنے کا وقت (s)"
+        tip: "اسٹارٹ کے بعد وائیڈ بینڈ اور انجن کا وارم اپ۔"
+      min_coolant_temp:
+        label: "کم از کم کولنٹ (°C)"
+        tip: "اس سے ٹھنڈے نمونے رد ہوتے ہیں (وارم اپ اینرچمنٹ جدول میں نہیں ہے)۔"
+      min_visit_s:
+        label: "سب سے چھوٹی وزٹ (s)"
+        tip: "ایک خانے میں اس سے کم قیام شمار نہیں ہوتا۔"
+      delay_k_ms_rpm:
+        label: "ڈیلے k (ms × rpm)"
+        tip: "لیمڈا ڈیلے جدول کے بغیر ڈیلے: k / RPM۔"
+      delay_min_ms:
+        label: "کم از کم ڈیلے (ms)"
+        tip: "RPM کے حساب سے ڈیلے کی نچلی حد۔"
+      delay_max_ms:
+        label: "زیادہ سے زیادہ ڈیلے (ms)"
+        tip: "RPM کے حساب سے ڈیلے کی بالائی حد۔"
+    knock_map:
+      threshold_deg:
+        label: "ریٹارڈ حد (°)"
+        tip: "نوک کاؤنٹر کے بغیر اس سے زیادہ ریٹارڈ کا تسلسل ایک نوک واقعہ ہے۔"
+      retard_window_s:
+        label: "ریٹارڈ ونڈو (s)"
+        tip: "نوک کاؤنٹر ہونے پر ہر واقعے سے اتنی مدت تک کا بدترین ریٹارڈ پڑھا جاتا ہے۔"
 health:
   name: "صحت"
   description: "ہر لاگ کھلنے پر اسے جانچتا ہے اور دیکھنے کے قابل جگہوں کی فہرست دیتا ہے۔"
@@ -806,13 +1497,28 @@ health:
   per_second: "ریڈنگ/s"
   nothing_found: "کچھ نہیں ملا"
   not_run: "نہیں چل سکی"
-  not_run_hint: "یہ انجن کے بارے میں کچھ نہیں بتاتے۔ اگر لاگ میں چینل کسی اور نام سے ہے تو اسے ٹول پراپرٹیز میں منتخب کریں۔"
+  not_run_hint: "یہ انجن کے بارے میں کچھ نہیں بتاتے۔ اگر لاگ میں چینل کسی اور نام سے ہے تو اسے سیٹ اپ میں منتخب کریں۔"
   disclaimer: "رپورٹ وہی دکھاتی ہے جو لاگ میں ہے۔ یہ نہیں بتاتی کہ انجن میں کیا خرابی ہے، اور جو لاگ نہیں ہوا اسے نہیں دیکھ سکتی۔"
   limits: "حدیں"
   limits_hint: "ہر لاگ کے لیے استعمال ہوتی ہیں۔"
   battery_low: "بیٹری وولٹیج، کم"
   battery_high: "بیٹری وولٹیج، زیادہ"
   reset_limits: "حدیں ری سیٹ کریں"
+  limits_default: "ڈیفالٹ"
+  limits_changed: "ڈیفالٹ سے تبدیل شدہ"
+  limit_tip:
+    lean: "لوڈ کے تحت ماپا گیا لیمڈا اپنے ہدف سے اتنا دبلا ہو تو یہ ایک نتیجہ ہے۔"
+    duty: "انجیکٹر ڈیوٹی سائیکل اس سے اوپر ہو تو یہ ایک نتیجہ ہے۔"
+    fuel_pressure: "فیول پریشر متوقع پریشر سے اتنا نیچے ہو تو یہ ایک نتیجہ ہے۔"
+    knock: "ناک ریٹارڈ اتنے ڈگری سے اوپر ہو تو یہ ایک نتیجہ ہے۔"
+    coolant: "کولنٹ کا درجہ حرارت اس سے اوپر ہو تو یہ ایک نتیجہ ہے۔"
+    battery_low: "انجن چلتے ہوئے بیٹری وولٹیج اس سے نیچے ہو تو یہ ایک نتیجہ ہے۔"
+    battery_high: "انجن چلتے ہوئے بیٹری وولٹیج اس سے اوپر ہو تو یہ ایک نتیجہ ہے۔"
+  what_this_means: "اس کا مطلب"
+  change_limit: "حد تبدیل کریں"
+  change_limit_tip: "سیٹ اپ میں اس جانچ کی حد کھولتا ہے۔ حد ہر لاگ کے لیے استعمال ہوتی ہے۔"
+  recordings_count: "%{count} ریکارڈنگز"
+  channels_summary: "%{total} چینلز · %{found} ملے"
   channels_hint: "نام سے ملے۔ یہاں منتخب کیا گیا چینل اس لاگ کے لیے محفوظ رہتا ہے۔"
   automatic_channels: "چینلز خود بخود منتخب کریں"
   check:
@@ -893,19 +1599,57 @@ tools:
   pulls: "پل"
   health: "صحت"
   knock_map: "ناک میپ"
+  needs_log: "پہلے ایک لاگ کھولیں۔"
+  analysis_help: "لاگ ڈیٹا پر سگنل پروسیسنگ اور شماریاتی تجزیہ چلائیں۔"
+  analyzers_available: "%{count} اینالائزرز دستیاب"
+  open_analysis: "تجزیہ پینل کھولیں"
+  analysis_results: "موجودہ فائل کے لیے %{count} تجزیاتی نتائج"
+  analysis_needs_file: "تجزیاتی ٹولز تک رسائی کے لیے فائل لوڈ کریں"
+  templates_in_library: "لائبریری میں %{count} ٹیمپلیٹس"
+  new: "نیا"
+  manage_library: "لائبریری کا انتظام"
+  computed_on_file: "موجودہ فائل میں %{count} کمپیوٹڈ چینلز"
+  quick_apply: "فوری اطلاق:"
+  export_help: "تصویروں یا دستاویزات کے طور پر بصری نمائشیں ایکسپورٹ کریں۔"
+  # Groups of the tool row and the View menu (src/ui/tool_switcher.rs)
+  group:
+    view: "نظارہ"
+    check: "جانچ"
+    tune: "ٹیون"
 
-# Activity bar (src/ui/activity_bar.rs)
-activity:
-  files_tooltip: "فائلیں"
-  channels_tooltip: "چینلز"
-  tools_tooltip: "ٹولز"
-  settings_tooltip: "ترتیبات"
+# Side panels (src/state.rs ActivePanel, src/ui/activity_bar.rs, src/ui/side_panel.rs).
+# The second panel is "Channels" in the Log Viewer and "Setup" in every other tool.
+panel:
+  files: "فائلیں"
+  channels: "چینلز"
+  setup: "سیٹ اپ"
+  analyze: "تجزیہ"
+  settings: "ترتیبات"
+  open_setup: "سیٹ اپ کھولیں"
+
+# Help > Keyboard shortcuts (src/ui/shortcuts.rs)
+shortcuts:
+  open: "لاگ فائل کھولیں"
+  channels_or_setup: "چینلز یا سیٹ اپ"
+  playback: "پلے بیک اور کرسر"
+  play_pause: "چلائیں یا روکیں"
+  stop_playback: "پلے بیک روکیں"
+  step: "ایک ریکارڈ آگے یا پیچھے"
+  step_10: "10 ریکارڈ آگے یا پیچھے"
+  start_end: "لاگ کی شروعات یا اختتام"
+  mouse: "چارٹ پر ماؤس"
+  mouse_cursor: "کرسر منتقل کریں"
+  click: "کلک"
+  mouse_range: "اعدادوشمار کے لیے حد منتخب کریں"
+  shift_drag: "Shift + گھسیٹیں"
+  mouse_clear_range: "حد صاف کریں"
+  shift_click: "Shift + کلک"
 
 # Data panel (src/ui/data_panel.rs)
 data_panel:
   title: "ڈیٹا پینل"
-  expand: "ڈیٹا پینل دکھائیں"
-  hide: "ڈیٹا پینل چھپائیں"
+  expand: "%{name} دکھائیں"
+  hide: "%{name} چھپائیں"
   no_widgets: "اس فائل کے لیے کوئی ونڈجیٹ نہیں ہے"
   options: "ڈیٹا پینل کی ترتیبات"
   add_widget: "ونڈجیٹ شامل کریں"
@@ -919,6 +1663,7 @@ data_panel:
 track_map:
   title: "ٹریک نقشہ"
   no_gps: "اس فائل میں کوئی GPS ڈیٹا نہیں ہے"
+  needs_gps: "اس لاگ میں کوئی GPS چینل نہیں ہے۔"
   color_by: "رنگ کریں"
   solid: "ٹھوس"
   colormap: "رنگ نقشہ"
@@ -929,6 +1674,9 @@ track_map:
   lap: "چکر"
   lap_all: "تمام چکر"
   reset_view: "نظارہ ری سیٹ کریں"
+  options: "نقشے کے اختیارات"
+  drag_line_hint: "لائن منتقل کرنے کے لیے گھسیٹیں"
+  tooltip.click: "کرسر یہاں رکھنے کے لیے کلک کریں"
   legend.solid_hint: "ٹریک کو رنگ دینے کے لیے اوپر ایک چینل منتخب کریں۔"
   tiles.show: "سیٹلائٹ پس منظر"
   tiles.provider: "ٹائل فراہم کنندہ"
@@ -936,9 +1684,14 @@ track_map:
   tiles.grayscale: "سرمائی"
   tiles.attribution_prefix: "نقشہ ڈیٹا: "
   tiles.privacy_notice: "نقشے کی ٹائلیں %{provider} سے ڈاؤن لوڈ کی جاتی ہیں۔ آپ کے ٹریک کا تخمینی مقام اس فراہم کنندہ کے ساتھ شیئر کیا جاتا ہے۔"
+  tiles.notice_lead: "نقشے کی ٹائلیں %{provider} سے ڈاؤن لوڈ کی جاتی ہیں۔"
+  tiles.notice_rest: "آپ کے ٹریک کا تخمینی مقام اس فراہم کنندہ کے ساتھ شیئر کیا جاتا ہے۔ آپ کی رضامندی تک کوئی ٹائل نہیں مانگی جاتی۔"
+  tiles.notice_show: "نقشے کی ٹائلیں دکھائیں"
+  tiles.notice_no: "ابھی نہیں"
   tooltip.time: "وقت"
   tooltip.position: "مقام"
 
+# Expression filter (src/ui/expression_filter.rs), Histogram and Fuel Correction
 filter:
   expression: "فارمولا فلٹر"
   expression_hint: "صرف وہ نمونے رکھیں جہاں فارمولا درست ہو (صفر نہیں)۔ رینج فلٹرز کے ساتھ لاگو ہوتا ہے۔ حساب شدہ چینلز کی فارمولا نحو استعمال کریں، مثلاً RPM > 2000 && TPS < 80"
@@ -952,7 +1705,6 @@ filter:
   preset_open_loop: "اوپن لوپ"
   blocked: "فارمولا فلٹر: %{error}۔ چلانے کے لیے فلٹر درست کریں یا بند کریں۔"
   mixed: "اس ٹیبل میں اب فارمولا فلٹرز ملے ہوئے ہیں: اس لاگ نے %{filter} استعمال کیا، ٹیبل کے پہلے لاگ نے دوسرا۔ ایک فلٹر کے ساتھ دوبارہ شروع کرنے کے لیے ٹیبل صاف کریں۔"
-
 tune:
   from_tune: "ٹیون سے"
   from_tune_hint: "TunerStudio ٹیون کی ایک ٹیبل استعمال کریں: جو اس لاگ میں ہے، یا فائل ← ٹیون کھولیں… سے کھولی گئی"
@@ -963,7 +1715,6 @@ tune:
   used: "ٹیون سے: %{table}"
   taken: "ٹیون سے %{table} لی گئی۔ اس کے بریک پوائنٹس پر بِن کرنے کے لیے چلائیں"
   copy_values_hint: "صرف قدریں کاپی کریں، زیادہ لوڈ پہلے، تاکہ TunerStudio کے ٹیبل ایڈیٹر میں پیسٹ ہوں۔ کم، خالی اور نشان زدہ سیلز اپنی قدر برقرار رکھتے ہیں۔"
-  copy_with_axes: "محوروں کے ساتھ کاپی کریں"
   other_tune: "اس لاگ کی ٹیون میں استعمال ہونے والی ٹیبل سے مختلف %{table} ہے۔ تصحیح استعمال ہونے والی ٹیبل کے مطابق ہے۔"
   open: "ٹیون کھولیں…"
   in_log: "لاگ میں ٹیون: %{tune}"
@@ -972,18 +1723,31 @@ tune:
   attached: "%{log} کے ساتھ ٹیون منسلک"
   open_log_first: "پہلے لاگ کھولیں، پھر اس کی ٹیون"
   open_failed: "ٹیون پڑھی نہیں جا سکی"
+  file_filter: "TunerStudio ٹیون"
   bad_axes: "ٹیون ٹیبل کے محور استعمال نہیں ہو سکتے۔"
-
+  attached_file: "ٹیون %{tune} کو %{log} کے ساتھ منسلک کیا گیا"
 laps:
   title: "چکر"
   open: "چکر…"
   open_hint: "چکر اور سیکٹر کے اوقات، اسٹارٹ/فنش لائن، اور حوالہ چکر سے فرق"
-  no_gps: "اس لاگ میں GPS عرض البلد اور طول البلد نہیں ہیں، اس لیے اس میں کوئی چکر نہیں۔"
+  no_gps: "UltraLog کو اس لاگ میں GPS ٹریک نہیں ملا، اس لیے اس میں کوئی لیپ نہیں۔"
+  pick_gps: "اگر لاگ میں GPS دوسرے ناموں سے ہے تو دو چینلز منتخب کریں۔"
+  use_gps: "یہ چینلز استعمال کریں"
+  gps_by_name: "نام سے تلاش کریں"
+  latitude: "عرض البلد"
+  longitude: "طول البلد"
+  card_open: "GPS ٹریک · لیپس کھولیں"
+  card_laps: "لیپس: %{count}"
+  card_best: "بہترین %{time}"
+  card_track: "ٹریک %{name}"
+  card_fits: "%{name} سے مطابقت رکھتا ہے"
   no_line: "کوئی چکر نہیں ملا: گاڑی اسی سمت میں اسی جگہ کبھی واپس نہیں آتی۔"
   no_line_hint: "سڑک پر ڈرائیو، ایک ہی پل یا آؤٹ اینڈ بیک کورس میں کوئی چکر نہیں ہوتا۔"
   line_auto: "لائن خودکار طور پر رکھی گئی · اسے اصل اسٹارٹ/فنش لائن تک گھسیٹیں"
   line_moved: "لائن آپ نے رکھی"
   track: "ٹریک: %{name}"
+  track_modified: "تبدیل شدہ"
+  track_modified_hint: "لائن یا ایک اسپلٹ منتقل کیا گیا ہے۔ محفوظ ٹریک \"%{name}\" اس وقت تک تبدیل نہیں ہوتا جب تک آپ ٹریک محفوظ کریں پر کلک نہیں کرتے۔"
   place_again: "لائن خودکار طور پر رکھیں"
   offer: "یہ لاگ محفوظ شدہ ٹریک %{name} سے مطابقت رکھتا ہے۔"
   use_track: "%{name} استعمال کریں"
@@ -999,6 +1763,19 @@ laps:
   save_track: "ٹریک محفوظ کریں"
   save_track_hint: "لائن اور اسپلٹ محفوظ کریں تاکہ اس ٹریک پر اگلے سیشن میں یہ تجویز کیے جائیں"
   track_saved: "ٹریک %{name} محفوظ ہو گیا"
+  save_track_needs_name: "پہلے ٹریک کا نام لکھیں"
+  replace_track: "\"%{name}\" کو بدلیں"
+  replace_track_confirm: "\"%{name}\" کو بدلیں؟ دوبارہ کلک کریں"
+  saved_tracks: "محفوظ ٹریکس (%{count})"
+  rename: "نام بدلیں"
+  rename_ok: "نام بدلیں"
+  cancel: "منسوخ کریں"
+  delete_track: "حذف کریں"
+  delete_track_confirm: "حذف کریں؟ دوبارہ کلک کریں"
+  track_renamed: "ٹریک کا نام بدل کر %{name} کر دیا گیا"
+  track_deleted: "ٹریک %{name} حذف ہو گیا"
+  track_name_in_use: "%{name} نام کا ایک ٹریک موجود ہے۔ کوئی اور نام منتخب کریں۔"
+  track_not_found: "%{name} نام کا کوئی محفوظ ٹریک نہیں ہے"
   no_lap_to_save: "ٹریک کا راستہ محفوظ کرنے کے لیے کوئی مکمل لیپ نہیں ہے۔ پہلے لائن سے گزرتے ہوئے ایک مکمل لیپ چلائیں۔"
   track_save_failed: "ٹریک محفوظ نہیں ہو سکا: %{error}"
   logger_count: "لاگر نے %{logger} چکر گنے؛ UltraLog اس لائن پر %{ours} گنتا ہے۔"
@@ -1026,3 +1803,230 @@ laps:
   overlay_against: "بمقابلہ"
   overlay_delta: "چکر %{a} بمقابلہ چکر %{b} (سیکنڈ): + یعنی پیچھے"
   overlay_hint: "دونوں چکر پڑھنے کے لیے کسی پلاٹ پر اشارہ کریں؛ پہلے چکر میں کرسر وہاں رکھنے کے لیے کلک کریں"
+  resplit_lead: "اسپلٹس ہاتھ سے رکھے گئے تھے۔"
+  resplit_rest: "سیکٹرز کی نئی تعداد انہیں دوبارہ یکساں طور پر رکھے گی۔"
+  resplit_confirm: "%{count} سیکٹرز استعمال کریں"
+  resplit_keep: "میرے اسپلٹس رکھیں"
+
+# Channel picker (src/ui/components/picker.rs)
+picker:
+  select: "ایک چینل منتخب کریں"
+  search: "چینلز تلاش کریں"
+  suggested: "تجویز کردہ"
+  all: "تمام چینلز"
+  more: "%{count} مزید۔ فہرست محدود کرنے کے لیے ٹائپ کریں۔"
+  no_match: "“%{text}” سے کوئی چینل مماثل نہیں"
+  raw_name: "لاگ میں: %{name}"
+
+# Copy menu (src/ui/components/copy_menu.rs)
+copy_menu:
+  button: "کاپی کریں"
+  table: "ٹیبل"
+  table_hint: "گرڈ جیسا دکھایا گیا ہے، اس کے ایکسز کے ساتھ۔ اسپریڈ شیٹ میں پیسٹ کریں۔"
+  result: "نتیجہ"
+  result_hint: "آپریشن کے بعد پیسٹ کی گئی ٹیبل، اسی لے آؤٹ میں جس میں وہ پیسٹ ہوئی تھی۔ ECU سافٹ ویئر میں واپس پیسٹ کریں۔"
+  result_needs_table: "پہلے ایک ٹیبل پیسٹ کریں"
+  values: "ویلیوز"
+  correction: "کریکشن (ملٹی پلائرز)"
+  corrected: "درست شدہ ٹیبل"
+  corrected_with_axes: "ایکسز کے ساتھ درست شدہ ٹیبل"
+  affects: "نیچے کی دونوں کاپیوں میں استعمال"
+
+# ECU table block (src/ui/table_block.rs)
+table_block:
+  clear: "صاف کریں"
+  pasted: "%{cols} × %{rows} ٹیبل پیسٹ ہوئی"
+  load_across_top: "اوپر لوڈ (RPM ایک طرف)"
+  load_unit: "لوڈ ایکسز کی اکائی"
+  histogram_title: "ECU ٹیبل"
+  histogram_empty: "کوئی ٹیبل نہیں: ECU سافٹ ویئر سے ایک پیسٹ کریں، یا ٹیون سے لیں تاکہ لاگ کا موازنہ ہو سکے۔"
+  ignition_title: "اگنیشن ٹیبل"
+  ignition_empty: "ناک کو اس کے بریک پوائنٹس پر میپ کرنے کے لیے ٹیون سے اگنیشن ٹیبل لیں۔"
+
+# Empty states, recent files, drop overlay (src/ui/empty_state.rs)
+  unit_map:
+    same: "لاگ جیسی ہی اکائی"
+    kpa_abs_to_gauge: "kPa absolute → لاگ kPa gauge"
+    kpa_gauge_to_abs: "kPa gauge → لاگ kPa absolute"
+    psi_to_kpa: "psi → لاگ kPa"
+    bar_to_kpa: "bar → لاگ kPa"
+empty:
+  drop_to_open: "کھولنے کے لیے چھوڑیں"
+  reads: "لاگز پڑھتا ہے:"
+  any_csv: "وقت کے کالم والی کوئی بھی CSV"
+  tool:
+    log_viewer: "وقت کے ساتھ چینلز، کرسر، مارکرز اور رینج کے اعداد و شمار کے ساتھ"
+    scatter: "ایک چینل بمقابلہ دوسرا، ہٹس یا تیسرے چینل کے حساب سے رنگین"
+    histogram: "دو دیگر چینلز پر تقسیم شدہ ایک چینل، ECU ٹیبل سے موازنے کے لیے"
+    lambda_delay: "ایندھن کی تبدیلی سے وائیڈ بینڈ ریڈنگ تک تاخیر، ہر سیل کے لیے"
+    accel_enrich: "ہر ٹپ اِن کتنا لین یا رچ تھا، RPM اور تھروٹل رفتار کے لحاظ سے"
+    fuel_correction: "ہر سیل میں ایندھن کی تبدیلی جو لیمڈا کو ہدف پر لائے"
+    pulls: "RPM پر فل تھروٹل پُلز، تخمینی وہیل پاور کے ساتھ"
+    health: "ہر لاگ کی جانچ، ان جگہوں کے ساتھ جنہیں دیکھنا چاہیے"
+    knock_map: "RPM اور لوڈ پر ناک ایونٹس"
+recent:
+  title: "حالیہ فائلیں"
+  clear: "فہرست صاف کریں"
+  remove: "ہٹائیں"
+  missing: "فائل اب %{folder} میں نہیں ہے"
+  none: "کوئی حالیہ فائل نہیں"
+
+# Show in log: a Histogram or Scatter Plot cell as a Find condition (src/ui/tool_starters.rs)
+cells:
+  show_in_log: "لاگ میں دکھائیں"
+  show_in_log_tip: "اس خانے کے ریکارڈ لاگ ویور میں تلاش کرتا ہے: اس کی X اور Y رینج اور فعال فلٹر۔ یہ Find شرط کی جگہ لیتا ہے۔"
+  shown: "تلاش اس خانے پر مقرر ہے: %{count} مقامات"
+  computed: "تلاش کی شرط صرف لاگ کے اپنے چینلز پڑھتی ہے، اور اس خانے میں ایک حسابی چینل ہے۔"
+  unnamed: "فارمولا چینل %{channel} کا نام نہیں لے سکتا۔"
+  no_range: "اس خانے کی تلاش کے لیے کوئی حد نہیں۔"
+  click_hint: "خانے پر کلک کریں تو اس کے اعداد دکھیں گے"
+
+# Starter buttons of the Histogram and the Scatter Plot (src/ui/tool_starters.rs)
+  z_computed: "Average Z موڈ میں جس ریکارڈ کی Z قدر نہ ہو وہ کسی خانے میں نہیں آتا، اور Find کی شرط یہ computed Z چینل نہیں پڑھ سکتی۔"
+  filter_computed: "Find کی شرط صرف لاگ کے اپنے چینلز پڑھتی ہے، اور %{channel} کا فلٹر ایک computed چینل پر ہے۔"
+starters:
+  histogram_title: "سیٹ اپ میں X اور Y چنیں"
+  or_start: "یا ان میں سے کسی ایک سے شروع کریں:"
+  histogram_lambda: "RPM × MAP پر لیمبڈا"
+  histogram_time: "فی خانہ وقت (RPM × MAP)"
+  histogram_ignition: "RPM × MAP پر اگنیشن"
+  scatter_lambda: "RPM کے مقابل لیمبڈا"
+  scatter_map: "RPM کے مقابل MAP"
+
+# Review bar above the chart (Show in the Log Viewer from Health or Pulls)
+review:
+  of: "%{at} / %{count}"
+  back: "%{tool} پر واپس"
+  close: "جائزہ بار بند کریں"
+what_moved:
+  title: "4.2 میں کیا بدلا"
+  intro: "کوئی فنکشن نہیں ہٹایا گیا۔ ان کنٹرولز کی جگہ بدل گئی ہے۔"
+  tools: "ٹولز کی قطار"
+  tools_text: "ٹولز تین گروپس میں ہیں: نظارہ، جانچ اور ٹیون۔ Cmd/Ctrl+1 تا 9 پہلے جیسے ہی ٹولز کھولتے ہیں۔"
+  panels: "پینل کے نام"
+  panels_text: "دوسرا پینل لاگ ویور میں چینلز اور باقی تمام ٹولز میں سیٹ اپ کہلاتا ہے۔ ٹولز پینل اب تجزیہ کہلاتا ہے۔"
+  channels: "چینلز کی فہرست"
+  channels_text: "چینلز کی فہرست چینلز پینل کے اوپر ہے۔ پلاٹس، ابتدائی ویوز، تلاش، مارکرز، پلاٹ لے آؤٹس، موازنہ اور کمپیوٹڈ چینلز اس کے نیچے کے سیکشن ہیں۔ سیکشن اپنے عنوان تک بند ہو سکتا ہے۔"
+  follow: "فالو"
+  follow_text: "فالو کرسر ٹریکنگ کی جگہ لیتا ہے۔ ویو کرسر کے ساتھ چلتا ہے۔ گھسیٹنے سے یہ رک جاتا ہے، اور چارٹ کے اوپر فالو بٹن ویو کو واپس لاتا ہے۔ فالو آن ہونے پر بھی آپ حرکت اور زوم کر سکتے ہیں۔"
+  overview: "لاگ جائزہ پر کھلتا ہے"
+  overview_text: "جو لاگ آپ کھولتے ہیں وہ جائزہ ویو سے شروع ہوتا ہے۔ سیٹنگز → لاگز خالی چارٹ واپس لاتا ہے۔"
+  cards: "چینل کارڈز"
+  cards_text: "ہر کارڈ ایک قطار میں ہے۔ Min، max اور چھلانگیں ہوور کارڈ اور کارڈ کے مینو میں ہیں۔ سیٹنگز → چارٹ بڑے کارڈز واپس لاتا ہے۔"
+  laps: "چکر"
+  laps_text: "چکر ویو مینو، تجزیہ پینل اور فائل کارڈ پر ہیں۔"
+  shortcuts: "کی بورڈ شارٹ کٹس"
+  shortcuts_text: "مدد → کی بورڈ شارٹ کٹس تمام کیز دکھاتا ہے۔ ? کی سے بھی یہ کھلتا ہے۔"
+  recent: "حالیہ فائلیں"
+  recent_text: "فائل → حال ہی میں کھولے گئے اور ابتدائی اسکرین پر آخری دس کھولے گئے لاگز دکھائی دیتے ہیں۔"
+  reopen: "مدد → 4.2 میں کیا بدلا یہ ونڈو دوبارہ کھولتا ہے۔"
+  close: "سمجھ گیا"
+role:
+  rpm:
+    label: "انجن کی رفتار"
+    hint: "انجن RPM۔"
+  map:
+    label: "مینی فولڈ پریشر"
+    hint: "مینی فولڈ کا مطلق دباؤ kPa میں۔"
+  tps:
+    label: "تھروٹل پوزیشن"
+    hint: "تھروٹل کی پوزیشن فیصد میں۔"
+  pulse_width:
+    label: "انجیکٹر پلس چوڑائی"
+    hint: "انجیکٹر آن ٹائم (ms یا us) یا ڈیوٹی سائیکل (%)۔ صرف نسبتی اقدامات استعمال ہوتے ہیں۔"
+  lambda:
+    label: "Lambda / AFR"
+    hint: "وائیڈ بینڈ Lambda (~1.0) یا AFR (~14.7)۔ اوسط چینل کے بجائے ایک سینسر کو ترجیح دیں۔"
+  lambda_target:
+    label: "Lambda / AFR ہدف"
+    hint: "ECU کا مقرر کردہ Lambda یا AFR۔ اختیاری: انحرافات واقعے سے پہلے کی بنیاد کے بجائے اس کے مقابلے میں ناپے جاتے ہیں۔"
+  tps_rate:
+    label: "تھروٹل کی شرح"
+    hint: "اگر ECU اسے لاگ کرتا ہے تو تھروٹل کا اصل derivative %/s میں۔ اختیاری: ورنہ تھروٹل پوزیشن سے حساب۔"
+  fuel_cut:
+    label: "فیول کٹ فلیگ"
+    hint: "ڈیسیلریشن فیول کٹ (DFCO) فلیگ۔ اختیاری: فیول کٹ کے دوران کے واقعات رد کیے جاتے ہیں۔"
+  closed_loop_state:
+    label: "کلوزڈ لوپ اصلاح"
+    hint: "قلیل مدتی ٹرم، EGO اصلاح یا O2 کنٹرول حالت۔ اختیاری: وہ واقعات جن میں یہ حرکت کرتی ہے، رد کیے جاتے ہیں۔"
+  coolant_temp:
+    label: "کولنٹ درجہ حرارت"
+    hint: "کولنٹ درجہ حرارت۔ اختیاری: ٹھنڈے انجن کے واقعات رد کیے جاتے ہیں۔"
+  clutch:
+    label: "کلچ حالت"
+    hint: "کلچ سوئچ۔ اختیاری: کلچ دبا ہونے والے واقعات رد کیے جاتے ہیں۔"
+  ae_active:
+    label: "ECU ایکسل اینرچمنٹ"
+    hint: "ECU کی ایکسل اینرچمنٹ سرگرمی۔ اختیاری: تجاویز ECU کی موجودہ قدر کے 'اضافی' بن جاتی ہیں۔"
+  long_term_trim:
+    label: "طویل مدتی ایندھن ٹرم"
+    hint: "طویل مدتی ایندھن ٹرم۔ اختیاری: قلیل مدتی ٹرم کے ساتھ اصلاح میں شامل ہوتی ہے۔"
+  cut_active:
+    label: "لمیٹر / لانچ کٹ"
+    hint: "ریو لمیٹر، لانچ، فلیٹ شفٹ یا ٹریکشن کنٹرول سے کٹ۔ اختیاری: کٹ کے دوران کے نمونے رد کیے جاتے ہیں۔"
+  injector_duty:
+    label: "انجیکٹر ڈیوٹی"
+    hint: "انجیکٹر کی سب سے زیادہ ڈیوٹی سائیکل (%)۔ اختیاری: 85 % سے اوپر کے خانے نشان زد ہوتے ہیں، کاپی نہیں ہوتے۔"
+  fuel_pressure:
+    label: "ایندھن کا دباؤ"
+    hint: "ناپا گیا ایندھن کا دباؤ۔ اختیاری: متوقع دباؤ کے ساتھ، کم ایندھن دباؤ والے خانے نشان زد ہوتے ہیں۔"
+  fuel_pressure_expected:
+    label: "متوقع ایندھن دباؤ"
+    hint: "ECU کا متوقع ایندھن دباؤ۔ اختیاری: ناپے گئے ایندھن دباؤ سے موازنہ کیا جاتا ہے۔"
+  accelerator_pedal:
+    label: "ایکسلریٹر پیڈل"
+    hint: "ایکسلریٹر پیڈل کی پوزیشن۔ تھروٹل پلیٹ سے پہلے استعمال ہوتی ہے، جسے ECU پیڈل دبے ہونے کے دوران بند کر سکتا ہے۔"
+  vehicle_speed:
+    label: "گاڑی کی رفتار"
+    hint: "سڑک کی رفتار۔ ڈرائیونگ وہیل بہترین ہے: یہ انجن کے ساتھ گھومتا ہے۔"
+  gear:
+    label: "گیئر"
+    hint: "لاگ کا اپنا گیئر چینل۔ صرف دکھایا جاتا ہے۔"
+  barometer:
+    label: "ہوا کا دباؤ"
+    hint: "باہر کی ہوا کا دباؤ۔"
+  battery:
+    label: "بیٹری وولٹیج"
+    hint: "بیٹری یا ECU سپلائی کی وولٹیج۔"
+  knock_count:
+    label: "نوک کاؤنٹ"
+    hint: "ECU کے نوک واقعات کا کاؤنٹر۔ شور کی سطح نہیں۔"
+  knock_retard:
+    label: "نوک ریٹارڈ"
+    hint: "نوک کی وجہ سے ECU جو اگنیشن ٹائمنگ ہٹاتا ہے، ڈگری میں۔"
+  trigger_errors:
+    label: "ٹریگر خرابیاں"
+    hint: "ٹریگر یا sync خرابیوں کا کاؤنٹر۔"
+  warning_lamp:
+    label: "وارننگ لیمپ"
+    hint: "چیک انجن لیمپ یا انجن تحفظ کی شدت۔"
+  ignition_timing:
+    label: "اگنیشن ٹائمنگ"
+    hint: "ڈگری میں اگنیشن ایڈوانس۔"
+  intake_air_temp:
+    label: "انٹیک ہوا کا درجہ حرارت"
+    hint: "انٹیک یا مینی فولڈ میں ہوا کا درجہ حرارت۔"
+  boost_target:
+    label: "بوسٹ ہدف"
+    hint: "وہ بوسٹ پریشر جس کا ECU ہدف رکھتا ہے۔"
+  boost_output:
+    label: "بوسٹ کنٹرول آؤٹ پٹ"
+    hint: "بوسٹ کنٹرول سولینائیڈ یا ویسٹ گیٹ آؤٹ پٹ۔"
+  oil_pressure:
+    label: "تیل کا دباؤ"
+    hint: "انجن کے تیل کا دباؤ۔"
+  oil_temp:
+    label: "تیل کا درجہ حرارت"
+    hint: "انجن کے تیل کا درجہ حرارت۔"
+  lateral_g:
+    label: "پہلو کی سمت کا ایکسلریشن"
+    hint: "گاڑی کی پہلو کی طرف ایکسلریشن۔"
+  longitudinal_g:
+    label: "طولی ایکسلریشن"
+    hint: "گاڑی کی لمبائی کے ساتھ ایکسلریشن اور بریکنگ۔"
+  brake:
+    label: "بریک"
+    hint: "بریک پریشر یا بریک پیڈل سوئچ۔"
+  short_term_trim:
+    label: "قلیل مدتی ایندھن ٹرم"
+    hint: "قلیل مدتی ایندھن ٹرم۔"

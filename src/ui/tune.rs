@@ -119,14 +119,18 @@ impl UltraLogApp {
         let file = &mut self.files[file_index];
         file.opened_tune = Some(Arc::new(tune));
         let name = file.name.clone();
-        self.show_toast_success(&t!("tune.attached", log = name));
+        let tune = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.show_toast_success(&t!("tune.attached_file", tune = tune, log = name));
         Ok(())
     }
 
     /// The *Open tune…* dialog.
     pub fn open_tune_dialog(&mut self) {
         if let Some(path) = rfd::FileDialog::new()
-            .add_filter("TunerStudio tune", &["msq"])
+            .add_filter(t!("tune.file_filter"), &["msq"])
             .pick_file()
         {
             self.open_tune_file(path);

@@ -17,7 +17,7 @@ use crate::markers::Marker;
 use crate::state::{ActiveTool, LoadedFile};
 use crate::ui::components::{self, Kind as Button, Status, icon};
 use crate::ui::markers::MAX_MARK_ALL;
-use crate::ui::pulls::{channel_picker, number, section};
+use crate::ui::pulls::{candidate_names, channel_picker, number, section};
 use crate::ui::theme::tokens::space;
 
 /// Places of one finding in an MCP answer.
@@ -35,8 +35,55 @@ pub struct HealthState {
     place: HashMap<(u64, usize), usize>,
     /// A limit changed, and the reports are from before.
     pub(super) stale: bool,
-    channel_search: (String, String),
+    /// *Change limit* on a finding: the row of the Limits section to show, and the time
+    /// (`InputState::time`) it was asked for, and whether it was scrolled into view yet.
+    /// The row is marked for a short time.
+    focus_limit: Option<(LimitRow, f64, bool)>,
 }
+
+/// A row of the Limits section.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LimitRow {
+    Lean,
+    Duty,
+    FuelPressure,
+    Knock,
+    Coolant,
+    BatteryLow,
+    BatteryHigh,
+}
+
+impl LimitRow {
+    fn id(self) -> &'static str {
+        match self {
+            Self::Lean => "lean",
+            Self::Duty => "duty",
+            Self::FuelPressure => "fuel_pressure",
+            Self::Knock => "knock",
+            Self::Coolant => "coolant",
+            Self::BatteryLow => "battery_low",
+            Self::BatteryHigh => "battery_high",
+        }
+    }
+
+    /// The row that holds the limit a finding went over. `None` for a finding with no
+    /// limit of the user's (lean without a target is a fixed 1.05 λ).
+    pub(crate) fn of(kind: Kind) -> Option<Self> {
+        Some(match kind {
+            Kind::LeanOfTarget => Self::Lean,
+            Kind::Duty => Self::Duty,
+            Kind::FuelPressureLow => Self::FuelPressure,
+            Kind::KnockRetard => Self::Knock,
+            Kind::CoolantHot | Kind::CoolantWarm => Self::Coolant,
+            Kind::BatteryLow | Kind::BatteryLowish => Self::BatteryLow,
+            Kind::BatteryHigh => Self::BatteryHigh,
+            _ => return None,
+        })
+    }
+}
+
+/// How long *Change limit* keeps its row marked, in seconds.
+const FOCUS_S: f64 = 2.5;
 
 impl Default for HealthState {
     fn default() -> Self {
@@ -47,7 +94,7 @@ impl Default for HealthState {
             setups: HashMap::new(),
             place: HashMap::new(),
             stale: false,
-            channel_search: Default::default(),
+            focus_limit: None,
         }
     }
 }
@@ -111,7 +158,7 @@ fn reason_text_in(reason: &Reason, locale: &str) -> String {
             t!(
                 "health.reason.no_channel",
                 locale = locale,
-                what = role.label()
+                what = crate::ui::channel_list::role_label_in(*role, locale)
             )
         }
         Reason::Constant(c) => t!("health.reason.constant", locale = locale, channel = c),
@@ -209,6 +256,9 @@ impl UltraLogApp {
         if counted {
             let sum: f64 = f.values.iter().sum();
             parts.push(t!("health.counted", count = format!("{sum:.0}")).into());
+        } else if f.kind == Kind::Recordings {
+            let count = format!("{:.0}", f.worst);
+            parts.push(t!("health.recordings_count", count = count).into());
         } else if let Some(worst) = self.health_number(f.kind, f.worst) {
             let limit = self.health_limit(f.kind);
             parts.push(match limit.and_then(|l| self.health_number(f.kind, l)) {
@@ -252,6 +302,8 @@ impl UltraLogApp {
         let report = health::run(file, &setup, limits, custom);
         let load_id = file.load_id;
         self.health.place.retain(|(id, _), _| *id != load_id);
+        // The bar counts the places of the report before
+        self.drop_review_of(load_id, Some(ActiveTool::Health));
         // Picks and field names choose the starter views too (V6)
         self.starter.forget(load_id);
         self.files[file_index].health = Some(report);
@@ -345,7 +397,18 @@ impl UltraLogApp {
         let together = crate::same_scale::scales(&members, true, &self.unit_preferences)
             .iter()
             .any(|s| s.clamp);
+        let review = crate::ui::review::Review {
+            source: ActiveTool::Health,
+            load_id: file.load_id,
+            title: title(f.kind),
+            finding,
+            at: place,
+            count: f.places.len(),
+        };
         self.show_range_in_log(file_index, range, p.first, &shown, 2.0, together);
+        // The report shows the same place when the user goes back to it
+        self.health.place.insert((review.load_id, finding), place);
+        self.review = Some(review);
     }
 
     /// Put a range marker on the places of a finding.
@@ -571,12 +634,14 @@ impl UltraLogApp {
             Show(usize, usize),
             Mark(usize),
             Copy,
+            Limit(LimitRow),
         }
         let t = self.tokens;
         if self.health_report(file_index).is_none() {
             return;
         }
         let mut action = None;
+        let mut open_setup = false;
         let file = &self.files[file_index];
         let Some(report) = &file.health else {
             return;
@@ -611,14 +676,45 @@ impl UltraLogApp {
                 ))
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
+                    // The hint was a hover on the title with no sign that it was there (H4)
+                    let hint = t!(format!("health.hint.{}", f.kind.id()));
+                    let hint_id = egui::Id::unique(("health_hint", file.load_id, i));
+                    let mut hint_open = ui.data(|d| d.get_temp(hint_id).unwrap_or(false));
                     ui.horizontal_wrapped(|ui| {
                         components::status_badge(ui, status, &word);
                         ui.label(egui::RichText::new(title(f.kind)).strong())
-                            .on_hover_text(t!(format!("health.hint.{}", f.kind.id())));
+                            .on_hover_text(hint.as_ref());
+                        let what = components::button_sm(
+                            ui,
+                            Button::Ghost,
+                            Some(icon::INFO),
+                            t!("health.what_this_means"),
+                        );
+                        if what.clicked() {
+                            hint_open = !hint_open;
+                            ui.data_mut(|d| d.insert_temp(hint_id, hint_open));
+                        }
+                        if let Some(row) = LimitRow::of(f.kind) {
+                            let change = components::button_sm(
+                                ui,
+                                Button::Ghost,
+                                None,
+                                t!("health.change_limit"),
+                            );
+                            if change
+                                .on_hover_text(t!("health.change_limit_tip"))
+                                .clicked()
+                            {
+                                action = Some(Action::Limit(row));
+                            }
+                        }
                     });
                     let details = self.health_details(f);
                     if !details.is_empty() {
                         ui.label(egui::RichText::new(details).color(t.ink_muted));
+                    }
+                    if hint_open {
+                        ui.label(egui::RichText::new(hint).small().color(t.ink_subtle));
                     }
                     if f.places.is_empty() {
                         return;
@@ -693,6 +789,18 @@ impl UltraLogApp {
                     .small()
                     .color(t.ink_subtle),
             );
+            // The hint names the side panel: a door to it (C3)
+            if self.active_panel != crate::state::ActivePanel::ToolProperties
+                && components::button_sm(
+                    ui,
+                    components::Kind::Ghost,
+                    Some(crate::state::ActivePanel::ToolProperties.icon()),
+                    t!("panel.open_setup"),
+                )
+                .clicked()
+            {
+                open_setup = true;
+            }
         }
         ui.add_space(space::SPACE_3);
         ui.label(
@@ -702,7 +810,17 @@ impl UltraLogApp {
         );
 
         let load_id = file.load_id;
+        if open_setup {
+            // The hint is about channels: their section is closed until it is asked for
+            components::section::open(ui.ctx(), "health.channels");
+            self.open_panel(crate::state::ActivePanel::ToolProperties);
+        }
         match action {
+            Some(Action::Limit(row)) => {
+                components::section::open(ui.ctx(), "health.limits");
+                self.open_panel(crate::state::ActivePanel::ToolProperties);
+                self.health.focus_limit = Some((row, ui.input(|i| i.time), false));
+            }
             Some(Action::Place(finding, place)) => {
                 self.health.place.insert((load_id, finding), place);
             }
@@ -712,8 +830,7 @@ impl UltraLogApp {
             Some(Action::Mark(finding)) => self.mark_finding(file_index, finding),
             Some(Action::Copy) => {
                 if let Some(text) = self.health_text(file_index) {
-                    ui.ctx().copy_text(text);
-                    self.show_toast_success(&t!("health.copied"));
+                    self.copy_text_noting(text, &t!("health.copied"));
                 }
             }
             None => {}
@@ -743,8 +860,42 @@ impl UltraLogApp {
     }
 
     fn render_health_limits(&mut self, ui: &mut egui::Ui) {
+        // *Change limit* marks its row for a short time, and brings it into view once
+        let now = ui.input(|i| i.time);
+        let focus = self.health.focus_limit.filter(|f| now - f.1 < FOCUS_S);
+        self.health.focus_limit = focus.map(|(row, at, _)| (row, at, true));
+        if focus.is_some() {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(200));
+        }
+        let summary = if self.health.limits != Limits::default() {
+            t!("health.limits_changed")
+        } else {
+            t!("health.limits_default")
+        };
+        ui.add_space(space::SPACE_2);
+        let (row, scroll) = (focus.map(|f| f.0), focus.is_some_and(|f| !f.2));
+        let limits = components::Section::new("health.limits", t!("health.limits"))
+            .summary(summary)
+            .default_open(true)
+            .force_open(focus.is_some())
+            .show(ui, |ui| self.health_limit_rows(ui, row, scroll));
+        if let Some(l) = limits
+            && l != self.health.limits
+        {
+            self.health.limits = l;
+            self.health.stale = true;
+        }
+    }
+
+    /// The rows of the Limits section. Returns the limits as the rows leave them.
+    fn health_limit_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        focus: Option<LimitRow>,
+        scroll: bool,
+    ) -> Limits {
         let t = self.tokens;
-        section(ui, &t!("health.limits"));
         ui.label(
             egui::RichText::new(t!("health.limits_hint"))
                 .small()
@@ -755,41 +906,102 @@ impl UltraLogApp {
         let (zero, unit) = shown(0.0);
         let step = (shown(100.0).0 - zero) / 100.0;
         let unit = format!(" {unit}");
-        let before = self.health.limits;
-        let mut l = before;
+        let mut l = self.health.limits;
         let mut coolant = zero + step * l.coolant_c;
-        let mut row = |label: &str, value: &mut f64, range, decimals, suffix: &str| {
-            ui.horizontal(|ui| {
-                let changed = number(ui, value, range, decimals, suffix);
-                ui.label(egui::RichText::new(label).small());
-                changed
-            })
-            .inner
-        };
+        // Each row says what its number is a limit of (H4: "Lean under load 5 %" of what)
+        let mut row =
+            |at: LimitRow, label: &str, value: &mut f64, range, decimals, suffix: &str| {
+                let tip = t!(format!("health.limit_tip.{}", at.id()));
+                let inner = ui.horizontal(|ui| {
+                    let changed = number(ui, value, range, decimals, suffix);
+                    ui.label(egui::RichText::new(label).small())
+                        .on_hover_text(tip.as_ref());
+                    changed
+                });
+                if focus == Some(at) {
+                    let rect = inner.response.rect.expand(2.0);
+                    ui.painter().rect_stroke(
+                        rect,
+                        crate::ui::theme::tokens::radius::RADIUS_SM,
+                        egui::Stroke::new(1.5, t.warning),
+                        egui::StrokeKind::Outside,
+                    );
+                    if scroll {
+                        ui.scroll_to_rect(rect, Some(egui::Align::Center));
+                    }
+                }
+                inner.inner
+            };
         let check = |c: Check| check_name(c);
-        row(&check(Check::Lean), &mut l.lean_pct, 1.0..=50.0, 0, " %");
-        row(&check(Check::Duty), &mut l.duty_pct, 50.0..=100.0, 0, " %");
+        row(
+            LimitRow::Lean,
+            &check(Check::Lean),
+            &mut l.lean_pct,
+            1.0..=50.0,
+            0,
+            " %",
+        );
+        row(
+            LimitRow::Duty,
+            &check(Check::Duty),
+            &mut l.duty_pct,
+            50.0..=100.0,
+            0,
+            " %",
+        );
         let fuel = check(Check::FuelPressure);
-        row(&fuel, &mut l.fuel_pressure_pct, 1.0..=50.0, 0, " %");
-        row(&check(Check::Knock), &mut l.knock_deg, 0.1..=20.0, 1, "°");
+        row(
+            LimitRow::FuelPressure,
+            &fuel,
+            &mut l.fuel_pressure_pct,
+            1.0..=50.0,
+            0,
+            " %",
+        );
+        row(
+            LimitRow::Knock,
+            &check(Check::Knock),
+            &mut l.knock_deg,
+            0.1..=20.0,
+            1,
+            "°",
+        );
         let range = zero + step * 60.0..=zero + step * 150.0;
-        if row(&check(Check::Coolant), &mut coolant, range, 0, &unit) {
+        if row(
+            LimitRow::Coolant,
+            &check(Check::Coolant),
+            &mut coolant,
+            range,
+            0,
+            &unit,
+        ) {
             l.coolant_c = (coolant - zero) / step;
         }
         let low = t!("health.battery_low");
-        row(&low, &mut l.battery_low_v, 6.0..=14.0, 1, " V");
+        row(
+            LimitRow::BatteryLow,
+            &low,
+            &mut l.battery_low_v,
+            6.0..=14.0,
+            1,
+            " V",
+        );
         let high = t!("health.battery_high");
-        row(&high, &mut l.battery_high_v, 13.0..=20.0, 1, " V");
+        row(
+            LimitRow::BatteryHigh,
+            &high,
+            &mut l.battery_high_v,
+            13.0..=20.0,
+            1,
+            " V",
+        );
         if l != Limits::default() {
             let reset = components::button_sm(ui, Button::Ghost, None, t!("health.reset_limits"));
             if reset.clicked() {
                 l = Limits::default();
             }
         }
-        if l != before {
-            self.health.limits = l;
-            self.health.stale = true;
-        }
+        l
     }
 
     fn render_health_channels(&mut self, ui: &mut egui::Ui, file_index: usize) {
@@ -798,37 +1010,61 @@ impl UltraLogApp {
         let Some(used) = self.health_report(file_index).map(|r| r.channels.clone()) else {
             return;
         };
-        let names = crate::expression::channel_names(&self.files[file_index].log);
-        section(ui, &t!("pulls.channels"));
-        ui.label(
-            egui::RichText::new(t!("health.channels_hint"))
-                .small()
-                .color(t.ink_subtle),
+        let options = self.name_list(file_index, false);
+        // 18 pickers, closed until asked for (B3). The summary says how many were found.
+        let found = ROLES.iter().filter(|r| used.contains_key(r)).count();
+        let summary = t!(
+            "health.channels_summary",
+            total = ROLES.len(),
+            found = found
         );
         let mut changed: Option<(ChannelRole, String)> = None;
-        for role in ROLES {
-            ui.label(egui::RichText::new(role.label()).small())
-                .on_hover_text(role.hint());
-            // A pick that could not be used is still shown as the pick
-            let mut chosen = setup.channels.get(&role).or(used.get(&role)).cloned();
-            let before = chosen.clone();
-            let search = &mut self.health.channel_search;
-            channel_picker(ui, role.label(), &names, &mut chosen, search);
-            if chosen != before {
-                changed = Some((role, chosen.unwrap_or_default()));
-            }
-        }
+        let mut automatic = false;
+        ui.add_space(space::SPACE_2);
+        components::Section::new("health.channels", t!("pulls.channels"))
+            .summary(summary)
+            .show(ui, |ui| {
+                ui.label(
+                    egui::RichText::new(t!("health.channels_hint"))
+                        .small()
+                        .color(t.ink_subtle),
+                );
+                for role in ROLES {
+                    ui.label(
+                        egui::RichText::new(crate::ui::channel_list::role_label(role)).small(),
+                    )
+                    .on_hover_text(crate::ui::channel_list::role_hint(role));
+                    // A pick that could not be used is still shown as the pick
+                    let mut chosen = setup.channels.get(&role).or(used.get(&role)).cloned();
+                    let before = chosen.clone();
+                    channel_picker(ui, role.label(), &options, &mut chosen, || {
+                        candidate_names(
+                            &self.files[file_index].log,
+                            role,
+                            &self.custom_normalizations,
+                        )
+                    });
+                    if chosen != before {
+                        changed = Some((role, chosen.unwrap_or_default()));
+                    }
+                }
+                if !setup.channels.is_empty() {
+                    let auto = components::button_sm(
+                        ui,
+                        Button::Ghost,
+                        None,
+                        t!("health.automatic_channels"),
+                    );
+                    automatic = auto.clicked();
+                }
+            });
         if let Some((role, name)) = changed {
             self.change_health_setup(file_index, |s| {
                 s.channels.insert(role, name);
             });
         }
-        if !setup.channels.is_empty() {
-            let auto =
-                components::button_sm(ui, Button::Ghost, None, t!("health.automatic_channels"));
-            if auto.clicked() {
-                self.change_health_setup(file_index, |s| s.channels.clear());
-            }
+        if automatic {
+            self.change_health_setup(file_index, |s| s.channels.clear());
         }
     }
 }
@@ -946,6 +1182,118 @@ mod tests {
         app.mark_finding(0, 0);
         assert_eq!(app.markers(0).len(), 2);
         assert!(app.markers(0)[0].text.contains("11.5 V"));
+    }
+
+    /// G5: after *Show in the Log Viewer* a bar steps through the other places and goes
+    /// back to the report, which then shows the place the user stopped at.
+    #[test]
+    fn the_review_bar_steps_through_the_places_and_goes_back() {
+        let mut app = app();
+        app.health_report(0);
+        let load_id = app.files[0].load_id;
+        app.show_finding_in_log(0, 0, 1);
+        let review = app.review.clone().expect("a review bar");
+        assert_eq!((review.at, review.count), (1, 2));
+        assert!(review.source == ActiveTool::Health);
+        assert!(app.review_shown());
+        assert_eq!(app.get_cursor_record(), Some(300));
+
+        // Round the end, to the first place
+        app.review_step(true);
+        assert_eq!(app.review.as_ref().map(|r| r.at), Some(0));
+        assert_ne!(app.get_cursor_record(), Some(300));
+        assert_eq!(app.health.place.get(&(load_id, 0)), Some(&0));
+        app.review_step(false);
+        assert_eq!(app.review.as_ref().map(|r| r.at), Some(1));
+
+        // The bar draws, and is not on screen in another tool
+        let ctx = egui::Context::default();
+        app.sync_theme(&ctx);
+        app.sync_fonts(&ctx);
+        let mut out = ctx.run_ui(Default::default(), |ui| app.render_review_bar(ui));
+        out.textures_delta.clear();
+        app.set_active_tool(ActiveTool::Histogram);
+        assert!(!app.review_shown());
+        app.set_active_tool(ActiveTool::LogViewer);
+
+        app.review_back();
+        assert!(app.active_tool == ActiveTool::Health);
+        assert!(app.review.is_none());
+
+        // Escape closes the bar, but not when it is for something else on screen
+        let escape = || egui::RawInput {
+            events: vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }],
+            ..Default::default()
+        };
+        app.show_finding_in_log(0, 0, 0);
+        app.range_armed = true;
+        let mut out = ctx.run_ui(escape(), |ui| app.handle_keyboard_shortcuts(ui.ctx()));
+        out.textures_delta.clear();
+        assert!(app.review.is_some(), "Escape was for Select range");
+        app.range_armed = false;
+        let mut out = ctx.run_ui(escape(), |ui| app.handle_keyboard_shortcuts(ui.ctx()));
+        out.textures_delta.clear();
+        assert!(app.review.is_none());
+
+        // A report made again has other places: the bar goes
+        app.show_finding_in_log(0, 0, 0);
+        assert!(app.review.is_some());
+        app.refresh_health(0);
+        assert!(app.review.is_none());
+    }
+
+    /// H4, B3: the report and the Setup draw with a hint open and a limit asked for, and
+    /// *Change limit* marks its row once.
+    #[test]
+    fn the_report_and_the_setup_draw_and_change_limit_marks_its_row() {
+        let mut app = app();
+        app.health_report(0);
+        app.set_active_tool(ActiveTool::Health);
+        let ctx = egui::Context::default();
+        app.sync_theme(&ctx);
+        app.sync_fonts(&ctx);
+        app.health.focus_limit = Some((LimitRow::BatteryLow, 0.0, false));
+        for _ in 0..2 {
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                app.render_health_view(ui);
+                app.render_health_properties(ui);
+            });
+            out.textures_delta.clear();
+        }
+        assert_eq!(
+            app.health.focus_limit,
+            Some((LimitRow::BatteryLow, 0.0, true))
+        );
+        assert_eq!(
+            app.health.limits,
+            Limits::default(),
+            "drawing changes no limit"
+        );
+        // Every finding with a limit of the user's has its row, and every row its text
+        assert_eq!(
+            LimitRow::of(Kind::BatteryLowish),
+            Some(LimitRow::BatteryLow)
+        );
+        assert_eq!(LimitRow::of(Kind::CoolantWarm), Some(LimitRow::Coolant));
+        assert_eq!(LimitRow::of(Kind::Lean), None);
+        for row in [
+            LimitRow::Lean,
+            LimitRow::Duty,
+            LimitRow::FuelPressure,
+            LimitRow::Knock,
+            LimitRow::Coolant,
+            LimitRow::BatteryLow,
+            LimitRow::BatteryHigh,
+        ] {
+            let key = format!("health.limit_tip.{}", row.id());
+            assert_ne!(t!(key.as_str()).to_string(), key);
+        }
     }
 
     #[test]

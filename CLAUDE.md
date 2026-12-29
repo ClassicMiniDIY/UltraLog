@@ -183,14 +183,15 @@ src/
 │   └── generic.rs                  # Generic delimited-text fallback (last step of text detection)
 └── ui/
     ├── mod.rs                        # UI module exports
-    ├── activity_bar.rs               # VS Code-style vertical icon strip for panel navigation
+    ├── activity_bar.rs               # Rail: Files, Channels / Setup, Analyze, Settings (tooltips with shortcuts)
     ├── side_panel.rs                 # Container that routes to the active panel by activity-bar selection
     ├── files_panel.rs                # File management, loading, and file list (current files panel)
-    ├── tools_panel.rs                # Analysis tools, computed channels library, export options
-    ├── settings_panel.rs             # Consolidated settings (display, units, normalization, updates)
-    ├── tool_properties_panel.rs      # Dynamic panel showing controls for the active tool (channels / histogram / scatter)
-    ├── analysis_panel.rs             # Window for running analysis algorithms (src/analysis) on the active log
-    ├── table_generator.rs            # Table tools: Tool Properties setup + central heatmap / inspector view
+    ├── tools_panel.rs                # The Analyze panel: analysis, table tools, computed channels, Laps, export
+    ├── settings_panel.rs             # Settings in eight sections (SettingsSection) with a filter box
+    ├── shortcuts.rs                  # Shortcut: the one table of keys; menu items, tooltips, Help > Keyboard shortcuts
+    ├── tool_properties_panel.rs      # The second panel ("Channels" in the Log Viewer, "Setup" elsewhere): the active tool's controls
+    ├── analysis_panel.rs             # Analysis window: one open card at a time, channels, Advanced numbers with units
+    ├── table_generator.rs            # Table tools: Setup panel + central heatmap / inspector view
     ├── table_export.rs               # ExportSheet model for generated tables (`table_sheet`)
     ├── data_panel.rs                 # Right-side data panel hosting DataWidget panes (rail, header, hide/restore)
     ├── widgets/
@@ -198,16 +199,20 @@ src/
     │   └── track_map.rs              # GPS Track Map widget (polyline, laps, tile backgrounds)
     ├── channels.rs                   # Selected-channel cards
     ├── chart.rs                      # Chart rendering, legends, LTTB algorithm
-    ├── find.rs                       # Find box in Tool Properties, marks on the plots, Cmd+F/G
+    ├── find.rs                       # Find box in the Channels panel, marks on the plots, Cmd+F/G
     ├── health.rs                     # Health tool: report, limits, channel picks, file-card line, MCP data
     ├── pulls.rs                      # Pulls tool: list, plots over RPM, cars, exports, MCP data
     ├── markers.rs                    # Markers list, flags on the plots, save / import / export
-    ├── starter_views.rs              # Starter view buttons (empty chart, Tool Properties), apply
+    ├── starter_views.rs              # Starter view buttons (empty chart, Channels panel), apply
     ├── range_stats.rs                # Shift+drag range selection, its band, the bar above the cards
+    ├── review.rs                     # Review bar above the chart: step through a finding's places, back to the tool
     ├── timeline.rs                   # Timeline scrubber and playback controls
-    ├── menu.rs                       # Menu bar (Units, Tools, Help menus)
+    ├── menu.rs                       # Menu bar (File, Edit, View, Help)
     ├── toast.rs                      # Toast notification system
-    ├── tab_bar.rs                    # Multi-file tab interface
+    ├── tab_bar.rs                    # Multi-file tab interface, with the loading tab
+    ├── channel_list.rs               # ChannelList / pick_name: a file's channels as picker options
+    ├── table_block.rs                # ECU table block: Paste, From tune, source line, Clear, layout
+    ├── empty_state.rs                # No-file empty state, needs_setup, recent files, drop overlay
     ├── fonts.rs                      # Font families (per weight), script/CJK fallbacks, the type scale as TextStyles
     ├── formula_syntax.rs             # Formula tokenizer + LayoutJob colouring (editor, help window)
     ├── plot_style.rs                 # Chart chrome: series strokes, bloom, Ultra floor, cursor, custom legend, direct labels
@@ -217,12 +222,14 @@ src/
     │   ├── button.rs                 # primary / secondary / ghost / danger / sm / icon buttons
     │   ├── controls.rs               # segmented, checkbox, Ultra intensity slider
     │   ├── notice.rs                 # Status (icon + word), notice, status and ECU badges
+    │   ├── picker.rs                 # ChannelPicker: the one searchable channel list
+    │   ├── copy_menu.rs              # copy_menu: one Copy button with a menu of rows
     │   └── window.rs                 # window(): Saira title; finish_window(): redline + Esc
     ├── theme/
     │   ├── mod.rs                    # Night Drive runtime: tokens_at, series/seq/div, egui Visuals, install/current
     │   ├── tokens.rs                 # GENERATED from design/tokens/tokens.json — never edit by hand
     │   └── codegen.rs                # tokens.json -> tokens.rs generator (cargo run --example gen_theme)
-    ├── tool_switcher.rs              # Switch between the nine tools (ActiveTool::ALL)
+    ├── tool_switcher.rs              # Tool row: the nine tools in three groups (ActiveTool::GROUPED), a menu per group when narrow
     ├── tune.rs                       # From tune menu, Open tune / drop / attach, file card line
     ├── laps.rs                       # Lap state per log, lap channels, saved tracks, Laps window, MCP laps
     ├── lap_overlay.rs                # Lap overlay window: a channel of two laps over distance, and the delta
@@ -239,10 +246,12 @@ src/
     │   ├── text.rs                   # skrifa layout, font fallback, glyph outlines
     │   ├── png.rs                    # vello_cpu back end (2×), lockup composited after render
     │   └── pdf.rs                    # printpdf back end, bundled TTFs embedded
-    ├── normalization_editor.rs       # Custom field mapping editor
-    ├── computed_channels_manager.rs  # Computed channels library UI
-    ├── formula_editor.rs             # Formula creation and editing
-    └── update_dialog.rs              # Auto-update notification dialog
+    ├── normalization_editor.rs       # Channel names window: one form (log name, name to show), Rename channel…
+    ├── computed_channels_manager.rs  # Computed channels library UI, put_template_on_chart
+    ├── formula_editor.rs             # Formula editor: insert at the caret, full-log preview, Save and add to chart
+    ├── update_dialog.rs              # Auto-update notification dialog
+    ├── what_moved.rs                 # Help → What moved: once for an install from before 4.2.0
+    └── i18n_gate.rs                  # Tests: no hard-coded UI text, no emoji (see the Language Contract)
 ```
 
 ### Core Modules
@@ -509,16 +518,74 @@ low cells are never interpolated and export blank.
   512 KiB response guard. `histogram.rs` now calls `binning::uniform_bin` for its cell math so both
   tools agree on boundaries.
 - **Tools, not a window** - `ActiveTool::LambdaDelay` / `ActiveTool::AccelEnrich` render like
-  Histogram: setup in the Tool Properties panel (`render_table_tool_properties`), results in the
+  Histogram: setup in the Setup panel (`render_table_tool_properties`), results in the
   central panel (`render_table_tool_view`). `ActiveTool::generator_kind()` is the one helper the
-  match sites use, and `ActiveTool::ALL` fixes the switcher / View-menu / Cmd+1..9 order, so a new
-  tool is appended there; the `KEYS` array in `handle_keyboard_shortcuts` (`src/app.rs`) zips
-  with it and must grow by one key too, or the new tool has no shortcut. Tool switches go through `UltraLogApp::set_active_tool`
+  match sites use. `ActiveTool::ALL` fixes the Cmd+1..9 order and `ActiveTool::GROUPED` the
+  order on screen, so a new tool goes in both (Shell Contract). The digits are `DIGITS` in
+  `src/ui/shortcuts.rs`: nine keys, so a tenth tool needs a key of its own there, or
+  `no_two_shortcuts_share_their_keys` fails. Tool switches go through `UltraLogApp::set_active_tool`
   (analytics + table selection reset), not direct assignment.
 - **State is app-level, not per-tab** - unlike `Tab::histogram_state`, `UltraLogApp::table_generator`
   holds the accumulators, mappings and export options for both generators. The tables are
   multi-log by design, so the active tab only decides which file *Run / Add current file* reads;
   switching tabs or tools does not lose a table.
+- **The table's axes are kept while it holds a log (4.2.0, D1).** `ensure_table_mapping` sets a
+  new active log up on the accumulator's axes when its `AxisBasis` (what the Y axis is, units of
+  the RPM and load channels, gauge or absolute MAP by `fuel_correction::reads_gauge`) equals the one
+  recorded in `TableGeneratorState::basis` when the table started. Until 4.2.0 every log got
+  axes from its own data, which differ, so *Add current file* replaced the table.
+  `UltraLogApp::table_run_plan` is the one decision: `First`, `Add`, `Rerun` or
+  `StartNew { reason, drops }`. The Run button's label and the line under it come from it, and
+  `run_table_generator` replaces the accumulator only on `First` / `StartNew`. In the GUI a log is
+  never binned on axes in another unit, and a button that replaces a table says so and names the
+  logs that leave it. MCP `run_table_generator` builds one table per call on the first file's
+  axes: a later file whose basis differs is left out with `error` starting
+  `axes_basis_differs` (`basis_refusal` in `src/ipc/tables.rs`, 4.2.0; until then it was binned
+  into the wrong cells). `delay_table: "run"` leaves the same files out of its Lambda Delay
+  table and names them in the `delay_run_skipped` warning. A file with no RPM or load
+  channel mapped has no basis (`file_basis`), so the generator's own refusal answers. `show` puts that table in the GUI. The basis is the Y axis the
+  generator gives the log (`default_axes`: Accel Enrichment's is `TPS rate` or `MAP rate`, not
+  the load), so it is made per generator. It costs a column copy and a sort: it is kept in
+  `MappingState::basis` with its inputs (`ensure_table_basis`) and never made per frame.
+  Anything that inserts an accumulator must also set `basis` (`show_table_run` does); a table
+  with no basis is treated as not matching. When a table holds no log any more, `table_emptied`
+  drops its basis and gives a mapping set up on the table's axes its own log's axes again.
+- **Setup in three steps (4.2.0).** `render_table_setup` draws `1 Channels` (the roles a run
+  needs, the roles of a "one of" group, a role with two close candidates and Fuel
+  Correction's target; the others are in the closed `table.optional` section), `2 Table and
+  axes` and *Advanced* (`table.filter`, `table.params`; a dot when a parameter is not at its
+  default, with *Reset to defaults*). `render_table_run` is step 3, pinned at the panel's
+  bottom (the steps scroll in the height it leaves, which is last frame's).
+- **Pre-run checks** (`table_run_block`, the one gate of every Run button): a required role,
+  one role of each `role_groups` entry (Knock Map: count or retard; Accel Enrichment:
+  throttle, rate or MAP; the active load role), valid axes. A new generator that refuses a
+  log without a channel adds its group there, or the user only learns it from the error.
+  MCP `run_table_generator` does not call it; the generator's own refusal answers there.
+- **Stored run setup (E4).** `run_marks` holds `table_setup_mark` (mapping, load kind, axes,
+  parameters, Fuel Correction's filter) per generator and `load_id` from the last run.
+  `table_setup_changed` compares it; the Run step and the results say "The setup changed
+  since this run" with *Re-run*. A new input of a run must join the mark (the session's
+  Lambda Delay table is in it for the two generators that read it). The mapping is one per
+  generator and is made for the log the Setup shows: the results view calls
+  `ensure_table_mapping` before it compares or runs, and `table_setup_changed` is false while
+  the mapping is another log's. The results' *Re-run* is drawn only when the plan is
+  `Rerun`; a run that would start a new table is the Setup's, which names the logs that go.
+  `show_table_run` (MCP) drops the generator's marks.
+- **Results header (B6).** One row: measure, delay unit, *Copy*, *Export* (CSV, or the
+  ExportDialog), and a "⋯" menu (Blank low-confidence cells, Remove log, Reset). The menu
+  is a `Popup::menu` that closes only on a click outside it: egui's `menu_button` closes on
+  the first click, and the two-click Reset then never confirmed. One status
+  line, the largest reject reason with its help text, then *Details* (the breakdown per log,
+  each reason with a tooltip, and the notes). `RunReport::attention` holds the notes the
+  user must act on (no lambda target, a table from another tune, mixed filters); they are
+  drawn open above the grid and are also in `warnings`. A Fuel Correction run with no
+  target shows *Measured lambda* when the table holds that log only and the shown measure
+  is an empty one; `auto_measure` sends it back to the correction at the next run with a
+  target. The "most rejected" reason is read from `sample_rejects` for a generator that
+  gates per sample, else from `rejected`.
+- **Help texts.** `table_gen.measure_tip.<generator id>.<measure key>` and
+  `table_gen.reject_tip.<RejectReason::id()>`; `every_measure_and_reject_reason_has_a_tip`
+  fails for a new measure or reason without one. `RejectReason::ALL` lists the reasons.
 - **Exports go through the ExportSheet** - `table_export::table_sheet` builds a `GridModel`
   (values, count badges whose fill style shows confidence, edge labels) and `ui::export_sheet`
   draws PNG and PDF from it (see the Export Contract below). Cell values go through
@@ -576,6 +643,10 @@ wiki *Claude-and-MCP*):**
 - `load_file_description_names_every_supported_format` and the server tests check descriptions;
   the wiki page lists every tool, so a new tool goes there too.
 
+**Development copy:** `ULTRALOG_IPC_PORT=<port>` (1024 or above) moves the IPC port, so a build
+from the worktree runs beside an installed UltraLog. The MCP HTTP port stays 52453, so the second
+copy has IPC and no MCP endpoint. The default is unchanged.
+
 **Load-bearing contract:** the IPC server wakes the GUI via a repaint callback (`request_repaint()`), not a polling timer — see `IpcServer::start_with_repaint` in `src/ipc/server.rs` and its wiring in `UltraLogApp::new`. Incoming commands are drained in `UltraLogApp::process_ipc_commands`, which caps processing at **10 commands per frame** to avoid blocking the UI thread; if more are queued, it requests another repaint to continue next frame.
 
 **Response size contract (load-bearing):** every MCP tool result travels as a single
@@ -603,7 +674,7 @@ Two defenses keep that from recurring, and both must stay in place:
    an error naming `max_points` and the time range. An honest error beats silence.
 
 **Language and units (4.1.0, `docs/plans/2026-12-17-mcp-parity.md` P1):** MCP text is English
-(`i18n::MCP_LOCALE`, passed as `t!(key, locale = MCP_LOCALE)`; never switch the process locale
+(`i18n::MCP_LOCALE`, passed as `t!(key, locale = MCP_LOCALE)`; a GUI function whose refusal also reaches MCP has an `_in(.., locale)` form for that, as `computed_chart_place_in`, `add_computed_to_chart_in` and `set_lap_channels_in`; never switch the process locale
 around a handler, it is global and the loader thread writes text too), with a stable id beside every
 reason. Values are in the log's own units, the stored units (health: °C, λ, %, V, degrees) or SI for
 derived quantities (power W, torque N·m), with the unit named; `display_unit` says what the screen
@@ -629,20 +700,21 @@ long as the algorithm made it, so a ragged log yields a pair that is *misaligned
 
 UI rendering is split into focused modules that implement methods on `UltraLogApp`. The layout is a VS Code-style activity bar + side panel:
 
-- **`activity_bar.rs`** - Vertical icon strip on the far left for switching between side-panel sections (Files / Tool Properties / Tools / Settings)
+- **`activity_bar.rs`** - Vertical icon strip on the far left for switching between side panels (Files / Channels or Setup / Analyze / Settings)
 - **`side_panel.rs`** - Container that routes to the panel selected in the activity bar
 - **`files_panel.rs`** - File management, loading, and file list
-- **`tools_panel.rs`** - Analysis tools, computed channels library, and export options, inline in the side panel
-- **`settings_panel.rs`** - Consolidated settings: display, units, normalization, updates
-- **`tool_properties_panel.rs`** - Dynamic panel showing controls for the active tool: channel selection for Log Viewer, axis/grid/filter controls for Histogram, controls for Scatter Plot
+- **`tools_panel.rs`** - The Analyze panel: analysis tools, table tools, computed channels library, Laps and export
+- **`settings_panel.rs`** - Settings in eight sections (Units, Chart, Appearance, Accessibility, Channel names, Logs, Updates, Language) with a filter box
+- **`shortcuts.rs`** - `Shortcut`: every key in one table, with the platform's text for menus and tooltips, and the Help → Keyboard shortcuts window
+- **`tool_properties_panel.rs`** - The second panel, named "Channels" in the Log Viewer and "Setup" in every other tool: channel selection for Log Viewer, axis/grid/filter controls for Histogram, controls for Scatter Plot
 - **`analysis_panel.rs`** - Window for running `src/analysis` algorithms (filters, statistics, AFR, derived metrics) against the active log, with category tabs
 - **`channels.rs`** - Selected-channel cards (`render_selected_channels`); channel picking lives in `tool_properties_panel.rs`
 - **`chart.rs`** - Main chart with egui_plot, min/max legend overlay, LTTB downsampling, normalization
 - **`timeline.rs`** - Bottom panel: playback controls (play/pause/stop), speed selector, timeline scrubber
-- **`menu.rs`** - Top menu bar (File, Edit, View, Help; Units submenu with 8 unit categories)
+- **`menu.rs`** - Top menu bar (File, Edit, View, Help; units are in Settings → Units)
 - **`toast.rs`** - Toast notification overlay for user feedback
 - **`tab_bar.rs`** - Chrome-style tabs for multi-file support
-- **`tool_switcher.rs`** - Switch between the nine tools in `ActiveTool::ALL` (Log Viewer, Scatter Plot, Histogram, Lambda Delay, Accel Enrichment, Fuel Correction, Pulls, Health, Knock Map)
+- **`tool_switcher.rs`** - The tool row: the nine tools in three groups, in `ActiveTool::GROUPED` order (View: Log Viewer, Scatter Plot, Histogram · Check: Health, Pulls · Tune: Fuel Correction, Knock Map, Lambda Delay, Accel Enrichment). See the Shell Contract
 - **`scatter_plot.rs`** - XY scatter plot for channel correlation analysis. Cells are coloured by hit count or, per plot, by the mean / min / max of a Z channel (issue #114), with an auto or fixed colour range; the X/Y/Z pickers list computed channels too
 - **`histogram.rs`** - 2D histogram/heatmap view of channel distributions, with configurable cell coloring (average Z-value or hit count)
 - **`export.rs`** / **`export_dialog.rs`** / **`export_sheet/`** - the ExportDialog and the one ExportSheet layout every PNG/PDF export uses (see the Export Contract)
@@ -998,7 +1070,7 @@ from.
 
 ### Settings Persistence Contract
 
-`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format, plus the CSV flag and range), `power_unit` (Pulls tool), `health_auto` and `health_limits` (Health tool).
+`UserSettings` (`src/settings.rs`) is a `Serialize`/`Deserialize` struct persisted as JSON at `{app_data_dir}/UltraLog/settings.json` (or `.../ultralog/settings.json` on Linux). It currently covers: `language`, `scroll_to_zoom`, `show_grid`, `hover_readout` (default on), `recent_files`, `grid_opacity`, `unit_preferences`, `font_scale`, `color_blind_mode`, `ultra_intensity`, `high_contrast`, `field_normalization`, `cursor_tracking`, `auto_check_updates`, `custom_normalizations`, and the Track Map preferences (`tile_provider`, `tile_cache_max_mb`, `tiles_enabled`, `tile_opacity`, `tile_grayscale`, `tile_notice_seen` with the older `tile_privacy_notice_seen`, `hidden_widgets`), and `export` (the ExportDialog's last format and theme per format, plus the CSV flag and range), `power_unit` (Pulls tool), `health_auto` and `health_limits` (Health tool), `hints_seen` (one-time hints by id), `open_sections` (side-panel sections the user opened or closed, by id), `open_with` (what a log opens on: the Overview starter view or an empty chart), `favourite_channels` (raw channel names, listed first in the Channels panel of every log), `compact_cards` (default on) and `view_window_seconds` (the follow window; read through `UserSettings::follow_window`, which keeps it in the slider's 5 to 120 s).
 
 - **Load** - `UltraLogApp::new` calls `UserSettings::load()` and copies each field into the corresponding live `UltraLogApp` field (e.g. `app.color_blind_mode = user_settings.color_blind_mode`).
 - **Save** - `UltraLogApp` implements `eframe::App::save`, which eframe calls on its auto-save interval (~30s) and again at shutdown. `save()` rebuilds a `UserSettings` from the current live fields, and only writes to disk if it differs from the last-loaded/saved value.
@@ -1071,7 +1143,7 @@ Several `UltraLogApp` fields cache expensive per-file, per-channel computations 
 None of these caches holds a copy of a whole raw column: raw channels are borrowed from
 `log.columns` (Column Store Contract), so loading or reading a channel invalidates nothing.
 
-**Load-bearing invariant:** these caches are keyed by index (file index / channel index), not by identity. Any code path that mutates or reindexes channel data — removing a file, or removing/editing a computed channel (which shifts later computed channels' indices down) — **must clear the relevant caches**, or stale entries will silently render the wrong data against a different channel's index. See `remove_computed_channel` and the file-removal path in `src/app.rs`, and `handle_delete_computed_channel` in `src/ipc/handler.rs`, for the current call sites (`self.downsample_cache.clear()`, `self.range_stats_cache.clear()`, `self.minmax_cache.clear()`, `self.scatter_histogram_cache.clear()`, `self.histogram_grid_cache.clear()`). The assumed-time-unit switch clears them too, because it re-evaluates time-shifted computed channels in place. Both computed-channel removals also call `remap_selections_after_computed_removed`, because scatter and histogram selections are channel indices too: a selection of the removed channel is cleared and later indices shift down. For a scatter plot that is X, Y and Z (Z falls back to Hits; `ScatterPlotConfig::remap_after_channel_removed`). For the histogram of every tab whose own file lost the channel it is X, Y, Z and each sample filter's channel (a filter on the removed channel is dropped, and the selected cell is cleared; `HistogramConfig::remap_after_channel_removed`). Until 2026-12 the histogram was not remapped and silently binned whatever channel took the old index. A new view that stores channel indices must join this function.
+**Load-bearing invariant:** these caches are keyed by index (file index / channel index), not by identity. Any code path that mutates or reindexes channel data — removing a file, or removing/editing a computed channel (which shifts later computed channels' indices down) — **must clear the relevant caches**, or stale entries will silently render the wrong data against a different channel's index. See `remove_computed_channel` and the file-removal path in `src/app.rs`, and `handle_delete_computed_channel` in `src/ipc/handler.rs`, for the current call sites (`self.downsample_cache.clear()`, `self.range_stats_cache.clear()`, `self.minmax_cache.clear()`, `self.scatter_histogram_cache.clear()`, `self.histogram_grid_cache.clear()`). The assumed-time-unit switch clears them too, because it re-evaluates time-shifted computed channels in place. **Every removal of a computed channel goes through `remove_file_computed_channel`** (`src/ui/laps.rs`): the Computed Channels window (`remove_computed_channel`), MCP `delete_computed_channel` and the lap channels. It takes the channel off every tab's chart, shifts later selections down one, calls the remap below and clears the six caches. Until 4.2.0 the first two removed the list entry themselves and left `selected_channels` alone, so the removed channel's card drew the next channel's data. Never `remove` from `file_computed_channels` directly. It calls `remap_selections_after_computed_removed`, because scatter and histogram selections are channel indices too: a selection of the removed channel is cleared and later indices shift down. For a scatter plot that is X, Y and Z (Z falls back to Hits; `ScatterPlotConfig::remap_after_channel_removed`). For the histogram of every tab whose own file lost the channel it is X, Y, Z and each sample filter's channel (a filter on the removed channel is dropped, and the selected cell is cleared; `HistogramConfig::remap_after_channel_removed`). Until 2026-12 the histogram was not remapped and silently binned whatever channel took the old index. A new view that stores channel indices must join this function.
 
 A cache that holds derived **colours** has a second key: `UltraLogApp::theme_generation`, which
 increments on every theme install. The Track Map's coloured-polyline cache stores it
@@ -1103,6 +1175,377 @@ meta flag and add an arm there, or the user is never told.
   for a guessed file and `null` otherwise. The `set_time_unit` tool (`IpcCommand::SetTimeUnit`)
   calls the same `set_assumed_time_unit` as the switch and refuses a file that states its unit.
 - Session-only: the choice is not persisted, and reloading the file guesses again.
+
+### Computed Channels on the Chart (4.2.0)
+
+Every path that puts a computed channel on the chart goes through
+`UltraLogApp::add_computed_to_chart` (the Computed Channels manager, MCP, the Analysis window's
+*Run & Chart*, *Show delta* in Laps). It finds the plot with `computed_chart_place`, applies
+`MAX_CHANNELS` / `MAX_CHANNELS_PER_PLOT` as for a log channel, and returns the reason when the
+chart is full. Until 4.2.0 these paths pushed to `selected_channels` themselves: in stacked mode
+the channel got a card and no line, and the caps did not apply. A caller that creates the channel
+first (analysis, lap channels) checks for room **before** it creates anything, so a refusal
+leaves no orphan channel. A jump (`zoom_to_range`) is cleared once in `render_chart`, after every
+plot has used it; a plot renderer must not `take()` it, or only the first stacked plot moves.
+
+The update check has one entry, `start_update_check_with(manual, ..)`: a check the user asked
+for always ends in a toast or the dialog (`update_check_manual`), a startup check stays silent
+unless there is an update.
+
+`HistogramConfig::effective_grid_size` resolves columns and rows separately (a custom value above
+0, else the preset), so one custom dimension is not dropped.
+
+### Editors Contract (4.2.0: formula editor, Channel names, Analysis window)
+
+Plan: `docs/plans/2026-12-27-ux-release-plan.md` section 11.
+
+- **Formula editor: every insert goes in at the caret.** `insert_in_formula` calls the pure
+  `insert_at` (character indices; a selection is replaced, a function opener such as `abs(`
+  goes round it, a postfix such as `[-1]` goes behind it), puts the caret after the insert
+  and gives the field the focus. **The caret is `FormulaEditorState::caret`, never the field's
+  `TextEditState` read at click time:** egui turns a selection into a plain caret in any
+  frame where the field has no focus, and the click on a button is such a frame.
+  `note_formula_caret` copies it before the field is drawn, while the field has the focus. A
+  fresh open clears both, or the last formula's caret is used. A new insert button sets the
+  row's `insert` value; never `push_str` onto the formula. A channel is inserted with the shared picker and
+  goes in as `channel_ref(log's own name)`: a formula binds the log's names, not the shown ones.
+- **The formula is checked for what is on screen.** `FormulaEditorState::checked` holds the
+  formula text and the active log's `load_id` of the last check; `render_formula_editor` checks
+  again when either differs, so an opened template, a new log and a tab switch need no
+  *Validate* button. `validate_current_formula` always sets `checked`, also for an empty
+  formula or a failed evaluation, or the check would run on every frame. Every way to open or
+  close the editor clears `checked`.
+- **The preview is the whole log** (`FormulaPreview::of`: records, min, mean, max, the first
+  five values). Until 4.2.0 it was the first 100 records, so a log that starts with the engine
+  off showed zeros for a correct formula. The evaluation is one pass per change of the text.
+- **Two saves.** `SaveAs::Library` is the old save. `SaveAs::Chart` (the primary button while a
+  log is open) saves, then `put_template_on_chart`: room on the chart is checked first, then
+  the template is applied to the active log and put on the chart. A channel that log already
+  has from the same template id is **worked out again in place** (same index), with the six
+  channel caches and the spectrum cleared and every tab's `SelectedChannel` copy of its name,
+  formula and unit updated, so one log never has two channels from one template through this
+  path. When the chart cannot take it the template is still saved, and the toast says both.
+  `formula_save_block(how)` is the one reason a save is off; it is drawn above the buttons.
+  A channel the log already has is updated **before** the room check (the library holds the
+  new formula, so the log must not keep the old one); only a new channel waits for room. The
+  in-place update also drops the undo slot and the closed tab, which hold copies of the name.
+- **A name the open log does not have is not an error** (`missing_channels`): the template
+  can be saved to the library, with a note, and only *Save and add to chart* is off. With no
+  log every name is unchecked. So a template can be opened and renamed with any log open or
+  none, as before 4.2.0. A syntax error blocks both saves.
+- **Applied computed channels are in the Channels list** (`ChannelRows::computed`, marked ƒ, the
+  tab's own log only). Their index is past the log's channels, so **every action of a list row
+  goes through `add_listed_channel`**, which sends such an index to the computed path (into
+  the active plot, `add_computed_to_plot`). They
+  have no star (a favourite is a log channel's own name) and no drag payload
+  (`add_channel_to_plot` takes log channels).
+- **Channel names is one form and one name.** The window, the Settings section and the button
+  all say "Channel names"; the code still says normalization. `name_mapping_block` is the one
+  reason *Add* is off, `add_name_mapping` the one writer of the form (key: the log name in
+  lowercase, both names trimmed). *Rename channel…* (a channel row's right-click menu and a
+  card's menu) calls `open_channel_names_for(raw)`. While the setting is off the window says
+  so with *Turn on*: a name added then shows nowhere. Anything that changes
+  `custom_normalizations` calls `names_changed()` (Health and Pulls stale, starter views and
+  starter buttons forgotten for every log; the table tools' role mappings are kept). *Add* is
+  off only when it would change nothing (`mapped_name(source) == target`): a channel's own
+  log name as the target is allowed, because that turns a standard name off for it.
+- **Analysis window: one open card** (`analysis_open_card`, `toggle_analysis_card`). A closed
+  card is the name and `analysis.purpose.<id>` (a new analyzer without one gets the first
+  sentence of its description; `every_analyzer_has_a_purpose_line_and_parameters` fails first).
+  The open card has the channels (the shared picker over `AnalysisChannels`, which keeps the
+  log's own name of each option, because an analyzer reads by that name), the numbers in the
+  `analysis.advanced` section with `param_unit` as suffix, and the two run buttons.
+  `missing_channel` is the one gate of both: a channel not picked, or not in this log, blocks
+  the run with the reason on the card. A new numeric parameter adds its unit to `param_unit`
+  (the drift limits have none: they are in the picked trim channel's unit). A card returns
+  its action and its changed config separately, and the config is applied first.
+
+### Follow Contract (4.2.0: Follow, linked time, chart toolbar; src/ui/chart.rs)
+
+How the Log Viewer decides the time range a plot shows. Plan:
+`docs/plans/2026-12-27-ux-release-plan.md` section 8.
+
+- **One resolver.** `chart::resolve_view(&ViewInput)` gives the range for single and stacked
+  plots. Until 4.2.0 each mode had a copy of the logic and they differed (scroll-to-zoom
+  worked in one). Order: a requested range (`zoom_to_range`), a jump, Follow, then the plot's
+  own or the tab's range kept inside the data, then scroll-to-zoom. A new way to move the
+  view is a new field of `ViewInput`, never code in a plot closure.
+- **`Tab::x_bounds` is the visible range.** Linked plots, the export (`chart_visible_range`),
+  *Range stats* (`visible_plot_range`) and the toolbar's zoom buttons read it. With
+  *Independent time* (`Tab::independent_time`, Plots section, stacked mode) each plot keeps
+  its own range and `x_bounds` is the first open, non-empty plot's. `chart_last_x_bounds` (app
+  level, by plot id) is only the downsample viewport and each plot's own last range; never
+  read it for "what the user sees". `set_assumed_time_unit` resets `x_bounds`.
+- **The initial 60 s view is a first-draw rule** (`ViewInput::first`: the tab has no
+  `x_bounds` yet), not a flag that a later frame tests. `Tab::chart_interacted` is still set
+  but no longer decides the view.
+- **Plot ids are shared between tabs** (`plot_<area id>` in egui's memory), so on the first
+  frame after a tab switch (`chart_fresh_tab`) every plot takes the tab's range, also one the
+  pointer is on.
+- **Follow** (`cursor_tracking`, the *Follow* button) moves the view only in a frame where
+  the cursor is somewhere the view has not followed yet (`Tab::follow_seen`,
+  `begin_follow_frame` / `end_follow_frame`). It keeps the width of the view and moves its
+  centre. So a zoom changes the followed width, and a click on the chart, which moves the
+  cursor, does not move the view (`follow_seen` is set after the click is handled).
+- **A pan pauses Follow** (`Tab::follow_paused`): a drag on a plot, or a horizontal scroll
+  over it when scroll-to-zoom is off. Only the plot's own response counts
+  (`note_plot_interaction`), so a scroll over a side panel does nothing. A zoom does not
+  pause. *Zoom to range*, *Show in the Log Viewer* (Pulls, Health) and a card's jump go
+  through `zoom_to` / a jump. A requested range ranks above Follow in `resolve_view`, so the
+  view goes where it was sent; `zoom_to` also pauses Follow so playback does not pull it back.
+- **A range asked for during a frame is shown in the next.** `render_chart` takes
+  `zoom_to_range` into `zoom_now` at its start, and the plots read `zoom_now`. The toolbar
+  and a plot's menu run after a plot has drawn; when the field was taken at the end of the
+  frame their request was thrown away. The Follow button works the same way
+  (`follow_request`).
+- **Playback never ends a pause.** A pause ends on a new Play, on any cursor move while not
+  playing (scrub, step, Home/End, jump, MCP `set_cursor`) and on the Follow button, which
+  also brings the view back to the cursor. So the user can pan away during playback and stay
+  there. The frame that stops playback counts as playing (`was_playing`): the last tick
+  moves the cursor before Space or the end of the log clears `is_playing`.
+- **The follow window** (`view_window_seconds`, Settings → Chart) is the width a log opens at
+  while Follow is on (`ViewInput::initial_seconds`) and the least width after a jump. Moving
+  the slider sets the active tab's view to that width. After that Follow keeps whatever
+  width the user zooms to.
+- **A linked plot is "worked on" only by its own drag or by the pointer with no other drag**
+  (`ViewInput::with_plot`): `contains_pointer` is true for a plot a drag from another plot
+  crosses, and its old range then replaced the pan.
+- **Drag and scroll are always allowed** on a plot; until 4.2.0 cursor tracking turned both
+  off and *Zoom to range* was disabled while it was on.
+- **Toolbar and menu.** `render_chart_toolbar`: *Select range* (`range_armed`: the next drag
+  selects without Shift; Escape or the drag's end disarms), zoom out, zoom in, Fit, Follow.
+  Right-click on a plot (`plot_context_menu`): Add marker here (log A's own record through
+  `record_at`; disabled where log A has no data), Start / End range here (`range_anchor`
+  holds its tab's id; Escape or the time-unit switch drops it), Zoom to range, Frequency,
+  Fit log. The toolbar sits above the plots, so a test that clicks at a
+  y in the plot adds `chart_top - rect.top()`.
+
+### Language Contract (4.2.0: no hard-coded text, no emoji, What moved)
+
+- **Text the GUI shows is a `t!` key** in `i18n/en.yaml` and the 14 other locales, added
+  in the same PR. `src/ui/i18n_gate.rs` has two tests: one fails on a string literal with
+  letters in a `label(..)`, `button(..)`, `RichText::new(..)`, `on_hover_text(..)` and the
+  like in `src/ui/` and `src/app.rs` outside its allow-list, one fails on an emoji in `src/`
+  or `i18n/`. It does not see text passed through a variable or an `Err("..")`.
+- **Labels from outside `src/ui/` are translated at the draw site** (4.2.0), and the
+  English function stays as it is for MCP, analytics and data files: `role_label` /
+  `role_hint` (`src/ui/channel_list.rs`, keys `role.<id>.*`), `analyzer_name` /
+  `analyzer_description`, and in `src/ui/table_generator.rs` `generator_name`,
+  `measure_label`, `param_label` / `param_tip`, `reject_label`, `confidence_label`,
+  `delay_unit_label`; `table_block::unit_map_label`. Each has a test that the `en` text
+  equals the function for every variant, so a new variant fails until its key exists.
+  Never draw `x.label()` of an analysis type directly. A new plot is named
+  `PlotArea::default_name(n)` (`chart.plot_name`) in the UI language when it is made;
+  the name is then stored and not renamed by a change of language.
+- **Still English on screen (known gaps, not rules):** the reasons a log does not load,
+  the refusals of a table run or analysis (`AnalysisError`), the choice values of a table
+  parameter (they are the stored config strings), the notes and warnings of a table run (`RunReport::warnings` / `attention`,
+  `TableEvent::note`; built in `src/analysis/tables`, shared with MCP), the word "as" in a
+  tune table's label, and the name of an analysis result (`AnalysisResult::name`, such as
+  `RPM (MA5)`: it becomes a computed channel's name, which layouts and MCP find by name).
+- **Export sheets are in the UI language**, all of them (Cole's decision, 2026-12-28): the
+  text a sheet adds (`export.meta.*`, the footer) is translated like the rest. The sheet's
+  text layout has no shaping (Export Contract), so Arabic and Urdu letters print unjoined and
+  Hindi and Bengali conjuncts unformed; the release notes say so. Do not add an English
+  fallback for those four again without asking. CI has the emoji
+  grep too (*Emoji gate*, beside the colour gate). An allow-list entry needs its reason.
+- **Not translated, on purpose:** MCP and IPC text (English, `i18n::MCP_LOCALE`), the fixed
+  names of lap channels, proper nouns (ECU names, map providers), analytics names, log
+  messages. A function whose error reaches both MCP and a toast stays English.
+- **What moved** (`src/ui/what_moved.rs`): a window that lists the controls 4.2.0 moved. An
+  install from before 4.2.0 sees it once; a new install never unasked; Help → What moved
+  opens it. "Seen" is the id `what_moved_4_2` in `hints_seen` (never rename it), set at the
+  first launch either way (`settle_what_moved`). **"Existing install" is
+  `is_existing_install(config dir)`, read in `UltraLogApp::new` before anything writes there:**
+  `UserSettings::load` gives defaults for a missing and for a corrupt file alike, so the loaded
+  settings are not proof. A new file or folder UltraLog writes in the config folder joins
+  `TRACES`. A row of the window is an id in `ROWS` with `what_moved.<id>` and
+  `what_moved.<id>_text`. A later release that moves controls adds its own hint id and rows;
+  it does not reuse this one.
+
+### Shell Contract (4.2.0: tool groups, panel names, shortcuts, sections)
+
+How the user gets around. Plan: `docs/plans/2026-12-27-ux-release-plan.md` section 7.
+
+- **Two orders of the tools.** `ActiveTool::GROUPED` is the order on screen (tool row, View
+  menu, shortcuts window), by `ActiveTool::group()` (`ToolGroup::View`, `Check`, `Tune`).
+  `ActiveTool::ALL` is the shortcut order and does not change: Cmd/Ctrl+4 is Lambda Delay
+  whatever the row shows. A new tool is appended to `ALL` (its digit) **and** put in
+  `GROUPED` and `group()`; `every_tool_is_in_one_group_and_the_groups_are_whole` fails
+  otherwise. Tool names come from `ActiveTool::label()` (the `tools.*` strings); `name()` is
+  the fixed English name for analytics only.
+- **The row never loses a tool.** When the tabs do not fit, each group is one menu button that
+  names the active tool when it is in that group (`RowLayout::Menus`,
+  `UltraLogApp::tool_row_layout`).
+- **Panel names depend on the tool.** `ActivePanel::label(tool)`: the second panel
+  (`ActivePanel::ToolProperties`, the old variant name) is "Channels" in the Log Viewer and
+  "Setup" in every other tool; the third (`ActivePanel::Tools`) is "Analyze". Text that
+  sends the user to the second panel says "Setup" and, on screen, has an *Open setup* button
+  (`open_setup_button`, or the same button inline where `self` is borrowed). Every door to a
+  panel calls `UltraLogApp::open_panel`.
+- **One shortcut table** (`src/ui/shortcuts.rs`). `Shortcut::keys()` is the only place a key
+  is written. The key handler tests `Shortcut::pressed`; the playback and cursor keys (Space,
+  arrows, Home, End) take only their key from the table and accept any modifiers, as before
+  (Shift on an arrow is the 10-record step), menu items use
+  `shortcuts::menu_button` / `menu_item`, tooltips use `shortcuts::with_keys`, and Help →
+  Keyboard shortcuts (`?`) draws `shortcuts::groups()`. A new shortcut is a new variant, a
+  row in `groups()` and an entry in the tests' `all()`; `no_two_shortcuts_share_their_keys`
+  and `the_window_lists_every_shortcut` check it. Never write `"\u{2318}W"` in a tooltip
+  again: it was wrong on Windows and Linux. `pressed` compares Cmd/Ctrl, Shift and Alt
+  exactly, so Cmd+F (Find) and Cmd+Shift+F (Files) cannot both fire.
+- **The file tabs are drawn in every tool** (`render_root`, before the tool's view): the
+  active tab is the log a tool reads. `set_active_tool` stops playback when the new tool has
+  no timeline (`timeline_visible`).
+- **Sections** (`components::Section`): a part of a side panel that closes to its title and
+  a one-line summary. The user's choice is kept by section id in egui temp data
+  (`section::load_states` at startup, `take_changed` in `logic`) and saved as
+  `UserSettings::open_sections` (id to open). A section the user never clicked follows its
+  `default_open`. **A section id is saved: never rename one.** `force_open` (a filter
+  matched) draws it open without changing the saved state. The Settings panel uses it
+  (`SettingsSection`), and so does the Log Viewer's Channels panel (`log.plots`,
+  `log.starter_views`, `log.find`, `log.markers`, `log.layouts`, `log.compare`,
+  `log.computed`). `section::open(ctx, id)` opens one because something in it was asked for
+  (Cmd+F opens `log.find`, or its field has nowhere to draw); Markers is forced open while a
+  note is typed and Compare while an Align-at-cursor pick waits.
+- **The Channels panel is one list** (`render_log_viewer_properties`): search, the count, the
+  list (favourites, computed channels marked ƒ, with data, empty), then the sections. The list takes the height the sections leave (their height is
+  last frame's, at most 60 % of the panel). In stacked mode the plots come first in the
+  list, and the A | B | C switch sits above the list while logs are compared (not in the
+  Compare section, which may be closed). Rows are `ChannelRows` (favourites, with data,
+  empty); a search opens every group and
+  Enter adds `first_unselected`. A favourite is the log's **raw** channel name, so it holds
+  whether field normalization is on or off.
+- **Reopen closed tab** (View menu, Cmd/Ctrl+Shift+W): `close_tab` keeps the last tab in
+  `UltraLogApp::closed_tab`. It is outside `tabs`, so no remap reaches it: it is **dropped**
+  on file removal, computed-channel removal and the time-unit switch. A new place that
+  shifts file or channel indices must drop it too. It is not offered while its log has a tab.
+- **Laps has three doors** (D-6): View → Laps, the Analyze panel, and a line on the file
+  card. The card line (`UltraLogApp::laps_line`) reports laps that are already worked out and
+  **never works them out**; for a log with GPS channels and no laps yet it only offers the
+  window. A log in which UltraLog finds no GPS track gets latitude and longitude pickers in
+  the Laps window; the pick is `LapsState::gps_picks` (by `load_id`, session only) and
+  **every reader of a log's GPS channels calls `UltraLogApp::gps_channels_of`**, never
+  `find_gps_channels` directly, or the Track Map and the laps disagree.
+  `set_gps_channels` / `clear_gps_channels` forget the log's line, splits and laps, clear
+  every tab's cached lookup and re-make the lap channels. The pickers change nothing until
+  *Use these channels*: a pair with one channel changed can still give a track, and a wrong
+  track is not a visible fault. They stay in the Laps window while a pick is in use.
+- **Edit → Find asks for the focus one frame later** (`focus_find_next_frame`). egui gives up
+  the focus of a field the pointer is not on in a frame with a click, so a request in the
+  menu click's own frame is lost and the next key typed runs a shortcut.
+- **The data panel has its widget's name** ("Track Map") while one widget is registered, and
+  draws it without a second header. View → Track Map shows or hides it
+  (`toggle_track_map`); `track_map_block` gives the reason when it cannot.
+
+### Shared Components Contract (4.2.0: picker, Copy menu, ECU table block, empty state)
+
+One part per job, so every tool behaves the same. Plan: `docs/plans/2026-12-27-ux-release-plan.md` section 6.
+
+- **Never add a channel `ComboBox`.** A channel is picked with `components::ChannelPicker`
+  (search field focused on open, *Suggested* and *All channels*, unit on the right, the log's
+  own name in the tooltip when normalization renamed it, ƒ for a computed channel, arrows and
+  Enter). Callers use the helpers in `src/ui/channel_list.rs`: `UltraLogApp::channel_list(file,
+  computed)` and `ChannelList::pick` for a pick stored as a channel index; `name_list` and
+  `pick_name` for a pick stored by raw name (table roles, Pulls, Health). `pick_name` calls its
+  `suggest` closure only while the popup is open: a suggestion copies and sorts columns. No
+  channel `ComboBox` is left (the Analysis window's went in 4.2.0).
+- **The picker's state is in egui temp memory** under its popup id and is removed when the
+  popup closes. Text typed in the frame the popup opens is put in the search by hand
+  (the field has the focus one frame later); do not remove that, or a fast typist loses keys.
+  The list draws at most `MAX_ROWS` rows and says how many more there are. The keyboard
+  cursor is kept as a pick (`OpenState::anchor`), not a row number: `pick_name` gives its
+  suggestions one frame after the popup opens, and a row number then pointed at another
+  channel. Enter and the arrows are not read in the opening frame, or the Enter that opened
+  the popup from the keyboard would pick a row. A stored name the log does not have is shown
+  on the closed button (`ChannelPicker::stored`), never as "None". `pick_name_made` is true
+  for any pick, also of the row already chosen (the table tools clear the ⚠ on it).
+- **One Copy button per table** (`components::copy_menu`): each row is a title and one line on
+  what is copied and where it is pasted. A row that cannot work is disabled with its reason
+  (`row_if`). Controls that change a copy (Fuel Correction's *Apply %* and *Include flagged
+  cells*) are inside the menu, above the rows they change (`CopyMenu::controls`). A new copy is
+  a new row, never a second button.
+- **One ECU table block** (`ui::table_block::Block`, `table_block::layout`): *Paste*, *From
+  tune*, the notice, the source line, *Clear*, *Load across the top* and the load unit map.
+  Histogram, Fuel Correction and Knock Map use it; it only draws and reports clicks
+  (`Head`), so parsing and rendering stay in each tool (Pasted Table and Tune File contracts).
+  The layout switch has one name in every tool; the Histogram stores it as `transpose`.
+- **Empty states.** With no log open the central panel shows `render_no_file` for every tool
+  (`shows_no_file`; a table tool that still holds a table is not empty). The Files panel then
+  shows one line, not a second drop target. A tool with a log that cannot draw yet uses
+  `empty_state::needs_setup(ui, title, steps)`; a new tool adds its line to `tool_line_key`.
+- **Recent files** (`UltraLogApp::recent_files`, saved in `UserSettings`, at most
+  `MAX_RECENT_FILES`): a file is listed when it has **loaded**, never on a failed load, and
+  never for a load asked through MCP, because no MCP tool may change `UserSettings`. The user
+  loads through `start_loading_file`, MCP through `start_loading_file_unlisted` (its mark is
+  `loads_not_recent`); the queue calls `begin_load`. A file the user also asked for is the
+  user's. A path that is not UTF-8 is not listed: serde cannot write it, and one such entry
+  would stop every setting from saving. A missing file is greyed with *Remove*; nothing
+  removes it silently. Whether a file is missing is checked on a worker thread
+  (`MissingFiles`), never per frame: `exists()` on a network drive that does not answer can
+  block for seconds. Paths never go to analytics.
+- **Drop overlay and loading tab.** `render_drop_overlay` draws over the whole window while a
+  file is dragged over it (a non-interactable `Order::Foreground` area: it must never take the
+  drop). The tab bar draws the load in progress as a tab from `load_progress()`; the count is
+  `load_batch_done + 1` of that plus `pending_loads`, and the batch ends when the queue is empty.
+
+### Feedback Contract (4.2.0: src/ui/toast.rs, src/ui/undo.rs, src/state.rs `Toast`)
+
+How the app tells the user what happened. Plan: `docs/plans/2026-12-27-ux-release-plan.md` section 5.
+
+- **Toasts are a queue** (`UltraLogApp::toasts`, newest last and drawn at the bottom, at most
+  `Toast::MAX_SHOWN` = 3). Time on screen is 3 s + 40 ms per character, at most 10 s; 10 s with a
+  button. The same message is shown once (the older copy goes). Over the cap, the oldest toast
+  that is not sticky goes. Tests read `last_toast()` or `toasts`; there is no `toast_message`.
+- **An error toast is sticky**: it stays until its × is clicked, until newer toasts push it out,
+  or until the next error **from the same call site** replaces it. The call site is
+  `#[track_caller]` on every `show_toast*` function, so a new wrapper around them needs
+  `#[track_caller]` too, or every error it raises counts as one source.
+- **Only a toast with a button or a × takes the pointer** (`Toast::interactable`), and only inside
+  its own rectangle. A plain toast is a non-interactable `Area`, so it never takes Esc or a click
+  from the window under it. All are `Order::Tooltip`; `finish_window` compares layers of the
+  window's own order, so a toast does not change which window Esc closes.
+- **Buttons are `ToastAction`** (`Undo`, `UseStackedPlots`, `ShowFiles`), run by
+  `run_toast_action`. A new action is a new variant there, never a closure in the toast.
+- **Where a message goes.** Done and nothing to do: a toast. Something the user must answer or
+  read twice: `components::notice_inline` where the action is. A failed load: a card at the top of
+  the Files panel (`failed_loads`, one per path, with Retry, Copy details, Report issue, Dismiss)
+  plus an error toast whose button opens the panel (`ToastAction::ShowFiles(path)`; the toast
+  goes with the card, through `drop_failed_load`). `note_failed_load` cuts the file's own
+  folder out of the reason: *Copy details* is pasted into public reports. A paste: `PasteNotice` under the Paste button
+  of the Histogram (`HistogramState::paste_notice`) and Fuel Correction (`FuelPaste::notice`),
+  kept until the next attempt; a refused paste shows the layout that is read and changes nothing.
+  *Report issue* opens `FailedLoad::REPORT_URL` with no query: nothing about the file leaves the
+  machine. `file_load_failed` analytics is unchanged.
+- **One undo slot** (`UltraLogApp::undo`, `ui::undo`). `toast_with_undo(message, kind, snapshot)`
+  reports an action and offers Undo; the snapshot is taken **before** the action and the call is
+  made **after** it. Used by: plot delete, apply plot layout, apply starter view (those three
+  snapshot the tab's view, `TabView`, keyed by `Tab::id`), delete computed template, reset name
+  mappings. Cmd/Ctrl+Z restores the slot when no text field has the focus.
+- **Undo restores a snapshot, so a later edit of the same object would be lost.** The slot is
+  therefore dropped when the object changes again: `settle_undo` (once per frame, in `logic`)
+  compares a mark (a hash of the tab's channels, plots, mode and compared logs; of the template
+  list; of the mappings) with the mark taken right after the action. A closed tab has no mark.
+  `clear_undo` is also called by file removal, computed-channel removal
+  (`remap_selections_after_computed_removed`) and the time-unit switch, because a snapshot holds
+  file and channel indices. A dropped slot takes the button off its toast: **no Undo button is
+  ever dead**. A new field of the tab view that Undo must restore goes in `TabView` **and** in
+  `tab_mark` (plot heights and the Track Map colour are in both). Undo brings the tab it
+  changed to the front.
+- **MCP sets no undo slot and shows no undo toast**: `apply_starter_view_to` and
+  `apply_plot_layout` are the cores MCP calls; the GUI wrappers (`apply_starter_view`,
+  `apply_saved_plot_layout`) add the snapshot.
+- **A disabled control says why**: `components::disabled_reason(ui, enabled, reason, add)`.
+- **Caps give the next step.** A full single plot says so with a *Use stacked plots* button
+  (`show_chart_full`; the button only when the reason is that cap). The texts are
+  `toast.plot_full`, `plots_full`, `total_full`.
+- **Two clicks where there is no undo**: table *Reset* and *Delete* of a car go through
+  `confirm_button` (the armed car label names the open logs that use it). A sector count typed
+  while a split was placed by hand (`LogLaps::splits_moved`) waits in `pending_sectors` behind an
+  inline notice; MCP `set_lap_sectors` is direct, as before. The notice is drawn **below** the
+  field: a widget added above a `DragValue` in the same `Ui` changes its automatic id and ends
+  the drag or the typing in progress (`push_id` does not prevent that).
+- `ComputedChannelLibrary::save` writes nothing under `cfg!(test)`: the path is the user's own
+  library, and unit tests create and delete templates through the app's real paths.
 
 ### Log Compare Contract (issue #98, 4.0 item 11)
 
@@ -1145,6 +1588,17 @@ file) and `Tab::list_file` (the A | B | C list switch). Designs: `docs/plans/202
   and table generators read log A. Health shows a report per log in letter order; markers and
   the laps reference list cover every compared log (the laps of the others are cached on the
   line, splits and the compared logs' load_ids, `LapsState::others_cache`).
+- **Plot areas and the active plot (4.2.0).** Single mode keeps the plot areas: the switch to
+  single is refused when the tab has more than `MAX_CHANNELS` units (it used to merge every
+  plot into the first and delete the rest). A channel added in single mode is in **no** area;
+  `Tab::place_unplaced_channels` puts it in its group's plot, else the first plot with room,
+  else a new plot, on the switch to stacked and at the start of every stacked draw (a layout,
+  Undo or MCP can make a tab stacked without the switch). So code that reads
+  `plot_areas[..].channel_indices` in single mode must not expect every channel there. A
+  channel clicked in the Channels panel goes to `Tab::active_plot` (set by a click on a plot
+  or its name) through `add_channel_from_list`; `add_channel` keeps "first plot with room"
+  because MCP `select_channel` calls it. A card's Colour pick (`set_channel_colour`) moves
+  the whole group to the slot and swaps with a slot in use, so two groups never share one.
 - **Removal is index-shifting, in every tab.** `remove_file` calls `Tab::remap_after_file_removed`
   on **all** tabs (which calls `remove_other` for a closed compared log, and shifts `others`,
   `align` and `list_file`), and every removal of a selected channel goes through
@@ -1167,9 +1621,10 @@ channel cards show Min / Mean / Max / Change for it. Design:
 - **Tab time, session-only.** Log B's samples are read at `t - offset_s`. Set it through
   `set_stats_range`, which orders and clamps the ends. `update_tab_time_range` clamps it again,
   and the assumed-time-unit switch drops it *before* that, because its ends are in the old unit.
-- **The selection must not move the view.** `selecting_range` turns `allow_drag` off, and both
-  places that set `chart_interacted` on a drag skip while `range_drag` is set (single mode and
-  `render_single_plot`). A third plot mode needs the same two checks. With Shift held a click
+- **The selection must not move the view.** `selecting_range` turns `allow_drag` off, and
+  `note_plot_interaction` (the one place that marks a pan and pauses Follow, for both plot
+  modes) skips while `range_drag` is set. *Select range* in the chart toolbar
+  (`range_armed`) is a second way to start the same drag, without Shift. With Shift held a click
   clears the range and does not move the cursor. Escape does not clear it.
 - **Full column, never the plotted points.** A column that is not one value per record, or has no
   finite sample in the range, shows an en dash, not 0.
@@ -1217,10 +1672,19 @@ Named points and ranges on a log, kept for the next time it opens. Design:
 
 ### Starter Views and Same Scale Contract (src/starter_views.rs, src/same_scale.rs)
 
-The empty chart and Tool Properties offer ready-made stacked views (Overview, Fuel, Boost,
+The empty chart and the Channels panel offer ready-made stacked views (Overview, Fuel, Boost,
 Ignition and knock, Temperatures and pressures, Track). Design:
 `docs/plans/2026-12-16-starter-views.md` (S1-S7, C1-C6, V1-V6).
 
+- **A log the user opens starts on Overview (4.2.0).** `check_loading_complete` applies the
+  Overview view to a new tab when `open_with` is `Overview`, the load's `LoadOrigin` is `Gui`
+  and the log has that view; a load asked through MCP or as a compare log gets nothing (MCP
+  callers set their own view, and a test asserts no channel is selected). One log: a toast
+  with Undo, unless the tab changed between the apply and the end of the batch (its
+  `tab_mark` is kept with the batch). Several in one batch: one toast and no Undo
+  (`report_overview_batch`).
+  `OpenWith` has `#[serde(other)]` on `Empty`, so a value from a newer build does not reset
+  the settings file.
 - **Views name roles, a view is applied as a plot layout.** `find_views` returns raw channel
   names; `apply_starter_view` builds a `PlotLayout` and calls `apply_plot_layout`, so log B,
   pairs and caps behave as for a saved layout. Views are not saved anywhere.
@@ -1275,13 +1739,32 @@ power. Design and differences: `docs/plans/2026-12-15-pull-finder-virtual-dyno.m
   markers but a separate file, because marker files are shared. `UltraLogApp::default()` has no
   `dir`, so tests never touch the user's files.
 - **A scan ticks nothing.** `find_all_pulls` only scans; `settle_new_pulls` (called by the Pulls
-  view and its Tool Properties, never by MCP) shows a log's load problem and ticks the default pull
+  view and its Setup panel, never by MCP) shows a log's load problem and ticks the default pull
   the first time the view draws that log (`LogPulls::unseen`). An MCP read must not change the
   screen.
 - **MCP setup (4.1.0):** `save_vehicle`, `delete_vehicle` and `set_pull_setup` go through
   `change_vehicles` / `change_pull_setup`, check every input before changing anything, and take a
   pull by number only at call time (stored as `GearPick` by record). Limits are the GUI's
   `number` ranges; change one and change both.
+- **The setup card (4.2.0)** (`render_pull_setup_card`) is drawn above the plots while the first
+  ticked pull has no power: one line each for the weight, the gear ratio and the speed unit, each
+  with its fix. `PullView::cause` (`RatioCause`: `NoSpeed`, `NoUnit`, `NotSteady`) says why a ratio
+  is missing; `no_power` turns it into the text. A car is **offered, never applied**: a car made
+  for one log (`PullsState::last_car`) shows as *Use {car}* on the next log's row, and a log's car
+  changes only on a click (`choose_pull_car`). The "no guesses" rule above covers this too.
+- **The lower plot has a default channel** (`LogPulls::auto_channel`: boost, else lambda, from
+  `starter_views::find_roles` at scan time). It is used until the user picks one
+  (`PullsState::channel_picked`). *Show in the Log Viewer* and *Mark all* add it beside RPM.
+  The plot has one axis, so the default is one kind for all ticked logs: when a ticked log has
+  boost (`auto_boost`), a log with lambda only shows nothing there (`pull_channel_name`).
+- **A number on the card or in the list must not remove its own field mid-drag**: the weight of
+  a car without one is a draft until the pointer is up and the field has lost the focus, and the
+  list's threshold control stays while a level is set by hand.
+- **No pull found says what the scan saw** (`Found::top_throttle`, `Found::longest_rejected`,
+  `pull_minimums`): the highest throttle and the longest run that was too short, with the
+  threshold control beside it.
+- **Section ids:** `pulls.advanced`, `pulls.weather`, `pulls.channels` (forced open while RPM or
+  the speed unit is missing).
 - **The export chart** uses `ChartModel::axes` (labelled value axis, X is not time) and `lower`. With
   both `None` the Log Viewer's sheet is drawn as before.
 
@@ -1309,15 +1792,42 @@ The eighth tool (`ActiveTool::Health`, Cmd+8): checks that run on the loading th
   real logs. `tests/integration/health_tests.rs` pins the real ones and the false ones.
 - Picks per log are in `{config_dir}/health/<content id>.json`; `UltraLogApp::default()` has no `dir`.
 - Call `refresh_health` after anything that changes a log's times or channels in place.
+- **The hint is on screen** (4.2.0): *What this means* on a finding opens `health.hint.<kind>`
+  under it (egui temp data by load_id and finding). *Change limit* is drawn only for a finding
+  with a limit of the user's (`LimitRow::of`); it opens `health.limits` and marks the row for
+  `FOCUS_S`. A new limit needs a `LimitRow`, its `health.limit_tip.<id>` and an arm in `of`.
+  Section ids: `health.limits` (open by default), `health.channels` (closed; its summary counts
+  the roles found, and the "did not run" hint opens it).
 - MCP `get_health_report` takes `limits` and runs `health::run` with them without storing the
   report: `self.health.limits` is saved to `settings.json`, so no MCP setter may change it.
   `set_health_picks` goes through `change_health_setup`.
+
+### Review Bar Contract (4.2.0, src/ui/review.rs)
+
+After *Show in the Log Viewer* from Health or Pulls, a bar above the chart toolbar names the
+finding, gives "3 of 31", steps to the next and previous place and goes back to the tool.
+
+- **The bar holds no list.** `UltraLogApp::review` is a `Review` (source tool, `load_id`, title,
+  finding index, place, count). A step calls `show_finding_in_log` / `show_pull_in_log` again,
+  which set the bar themselves, so the view, range and channels are the tool's own. A new tool
+  with a *Show in the Log Viewer* sets `review` in that function and adds its arm to
+  `review_step`.
+- **It is dropped when what it counts is made again:** `refresh_health` (Health), `rescan_pulls`
+  (Pulls), file removal and the time-unit switch call `drop_review_of`. A finding index or a pull
+  number from the report before would point at another place.
+- **Shown only in the Log Viewer on that log's tab** (`review_shown`). Escape closes it when
+  nothing plays (the Escape that stops playback does not) and nothing else takes the key: a
+  floating window, an open popup, *Select range*, *Start range here*, an Align-at-cursor pick or a
+  widget that had the focus in the frame before (`focus_last_frame`; egui gives up the focus on
+  Escape before the key handler runs). *Back* switches to the log's tab and
+  the source tool; Health then shows the place the user stopped at (`HealthState::place`).
+- MCP never sets it: both setters are GUI actions.
 
 ### Plot Layout Contract (issue #124)
 
 A saved plot layout (`src/layouts.rs`, applied by `UltraLogApp::apply_plot_layout` in
 `src/app.rs`) records the Log Viewer's plot mode, plot areas (name, pixel height, collapsed) and
-channels. Design: `docs/plans/2026-12-08-plot-layouts.md` (decisions D1-D8). UI: Tool Properties
+channels. Design: `docs/plans/2026-12-08-plot-layouts.md` (decisions D1-D8). UI: Channels panel
 → Log Viewer → *Plot layouts*.
 
 - **Channels are stored by raw name, never by index.** A layout is applied to other logs.
@@ -1355,7 +1865,7 @@ channels. Design: `docs/plans/2026-12-08-plot-layouts.md` (decisions D1-D8). UI:
 
 A saved histogram template (`src/histogram_templates.rs`) records the Histogram setup so it can
 be applied to the next log. Design: `docs/plans/2026-12-13-histogram-templates.md` (D1-D8). UI:
-Tool Properties → Histogram → *Histogram templates* (the same `saved_library_section` widget as
+Setup → Histogram → *Histogram templates* (the same `saved_library_section` widget as
 *Plot layouts*, in `src/ui/tool_properties_panel.rs`).
 
 - **What it holds:** X, Y and Z by raw channel name (with the `computed` flag, plot layouts D3),
@@ -1413,6 +1923,36 @@ into ECU software, so it is parsed strictly. Design: `docs/plans/2026-12-12-fuel
   30 % of the log is outside either pasted axis (`fraction_outside`). A map is suggested only
   when it plainly improves coverage, so RPM rows (load across the top) never get one, and it is
   re-suggested on *Swap axes* and on a new Y channel.
+- **Cell to Find (4.2.0, `src/ui/tool_starters.rs`).** A selected Histogram or Scatter Plot
+  cell shows its X and Y ranges with units and *Show in log*: `cell_condition` builds a Find
+  formula from `CellSide`s (the outer cell of a breakpoint axis or of an Auto range has one
+  side only; the last cell of a custom range includes its upper edge; numbers are written
+  in their shortest exact form, because a rounded edge lost the samples at a channel's
+  minimum or maximum), and `show_cell_in_log` puts it in the
+  tab's Find, switches to the Log Viewer and steps to the first place. A Find formula sees
+  only the log's own channels, so the button is disabled with the reason for a computed
+  channel. The formula it replaces goes to the undo slot (`UndoSnapshot::FindFormula`,
+  marked by the tab's formula text). A Histogram cell's formula also holds the enabled
+  sample filters (`histogram_filter_conditions`, inclusive limits as `bin_histogram` tests
+  them; a filter on a computed channel disables the button with the reason) and the formula
+  filter in brackets when it is on and valid (`histogram_cell_formula`, made on the click
+  because it evaluates the filter). In Average Z mode a record with no Z is in no cell, so
+  `Z == Z` joins the condition; a computed Z with a non-finite value (a lap channel)
+  disables the button. `find_counts_the_records_a_histogram_cell_counted` compares the
+  Find count with every cell's hit count. A new input of `bin_histogram` that drops records
+  must join it, or *Show in log* shows places the cell did not count. One known difference:
+  a formula filter whose value is infinite (`1 / RPM` at 0 RPM) drops the record in the
+  view and keeps it in Find.
+- **Starter buttons (4.2.0).** With no axes picked the Histogram and the Scatter Plot offer
+  setups from `tool_roles` (RPM, MAP, lambda, ignition, found by `starter_views::find_roles`
+  and kept in `StarterViewsState::roles`, dropped by `forget`). A button is drawn only when
+  its channels resolve.
+- **Comparison view.** The operation is one line, *Result = Histogram (op) Table*. A table
+  from the tune's target sets Subtract. The three panels share one hover: the same cell is
+  ringed in each and one box gives its three values (`mini_plot_rect` is the geometry of a
+  panel; the draw and the hover both use it).
+- **A sample filter's Min and Max start from the channel's own range**, and any filter
+  change clears the selected cell. Data Range and filter fields show the channel's unit.
 - **One binning path.** `UltraLogApp::histogram_bins` (axes from `histogram_axes`, filters,
   custom ranges) feeds the view's cache, both clipboard copies and the export sheet. It calls
   `histogram_bins_for(file, config, keep)`, which MCP `get_histogram` also calls with a temporary
@@ -1488,6 +2028,12 @@ Laps on a start/finish line, sector times and the delta to a reference lap. Desi
   line, splits, the best lap's path every 10 m. A log is offered a track when 80 % of its fixes are
   within 20 m of the path, never by the line alone (layouts share a line). Never applied silently;
   moving a line changes the log at once and the saved track only on *Save track*.
+  The name typed for *Save track* is per log (`LogLaps::save_name`); until 4.2.0 it was one field
+  for the app, so a name typed on one circuit replaced that track from a log of another. A name
+  in use is a *Replace "X"* `confirm_button` (two clicks); `save_track(.., replace)` is true
+  only from that second click, so a name another UltraLog saved meanwhile is refused too. The Laps window lists the saved tracks
+  with Rename and Delete (`rename_saved_track` never replaces another track;
+  `delete_saved_track` leaves a log's line in place and clears its track name).
 - **Lap overlay** (`ui::lap_overlay`, Q2): two full laps of the same log, both traced
   (`lap_timing::lap_trace`) against the *second* lap's path, so X is distance along that lap and
   the two meet by place. It reads a log channel (by index, converted through `unit_preferences`),
@@ -1499,6 +2045,17 @@ Laps on a start/finish line, sector times and the delta to a reference lap. Desi
   `save_track_as`, ...). `get_lap_overlay` calls `lap_trace` itself and never writes
   `LapsState::overlay`. MCP `save_track` refuses a log with no full lap, where the GUI keeps the
   path already saved under the name.
+- **A moved line marks the saved track "modified"** (`LogLaps::modified_track`, 4.2.0):
+  `set_lap_gate` / `set_lap_split` take `saved_track` as before and keep its name there, and the
+  Laps window shows the name with a warning badge until *Save track*, *Use* of a saved track or
+  the automatic line clears it. Rename and delete of a track update it like `saved_track`.
+- **Overlay default:** the last lap against the reference; when the last lap *is* the reference
+  (the best lap), against the fastest other lap, never a lap against itself.
+- **`show_lap_on_map`** switches to the log's tab and the Log Viewer and shows the data panel
+  (it also takes `track_map` out of `hidden_widgets`). The lap goes in
+  `TrackMapState::pending_lap` too: the map's first draw builds its track and laps and resets
+  `selected_lap`, and takes the pending lap after that.
+- `set_lap_sectors` (GUI and MCP) marks a saved track modified as a moved split does.
 - **Map lines**: drawn from degrees through `TrackProjection::project_deg` (both local and
   Mercator), dragged by their handle (a drag elsewhere pans), and placed on release square to the
   track at the nearest point (`Track::gate_near`).
@@ -1567,9 +2124,22 @@ A TunerStudio tune gives the table tools their table without a paste. Design:
   `get_tune` / `get_tune_table` read `LoadedFile::tune()`.
   Closing the log drops it. A histogram template never names a tune table.
 - **A dropped `.msq` never reaches the log loader**: `is_tune_file` (first 4 KB) splits it off in
-  `handle_dropped_files`, so it fires no `file_load_failed`. Dropped with a log it waits in
-  `pending_tune` for that log's path only (attached at once when that log is already open), and
-  is attached after the load toast so its own toast is seen. `load_file_sync` and `identify_non_log` still refuse it as a log.
+  `accept_dropped_files`, so it fires no `file_load_failed`. Dropped with a log it waits in
+  `pending_tunes` (one entry per log and tune pair) for that log's path only (attached at once
+  when that log is already open), and is attached after the load toast so its own toast is seen.
+  A tune dropped by itself while a log loads waits for the newest log dropped, not the tab in
+  front. Several tunes in one drop (4.2.0): a tune goes to the log with the same file stem
+  (case ignored, one tune per log per drop), looked for among the drop's logs (the tune's
+  own folder first), then the logs that load or wait, then the open ones. Exactly one tune
+  with no such log follows the old rule (the first log of the drop without a tune; alone,
+  the loading log or the tab in front). Two or more are never guessed: they are named in a
+  warning toast (`toast.tunes_not_attached`), shown at the end of the load batch
+  (`report_tunes_not_attached`, beside `report_overview_batch`) so the load toasts do not
+  push it out. A wrong tune is not a visible fault, so the attach toast names the tune
+  file. A dropped log is never thrown
+  away: until 4.2.0 a drop during a load, or within a short time of the last one, was ignored
+  with no message. Files go into the load queue, and `start_loading_file`
+  skips only a path that is loading now. `load_file_sync` and `identify_non_log` still refuse it as a log.
 - Fuel Correction keeps the tune table's values (`FuelPaste::tune_values`); a run on a log whose
   tune holds a different table gets a warning (T6).
 
@@ -1627,7 +2197,11 @@ framework above (`TableAnalyzer`, accumulator, inspector, export).
   fuel at a target richer than 0.90 λ, injector duty > 85 %, or fuel pressure more than 5 % below
   expected in any visit. A flagged, Low or empty cell keeps its pasted value in *Copy corrected
   table* unless *Include flagged cells* is on; Low and empty cells always keep it. Values are
-  shown unclamped with a ⚠ on the heatmap and the reasons in the inspector.
+  shown unclamped with a ⚠ on the heatmap and the reasons in the inspector. *Copy correction*
+  obeys the same two controls (`fc::correction_tsv(.., ApplyOptions)`, 4.2.0): the multiplier is
+  `1 + fraction × correction`, and a flagged cell is `1.000` unless *Include flagged cells* is
+  on. Until 4.2.0 it ignored both, so a pasted multiplier table leaned out the cells the tool
+  had flagged. The toast gives the count of flagged cells kept at 1.00.
 - **The pasted fuel table is the axes.** *Paste fuel table* parses strictly (Pasted Table
   Contract), guesses the layout (`guess_load_across_top`: rows reach 2000+ and columns stay
   under 1000) and suggests the load-axis `AxisUnitMap` from the mapped load channel, again on a
@@ -1696,7 +2270,8 @@ for a binary file; `text`, `utf16-text` or `empty` otherwise, because the first 
 file are the user's own data, see `magic_summary`) and `file_size_kb`. Never the path, the file name, the error message or more content.
 `failed_load_payload_has_no_path_or_name` pins the key set; adding a property means changing that
 test on purpose. UltraLog has no analytics opt-out setting; every event, this one included, is
-sent unconditionally.
+sent unconditionally. Unit tests send nothing: `capture_event` returns at once under
+`cfg!(test)`, because tests drive the real load, channel and update-check paths.
 
 ### Auto-Update Archive Contract (src/updater.rs, .github/workflows/release.yml)
 
@@ -1764,9 +2339,33 @@ installs: a build that cannot load would replace a working binary.
 
 ### Map Tile Fetching Contract (src/tiles.rs)
 
-The Track Map widget can draw map tile backgrounds. Tiles are **opt-in** (off by default) and only two hardcoded HTTPS providers exist: Esri World Imagery and OpenStreetMap. Requests carry integer tile coordinates plus the UltraLog User-Agent, nothing else. The first time a user enables tiles, a one-time toast (`tile_privacy_notice_seen`) notes that the track's approximate location is shared with the provider.
+The Track Map widget can draw map tile backgrounds. Tiles are **opt-in** (off by default) and only two hardcoded HTTPS providers exist: Esri World Imagery and OpenStreetMap. Requests carry integer tile coordinates plus the UltraLog User-Agent, nothing else. No tile is requested before the user confirms the notice for the chosen provider (4.2.0, D11): with the background ticked and the provider not in `tile_notice_seen` (`TileProviderId::key`, saved in `UserSettings`), an inline notice under the map toolbar names the provider and what is shared, with *Show map tiles* and *Not now*. **Every tile gate reads `track_map::tiles_allowed`, never `tiles_enabled` alone** (the draw path and `tile_rendering_is_active`); a new gate must too. Until 4.2.0 the notice was a toast shown after the first requests had gone out, once for all providers. The old `tile_privacy_notice_seen` flag is still read (it covers the provider saved with it, `UserSettings::tile_notices`) and still written for an older build. Never change a `TileProviderId::key`.
 
 **Load-bearing invariant:** network fetches are gated by per-provider permits (`FetchPermits` + `TileProvider::max_concurrent_fetches`). The OSM tile usage policy allows at most **2 simultaneous download connections** (<https://operations.osmfoundation.org/policies/tiles/>), so `OpenStreetMap::max_concurrent_fetches` returns 2. Do not raise it and do not bypass the permit gate — exceeding the policy risks a per-IP block that would hit every UltraLog user at once.
+
+### Track Map Contract (4.2.0, src/ui/widgets/track_map.rs)
+
+- **The colour is a channel of log A, by channel index** (`TrackMapState::color_channel`, computed
+  channels after the log's). Until 4.2.0 it was a slot of `Tab.selected_channels`, so only a
+  plotted channel could colour the track. Removing a selected channel no longer touches it;
+  `remap_selections_after_computed_removed` shifts it
+  (`remap_color_after_channel_removed`). `color_source` is the one reader and refuses an index
+  past the file's channels. The picker is the shared `ChannelPicker`, plotted channels as
+  *Suggested*. A new track cache (first draw, new file, time-unit switch) starts solid.
+- **The range is stored in the log's unit and shown in the display unit** (`color_unit`): only
+  when the conversion is a scale and an offset (`spectrum::is_affine`, scale above 0). A
+  reciprocal unit (L/100km to mpg) keeps the log's unit, because it would turn the range round.
+  The legend names the channel and that unit.
+- **A hover is a preview, a click is the cursor** (F9). The pointer on the track sets
+  `TrackMapState::preview_record` (a ring on the map) and `Tab::map_preview_time`, which the
+  chart draws as a dashed line (`plot_style::preview_line`) in the same frame and clears at the
+  end of `render_chart`. The map is drawn before the chart, so there is no frame of lag. Nothing
+  else may write the cursor from a hover: until 4.2.0 crossing the map moved it.
+- **Map options** (one button, a `Popup::menu` that stays open): the tile background, provider,
+  opacity and grayscale. Colormap and Range are drawn only while a channel colours the track.
+- **One-time hints** are ids in `UserSettings::hints_seen` (`lap_line_drag`: "Drag the line to
+  move it", shown at the start/finish handle until a line is dragged or 12 s have passed).
+  Never rename an id. No MCP tool writes it.
 
 ### Theme Contract (src/ui/theme/)
 
@@ -1818,6 +2417,15 @@ the tokens, and the CI colour gate keeps it that way.
   `components::finish_window` after `.show(..)` (redline, Esc closes the topmost window). Use
   `components::button(.., Kind::..)` instead of hand-built `Frame` buttons; one primary per view.
   Status is always icon + word (`components::Status`), never colour alone.
+  An action that discards work and has no undo goes through `components::confirm_button` (first
+  click arms it for 4 s, second click acts, a click elsewhere disarms). A message the user has
+  to answer, or may need to read twice, is a `components::notice_inline` with its buttons, not
+  a toast. A disabled control gives its reason through `components::disabled_reason` (or
+  `on_disabled_hover_text`): egui never shows `on_hover_text` on a disabled widget.
+- **Clipboard writes go through `UltraLogApp::copy_text_noting`** (`src/ui/clipboard.rs`): it
+  reports success or the failure as a toast and returns the result. A copy that cannot be made
+  (no axes, no pasted table) says why. Tests read `clipboard::last_copied()` and force a
+  failure with `clipboard::fail_with`; no test touches the system clipboard.
 - **A number field the caller refuses, clamps or rescales goes through `components::number_field`**
   (pass it the built `DragValue`), not `ui.add(DragValue)`. egui commits a `DragValue` on every
   keystroke; when the value it reads back differs from the one it wrote (Max below Min refused,
@@ -1861,6 +2469,11 @@ ColorScale, and the footer (ultralog.co · version · export date).
   histogram, table via `table_export::table_sheet`); `export_to_file` and `copy_export_image` are
   the only sheet writers (`export_csv` writes the Log Viewer's CSV, below). Menu, Tools panel and Cmd+E open the ExportDialog; do not add a direct
   per-tool export again.
+- **One availability rule.** `UltraLogApp::export_availability()` returns `Ok` or an
+  `ExportBlock` with the reason. The File menu, the Tools panel and Cmd+E all read it
+  (`request_export`), so they never disagree: until 4.2.0 each had its own test, the menu was
+  enabled where the dialog then failed, and Cmd+E did nothing with no message. A new tool adds
+  its case there.
 - **Models, not app state, are drawn.** `draw_sheet` lays out `ChartModel` / `GridModel` once on a
   `Canvas`; `PngCanvas` (vello_cpu, 960 × 540 pt at 2×) and `PdfCanvas` (printpdf, A4 landscape)
   implement it. A layout change is made once and both formats follow.
@@ -1932,9 +2545,12 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Log Compare** - Overlay up to two more logs in the same tab (issue #98): channels group by name, log B dashed and log C dotted in the group's colour on a shared scale, an offset and Align at cursor per log, A/B/C tags and compare-aware exports (see the Log Compare Contract)
 - **Night Drive design system** - one dark theme with an Ultra intensity slider (Stealth · Night Drive · Ultra), Color blind mode (Okabe-Ito series, cividis and blue/orange maps) and High contrast; tokens generated from `design/tokens/tokens.json` (see the Theme Contract)
 - **About window** - Help → About UltraLog: version, licence, links, Check for Updates
+- **What moved** - Help → What moved: the controls with a new place in 4.2.0, shown once to an install from an older version (see the Language Contract)
 - **Playback** - Play through log data at 0.25x to 8x speed
-- **Cursor Tracking** - Lock view to follow cursor during playback/scrubbing
-- **Min/Max Legend** - Shows peak values for each channel
+- **Follow** - The view goes with the cursor in playback, scrubbing, steps and jumps; a pan pauses it (see the Follow Contract)
+- **Linked time** - Stacked plots share one time range, or each its own with *Independent time*
+- **Channel cards** - Compact by default: min, max and the jumps are in the hover card and the card menu (Colour, Move to plot, Remove); values use `units::precision_for`
+- **Min/Max Legend** - Shows peak values for each channel; the legend closes to a tab per plot
 - **Hover Readout** - A hairline and a value box at the mouse pointer with every series' value there (issue #98 follow-up), beside the cursor legend; `plot_style::hover_readout`, rows from `series_rows_at`, so log B and R4 apply. It turns off egui_plot's crosshair (`show_crosshair(!hover_readout)`); Settings → Display → Values at the pointer
 - **Range Statistics** - Shift+drag on the chart shows Min, Mean, Max and Change per channel on the cards (see the Range Statistics Contract)
 - **Find by Condition** - Step through the places where a formula is true, marked on the plots
@@ -1945,29 +2561,41 @@ ColorScale, and the footer (ultralog.co · version · export date).
 - **Frequency view** - Shift+drag a range, then *Frequency*: the spectrum of one channel, its three largest peaks with frequency and period (see the Frequency View Contract)
 - **Markers** - Points and ranges with a note, saved per log, also in PDF/PNG exports and MCP (`list_markers`, `add_marker`, `delete_marker`)
 - **Initial Zoom** - Charts start zoomed to first 60 seconds for better initial view
+- **Overview on open** - A log the user opens starts on the Overview starter view (Settings → Logs)
 - **Multi-File Tabs** - Chrome-style tabs for working with multiple log files simultaneously
+- **Recent files** - File → Open recent and the empty state list the last ten logs opened (see the Shared Components Contract)
 - **Internationalization** - `rust-i18n`-backed language selection (`src/i18n.rs`)
 - **Settings Persistence** - Unit/display/theme/normalization/export preferences survive restarts (see [Settings Persistence Contract](#settings-persistence-contract))
 - **Auto-Update** - Automatic update checking and installation
 
 ### Keyboard Shortcuts
 
-Mouse on the chart: **Shift+drag** selects a range for the statistics, **Shift+click** clears it.
+Mouse on the chart: **Shift+drag** (or *Select range*, then a drag) selects a range for the
+statistics, **Shift+click** clears it, right-click opens the plot menu.
 
 Handled in `UltraLogApp::handle_keyboard_shortcuts` (`src/app.rs`); ignored while a text field has focus.
+The keys themselves are in `src/ui/shortcuts.rs` (`Shortcut::keys`), which the menus, the
+tooltips and Help → Keyboard shortcuts also read (see the Shell Contract).
+The playback and cursor keys (Space, arrows, Home/End) act only while the timeline is on screen
+(`UltraLogApp::timeline_visible`, the same test the bottom panel uses): in a tool without a
+timeline they used to move a cursor nobody could see. Escape and Cmd/Ctrl+E are handled before
+that gate. A new tool with a timeline changes `timeline_visible`, not the key handler.
 
 - **Cmd/Ctrl+O** - Open file
-- **Cmd/Ctrl+W** - Close current tab
+- **Cmd/Ctrl+W** - Close current tab (the log stays loaded)
+- **Cmd/Ctrl+Shift+W** - Reopen the last closed tab
+- **Cmd/Ctrl+Z** - Undo the last undoable action (see the Feedback Contract)
 - **M** - Add a marker at the cursor or on the selected range (Log Viewer)
 - **Cmd/Ctrl+F** - Find by condition; **Cmd/Ctrl+G** / **Cmd/Ctrl+Shift+G** - next / previous place
 - **Cmd/Ctrl+,** - Open Settings panel
-- **Cmd/Ctrl+1..9** - Switch tool, in `ActiveTool::ALL` order (Log Viewer / Scatter Plot / Histogram / Lambda Delay / Accel Enrichment / Fuel Correction / Pulls / Health / Knock Map)
-- **Cmd/Ctrl+Shift+F/C/T** - Switch side panel (Files / Tool Properties / Tools)
+- **Cmd/Ctrl+1..9** - Switch tool, in `ActiveTool::ALL` order (Log Viewer / Scatter Plot / Histogram / Lambda Delay / Accel Enrichment / Fuel Correction / Pulls / Health / Knock Map), not the order of the grouped tool row
+- **Cmd/Ctrl+Shift+F/C/T** - Switch side panel (Files / Channels or Setup / Analyze)
 - **Arrow Left/Right** - Step cursor one record (Shift = 10 records)
 - **Home/End** - Jump cursor to start/end of log
 - **Escape** - Stop playback
 - **Cmd/Ctrl+E** - Open the ExportDialog for the current view
 - **Space** - Toggle play/pause
+- **?** - Help → Keyboard shortcuts
 
 ## Key Dependencies
 

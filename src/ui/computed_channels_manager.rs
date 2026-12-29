@@ -9,15 +9,43 @@ use rust_i18n::t;
 use crate::app::UltraLogApp;
 use crate::computed::{ComputedChannel, ComputedChannelTemplate};
 use crate::expression::{build_channel_bindings, evaluate_for_log, extract_channel_references};
-use crate::parsers::Channel;
-use crate::parsers::types::ComputedChannelInfo;
-use crate::state::SelectedChannel;
+use crate::state::ToastType;
 use crate::ui::components::{self, Kind, Status, icon};
 use crate::ui::fonts::{self, style};
 use crate::ui::formula_syntax;
 use crate::ui::theme::{self, tokens::radius};
+use crate::ui::undo::UndoSnapshot;
 
 impl UltraLogApp {
+    /// Delete a template from the library and offer Undo (F7). The channels already made
+    /// from it stay.
+    pub(crate) fn delete_computed_template(&mut self, id: &str) {
+        let Some(index) = self
+            .computed_library
+            .templates
+            .iter()
+            .position(|t| t.id == id)
+        else {
+            return;
+        };
+        let template = self.computed_library.templates.remove(index);
+        // Deleted here but not on disk: not a plain success
+        let mut kind = ToastType::Success;
+        if let Err(e) = self.computed_library.save() {
+            self.show_toast_error(&t!("toast.library_save_failed", error = e));
+            kind = ToastType::Warning;
+        }
+        let message = t!("computed.template_deleted", name = template.name.as_str());
+        self.toast_with_undo(
+            &message,
+            kind,
+            UndoSnapshot::ComputedTemplate {
+                index,
+                template: Box::new(template),
+            },
+        );
+    }
+
     /// Render the computed channels manager window
     pub fn render_computed_channels_manager(&mut self, ctx: &egui::Context) {
         if !self.show_computed_channels_manager {
@@ -77,44 +105,37 @@ impl UltraLogApp {
                         .strong(),
                 );
                 ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    if ui
-                        .button(t!("computed.rate_of_change"))
-                        .on_hover_text(t!("computed.rate_of_change_hint"))
-                        .clicked()
-                    {
-                        self.formula_editor_state.open_with_pattern(
-                            &t!("computed.rate_of_change"),
-                            "{channel} - {channel}[-1]",
-                            "/sample",
-                            &t!("computed.rate_of_change_desc"),
-                        );
-                    }
-                    if ui
-                        .button(t!("computed.moving_avg"))
-                        .on_hover_text(t!("computed.moving_avg_hint"))
-                        .clicked()
-                    {
-                        self.formula_editor_state.open_with_pattern(
-                            &t!("computed.moving_avg"),
-                            "({channel} + {channel}[-1] + {channel}[-2]) / 3",
-                            "",
-                            &t!("computed.moving_avg_desc"),
-                        );
-                    }
-                    if ui
-                        .button(t!("computed.deviation"))
-                        .on_hover_text(t!("computed.deviation_hint"))
-                        .clicked()
-                    {
-                        self.formula_editor_state.open_with_pattern(
-                            &t!("computed.deviation"),
-                            "({channel} - 14.7) / 14.7 * 100",
-                            "%",
-                            &t!("computed.deviation_desc"),
-                        );
+                // Each pattern asks for its channel first, then opens the editor filled in
+                let channels = self.get_available_channel_names();
+                let mut quick: Option<(usize, String)> = None;
+                ui.horizontal_wrapped(|ui| {
+                    for (i, pattern) in QUICK_PATTERNS.iter().enumerate() {
+                        let name = t!(pattern.name);
+                        ui.add_enabled_ui(!channels.is_empty(), |ui| {
+                            ui.menu_button(format!("{name} {}", icon::CARET_DOWN), |ui| {
+                                if let Some(channel) = quick_channel_menu(ui, &channels) {
+                                    quick = Some((i, channel));
+                                    ui.close();
+                                }
+                            })
+                            .response
+                            .on_hover_text(t!(pattern.hint))
+                            .on_disabled_hover_text(t!("computed.quick_needs_file"));
+                        });
                     }
                 });
+                if let Some((i, channel)) = quick {
+                    let p = &QUICK_PATTERNS[i];
+                    if !self.formula_editor_state.open_quick(
+                        &t!(p.name),
+                        p.formula,
+                        &channel,
+                        p.unit,
+                        &t!(p.description),
+                    ) {
+                        self.show_toast_warning(&t!("computed.quick_bad_name", name = channel));
+                    }
+                }
 
                 ui.add_space(12.0);
                 ui.separator();
@@ -133,7 +154,11 @@ impl UltraLogApp {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.computed_channels_search)
-                                .hint_text(t!("computed.search"))
+                                .hint_text(format!(
+                                    "{} {}",
+                                    icon::MAGNIFYING_GLASS,
+                                    t!("computed.search")
+                                ))
                                 .desired_width(120.0),
                         );
                     });
@@ -203,8 +228,7 @@ impl UltraLogApp {
                     }
 
                     if let Some(id) = template_to_delete {
-                        self.computed_library.remove_template(&id);
-                        let _ = self.computed_library.save();
+                        self.delete_computed_template(&id);
                     }
 
                     if let Some(ref template) = template_to_apply {
@@ -584,36 +608,35 @@ impl UltraLogApp {
         );
     }
 
+    /// A template's bindings and values for one file, or why it cannot be worked out there.
+    fn evaluate_template(
+        &self,
+        file_idx: usize,
+        template: &ComputedChannelTemplate,
+    ) -> Result<(std::collections::HashMap<String, usize>, Vec<f64>), String> {
+        let file = self
+            .files
+            .get(file_idx)
+            .ok_or_else(|| t!("toast.no_file_selected").to_string())?;
+        let available_channels: Vec<String> = file.log.channels.iter().map(|c| c.name()).collect();
+        let refs = extract_channel_references(&template.formula);
+        let bindings = build_channel_bindings(&refs, &available_channels)
+            .map_err(|e| t!("toast.failed_to_apply", error = e).to_string())?;
+        let data = evaluate_for_log(&template.formula, &bindings, &file.log)
+            .map_err(|e| t!("toast.evaluation_failed", error = e).to_string())?;
+        Ok((bindings, data))
+    }
+
     pub fn apply_computed_channel_template(&mut self, template: &ComputedChannelTemplate) {
         let Some(tab_idx) = self.active_tab else {
             self.show_toast_warning(&t!("toast.no_active_tab"));
             return;
         };
-
         let file_idx = self.tabs[tab_idx].file_index;
-        if file_idx >= self.files.len() {
-            self.show_toast_error(&t!("toast.no_file_selected"));
-            return;
-        }
-        let file = &self.files[file_idx];
-
-        // Get available channel names
-        let available_channels: Vec<String> = file.log.channels.iter().map(|c| c.name()).collect();
-
-        // Extract channel references and build bindings
-        let refs = extract_channel_references(&template.formula);
-        let bindings = match build_channel_bindings(&refs, &available_channels) {
-            Ok(b) => b,
-            Err(e) => {
-                self.show_toast_error(&t!("toast.failed_to_apply", error = e));
-                return;
-            }
-        };
-
-        let cached_data = match evaluate_for_log(&template.formula, &bindings, &file.log) {
-            Ok(data) => Some(data),
-            Err(e) => {
-                self.show_toast_error(&t!("toast.evaluation_failed", error = e));
+        let (bindings, data) = match self.evaluate_template(file_idx, template) {
+            Ok(done) => done,
+            Err(reason) => {
+                self.show_toast_error(&reason);
                 return;
             }
         };
@@ -621,7 +644,7 @@ impl UltraLogApp {
         // Create the computed channel
         let mut channel = ComputedChannel::from_template(template.clone());
         channel.channel_bindings = bindings;
-        channel.cached_data = cached_data;
+        channel.cached_data = Some(data);
 
         // Add to file's computed channels
         self.file_computed_channels
@@ -632,60 +655,216 @@ impl UltraLogApp {
         self.show_toast_success(&t!("toast.applied_template", name = template.name.as_str()));
     }
 
-    /// Add a computed channel to the chart
+    /// Apply a template to the active log and put the channel on its chart: the formula
+    /// editor's *Save and add to chart*. A channel this log already has from the same
+    /// template (the template was edited) is worked out again in place, so the log never
+    /// gets two channels from one template here. Room on the chart is checked before a
+    /// channel is made, so a refusal leaves no channel behind. No toast: the caller reports.
+    pub(crate) fn put_template_on_chart(
+        &mut self,
+        template: &ComputedChannelTemplate,
+    ) -> Result<(), String> {
+        let tab_idx = self
+            .active_tab
+            .ok_or_else(|| t!("toast.no_active_tab").to_string())?;
+        let file_idx = self.tabs[tab_idx].file_index;
+        let log_channels = self
+            .files
+            .get(file_idx)
+            .ok_or_else(|| t!("toast.no_file_selected").to_string())?
+            .log
+            .channels
+            .len();
+        let existing = self.file_computed_channels.get(&file_idx).and_then(|list| {
+            list.iter().position(|c| {
+                c.template.id == template.id && c.source == crate::computed::ComputedSource::Formula
+            })
+        });
+        let on_chart = existing.is_some_and(|i| {
+            self.tabs[tab_idx]
+                .selected_channels
+                .iter()
+                .any(|c| c.file_index == file_idx && c.channel_index == log_channels + i)
+        });
+        // A new channel is made only when the chart has room for it. A channel the log
+        // already has is brought up to date first, whatever the chart says: the library
+        // holds the new formula, and the log must not keep the old one under the same name.
+        if existing.is_none() {
+            self.computed_chart_place(tab_idx)?;
+        }
+        let (bindings, data) = self.evaluate_template(file_idx, template)?;
+
+        let computed_idx = match existing {
+            Some(i) => {
+                let channel = &mut self.file_computed_channels.get_mut(&file_idx).unwrap()[i];
+                channel.template = template.clone();
+                channel.channel_bindings = bindings;
+                channel.cached_data = Some(data);
+                channel.error = None;
+                // The values changed under the same channel index
+                self.downsample_cache.clear();
+                self.spectrum.clear();
+                self.range_stats_cache.clear();
+                self.minmax_cache.clear();
+                self.scatter_histogram_cache.clear();
+                self.histogram_grid_cache.clear();
+                // A selected channel keeps a copy of the name, formula and unit: in every
+                // tab here, and in the undo slot and the closed tab, which are dropped
+                self.clear_undo();
+                self.closed_tab = None;
+                let info = crate::parsers::types::ComputedChannelInfo {
+                    name: template.name.clone(),
+                    formula: template.formula.clone(),
+                    unit: template.unit.clone(),
+                };
+                for tab in &mut self.tabs {
+                    for selected in &mut tab.selected_channels {
+                        if selected.file_index == file_idx
+                            && selected.channel_index == log_channels + i
+                        {
+                            selected.channel = crate::parsers::Channel::Computed(info.clone());
+                        }
+                    }
+                }
+                i
+            }
+            None => {
+                let mut channel = ComputedChannel::from_template(template.clone());
+                channel.channel_bindings = bindings;
+                channel.cached_data = Some(data);
+                let list = self.file_computed_channels.entry(file_idx).or_default();
+                list.push(channel);
+                list.len() - 1
+            }
+        };
+        if on_chart {
+            Ok(())
+        } else {
+            self.add_computed_to_chart(file_idx, computed_idx)
+        }
+    }
+
+    /// Add a computed channel of the active tab's file to the chart, with the toast.
     pub(crate) fn add_computed_channel_to_chart(&mut self, computed_idx: usize) {
         let Some(tab_idx) = self.active_tab else {
             return;
         };
-
         let file_idx = self.tabs[tab_idx].file_index;
-        let computed_channels = match self.file_computed_channels.get(&file_idx) {
-            Some(c) => c,
-            None => return,
-        };
-
-        let computed = match computed_channels.get(computed_idx) {
-            Some(c) => c,
-            None => return,
-        };
-
-        // Create a channel index for the computed channel
-        // We use a virtual index: regular_channels_count + computed_index
-        let regular_count = self.files[file_idx].log.channels.len();
-        let virtual_channel_index = regular_count + computed_idx;
-
-        // Check for duplicate
-        if self.tabs[tab_idx]
-            .selected_channels
-            .iter()
-            .any(|c| c.file_index == file_idx && c.channel_index == virtual_channel_index)
-        {
-            self.show_toast_warning(&t!("toast.channel_already_on_chart"));
+        let Some(name) = self
+            .file_computed_channels
+            .get(&file_idx)
+            .and_then(|list| list.get(computed_idx))
+            .map(|c| c.name().to_string())
+        else {
             return;
+        };
+        match self.add_computed_to_chart(file_idx, computed_idx) {
+            Ok(()) => self.show_toast_success(&t!("toast.added_to_chart", name = name)),
+            Err(reason) => self.show_chart_full(&reason),
         }
+    }
+}
 
-        // Check max channels
-        if self.tabs[tab_idx].total_channel_units() >= crate::state::MAX_CHANNELS {
-            self.show_toast_warning(&t!("toast.max_channels_reached"));
-            return;
+/// A Quick Create pattern: `formula` marks its channel with `{channel}`.
+struct QuickPattern {
+    name: &'static str,
+    hint: &'static str,
+    description: &'static str,
+    formula: &'static str,
+    unit: &'static str,
+}
+
+const QUICK_PATTERNS: [QuickPattern; 3] = [
+    QuickPattern {
+        name: "computed.rate_of_change",
+        hint: "computed.rate_of_change_hint",
+        description: "computed.rate_of_change_desc",
+        formula: "{channel} - {channel}[-1]",
+        unit: "/sample",
+    },
+    QuickPattern {
+        name: "computed.moving_avg",
+        hint: "computed.moving_avg_hint",
+        description: "computed.moving_avg_desc",
+        formula: "({channel} + {channel}[-1] + {channel}[-2]) / 3",
+        unit: "",
+    },
+    QuickPattern {
+        name: "computed.deviation",
+        hint: "computed.deviation_hint",
+        description: "computed.deviation_desc",
+        formula: "({channel} - 14.7) / 14.7 * 100",
+        unit: "%",
+    },
+];
+
+/// The channel list of a Quick Create menu, with a filter field. Returns the picked channel.
+fn quick_channel_menu(ui: &mut egui::Ui, channels: &[String]) -> Option<String> {
+    let id = ui.make_persistent_id("quick_create_filter");
+    let mut filter = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_default();
+    ui.add(
+        egui::TextEdit::singleline(&mut filter)
+            .hint_text(t!("computed.quick_pick_channel"))
+            .desired_width(220.0),
+    )
+    .request_focus();
+    let needle = filter.to_lowercase();
+    let mut picked = None;
+    egui::ScrollArea::vertical()
+        .max_height(260.0)
+        .show(ui, |ui| {
+            for name in channels
+                .iter()
+                .filter(|n| needle.is_empty() || n.to_lowercase().contains(&needle))
+            {
+                if ui.button(name).clicked() {
+                    picked = Some(name.clone());
+                }
+            }
+        });
+    ui.data_mut(|d| match picked {
+        Some(_) => d.remove_temp::<String>(id),
+        None => {
+            d.insert_temp(id, filter);
+            None
         }
+    });
+    picked
+}
 
-        let color_index = crate::state::next_color_index(&self.tabs[tab_idx].selected_channels);
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::computed::{FormulaEditorState, quick_formula};
 
-        // Create the selected channel with computed channel info
-        let channel = Channel::Computed(ComputedChannelInfo {
-            name: computed.template.name.clone(),
-            formula: computed.template.formula.clone(),
-            unit: computed.template.unit.clone(),
-        });
+    /// D15: Quick Create opens the editor on a formula for the picked channel, never on the
+    /// literal `{channel}` text.
+    #[test]
+    fn quick_create_fills_in_the_channel() {
+        for p in &QUICK_PATTERNS {
+            for channel in ["RPM", "Manifold Pressure", "e"] {
+                let formula = quick_formula(p.formula, channel).unwrap();
+                assert!(!formula.contains("{channel}"), "{formula}");
+                assert!(
+                    crate::expression::validate_formula(&formula, &[channel.to_string()]).is_ok(),
+                    "{formula}"
+                );
+            }
+        }
+        assert_eq!(
+            quick_formula(QUICK_PATTERNS[0].formula, "Manifold Pressure").unwrap(),
+            "\"Manifold Pressure\" - \"Manifold Pressure\"[-1]"
+        );
 
-        self.tabs[tab_idx].selected_channels.push(SelectedChannel {
-            file_index: file_idx,
-            channel_index: virtual_channel_index,
-            channel,
-            color_index,
-        });
+        let mut editor = FormulaEditorState::default();
+        assert!(editor.open_quick("Rate of Change", QUICK_PATTERNS[0].formula, "RPM", "", ""));
+        assert!(editor.is_open);
+        assert_eq!(editor.formula, "RPM - RPM[-1]");
+        assert_eq!(editor.name, "RPM Rate of Change");
 
-        self.show_toast_success(&t!("toast.added_to_chart", name = computed.name()));
+        // A name no formula can reference opens nothing
+        let mut editor = FormulaEditorState::default();
+        assert!(!editor.open_quick("x", QUICK_PATTERNS[0].formula, "5\" pipe", "", ""));
+        assert!(!editor.is_open);
     }
 }

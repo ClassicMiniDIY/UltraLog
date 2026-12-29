@@ -53,6 +53,21 @@ pub struct Found {
     pub threshold: Option<f64>,
     /// The highest throttle held, when it is too low for full-throttle running.
     pub never_full: Option<f64>,
+    /// The highest throttle held; `None` when the log has no throttle channel.
+    pub top_throttle: Option<f64>,
+    /// The longest run that looked like a pull and was not kept, because it was too short or
+    /// gained too little RPM: its seconds and the RPM it gained. "No pull found" says so.
+    pub longest_rejected: Option<(f64, f64)>,
+}
+
+/// The least a run must last (seconds) and gain (RPM) to be a pull.
+pub fn pull_minimums(has_throttle: bool) -> (f64, f64) {
+    let gain = if has_throttle {
+        MIN_GAIN
+    } else {
+        MIN_GAIN_NO_THROTTLE
+    };
+    (MIN_S, gain)
 }
 
 const HELD_S: f64 = 0.5;
@@ -149,6 +164,7 @@ pub fn find_pulls(ch: &PullChannels, threshold: Option<f64>) -> Found {
         .map(|v| mask_invalid(v, None));
     if let Some(throttle) = &throttle {
         let held = highest_held(ch.times, throttle);
+        found.top_throttle = held;
         found.threshold = threshold.or(held.map(|h| 0.9 * h));
         let full = if is_fraction(throttle) {
             0.01 * MIN_FULL
@@ -209,6 +225,15 @@ pub fn find_pulls(ch: &PullChannels, threshold: Option<f64>) -> Found {
             let by_rpm = |x: &usize, y: &usize| rpm[*x].total_cmp(&rpm[*y]);
             let last = (a..=b).filter(|k| rpm[*k].is_finite()).max_by(by_rpm);
             let first = last.and_then(|l| (a..=l).filter(|k| rpm[*k].is_finite()).min_by(by_rpm));
+            let size = first
+                .zip(last)
+                .map(|(f, l)| (ch.times[l] - ch.times[f], rpm[l] - rpm[f]));
+            if let Some((seconds, gain)) = size
+                && (seconds < MIN_S || gain < min_gain)
+                && found.longest_rejected.is_none_or(|(s, _)| seconds > s)
+            {
+                found.longest_rejected = Some((seconds, gain));
+            }
             if let (Some(first), Some(last)) = (first, last)
                 && ch.times[last] - ch.times[first] >= MIN_S
                 && rpm[last] - rpm[first] >= min_gain
@@ -902,6 +927,40 @@ mod tests {
         let found = find(&s);
         assert_eq!(found.pulls.len(), 1);
         assert_eq!(found.threshold.map(f64::round), Some(90.0));
+    }
+
+    /// H1: "no pull found" can say what the scan saw.
+    #[test]
+    fn a_run_that_is_too_short_is_remembered() {
+        // 20 Hz for 10 s; full throttle and +500 RPM for 1 s, from second 4
+        let times: Vec<f64> = (0..200).map(|i| i as f64 * 0.05).collect();
+        let rpm: Vec<f64> = times
+            .iter()
+            .map(|t| 2000.0 + 500.0 * (t - 4.0).clamp(0.0, 1.0))
+            .collect();
+        let tps: Vec<f64> = times
+            .iter()
+            .map(|t| if (4.0..=5.0).contains(t) { 100.0 } else { 20.0 })
+            .collect();
+        let ch = PullChannels {
+            times: &times,
+            rpm: &rpm,
+            throttle: Some(&tps),
+            speed: None,
+            speed_to_mps: 1.0,
+            gear: None,
+            cuts: [None, None],
+        };
+        let found = find_pulls(&ch, None);
+        assert!(found.pulls.is_empty());
+        assert_eq!(found.top_throttle.map(f64::round), Some(100.0));
+        let (seconds, gain) = found.longest_rejected.expect("the short run");
+        let (need_s, need_gain) = pull_minimums(true);
+        assert!(seconds > 0.3 && gain > 100.0, "{seconds} s, {gain} RPM");
+        assert!(seconds < need_s || gain < need_gain);
+        // A log with a pull keeps what it saw of the throttle too
+        let s = simulate(20.0, 0.03, 3600.0);
+        assert_eq!(find(&s).top_throttle.map(f64::round), Some(100.0));
     }
 
     #[test]

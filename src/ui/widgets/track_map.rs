@@ -20,6 +20,7 @@ use crate::laps::{
     GateParams, GpsCoordSpec, detect_laps, longitude_delta_degrees, sanitize_gps_track,
 };
 use crate::state::{ActiveTool, ColorSignature, GpsChannelCache, MapView, TrackCache};
+use crate::ui::components::{ChannelPicker, Picked};
 
 use super::DataWidget;
 
@@ -83,6 +84,13 @@ impl DataWidget for TrackMapWidget {
             ui.weak(t!("track_map.no_gps"));
             return;
         }
+        // The lap the Laps window asked for, now that the laps are the line's
+        let st = &mut app.tabs[tab_idx].data_panel_state.track_map;
+        if let Some(lap) = st.pending_lap.take()
+            && lap < st.laps.len()
+        {
+            st.selected_lap = Some(lap);
+        }
 
         render_toolbar(ui, app, tab_idx);
         ui.add_space(2.0);
@@ -99,7 +107,7 @@ impl DataWidget for TrackMapWidget {
 pub fn detect_gps_channels(app: &UltraLogApp) -> Option<(usize, usize)> {
     let tab_idx = app.active_tab?;
     let file_idx = app.tabs[tab_idx].file_index;
-    let file = app.files.get(file_idx)?;
+    app.files.get(file_idx)?;
     let cache = &app.tabs[tab_idx].data_panel_state.track_map.gps_channels;
     if let Some(cached) = cache.get()
         && cached.file_index == file_idx
@@ -107,7 +115,7 @@ pub fn detect_gps_channels(app: &UltraLogApp) -> Option<(usize, usize)> {
         return cached.channels;
     }
 
-    let channels = find_gps_channels(&file.log.channels);
+    let channels = app.gps_channels_of(file_idx);
     cache.set(Some(GpsChannelCache {
         file_index: file_idx,
         channels,
@@ -413,73 +421,105 @@ fn build_render_samples(points: &[egui::Vec2]) -> (Vec<usize>, Vec<Option<u32>>)
     (indices, segments)
 }
 
+/// How the colour channel's values are shown: in the display unit when the conversion is a
+/// scale and an offset, else in the log's own unit (a reciprocal, L/100km to mpg, would
+/// turn the range round and is not offered). `shown = raw * scale + offset`.
+struct ColorUnit {
+    name: String,
+    unit: String,
+    scale: f64,
+    offset: f64,
+}
+
+impl ColorUnit {
+    fn shown(&self, raw: f64) -> f64 {
+        raw * self.scale + self.offset
+    }
+
+    fn raw(&self, shown: f64) -> f64 {
+        (shown - self.offset) / self.scale
+    }
+
+    /// `12.5 kPa`, with as many decimals as the range needs.
+    fn text(&self, raw: f64, span: f64) -> String {
+        let decimals = crate::units::precision_for(&self.unit, Some(span * self.scale.abs()));
+        format!("{:.decimals$}", self.shown(raw))
+    }
+}
+
+fn color_unit(app: &UltraLogApp, file: usize, channel: usize, near: f64) -> ColorUnit {
+    let own = app.channel_unit(file, channel);
+    let convert = |v: f64| app.unit_preferences.convert_value(v, &own).0;
+    let (zero, shown_unit) = app.unit_preferences.convert_value(0.0, &own);
+    let scale = convert(1.0) - zero;
+    let affine = crate::analysis::spectrum::is_affine(convert, near) && scale > 0.0;
+    ColorUnit {
+        name: app.get_channel_name(file, channel),
+        unit: if affine { shown_unit.to_string() } else { own },
+        scale: if affine { scale } else { 1.0 },
+        offset: if affine { zero } else { 0.0 },
+    }
+}
+
 fn render_toolbar(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize) {
+    use crate::ui::components::{self, Kind, icon};
     ui.horizontal_wrapped(|ui| {
-        // Color by selector
-        let selected_channels = app.tabs[tab_idx].selected_channels.clone();
+        // Color by: every channel of log A, the plotted ones first (D-10). Log A only:
+        // the track is log A's, and log B's values do not line up with its records.
         let tab_file = app.tabs[tab_idx].file_index;
-        let color_label = match app.tabs[tab_idx].data_panel_state.track_map.color_channel {
-            Some(i) => selected_channels
-                .get(i)
-                .map(|c| c.channel.name())
-                .unwrap_or_else(|| "–".to_string()),
-            None => t!("track_map.solid").to_string(),
-        };
         ui.label(t!("track_map.color_by"));
-        egui::ComboBox::from_id_salt("track_map_color_by")
-            .selected_text(color_label)
-            .show_ui(ui, |ui| {
-                let st = &mut app.tabs[tab_idx].data_panel_state.track_map;
-                if ui
-                    .selectable_label(st.color_channel.is_none(), t!("track_map.solid"))
-                    .clicked()
-                {
-                    st.color_channel = None;
-                }
-                // Log A only: the track is log A's, and log B's values do not line up with its
-                // records.
-                for (i, sc) in selected_channels.iter().enumerate() {
-                    if sc.file_index != tab_file {
-                        continue;
-                    }
-                    if ui
-                        .selectable_label(st.color_channel == Some(i), sc.channel.name())
-                        .clicked()
-                    {
-                        st.color_channel = Some(i);
-                        st.color_min = None;
-                        st.color_max = None;
-                    }
-                }
-            });
-
-        ui.separator();
-        ui.label(t!("track_map.colormap"));
+        let list = app.channel_list(tab_file, true);
+        let plotted: Vec<usize> = app.tabs[tab_idx]
+            .selected_channels
+            .iter()
+            .filter(|sc| sc.file_index == tab_file)
+            .filter_map(|sc| list.position(Some(sc.channel_index)))
+            .collect();
+        let coloured = color_source(app, tab_idx);
+        let current = list.position(coloured.map(|c| c.1));
+        let picked = ChannelPicker::new("track_map_color_by", &list.options, current)
+            .none(t!("track_map.solid"))
+            .suggested(&plotted)
+            .width(180.0)
+            .show(ui);
         let st = &mut app.tabs[tab_idx].data_panel_state.track_map;
-        let cmap_label = match st.colormap {
-            Colormap::Sequential => t!("track_map.colormap.sequential"),
-            Colormap::Diverging => t!("track_map.colormap.diverging"),
-        };
-        egui::ComboBox::from_id_salt("track_map_colormap")
-            .selected_text(cmap_label)
-            .show_ui(ui, |ui| {
-                ui.selectable_value(
-                    &mut st.colormap,
-                    Colormap::Sequential,
-                    t!("track_map.colormap.sequential"),
-                );
-                ui.selectable_value(
-                    &mut st.colormap,
-                    Colormap::Diverging,
-                    t!("track_map.colormap.diverging"),
-                );
-            });
+        match picked {
+            Some(Picked::None) => st.clear_color_channel(),
+            Some(Picked::Channel(i)) => {
+                st.clear_color_channel();
+                st.color_channel = Some(list.indices[i]);
+            }
+            None => {}
+        }
 
-        // Color range: editable min/max with a return-to-automatic reset.
-        // `None` means automatic; a committed drag pins the value. Edits
-        // are ordered (min <= max) so the color cache never sees an
-        // inverted range.
-        if st.color_channel.is_some() {
+        // Colormap and range: only while a channel colours the track (B7)
+        if let Some((file, channel)) = color_source(app, tab_idx) {
+            ui.separator();
+            ui.label(t!("track_map.colormap"));
+            let st = &mut app.tabs[tab_idx].data_panel_state.track_map;
+            let cmap_label = match st.colormap {
+                Colormap::Sequential => t!("track_map.colormap.sequential"),
+                Colormap::Diverging => t!("track_map.colormap.diverging"),
+            };
+            egui::ComboBox::from_id_salt("track_map_colormap")
+                .selected_text(cmap_label)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut st.colormap,
+                        Colormap::Sequential,
+                        t!("track_map.colormap.sequential"),
+                    );
+                    ui.selectable_value(
+                        &mut st.colormap,
+                        Colormap::Diverging,
+                        t!("track_map.colormap.diverging"),
+                    );
+                });
+
+            // Color range: editable min/max with a return-to-automatic reset. `None` means
+            // automatic; a committed edit pins the value. Stored in the log's own unit and
+            // shown in the display unit (H5). Edits are ordered (min <= max) so the color
+            // cache never sees an inverted range.
             ui.separator();
             ui.label(t!("track_map.range"));
             let (auto_min, auto_max) = st
@@ -487,24 +527,38 @@ fn render_toolbar(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize) {
                 .as_ref()
                 .and_then(|cache| cache.color_range)
                 .unwrap_or((0.0, 1.0));
-            let speed = ((auto_max - auto_min).abs() / 200.0).max(0.01);
-            let mut min_value = st.color_min.unwrap_or(auto_min);
-            let mut max_value = st.color_max.unwrap_or(auto_max);
-            if crate::ui::components::number_field(
+            let (raw_min, raw_max) = (
+                st.color_min.unwrap_or(auto_min),
+                st.color_max.unwrap_or(auto_max),
+            );
+            let unit = color_unit(app, file, channel, 0.5 * (auto_min + auto_max));
+            let st = &mut app.tabs[tab_idx].data_panel_state.track_map;
+            let speed = ((unit.shown(auto_max) - unit.shown(auto_min)).abs() / 200.0).max(0.01);
+            let suffix = if unit.unit.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", unit.unit)
+            };
+            let (mut min_value, mut max_value) = (unit.shown(raw_min), unit.shown(raw_max));
+            if components::number_field(
                 ui,
-                egui::DragValue::new(&mut min_value).speed(speed),
+                egui::DragValue::new(&mut min_value)
+                    .speed(speed)
+                    .suffix(suffix.as_str()),
             )
             .changed()
             {
-                st.color_min = Some(min_value.min(max_value));
+                st.color_min = Some(unit.raw(min_value).min(raw_max));
             }
-            if crate::ui::components::number_field(
+            if components::number_field(
                 ui,
-                egui::DragValue::new(&mut max_value).speed(speed),
+                egui::DragValue::new(&mut max_value)
+                    .speed(speed)
+                    .suffix(suffix.as_str()),
             )
             .changed()
             {
-                st.color_max = Some(max_value.max(min_value));
+                st.color_max = Some(unit.raw(max_value).max(raw_min));
             }
             if (st.color_min.is_some() || st.color_max.is_some())
                 && ui.button(t!("track_map.range_auto")).clicked()
@@ -515,6 +569,7 @@ fn render_toolbar(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize) {
         }
 
         ui.separator();
+        let st = &mut app.tabs[tab_idx].data_panel_state.track_map;
         let lap_count = st.laps.len();
         if lap_count > 0 {
             ui.label(t!("track_map.lap"));
@@ -548,11 +603,7 @@ fn render_toolbar(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize) {
         }
 
         if ui
-            .button(format!(
-                "{} {}",
-                crate::ui::components::icon::TIMER,
-                t!("laps.open")
-            ))
+            .button(format!("{} {}", icon::TIMER, t!("laps.open")))
             .on_hover_text(t!("laps.open_hint"))
             .clicked()
         {
@@ -560,44 +611,51 @@ fn render_toolbar(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize) {
         }
         ui.separator();
 
+        let tab_id = app.tabs[tab_idx].id;
+        let st = &mut app.tabs[tab_idx].data_panel_state.track_map;
         if ui.button(t!("track_map.reset_view")).clicked() {
             st.view = Default::default();
         }
 
+        // The background and its look are set once and then left alone: one button (B7)
         ui.separator();
-        // Snapshot the pre-edit toggle so the first-ever enable can show
-        // the one-time privacy notice below.
-        let prev_tiles_enabled = st.tiles_enabled;
-        ui.checkbox(&mut st.tiles_enabled, t!("track_map.tiles.show"));
-        if st.tiles_enabled {
-            let provider_label = match st.tile_provider {
-                crate::state::TileProviderId::EsriWorldImagery => "Esri World Imagery",
-                crate::state::TileProviderId::OpenStreetMap => "OpenStreetMap",
-            };
-            egui::ComboBox::from_id_salt("track_map_tile_provider")
-                .selected_text(provider_label)
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(
-                        &mut st.tile_provider,
-                        crate::state::TileProviderId::EsriWorldImagery,
-                        "Esri World Imagery",
+        let options = components::button_sm(
+            ui,
+            Kind::Ghost,
+            Some(icon::SLIDERS_HORIZONTAL),
+            t!("track_map.options"),
+        );
+        egui::Popup::menu(&options)
+            .id(egui::Id::unique(("track_map_options", tab_id)))
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                ui.set_min_width(220.0);
+                ui.checkbox(&mut st.tiles_enabled, t!("track_map.tiles.show"));
+                ui.add_enabled_ui(st.tiles_enabled, |ui| {
+                    ui.label(t!("track_map.tiles.provider"));
+                    egui::ComboBox::from_id_salt("track_map_tile_provider")
+                        .selected_text(st.tile_provider.label())
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                &mut st.tile_provider,
+                                crate::state::TileProviderId::EsriWorldImagery,
+                                "Esri World Imagery",
+                            );
+                            ui.selectable_value(
+                                &mut st.tile_provider,
+                                crate::state::TileProviderId::OpenStreetMap,
+                                "OpenStreetMap",
+                            );
+                        });
+                    ui.label(t!("track_map.tiles.opacity"));
+                    ui.add(
+                        egui::Slider::new(&mut st.tile_opacity, 0.1..=1.0)
+                            .show_value(false)
+                            .clamping(egui::SliderClamping::Always),
                     );
-                    ui.selectable_value(
-                        &mut st.tile_provider,
-                        crate::state::TileProviderId::OpenStreetMap,
-                        "OpenStreetMap",
-                    );
+                    ui.checkbox(&mut st.tile_grayscale, t!("track_map.tiles.grayscale"));
                 });
-
-            ui.separator();
-            ui.label(t!("track_map.tiles.opacity"));
-            ui.add(
-                egui::Slider::new(&mut st.tile_opacity, 0.1..=1.0)
-                    .show_value(false)
-                    .clamping(egui::SliderClamping::Always),
-            );
-            ui.checkbox(&mut st.tile_grayscale, t!("track_map.tiles.grayscale"));
-        }
+            });
 
         let new_tiles_enabled = st.tiles_enabled;
         let new_tile_provider = st.tile_provider;
@@ -613,20 +671,71 @@ fn render_toolbar(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize) {
         app.tile_grayscale = new_tile_grayscale;
         app.tile_opacity = new_tile_opacity;
 
-        if new_tiles_enabled && !prev_tiles_enabled && !app.tile_privacy_notice_seen {
-            app.tile_privacy_notice_seen = true;
-            let provider_label = match new_tile_provider {
-                crate::state::TileProviderId::EsriWorldImagery => "Esri World Imagery",
-                crate::state::TileProviderId::OpenStreetMap => "OpenStreetMap",
-            };
-            let notice =
-                t!("track_map.tiles.privacy_notice", provider = provider_label).to_string();
-            app.show_toast(&notice);
-        }
         if !new_tiles_enabled {
             cancel_tile_requests();
         }
     });
+    tile_notice(ui, app, tab_idx);
+}
+
+/// Whether the tab's map may request tiles: the background is on **and** the user confirmed
+/// the notice for the chosen provider. Every tile gate reads this, never `tiles_enabled`
+/// alone, so no request leaves before the user knows where it goes (D11).
+pub(crate) fn tiles_allowed(app: &UltraLogApp, tab_idx: usize) -> bool {
+    let st = &app.tabs[tab_idx].data_panel_state.track_map;
+    st.tiles_enabled && tile_notice_confirmed(app, st.tile_provider)
+}
+
+fn tile_notice_confirmed(app: &UltraLogApp, provider: crate::state::TileProviderId) -> bool {
+    app.tile_notice_seen.iter().any(|k| k == provider.key())
+}
+
+/// The user agreed to tiles from `provider`. Kept in the settings, so it is asked once.
+pub(crate) fn confirm_tile_notice(app: &mut UltraLogApp, provider: crate::state::TileProviderId) {
+    if !tile_notice_confirmed(app, provider) {
+        app.tile_notice_seen.push(provider.key().to_string());
+    }
+}
+
+/// Turn the tile background off for the tab and as the default (*Not now* on the notice).
+pub(crate) fn decline_tiles(app: &mut UltraLogApp, tab_idx: usize) {
+    app.tabs[tab_idx].data_panel_state.track_map.tiles_enabled = false;
+    app.tiles_enabled = false;
+    cancel_tile_requests();
+}
+
+/// Under the toolbar while the background is on for a provider not confirmed yet: where the
+/// tiles come from and what is shared, with the two answers. The map stays without tiles
+/// until *Show map tiles*.
+fn tile_notice(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize) {
+    let st = &app.tabs[tab_idx].data_panel_state.track_map;
+    let provider = st.tile_provider;
+    if !st.tiles_enabled || tile_notice_confirmed(app, provider) {
+        return;
+    }
+    use crate::ui::components::{self, Kind, Status};
+    let (lead, rest) = (
+        t!("track_map.tiles.notice_lead", provider = provider.label()),
+        t!("track_map.tiles.notice_rest"),
+    );
+    let answer = components::notice_inline(ui, Status::Info, &lead, &rest, |ui| {
+        if components::button_sm(ui, Kind::Primary, None, t!("track_map.tiles.notice_show"))
+            .clicked()
+        {
+            Some(true)
+        } else if components::button_sm(ui, Kind::Ghost, None, t!("track_map.tiles.notice_no"))
+            .clicked()
+        {
+            Some(false)
+        } else {
+            None
+        }
+    });
+    match answer {
+        Some(true) => confirm_tile_notice(app, provider),
+        Some(false) => decline_tiles(app, tab_idx),
+        None => {}
+    }
 }
 
 fn localized_lap_label(lap: &crate::laps::LapInfo) -> String {
@@ -679,7 +788,8 @@ fn render_canvas(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize, file_
     // extra widgets below the canvas - that means no auto `item_spacing`
     // can leak past the container and trigger the parent ScrollArea.
     let avail = ui.available_size();
-    let tiles_enabled = app.tabs[tab_idx].data_panel_state.track_map.tiles_enabled;
+    // Off until the provider's notice is confirmed: no tile, no attribution, local projection
+    let tiles_enabled = tiles_allowed(app, tab_idx);
     let tile_provider_id = app.tabs[tab_idx].data_panel_state.track_map.tile_provider;
     let line_h = ui.text_style_height(&egui::TextStyle::Body);
     let weak_color = ui.style().visuals.weak_text_color();
@@ -924,18 +1034,31 @@ fn render_canvas(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize, file_
         }
     }
 
+    // The place under the pointer is a preview: a ring here and a dashed line on the
+    // chart. Until 4.2.0 the hover moved the cursor itself, so crossing the map on the way
+    // to another control lost the place the user was looking at (F9). A click commits.
+    app.tabs[tab_idx].data_panel_state.track_map.preview_record = None;
+
     if let Some(pointer) = response.hover_pos()
         && let Some(record) = nearest_record(&points_screen, pointer, &project_record)
     {
         let times = app.files[file_idx].log.get_times_as_f64();
         if let Some(time) = times.get(record).copied() {
-            // Hover scrubs the chart cursor/timeline while playback is
-            // stopped; during playback hover only shows the tooltip so it
-            // cannot fight the advancing cursor. Click-to-seek (above)
-            // remains the way to jump while playing.
-            if !app.is_playing && dragging_line.is_none() {
-                app.tabs[tab_idx].cursor_time = Some(time);
-                app.tabs[tab_idx].cursor_record = Some(record);
+            if dragging_line.is_none() {
+                app.tabs[tab_idx].data_panel_state.track_map.preview_record = Some(record);
+                app.tabs[tab_idx].map_preview_time = Some(time);
+                if let Some(position) = project_record(record) {
+                    map_painter.circle_stroke(
+                        position,
+                        6.0,
+                        egui::Stroke::new(2.0, app.tokens.bg_void),
+                    );
+                    map_painter.circle_stroke(
+                        position,
+                        6.0,
+                        egui::Stroke::new(1.0, app.tokens.plot_cursor),
+                    );
+                }
             }
             // Raw channel reads bypass the normalized cache, so convert
             // through the detected coordinate encoding for display.
@@ -947,14 +1070,31 @@ fn render_canvas(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize, file_
                 .get_value_at_record(file_idx, cache.lon_idx, record)
                 .map(|value| cache.coord_spec.lon_to_degrees(value))
                 .unwrap_or(f64::NAN);
-            response.clone().on_hover_text(format!(
+            let mut text = format!(
                 "{}: {}\n{}: {:.5}, {:.5}",
                 t!("track_map.tooltip.time"),
                 crate::laps::fmt_mmssms(time),
                 t!("track_map.tooltip.position"),
                 latitude,
                 longitude,
-            ));
+            );
+            // The hover no longer moves the cursor, so the value is given here
+            if let Some((file, channel)) = color_channel
+                && let Some(value) = app.get_value_at_record(file, channel, record)
+                && value.is_finite()
+            {
+                let (minimum, maximum) = color_range.unwrap_or((0.0, 1.0));
+                let unit = color_unit(app, file, channel, value);
+                text.push_str(&format!(
+                    "\n{}: {} {}",
+                    unit.name,
+                    unit.text(value, maximum - minimum),
+                    unit.unit
+                ));
+            }
+            text.push('\n');
+            text.push_str(&t!("track_map.tooltip.click"));
+            response.clone().on_hover_text(text);
         }
     }
 
@@ -962,13 +1102,34 @@ fn render_canvas(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize, file_
     let row1_y = footer_rect.top() + 4.0 + line_h * 0.5;
     let row1_left = footer_rect.left();
 
-    if color_channel.is_some() {
-        // Painter-rendered legend: min text + gradient bar + max text on one row.
-        let bar_w = 180.0;
-        let bar_h = 12.0;
+    if let Some((file, channel)) = color_channel {
+        // Painter-rendered legend: the channel, then min text + gradient bar + max text on
+        // one row, in the display unit (H5). The bar gives way on a narrow panel.
         let (minimum, maximum) = color_range.unwrap_or((0.0, 1.0));
-        let min_text = format!("{minimum:.2}");
-        let max_text = format!("{maximum:.2}");
+        let unit = color_unit(app, file, channel, 0.5 * (minimum + maximum));
+        let span = maximum - minimum;
+        let name = if unit.unit.is_empty() {
+            unit.name.clone()
+        } else {
+            format!("{} ({})", unit.name, unit.unit)
+        };
+        let name_galley = painter.layout_no_wrap(name, body_font.clone(), weak_color);
+        let name_w = name_galley.size().x.min(footer_rect.width() * 0.45);
+        painter
+            .with_clip_rect(egui::Rect::from_min_size(
+                footer_rect.min,
+                egui::vec2(name_w, footer_rect.height()),
+            ))
+            .galley(
+                egui::pos2(row1_left, row1_y - name_galley.size().y * 0.5),
+                name_galley,
+                weak_color,
+            );
+        let row1_left = row1_left + name_w + 10.0;
+        let bar_w = (footer_rect.right() - row1_left - 110.0).clamp(40.0, 180.0);
+        let bar_h = 12.0;
+        let min_text = unit.text(minimum, span);
+        let max_text = unit.text(maximum, span);
         // Measure left label so the bar starts after it.
         let min_galley = painter.layout_no_wrap(min_text.clone(), body_font.clone(), weak_color);
         painter.text(
@@ -1029,11 +1190,13 @@ fn render_canvas(ui: &mut egui::Ui, app: &mut UltraLogApp, tab_idx: usize, file_
 /// channel's values do not line up with its records (issue #98).
 fn color_source(app: &UltraLogApp, tab_idx: usize) -> Option<(usize, usize)> {
     let tab = &app.tabs[tab_idx];
-    let slot = tab.data_panel_state.track_map.color_channel?;
-    tab.selected_channels
-        .get(slot)
-        .filter(|selected| selected.file_index == tab.file_index)
-        .map(|selected| (selected.file_index, selected.channel_index))
+    let channel = tab.data_panel_state.track_map.color_channel?;
+    let file = app.files.get(tab.file_index)?;
+    let computed = app
+        .file_computed_channels
+        .get(&tab.file_index)
+        .map_or(0, Vec::len);
+    (channel < file.log.channels.len() + computed).then_some((tab.file_index, channel))
 }
 
 fn ensure_color_cache(app: &mut UltraLogApp, tab_idx: usize) -> ColorCacheStatus {
@@ -1310,6 +1473,33 @@ fn draw_lap_lines(
         );
         handles.push((k, c));
     }
+    // Once: the lines look fixed, and nothing else says they can be dragged (D-11). The
+    // hint goes when a line is dragged, or after it has been on screen for a while.
+    const HINT: &str = "lap_line_drag";
+    const HINT_S: f32 = 12.0;
+    if !app.hints_seen.iter().any(|h| h == HINT)
+        && let Some((_, at)) = handles.first().copied()
+    {
+        // Only time with the handle on screen counts, or the hint is used up unseen
+        let st = &mut app.tabs[tab_idx].data_panel_state.track_map;
+        if !response.rect.contains(at) {
+            // Panned away: nothing to point at
+        } else if dragging.is_some() || st.hint_shown_s > HINT_S {
+            app.hints_seen.push(HINT.to_string());
+        } else {
+            st.hint_shown_s += ui.input(|i| i.stable_dt).min(0.1);
+            let font = egui::TextStyle::Small.resolve(ui.style());
+            let text = t!("track_map.drag_line_hint").to_string();
+            let galley = painter.layout_no_wrap(text, font, t.ink);
+            use crate::ui::theme::tokens::{radius, space};
+            let pos = at + egui::vec2(space::SPACE_3, space::SPACE_2);
+            let rect = egui::Rect::from_min_size(pos, galley.size()).expand(space::SPACE_1);
+            painter.rect_filled(rect, radius::RADIUS_SM, t.bg_void);
+            painter.galley(pos, galley, t.ink);
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs(1));
+        }
+    }
     app.tabs[tab_idx].data_panel_state.track_map.line_handles = handles;
 
     if let Some(k) = dragging {
@@ -1437,7 +1627,7 @@ fn tile_rendering_is_active(app: &UltraLogApp) -> bool {
     app.active_tool == ActiveTool::LogViewer
         && tab.data_panel_state.visible
         && tab.data_panel_state.track_map.enabled
-        && tab.data_panel_state.track_map.tiles_enabled
+        && tiles_allowed(app, tab_idx)
         && tab.data_panel_state.track_map.cache.is_some()
         && !app.hidden_widgets.contains("track_map")
         && detect_gps_channels(app).is_some()
@@ -1567,10 +1757,114 @@ mod tests {
         app.add_channel(0, 0); // brings log B's match along
         assert_eq!(app.tabs[0].selected_channels.len(), 2);
 
-        app.tabs[0].data_panel_state.track_map.color_channel = Some(0);
-        assert_eq!(color_source(&app, 0), Some((0, 0)));
-        app.tabs[0].data_panel_state.track_map.color_channel = Some(1);
+        // The colour is a channel of the tab's own file, whatever is plotted: log B's
+        // plotted channel cannot be chosen, and a channel that is not plotted can (D-10)
+        let count = app.files[0].log.channels.len();
+        app.tabs[0].data_panel_state.track_map.color_channel = Some(count - 1);
+        assert_eq!(color_source(&app, 0), Some((0, count - 1)));
+        app.tabs[0].data_panel_state.track_map.color_channel = Some(count);
         assert_eq!(color_source(&app, 0), None);
+    }
+
+    const GPS_LOG: &str = "exampleLogs/megasquirt/2026-04-12_12.49.36_gps.mlg";
+
+    fn channel_named(app: &UltraLogApp, name: &str) -> usize {
+        app.files[0]
+            .log
+            .channels
+            .iter()
+            .position(|c| c.name() == name)
+            .unwrap()
+    }
+
+    /// H5: the range and the legend are in the display unit; a reciprocal unit keeps the
+    /// log's own.
+    #[test]
+    fn the_colour_range_is_shown_in_the_display_unit() {
+        let mut app = UltraLogApp::with_logs(&[GPS_LOG]);
+        let clt = channel_named(&app, "CLT");
+        let own = app.channel_unit(0, clt);
+        let unit = color_unit(&app, 0, clt, 80.0);
+        assert_eq!((unit.scale, unit.offset), (1.0, 0.0));
+        assert_eq!(unit.unit, own);
+
+        app.unit_preferences.temperature = crate::units::TemperatureUnit::Fahrenheit;
+        let unit = color_unit(&app, 0, clt, 80.0);
+        if own.contains('C') {
+            assert!(
+                (unit.shown(100.0) - 212.0).abs() < 1e-9,
+                "{}",
+                unit.shown(100.0)
+            );
+            assert!((unit.raw(212.0) - 100.0).abs() < 1e-9);
+            assert_eq!(unit.unit, "°F");
+        }
+    }
+
+    /// D-10, B7, F9: the map draws coloured by a channel that is not plotted, and the
+    /// place under the pointer is a preview that leaves the cursor where it was.
+    #[test]
+    fn a_hover_previews_and_a_channel_that_is_not_plotted_colours_the_track() {
+        let mut app = UltraLogApp::with_logs(&[GPS_LOG]);
+        let clt = channel_named(&app, "CLT");
+        assert!(app.tabs[0].selected_channels.is_empty());
+        app.tabs[0].cursor_record = Some(5);
+        app.tabs[0].cursor_time = app.files[0].log.times.get(5).copied();
+        let cursor = (app.tabs[0].cursor_record, app.tabs[0].cursor_time);
+
+        let ctx = egui::Context::default();
+        app.sync_theme(&ctx);
+        app.sync_fonts(&ctx);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 600.0));
+        let frame = |app: &mut UltraLogApp, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| TrackMapWidget.render(ui, app));
+            out.textures_delta.clear();
+        };
+        // The first draw builds the track and starts from a solid colour
+        frame(&mut app, Vec::new());
+        app.tabs[0].data_panel_state.track_map.color_channel = Some(clt);
+        frame(&mut app, Vec::new());
+        assert_eq!(color_source(&app, 0), Some((0, clt)));
+        assert!(
+            app.tabs[0]
+                .data_panel_state
+                .track_map
+                .cache
+                .as_ref()
+                .is_some_and(|c| c.color_range.is_some()),
+            "the track is coloured"
+        );
+
+        // Sweep the pointer over the map until it is on the track
+        let mut previewed = false;
+        'sweep: for y in (120..560).step_by(8) {
+            for x in (20..580).step_by(8) {
+                let at = egui::pos2(x as f32, y as f32);
+                frame(&mut app, vec![egui::Event::PointerMoved(at)]);
+                frame(&mut app, Vec::new());
+                if app.tabs[0]
+                    .data_panel_state
+                    .track_map
+                    .preview_record
+                    .is_some()
+                {
+                    previewed = true;
+                    break 'sweep;
+                }
+            }
+        }
+        assert!(previewed, "the pointer never reached the track");
+        assert!(app.tabs[0].map_preview_time.is_some());
+        assert_eq!(
+            (app.tabs[0].cursor_record, app.tabs[0].cursor_time),
+            cursor,
+            "a hover does not move the cursor"
+        );
     }
 
     #[test]
@@ -1622,7 +1916,37 @@ mod tests {
         app.active_tab = Some(0);
         ensure_cache(&mut app, 0, 0, 0, 1);
         app.tabs[0].data_panel_state.track_map.tiles_enabled = true;
+        confirm_tile_notice(&mut app, crate::state::TileProviderId::default());
         app
+    }
+
+    /// D11: with the background on, no tile is asked for until the notice for that provider
+    /// is confirmed. Each provider is asked once.
+    #[test]
+    fn no_tile_is_requested_before_the_notice_is_confirmed() {
+        use crate::state::TileProviderId::{EsriWorldImagery, OpenStreetMap};
+        let mut app = app_with_active_tile_map();
+        app.tile_notice_seen.clear();
+        assert!(app.tabs[0].data_panel_state.track_map.tiles_enabled);
+        assert!(!tiles_allowed(&app, 0));
+        assert!(!tile_rendering_is_active(&app));
+
+        confirm_tile_notice(&mut app, EsriWorldImagery);
+        assert!(tile_rendering_is_active(&app));
+        confirm_tile_notice(&mut app, EsriWorldImagery);
+        assert_eq!(app.tile_notice_seen, ["esri_world_imagery"]);
+
+        // Another provider is another company: asked again
+        app.tabs[0].data_panel_state.track_map.tile_provider = OpenStreetMap;
+        assert!(!tiles_allowed(&app, 0));
+        assert!(!tile_rendering_is_active(&app));
+
+        // Not now: the tick goes off, here and as the default
+        app.tiles_enabled = true;
+        decline_tiles(&mut app, 0);
+        assert!(!app.tabs[0].data_panel_state.track_map.tiles_enabled);
+        assert!(!app.tiles_enabled);
+        assert_eq!(app.tile_notice_seen, ["esri_world_imagery"]);
     }
 
     #[test]

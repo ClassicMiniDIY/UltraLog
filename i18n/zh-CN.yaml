@@ -1,38 +1,48 @@
 # 简体中文翻译 - UltraLog
 
-# 菜单栏 (src/ui/menu.rs)
+# Menu bar (src/ui/menu.rs)
 menu:
   file: "文件"
   open_log_file: "打开日志文件..."
+  open_recent: "最近打开"
   close_tab: "关闭标签页"
+  reopen_tab: "重新打开已关闭的标签页"
+  reopen_tab_none: "没有可重新打开的已关闭标签页。只要其日志仍已加载，标签页即可恢复。"
   export: "导出"
   export_ellipsis: "导出..."
+  edit: "编辑"
+  undo: "撤销"
+  nothing_to_undo: "没有可撤销的操作"
+  find: "按条件查找"
+  find_first: "请先在查找框中输入条件"
+  find_next: "查找下一个"
+  find_previous: "查找上一个"
+  add_marker: "添加标记"
   view: "视图"
   show_grid: "显示网格"
-  tool_mode: "工具模式"
-  log_viewer: "日志查看器"
-  scatter_plots: "散点图"
-  histogram: "直方图"
-  lambda_delay: "Lambda 延迟"
-  accel_enrich: "加速加浓"
-  fuel_correction: "燃油修正"
   side_panel: "侧边栏"
-  files: "文件"
-  channels: "通道"
-  tools: "工具"
-  settings: "设置"
   help: "帮助"
+  keyboard_shortcuts: "键盘快捷键"
   documentation: "文档"
   report_issue: "报告问题"
   support_development: "支持开发"
   check_for_updates: "检查更新"
   checking_for_updates: "正在检查更新..."
   about: "关于 UltraLog"
+  what_moved: "4.2 的变化"
   version: "版本 %{version}"
 
-# 文件面板 (src/ui/files_panel.rs)
+# Tab bar (src/ui/tab_bar.rs)
+tabs:
+  close: "关闭标签页（日志保持加载）"
+
+# Files panel (src/ui/files_panel.rs)
 files:
+  unload: "卸载日志"
+  filter_logs: "日志文件"
   loading: "正在加载 %{filename}..."
+  loading_of: "正在加载 %{name}... %{at} / %{total}"
+  none_open: "没有打开的日志。将文件拖入窗口，或使用“选择文件”。"
   loaded_files: "已加载文件 (%{count})"
   add_file: "添加文件"
   select_file: "选择文件"
@@ -43,17 +53,81 @@ files:
   time_unit_switch: "将时间列按秒或毫秒读取。如果日志时长看起来相差 1000 倍，请使用此选项。"
   time_unit_seconds: "秒"
   time_unit_milliseconds: "毫秒"
+  load_failed: "%{name} 未能加载。%{reason}"
+  failed:
+    title: "%{name} 未能加载。"
+    retry: "重试"
+    copy: "复制详情"
+    copied: "详情已复制"
+    report: "报告问题"
+    report_hint: "在 GitHub 上打开新问题。不会发送文件内容：如需支持，请在那里粘贴详情并附上文件。"
+    dismiss: "忽略"
 
-# 通道面板 (src/ui/channels_panel.rs)
+# Channels panel (src/ui/channels_panel.rs)
 channels:
   computed_channels: "计算通道"
   computed_channels_tooltip: "使用数学公式创建虚拟通道"
   search_hint: "搜索通道..."
-  selected_count: "已选: %{selected} / %{max} | 总计: %{total}"
+  selected_count: "已选: %{selected} / %{max} \u00B7 共 %{total} 个通道"
+  selected_title: "已选通道"
+  click_to_add: "在通道面板中点击一个通道，即可将其添加到图表。"
+  min: "最小"
+  max: "最大"
+  jump_min: "跳到最小值"
+  jump_max: "跳到最大值"
+  colour: "颜色"
+  move_to_plot: "移动到绘图"
+  remove: "从图表中移除"
+  computed_badge: "计算通道（来自公式）"
+  clear_search: "清除搜索"
+  none_found: "没有与搜索匹配的通道。"
+  favourites: "收藏 (%{count})"
+  computed_list: "计算通道（%{count}）"
+  add_to_chart: "添加到图表"
+  rename: "重命名通道…"
+  favourite_add: "添加到收藏。收藏会排在每个日志的最前面。"
+  favourite_remove: "从收藏中移除"
+  plots: "绘图"
+  single_plot: "单个绘图"
+  stacked_plots: "堆叠绘图"
+  plots_stacked: "堆叠 \u00B7 %{count} 个绘图"
+  same_scale_on: "同一刻度已开启"
+  new_plot: "新建绘图"
+  delete_plot: "删除此绘图"
+  plot_empty: "点击绘图名称，再点击一个通道。或将通道拖到此处。"
+  click_to_remove: "点击以从图表中移除"
+  independent_time: "独立时间"
+  independent_time_tip: "每个绘图独立平移和缩放。关闭时：所有绘图显示相同的时间范围。"
+  saved_count: "已保存 %{count} 个"
+  computed_count: "本日志中有 %{count} 个"
+  computed_open: "打开库"
   no_file_selected: "未选择文件"
   load_file_to_view: "加载文件以查看通道"
   with_data: "有数据 (%{count})"
   empty: "无数据 (%{count})"
+
+# Log compare (src/ui/tool_properties_panel.rs, src/ui/channels.rs, src/ui/menu.rs)
+compare:
+  title: "对比"
+  open_file: "打开文件…"
+  compare_with: "对比…"
+  hint: "通道按名称分组。日志 B 为虚线，日志 C 为点线。"
+  no_other_files: "加载第二个日志以与此日志对比。"
+  remove_group: "从所有日志中移除"
+  not_in: "%{logs} 中没有"
+  add_log: "添加要对比的日志…"
+  remove_log: "停止与此日志对比"
+  stop: "停止对比"
+  full: "一个标签页最多对比 %{max} 个日志。"
+  offset_of: "日志 %{log} 偏移"
+  align_pick_of: "点击日志 %{log} 中对应的点。"
+  align_hint_of: "将光标放在日志 A 的某个事件上，点击此处，然后点击日志 %{log} 中的同一事件。"
+  offset_hint: "加到日志 B 时间上的秒数。拖动或输入数值。"
+  reset: "重置"
+  align: "在光标处对齐"
+  align_no_cursor: "请先点击图表放置光标。"
+  align_pick_rest: "按 Esc 取消。"
+  align_cancel: "取消"
 
 # Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
 views:
@@ -62,6 +136,8 @@ views:
   none: "本日志没有可用于起始视图的通道。"
   or_start_with: "或从视图开始："
   applied: "%{name}：已添加 %{count} 个通道。"
+  opened: "总览：%{count} 个通道"
+  opened_many: "已将总览应用于 %{count} 个日志"
   overview: "总览"
   fuel: "燃油"
   boost: "增压"
@@ -107,8 +183,10 @@ layouts:
   missing: "此日志中没有：%{names}。"
   over_capacity: "已跳过 %{count} 个（绘图已满）。"
   load_problem: "绘图布局：%{details}"
+  needs_pick: "请先选择一个布局。"
+  save_needs_name: "请输入布局名称。"
 
-# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+# Histogram templates (src/histogram_templates.rs, Setup > Histogram)
 histogram_templates:
   title: "直方图预设"
   none_saved: "尚无已保存的预设。设置好直方图后在此保存。"
@@ -129,12 +207,21 @@ histogram_templates:
   applied: "已应用“%{name}”：%{matched}/%{total} 个通道。"
   missing: "此日志中没有：%{names}。"
   load_problem: "直方图预设：%{details}"
+  needs_pick: "请先选择一个预设。"
+  save_needs_name: "请输入预设名称。"
 
-# 设置面板 (src/ui/settings_panel.rs)
+# Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "语言"
   language_desc: "选择显示语言"
-  display: "显示"
+  chart: "图表"
+  appearance: "外观"
+  accessibility: "无障碍"
+  channel_names: "通道名称"
+  logs: "日志"
+  filter_hint: "查找设置"
+  no_match: "没有与“%{text}”匹配的设置。"
+  turned_off: "关闭"
   ultra_intensity: "Ultra 强度"
   ultra_intensity_desc: "应用显示多少霓虹效果。不会改变数据颜色或文字对比度。"
   ultra_intensity_locked: "开启高对比度时锁定：无光晕、渐变或背景网格。"
@@ -143,8 +230,8 @@ settings:
   high_contrast: "高对比度"
   high_contrast_desc: "黑色背景、白色文字和描边控件。关闭霓虹效果。"
   font_size: "字体大小:"
-  cursor_tracking: "光标跟踪"
-  cursor_tracking_desc: "拖动时保持光标居中"
+  cursor_tracking: "跟随光标"
+  cursor_tracking_desc: "回放、拖动查看、逐步和跳转时，图表会跟随光标。在图表上平移会暂停跟随。"
   window: "窗口:"
   scroll_to_zoom: "滚动以缩放"
   scroll_to_zoom_desc: "鼠标滚轮直接缩放图表，而不是平移"
@@ -152,14 +239,19 @@ settings:
   show_grid_desc: "绘制图表背景网格"
   hover_readout: "指针处的数值"
   hover_readout_desc: "在图表上鼠标所指的位置显示一条线和每个通道的数值"
+  open_with: "打开日志时"
+  open_with_overview: "总览"
+  open_with_empty: "空白图表"
+  compact_cards: "紧凑通道卡片"
+  compact_cards_desc: "图表上方每个通道占一行。最小值和最大值显示在卡片的悬停提示和菜单中。"
+  open_with_desc: "当日志包含相关通道时，“总览”会将发动机转速、节气门、负载和 Lambda 放到图表上。通过 Claude 打开的日志始终从空白开始。"
   health_auto: "打开日志时检查"
   health_auto_desc: "查找偏稀运行、燃油压力低、爆震以及其他值得一看的地方。结果显示在文件卡片和健康工具中。"
   grid_opacity: "不透明度:"
-  field_names: "字段名称"
-  field_normalization: "字段标准化"
+  field_normalization: "使用标准通道名称"
   field_normalization_desc: "统一不同 ECU 类型的通道名称"
-  custom_mappings: "%{count} 个自定义映射"
-  edit_custom_mappings: "编辑自定义映射"
+  custom_mappings: "%{count} 个自定义名称"
+  edit_custom_mappings: "编辑通道名称…"
   units: "单位"
   units_desc: "选择显示单位偏好"
   temperature: "温度:"
@@ -180,7 +272,7 @@ settings:
   update_available: "可用更新: v%{version}"
   view_details: "查看详情"
 
-# 时间轴 (src/ui/timeline.rs)
+# Timeline (src/ui/timeline.rs)
 timeline:
   speed: "速度:"
   time: "时间: %{time}"
@@ -189,7 +281,7 @@ timeline:
   pause: "暂停"
   stop: "停止"
 
-# 公式编辑器 (src/ui/formula_editor.rs)
+# Formula editor (src/ui/formula_editor.rs)
 formula:
   new_computed_channel: "新建计算通道"
   edit_computed_channel: "编辑计算通道"
@@ -207,19 +299,24 @@ formula:
   unit_hint: "例如: RPM/s"
   description: "描述:"
   description_hint: "可选描述"
-  available_channels: "可用通道"
-  no_channels_available: "没有可用通道 - 请先加载日志文件"
-  click_to_insert: "点击插入到公式:"
-  preview: "预览"
   min: "最小值:"
   avg: "平均值:"
   max: "最大值:"
-  sample: "采样:"
   cancel: "取消"
-  save: "保存"
-  validate: "验证"
+  insert_channel: "通道…"
+  preview_records: "%{count} 条记录的结果"
+  first_values: "前几个值："
+  save_add: "保存并添加到图表"
+  save_add_tip: "将通道保存到库中，应用到此日志，并放到图表上"
+  save_library: "保存到库"
+  channels_not_in_log: "此日志中没有名为 %{names} 的通道。公式可以保存到库中。"
+  channels_not_checked: "未打开日志，因此不检查这些名称：%{names}"
+  chart_needs_channels: "此日志中没有名为 %{names} 的通道"
+  save_needs_name: "请为通道命名。"
+  save_needs_formula: "请输入公式。"
+  save_fix_error: "请先修正公式错误。"
 
-# 更新对话框 (src/ui/update_dialog.rs)
+# Update dialog (src/ui/update_dialog.rs)
 update:
   update_available: "有可用更新"
   new_version_available: "发现新版本!"
@@ -246,18 +343,23 @@ update:
   copy_command: "复制命令"
   command_copied: "命令已复制"
 
-# 提示消息 (src/app.rs)
+# Toast messages (src/app.rs)
 toast:
+  error: "错误：%{error}"
+  plot_areas_max: "最多允许 10 个绘图区域"
+  plot_area_created: "已创建绘图区域"
+  plot_area_last: "无法删除最后一个绘图区域"
+  plot_area_not_found: "未找到绘图区域"
   file_already_loaded: "文件已加载"
   file_loaded: "文件加载成功"
   time_unit_assumed: "文件已加载。文件未指定时间单位，因此时间按%{unit}读取。如果时长看起来不对，请在“文件”面板中切换。"
-  max_channels: "已达到最大通道数 10"
   channel_already_selected: "通道已被选中"
   channel_from_active_tab: "通道必须来自当前活动标签页的文件"
   no_active_tab: "没有活动标签页"
   library_saved: "库已保存"
   library_save_failed: "保存库失败: %{error}"
   channel_saved: "通道已保存到库"
+  channel_saved_added: "'%{name}' 已保存并添加到图表"
   up_to_date: "您正在使用最新版本"
   update_check_failed: "检查更新失败: %{error}"
   update_downloaded: "更新下载成功"
@@ -281,14 +383,28 @@ toast:
   applied_template: "已应用 '%{name}'"
   added_to_chart: "'%{name}' 已添加到图表"
   channel_already_on_chart: "通道已在图表中"
-  max_channels_reached: "已达到最大通道数 10"
   analysis_complete: "分析完成: %{name}"
   analysis_failed: "分析失败: %{error}"
   analyzer_not_found: "未找到分析器: %{id}"
   no_file_selected: "未选择文件"
   file_not_found: "未找到文件"
+  undone: "已撤销"
+  plot_removed: "已移除绘图"
+  action:
+    undo: "撤销"
+    use_stacked: "使用堆叠绘图"
+    show_files: "在文件中显示"
+    dismiss: "忽略"
+  plot_full: "此绘图最多容纳 %{max} 个通道。请移除一个，或使用堆叠绘图，最多可容纳 %{total} 个。"
+  single_too_many: "单个绘图最多容纳 %{max} 个通道，而此标签页有 %{count} 个。请先移除一些。"
+  single_mode: "单个绘图。您的堆叠绘图已保留。"
+  stacked_mode: "堆叠绘图"
+  plot_area_full: "%{name} 最多容纳 %{max} 个通道。请移除一个，或使用其他绘图。"
+  plots_full: "每个绘图最多容纳 %{max} 个通道。请添加一个绘图，或移除一个通道。"
+  total_full: "图表最多容纳 %{max} 个通道。请移除一个才能添加其他通道。"
 
-# 通用/共享字符串
+# Common/shared strings
+  tunes_not_attached: "未附加：%{names}。调校文件会附加到同名文件的日志上。请将每个文件单独拖到其日志的标签页上，或与其日志一起拖入。"
 common:
   loading: "加载中..."
   error: "错误"
@@ -308,13 +424,16 @@ common:
   cancel: "取消"
   reset: "重置"
 
-# 计算通道管理器 (src/ui/computed_channels_manager.rs)
+# Computed channels manager (src/ui/computed_channels_manager.rs)
 computed:
   title: "计算通道"
   show_help: "显示公式语法帮助"
   new: "+ 新建"
   description: "使用数学公式创建虚拟通道。"
   quick_create: "快速创建:"
+  quick_pick_channel: "通道…"
+  quick_needs_file: "请先打开日志：此模式用于其中的某个通道"
+  quick_bad_name: "由于名称含引号，任何公式都无法引用通道 %{name}"
   rate_of_change: "变化率"
   rate_of_change_hint: "创建: 通道 - 通道[-1]"
   rate_of_change_desc: "每采样的变化率"
@@ -325,7 +444,7 @@ computed:
   deviation_hint: "创建: 相对于目标值的百分比偏差"
   deviation_desc: "相对于目标值的百分比偏差"
   your_library: "我的库 (%{count})"
-  search: "🔍 搜索..."
+  search: "搜索..."
   no_channels: "暂无计算通道"
   get_started: "使用快速创建或点击 '+ 新建' 开始"
   copy: "复制"
@@ -373,29 +492,35 @@ computed:
   help_ex_deviation: "AFR 百分比偏差"
   help_ex_zscore: "Z 分数"
   help_ex_conditional: "转速高于 3000 rpm 且节气门 80 % 以上时的 AFR，否则为 0"
+  template_deleted: "已从库中删除“%{name}”"
 
-# 字段标准化编辑器 (src/ui/normalization_editor.rs)
+# Normalization editor (src/ui/normalization_editor.rs)
 normalization:
-  title: "字段标准化编辑器"
-  field_mappings: "字段名称映射"
-  reset_defaults: "恢复默认"
-  extend_builtin: "扩展内置映射"
-  extend_description: "添加您自己的源名称，映射到现有的标准化字段名称。"
-  source_name: "源名称:"
+  title: "通道名称"
+  intro: "以其他名称显示日志中的某个通道。使用标准名称时，工具也会自动找到该通道。"
+  off_lead: "标准通道名称已关闭。"
+  off_rest: "您的名称会保留，并在开启时显示。"
+  turn_on: "开启"
+  reset_defaults: "全部移除"
+  source_name: "日志中的名称"
   source_hint: "例如: MyCustomRPM"
-  maps_to: "映射到:"
-  select: "选择..."
-  create_new: "创建新映射"
-  create_description: "为您的自定义通道定义全新的标准化名称。"
-  custom_source_hint: "例如: Sensor_XYZ"
-  display_as: "显示为:"
-  custom_target_hint: "例如: 自定义传感器"
-  your_mappings: "您的自定义映射"
-  source: "源"
-  builtin_reference: "内置映射参考"
-  builtin_description: "这些是默认映射。您可以通过上方添加新的源名称来扩展它们。"
+  from_log: "来自此日志…"
+  no_log: "打开日志后即可从其通道中选择。"
+  display_as: "显示为"
+  custom_target_hint: "例如：机油温度"
+  standard_names: "标准名称…"
+  add_needs_source: "输入日志中的通道名称，或从列表中选择。"
+  add_needs_target: "输入要显示的名称，或选择一个标准名称。"
+  add_same: "两个名称相同。"
+  add_exists: "该通道已以此名称显示。"
+  replaces: "这会为该通道替换 \"%{old}\"。"
+  added: "\"%{source}\" 现在显示为 \"%{target}\""
+  your_mappings: "您的名称"
+  builtin_reference: "标准名称及其涵盖的日志名称"
+  builtin_description: "这些名称是内置的。要将其他日志名称归到其中某个名称下，请在上方添加。"
+  reset_done: "已移除 %{count} 个自定义名称"
 
-# 散点图 (src/ui/scatter_plot.rs)
+# Scatter plot (src/ui/scatter_plot.rs)
 scatter:
   no_file_loaded: "加载日志文件以使用散点图"
   x_axis: "X 轴:"
@@ -404,6 +529,8 @@ scatter:
   hits: "命中"
   select_axes: "请选择 X 轴和 Y 轴"
   no_data: "没有可绘制的数据"
+  title_no_data: "无数据"
+  title_vs: "%{y} 对 %{x} 对 %{z}"
   mixed_lengths: "这些通道长度不同，无法一起绘制"
   select: "选择..."
   left_plot: "左侧图表"
@@ -415,8 +542,16 @@ scatter:
   z_auto_range: "自动颜色范围"
   clear_point: "清除所选点"
 
-# 直方图 (src/ui/histogram.rs)
+# Histogram (src/ui/histogram.rs)
 histogram:
+  range_min: "最小："
+  range_max: "最大："
+  result_left: "结果 = 直方图"
+  result_right: "表格"
+  op_hint_add: "加：表格加上每个单元格中的日志值。"
+  op_hint_subtract: "减：每个单元格中日志偏离表格的程度。"
+  op_hint_multiply: "乘：表格乘以每个单元格中的日志值。"
+  op_hint_divide: "除：每个单元格中，日志值占表格值的比例。"
   no_file_loaded: "加载日志文件以使用直方图"
   x_axis: "X 轴:"
   y_axis: "Y 轴:"
@@ -429,15 +564,15 @@ histogram:
   x_range: "X 范围"
   y_range: "Y 范围"
   auto: "自动"
-  copy: "复制"
   paste: "粘贴"
-  clear: "清除"
-  operation: "操作"
   compare: "比较"
   comparison_histogram: "直方图"
   comparison_pasted: "已粘贴"
   comparison_result: "结果"
-  copy_result: "复制结果"
+  copied: "直方图已复制"
+  result_copied: "结果已复制"
+  copy_needs_axes: "请先选择 X 通道和 Y 通道"
+  no_pasted_table: "请先粘贴表格"
   sample_filters: "样本过滤器"
   add_filter: "添加过滤器"
   remove_filter: "删除"
@@ -447,12 +582,40 @@ histogram:
   no_filters: "没有活动过滤器"
   scale_hits: "命中次数"
   scale_average: "平均值"
+  paste_failed: "无法读取表格。"
+  paste_no_text: "剪贴板中没有文本。"
+  pasted: "已粘贴 %{cols} × %{rows} 表格。"
+  paste_pick_axes: "请选择 X 和 Y 进行比较。"
+  paste_map: "其负载轴与日志似乎使用了不同的压力基准。当前使用：%{map}。请在粘贴的表格下方检查。"
+  paste_example: "表格需要轴：第一行和第一列为断点，左上角单元格留空。"
+  axes: "轴"
+  display: "显示"
+  data_range: "数据范围"
+  table_ops: "表格运算"
+  table_cells: "单元格跟随粘贴表格的断点（%{cols} × %{rows}）"
+  table_axes: "按表格断点分档"
+  table_axes_tip: "每个断点一个单元格，并以断点为中心，使结果与表格对齐。关闭：将表格重采样到均匀网格上。"
+  table_axes_error: "表格轴"
+  axis_mismatch: "轴不匹配"
+  axis_mismatch_text: "日志中有 %{percent} % 超出表格列轴的范围。请检查 X 上的通道，并确认轴复制时没有带千位分隔符。"
+  load_mismatch: "负载轴不匹配"
+  load_mismatch_text: "日志中有 %{percent} % 超出表格负载轴的范围。请检查负载轴的单位（表压或绝对压）以及 Y 上是否为正确的通道。"
+  select_z: "请为平均模式选择 Z 轴"
+  cell_hits: "命中数："
+  cell_mean: "均值："
+  cell_avg: "平均："
+  grid_cols: "列数（X 分档）"
+  grid_rows: "行数（Y 分档）"
+  range_from_table: "由粘贴的表格设定：超出其最外侧断点的数据计入最外侧单元格，因为 ECU 的查表在那里截止。"
+  range_line: "%{name}：%{min} 至 %{max}"
 
-# 图表 (src/ui/chart.rs)
+# Chart (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
 find:
   title: "查找"
   hint: "例如 RPM > 4000 && TPS > 80"
+  log_units: "日志中的单位: %{units}"
+  searches_a: "搜索日志 A"
   tooltip: "输入公式并按 Enter。再次按 Enter 转到下一处,Shift+Enter 转到上一处。仅搜索此标签页自己的日志。"
   previous: "上一处"
   next: "下一处"
@@ -460,6 +623,7 @@ find:
   count: "%{count} 处"
   position: "第 %{index} 处,共 %{count} 处"
   stats_tooltip: "显示此处的统计"
+  needs_condition: "请先输入条件。"
 
 # Markers and notes (src/ui/markers.rs)
 markers:
@@ -483,6 +647,10 @@ markers:
   save_failed: "标记未保存:%{details}"
   exported: "已导出 %{count} 个标记"
   import_failed: "无法导入标记:%{details}"
+  import_too_large: "该文件对于标记文件而言太大"
+  import_newer: "该文件来自更新版本的 UltraLog"
+  import_empty: "该文件没有标记"
+  file_filter: "UltraLog 标记"
   imported: "已导入 %{count} 个标记"
   imported_some: "已导入 %{count} 个标记。%{skipped} 个不在此日志范围内。"
   marked: "已标记 %{total} 处中的 %{count} 处"
@@ -492,6 +660,7 @@ markers:
 
 # Pulls: pull finder and virtual dyno (src/ui/pulls.rs)
 pulls:
+  review_title: "加速"
   name: "加速段"
   description: "在每个已打开的日志中找出全油门加速段，把它们画在同一条 RPM 轴上，并估算车轮功率。"
   load_problem: "已保存的车辆或加速段设置: %{details}"
@@ -499,7 +668,7 @@ pulls:
   count: "%{count} 个加速段"
   none_found: "未找到全油门加速段"
   never_full: "没有全油门行驶: 持续的最大节气门为 %{value}"
-  no_rpm: "没有 RPM 通道。请在工具属性中选择一个"
+  no_rpm: "没有 RPM 通道。请在配置中选择一个"
   no_throttle: "节气门未知: 仅按 RPM 找到"
   mark: "在此加速段放置标记"
   mark_all: "全部标记"
@@ -520,10 +689,45 @@ pulls:
   slip_hint: "离合器或轮胎打滑，或速度信号不良。该加速段可以比较，但不给出功率。恒定的打滑无法看出。"
   too_short: "太短"
   too_short_hint: "该加速段覆盖的 RPM 太少，无法给出功率。请选择较小的平滑：它也适用于较短的加速段。"
+  too_short_least_hint: "即使使用最小的平滑，该加速段覆盖的 RPM 仍太少，无法给出功率。加速段需要约 1400 RPM。"
+  load_file_hint: "加载日志以查找其加速段"
   needs_gear: "需要档位"
-  needs_gear_hint: "档位未知。请在工具属性中添加车辆的档位，然后在列表中选择该加速段的档位。"
+  needs_gear_hint: "此次加速中车速和转速没有得出稳定的比值，因此挡位未知。请在配置中添加车辆挡位，然后在列表中选择此次加速的挡位。"
+  needs_speed: "需要车速通道"
+  needs_speed_hint: "日志没有车速通道，因此传动比未知。请在配置中选择车速通道，或添加车辆挡位并在列表中选择此次加速的挡位。"
+  needs_speed_unit: "需要车速单位"
+  needs_speed_unit_hint: "日志没有给出车速通道的单位，因此传动比未知。请选择 km/h 或 mph。"
+  use_car: "使用 %{name}"
+  car_for_all: "将此车用于所有打开的日志"
+  col_pull: "加速"
+  col_start: "开始"
+  col_time: "时间"
+  col_gear: "挡位 · 每 1000 RPM 的 %{unit}"
+  col_power: "峰值功率"
+  col_torque: "峰值扭矩"
+  card_title: "计算功率需要车重、传动比和车速单位"
+  card_hint: "UltraLog 不会猜测任何一项。在可以计算功率之前，图表显示转速对应的增压或 λ。"
+  card_weight_ok: "车重：%{mass}（%{car}）"
+  card_weight_missing: "%{car} 还没有车重"
+  card_weight: "包含车手和燃油的车重"
+  card_weight_first: "请先输入车重"
+  create_car: "创建车辆"
+  card_choose_car: "或选择已保存的车辆"
+  card_gear_ok: "已找到传动比"
+  card_gear_no_speed: "挡位：未知，日志没有车速通道"
+  card_gear_no_unit: "挡位：车速没有单位前无法确定"
+  card_gear_not_steady: "挡位：此次加速中车速和转速没有得出稳定的比值"
+  card_unit_no_speed: "车速单位：未选择车速通道"
+  card_unit_stated: "车速单位：%{unit}，来自日志"
+  card_unit_chosen: "%{channel} 的车速单位：您的选择"
+  card_unit_unknown: "%{channel} 的车速单位：日志中未给出"
+  advanced: "车辆高级数值"
+  weather_off: "未使用"
+  channels_summary: "找到 %{found} / %{total}"
+  seen_throttle: "保持的最高节气门开度 %{value}"
+  seen_run: "最长区段 %{seconds} 秒，+%{gain} RPM（加速需要 %{need_s} 秒和 %{need_gain} RPM）"
   needs_car: "需要车重"
-  needs_car_hint: "请在工具属性中选择或添加车辆，并输入其重量，才能看到功率。"
+  needs_car_hint: "请在配置中选择或添加车辆，并输入其重量，才能看到功率。"
   gear_auto: "自动"
   gear_hint: "档位和速度，单位 %{unit} 每 1000 RPM"
   logged_gear: "日志的档位通道显示 %{gear}"
@@ -575,6 +779,7 @@ pulls:
   speed_unit: "日志没有给出此速度的单位。请选择一个。"
   none: "无"
   csv_note: "每 50 RPM 一行，包含每个已勾选加速段的功率、扭矩和比较通道。"
+  delete_car_used: "删除？正在被 %{logs} 使用"
 
 # Range statistics (src/ui/range_stats.rs)
 range:
@@ -587,6 +792,7 @@ range:
   copy: "复制"
   clear: "清除"
   copied: "范围统计已复制"
+  needs_channels: "请先将一个通道添加到图表。"
 
 # Frequency window (src/ui/spectrum.rs)
 spectrum:
@@ -616,13 +822,37 @@ spectrum:
 chart:
   select_channels: "选择通道以显示图表"
   same_scale: "同一刻度"
+  drop_here: "将通道拖放到此处"
+  plot_no_channels: "此绘图中没有通道"
+  delete_plot_area: "删除绘图区域"
   same_scale_tooltip: "单位相同的通道共用一个范围，使数值和目标值按正确顺序绘制。Lambda 和 AFR 视为同一单位。"
   cursor: "光标"
+  plot_active: "当前绘图：在通道面板中点击的通道将添加到此处。"
+  plot_make_active: "点击将此设为当前绘图。"
+  own_scale: "每条线有各自的刻度"
+  legend_hide: "隐藏图例"
+  legend_show: "显示图例"
+  select_range: "选择范围"
+  select_range_tip: "然后在绘图上拖动以选择统计范围。Shift+拖动效果相同。"
+  zoom_in: "放大"
+  zoom_out: "缩小"
+  fit: "适应日志"
+  fit_tip: "显示整个日志"
+  follow: "跟随"
+  follow_tip: "回放、拖动查看、逐步和跳转时，视图会跟随光标。平移会暂停跟随。"
+  follow_paused: "跟随（已暂停）"
+  follow_paused_tip: "您已移动视图。点击可回到光标处。"
+  menu_add_marker: "在此添加标记"
+  menu_start_range: "在此开始范围"
+  menu_end_range: "在此结束范围"
+  menu_needs_range: "请先选择范围。"
+  menu_marker_outside: "日志 A 在此处没有数据。标记添加到日志 A。"
   rich: "浓"
   target: "目标"
   lean: "稀"
 
 # Export dialog (src/ui/export_dialog.rs, src/ui/tools_panel.rs)
+  plot_name: "图 %{number}"
 export:
   open: "导出..."
   title_chart: "导出图表"
@@ -644,6 +874,42 @@ export:
   csv_visible: "可见范围"
   csv_note: "按图例名称和显示单位导出所选通道。标签页日志的每条记录占一行。"
   export_csv: "导出 CSV"
+  block_no_file: "请打开日志以导出。"
+  block_no_channels: "请选择通道以导出图表。"
+  block_no_axes: "请选择 X 通道和 Y 通道以导出。"
+  block_no_table: "请运行该工具以获得可导出的表格。"
+  block_no_pull: "请勾选加速段以导出其图表。"
+  block_health: "健康不提供图像导出。请在工具中使用复制为文本。"
+  filter_pdf: "PDF 文档"
+  filter_png: "PNG 图像"
+  err:
+    nothing: "没有可导出的内容"
+    no_time_range: "没有可用的时间范围"
+    no_log: "未打开日志"
+    no_channels: "未选择通道"
+    invalid_file: "无效的文件索引"
+    empty_range: "该范围内没有此标签页日志的记录"
+    no_channel_data: "没有可用的通道数据"
+    invalid_range: "无效的时间范围"
+    no_data: "没有可用数据"
+    no_file: "未加载文件"
+    no_x: "未选择 X 轴"
+    no_y: "未选择 Y 轴"
+    scatter_axes: "请选择 X 和 Y 通道以导出散点图"
+    no_measures: "表格没有测量项"
+    no_cells: "表格没有单元格"
+  meta:
+    records_channels: "%{records} 条记录 · %{channels} 个通道"
+    records: "%{count} 条记录"
+    samples: "%{count} 个采样点"
+    offset: "%{role} %{file} · 偏移 %{offset} 秒"
+    filter: "过滤器：%{formula}"
+    filter_none: "无"
+    vs: "%{y} 对 %{x}"
+    cells_events: "%{filled}/%{total} 个单元格 · %{events} 个事件"
+    cells_high: "%{filled}/%{total} 个单元格 · %{high} 个高置信度"
+    low_blank: "低置信度留空"
+    footer: "v%{version} · 导出于 %{date}"
 
 # About window (src/ui/about_window.rs)
 about:
@@ -653,7 +919,7 @@ about:
   website: "网站"
   source: "源代码"
 
-# 分析面板 (src/ui/analysis_panel.rs)
+# Analysis panel (src/ui/analysis_panel.rs)
 analysis:
   window_title: "分析工具"
   no_file_loaded: "未加载日志文件"
@@ -671,30 +937,204 @@ analysis:
   run: "运行"
   add_chart: "+ 图表"
   remove_all_tooltip: "移除所有结果"
-  select_valid_channels: "请先选择有效通道"
   run_add_tooltip: "运行分析并将结果添加到图表"
   run_tooltip: "运行分析 (稍后添加到图表)"
   remove_result_tooltip: "移除结果"
   add_to_chart_result: "作为通道添加到图表"
+  advanced: "高级"
+  pick_channel: "选择通道…"
+  switch_on: "开"
+  switch_off: "关"
+  needs_channel: "为 %{role} 选择一个通道。"
+  channel_missing: "此日志没有通道 \"%{name}\"。请为 %{role} 选择一个。"
+  result_stats: "最小值: %{min}  最大值: %{max}  平均值: %{mean}  (%{count} 点)"
+  unit:
+    samples: "采样"
+    of_sample_rate: "× 采样率"
+    afr_or_lambda: "AFR 或 λ"
+  purpose:
+    moving_average: "用最近若干采样的平均值平滑有噪声的通道。"
+    exponential_moving_average: "平滑通道，同时保持对变化的快速跟随。"
+    median_filter: "去除通道中的单点尖峰，且不会使边缘变圆。"
+    butterworth_lowpass: "去除快速噪声，保留通道的缓慢形状。"
+    butterworth_highpass: "去除缓慢漂移，保留通道的快速变化。"
+    descriptive_stats: "一个通道的最小值、最大值、平均值和离散程度。"
+    correlation: "两个通道变化的相近程度。"
+    rate_of_change: "通道变化的快慢，按每秒或每采样计算。"
+    fuel_trim_drift: "找出燃油修正从起始值缓慢偏离的位置。"
+    rich_lean_zone: "将每个采样标记为浓、目标或稀。"
+    afr_deviation: "混合气偏离目标的程度，以百分比表示。"
+    volumetric_efficiency: "根据转速、MAP 和进气温度估算容积效率。"
+    injector_duty_cycle: "根据喷油脉宽和转速得出喷油器占空比。"
+    lambda_calculator: "将 AFR 通道按您的燃油换算为 λ。"
+  param:
+    moving_average:
+      channel:
+        label: "通道："
+        tip: "任意要平滑的数值通道"
+      window_size:
+        label: "窗口："
+        tip: "求平均的采样点数（越大越平滑）"
+    exponential_moving_average:
+      channel:
+        label: "通道："
+        tip: "任意要平滑的数值通道"
+      alpha:
+        label: "Alpha："
+        tip: "平滑系数：0.1 = 非常平滑，0.5 = 中等，0.9 = 响应快"
+    median_filter:
+      channel:
+        label: "通道："
+        tip: "需要去除尖峰噪声的通道"
+      window_size:
+        label: "窗口："
+        tip: "必须为奇数。越大可去除越宽的尖峰"
+    butterworth_lowpass:
+      channel:
+        label: "通道："
+        tip: "要滤波的通道。常见：RPM, MAP, TPS, AFR, Knock"
+      cutoff_normalized:
+        label: "截止频率："
+        tip: "归一化截止频率（0-0.5）。0.1 = 采样率的 10%。越低平滑越强"
+      order:
+        label: "阶数："
+        tip: "滤波器阶数（1-8）。越高截止越陡峭，但振铃越明显。推荐 2-4"
+    butterworth_highpass:
+      channel:
+        label: "通道："
+        tip: "要去除直流分量和漂移的通道。常见：爆震传感器、振动数据"
+      cutoff_normalized:
+        label: "截止频率："
+        tip: "归一化截止频率（0-0.5）。低于此频率的成分会被去除"
+      order:
+        label: "阶数："
+        tip: "滤波器阶数（1-8）。越高截止越陡峭。推荐 2-4"
+    descriptive_stats:
+      channel:
+        label: "通道："
+        tip: "任意通道，用于计算最小值/最大值/平均值/标准差"
+    correlation:
+      channel_x:
+        label: "通道 X："
+        tip: "第一个通道（例如 RPM, TPS, MAP）"
+      channel_y:
+        label: "通道 Y："
+        tip: "要做相关分析的第二个通道（例如 AFR, Fuel Trim）"
+    rate_of_change:
+      channel:
+        label: "通道："
+        tip: "要求导的通道。常见：RPM（加速度），TPS（节气门变化速率）"
+      time_based:
+        label: "每秒："
+        tip: "勾选后速率按每秒计算，否则按每个采样点计算"
+    fuel_trim_drift:
+      channel:
+        label: "Fuel Trim："
+        tip: "燃油修正通道。常见名称：LTFT, STFT, Long Term FT, Short Term FT, Fuel Trim, FT Bank1"
+      k:
+        label: "灵敏度 (k)："
+        tip: "CUSUM 松弛参数。越低对小漂移越敏感。默认 2.5"
+      h:
+        label: "阈值 (h)："
+        tip: "检测阈值。越低检测越快，但误报越多。默认 20"
+      baseline_pct:
+        label: "基线："
+        tip: "从开始处取多少比例的数据作为基线。默认 10%"
+    rich_lean_zone:
+      channel:
+        label: "AFR/Lambda："
+        tip: "AFR 或 Lambda 通道。自动识别单位类型。常见：AFR, Lambda, Wideband O2, O2"
+      target:
+        label: "目标值："
+        tip: "目标值。设为 0 时自动识别（AFR：14.7，Lambda：1.0）。也可手动设置。"
+      rich_threshold:
+        label: "浓阈值："
+        tip: "设为 0 时自动识别（AFR：0.5，Lambda：0.03）。浓 = 低于（目标值 - 阈值）"
+      lean_threshold:
+        label: "稀阈值："
+        tip: "设为 0 时自动识别（AFR：0.5，Lambda：0.03）。稀 = 高于（目标值 + 阈值）"
+    afr_deviation:
+      channel:
+        label: "AFR/Lambda："
+        tip: "AFR 或 Lambda 通道。自动识别单位类型。常见：AFR, Lambda, Wideband O2, O2"
+      target:
+        label: "目标值："
+        tip: "目标值。设为 0 时自动识别（AFR：14.7，Lambda：1.0）。也可手动设置。"
+    volumetric_efficiency:
+      rpm_channel:
+        label: "RPM："
+        tip: "发动机转速通道。常见名称：RPM, Engine Speed, Engine RPM"
+      map_channel:
+        label: "MAP (kPa)："
+        tip: "进气歧管绝对压力，单位 kPa。常见名称：MAP, Manifold Pressure, Boost"
+      iat_channel:
+        label: "IAT："
+        tip: "进气温度，单位 °C。常见名称：IAT, Intake Temp, Air Temp, ACT"
+      displacement_l:
+        label: "排量："
+        tip: "发动机排量，单位升。例如 2.0, 3.5, 5.7"
+      is_iat_kelvin:
+        label: "IAT 为开尔文："
+        tip: "如果 IAT 通道已是开尔文单位（少见）请勾选。通常为 °C。"
+    injector_duty_cycle:
+      pulse_width_channel:
+        label: "脉宽 (ms)："
+        tip: "喷油嘴脉宽，单位毫秒。常见名称：IPW, Inj PW, Pulse Width, Fuel PW, Inj DC"
+      rpm_channel:
+        label: "RPM："
+        tip: "发动机转速通道。常见名称：RPM, Engine Speed, Engine RPM"
+    lambda_calculator:
+      afr_channel:
+        label: "AFR 通道："
+        tip: "空燃比通道。常见名称：AFR, O2, Wideband, A/F Ratio"
+      stoich_afr:
+        label: "理论 AFR："
+        tip: "所用燃油的理论空燃比。汽油：14.7，E85：9.8，E10：14.1，甲醇：6.4"
 
+# Fuel Correction tool (src/ui/table_generator.rs)
+  name:
+    moving_average: "移动平均"
+    exponential_moving_average: "指数移动平均"
+    median_filter: "中值滤波"
+    butterworth_lowpass: "Butterworth 低通"
+    butterworth_highpass: "Butterworth 高通"
+    descriptive_stats: "描述性统计"
+    correlation: "通道相关性"
+    rate_of_change: "变化率"
+    fuel_trim_drift: "燃油修正漂移检测"
+    rich_lean_zone: "浓/稀区域检测"
+    afr_deviation: "AFR/Lambda 偏差 %"
+    volumetric_efficiency: "容积效率"
+    injector_duty_cycle: "喷油器占空比"
+    lambda_calculator: "Lambda 换算"
+  desc:
+    moving_average: "用于平滑噪声信号的简单移动平均滤波器。对最近 N 个采样取平均，以降低高频噪声。"
+    exponential_moving_average: "指数加权移动平均滤波器。较新的采样权重更大。alpha 参数控制平滑程度（0.1 = 强，0.5 = 弱）。"
+    median_filter: "用于去除脉冲噪声（尖峰）的中值滤波器。用相邻采样的中位数替换每个值。比平均更好地保留边缘。"
+    butterworth_lowpass: "具有最大平坦通带响应的 Butterworth 低通滤波器。使用零相位滤波（filtfilt）消除相位失真。截止频率已归一化（0–0.5，其中 0.5 = 奈奎斯特频率）。"
+    butterworth_highpass: "用于去除低频漂移和直流偏移的 Butterworth 高通滤波器。使用零相位滤波（filtfilt）消除相位失真。"
+    descriptive_stats: "计算通道的基本统计量：均值、中位数、标准差、最小值、最大值、极差和变异系数。"
+    correlation: "计算两个通道之间的 Pearson 相关系数。接近 ±1 的值表示强线性关系。"
+    rate_of_change: "计算通道的导数（变化率）。按时间模式输出每秒单位数；按采样模式输出每个采样的单位数。"
+    fuel_trim_drift: "CUSUM 算法检测燃油修正的长期缓慢漂移，这可能表示喷油嘴老化、进气漏气或传感器老化。指示值：+1 = 浓漂移，-1 = 稀漂移，0 = 正常。"
+    rich_lean_zone: "根据与目标的偏差，将 AFR/Lambda 读数分为浓（-1）、理论值（0）和稀（+1）区域。自动识别 AFR 或 Lambda 单位。"
+    afr_deviation: "计算相对目标 AFR/Lambda 的百分比偏差。正值 = 稀，负值 = 浓。自动识别 AFR 或 Lambda 单位。适用于燃油表修正。"
+    volumetric_efficiency: "使用速度密度方程，由 MAP、RPM 和 IAT 估算容积效率（VE）。VE = (MAP × 2) / (ρ_ref × 排量 × RPM × 60)。需要先设置发动机排量。"
+    injector_duty_cycle: "根据脉宽和转速计算喷油器占空比（%）。公式：IDC = (PW_ms × RPM) / 1200，适用于四冲程发动机。超过 80%（传统）或 95%（高性能）时发出警告。"
+    lambda_calculator: "将 AFR 换算为 Lambda（λ = AFR / 理论值）。Lambda 1.0 = 理论空燃比。便于比较不同燃料的供油。"
 fuel:
   table: "燃油表"
   paste: "粘贴燃油表"
   paste_hint: "从 ECU 软件复制燃油（VE）表（包括轴），然后点击。修正将按其断点进行分组。"
-  clear: "清除"
   no_table: "未粘贴表格：修正使用等距分组。粘贴燃油表即可按其断点分组，并获得修正后的副本。"
-  pasted_size: "已粘贴 %{cols} × %{rows} 表格"
-  load_across_top: "负荷在顶部（转速在侧边）"
-  load_unit: "负荷轴单位"
   axes_from_table: "粘贴表格的轴：%{x} RPM × %{y} 负荷"
   bad_axes: "无法使用粘贴表格的轴"
   clipboard_empty: "剪贴板中没有文本"
   paste_failed: "无法读取表格"
   pasted: "已粘贴燃油表（%{cols} × %{rows}）。运行以按其断点分组"
   pasted_with_map: "已粘贴燃油表（%{cols} × %{rows}）。其负荷轴与日志的压力基准似乎不同。正在使用：%{map}。请在表格下方检查"
-  copy_correction: "复制修正"
-  copy_correction_hint: "以倍率（1.05 = 多 5% 燃油）形式复制修正，位于表格断点上，负荷最高的在前。"
-  copy_corrected: "复制修正后的表格"
+  copy_correction_hint: "以倍率（1.05 = 多 5% 燃油）形式复制修正，位于表格断点上，负荷最高的在前。使用应用 %，除非勾选包含标记的单元格，否则标记单元格为 1.00。"
+  correction_copied: "已复制修正：%{cells} 个单元格，%{flagged} 个标记单元格保持 1.00"
   copy_corrected_hint: "以原布局复制已应用修正的粘贴表格。低置信度、空白和标记的单元格保留原值。"
   copy_corrected_needs_table: "请先粘贴燃油表"
   apply_fraction: "应用"
@@ -705,16 +1145,13 @@ fuel:
   flag_kept: "除非包含标记的单元格，否则此单元格在修正后的副本中保留其表格值。"
   corrected_copied: "已复制修正后的表格：%{changed} 个单元格已更改，%{flagged} 个已标记，%{low} 个低置信度单元格已保留"
 
-# 工具切换器 (src/ui/tool_switcher.rs)
 # Table generators (src/ui/table_generator.rs, src/ui/tools_panel.rs)
 table_gen:
   section_title: "表格生成器"
   section_help: "将记录的事件挖掘到λ延迟和加速浓缩表中。"
   load_file_hint: "加载文件以生成表格"
   status: "%{logs}个日志，%{events}个事件"
-  configure_hint: "在工具属性面板中映射通道，然后点击运行。"
   setup_header: "设置 - %{file}"
-  channels: "通道"
   auto_detect: "自动检测"
   none: "(无)"
   ambiguous_hint: "两个通道在此角色的评分几乎相同。请确认您的选择。"
@@ -728,22 +1165,26 @@ table_gen:
   run: "在当前文件上运行"
   add_file: "将当前文件添加到表格"
   rerun: "重新运行当前文件"
+  start_new: "用当前文件开始新表"
+  new_table_axes: "坐标轴与该表不同，因此无法将此文件添加到表中。"
+  new_table_load: "表的负荷为 %{table}，此文件的负荷为 %{log}，因此无法添加。"
+  new_table_unit: "%{axis} 在表中的单位为 %{table}，在此文件中为 %{log}，因此无法添加。"
+  new_table_reference: "进气歧管压力在表中为 %{table}，在此文件中为 %{log}，因此无法添加。"
+  new_table_drops: "新表将排除：%{logs}。"
+  reference_gauge: "表压"
+  reference_absolute: "绝对压力"
+  no_unit: "无单位"
   missing_roles: "映射所需角色: %{roles}"
-  results: "结果"
   export_csv: "导出CSV"
-  copy: "复制粘贴"
   copy_hint: "制表符分隔的值网格，用于粘贴到调谐软件中"
   exclude_low: "空白低置信度单元格"
   exclude_low_hint: "少于3个样本或范围宽的单元格在导出时留空"
   cylinders: "气缸"
   remove_log: "删除日志…"
   reset: "重置"
-  coverage: "%{logs}个日志中%{events}个接受的事件·%{filled}/%{total}个单元格已填充，%{high}高置信度"
-  coverage_events: "%{logs}个日志中%{events}个接受的事件·%{filled}/%{total}个单元格已填充"
-  notes: "注释(%{n})"
   no_events: "尚无接受的事件。检查上面的拒绝明细，调整参数或记录更多该操作范围。"
-  cell_title: "%{x}×%{y}:%{n}个事件，中位数%{median}，MAD %{mad}，%{confidence}置信度"
-  cell_tooltip: "中位数%{median}，MAD %{mad}，n = %{n}，%{confidence}置信度"
+  cell_title: "%{x} × %{y}：%{n} 个事件，中位数 %{median}，离散度 ±%{mad}，置信度 %{confidence}"
+  cell_tooltip: "中位数 %{median}，离散度 ±%{mad}，n = %{n}，置信度 %{confidence}"
   cell_tooltip_events: "%{measure} %{value}，%{n}个事件"
   cell_title_events: "%{x}×%{y}:%{n}个事件，%{measure} %{value}"
   empty_cell: "此单元格中没有事件"
@@ -760,8 +1201,281 @@ table_gen:
   legend_medium: "中置信度"
   legend_low: "低置信度"
   legend_empty: "无样本"
+  run_needs_axes: "请先修正轴：每个轴都需要按升序排列的数字。"
+  jump_closed: "产生此事件的日志已关闭。"
+  reset_confirm: "清除 %{count} 个日志？"
+  step_channels: "1  通道"
+  step_table: "2  表格和轴"
+  step_run: "3  运行"
+  optional_channels: "可选通道"
+  optional_summary: "%{found} / %{total} 已找到"
+  advanced: "高级"
+  filter: "公式过滤器"
+  filter_off: "关"
+  params_changed: "已更改"
+  params_default: "默认值"
+  reset_params: "重置为默认值"
+  group_hint: "运行需要以这种方式标记的通道之一。"
+  need_one_of: "映射以下之一：%{roles}"
+  need_load: "映射负载通道：%{role}"
+  no_target: "未映射 Lambda 目标。运行只给出测得的 Lambda，不做修正。"
+  no_target_after: "未映射 Lambda 目标，因此没有修正。表格显示测得的 Lambda。请在配置中映射目标，然后重新运行。"
+  channels_found: "找到通道：%{found} / %{total}"
+  channels_missing: "未找到：%{roles}"
+  run_on: "在 %{file} 上运行"
+  setup_changed: "自此次运行后配置已更改。"
+  rerun_short: "再次运行"
+  export: "导出"
+  export_image: "PDF 或 PNG…"
+  more: "更多：空白单元格、移除日志、重置"
+  status_line: "来自 %{logs} 个日志的 %{events} 个事件 \u00B7 %{total} 个单元格中的 %{filled} 个"
+  status_samples: "已使用 %{pct} % 的运行中采样"
+  details: "详情"
+  events_found: "找到 %{count} 个事件"
+  most_rejected: "最常被拒绝：%{reason}。%{tip}"
+  measure_tip:
+    lambda_delay:
+      dead_time_ms: "从喷油脉宽阶跃到宽带传感器首次移动的时间。这是需要输入 ECU 的延迟。"
+      t63_ms: "从阶跃开始，到宽带传感器完成其移动量的 63 % 所用的时间。"
+      response_magnitude: "阶跃后 Lambda 移动的幅度。"
+      step_pct: "喷油脉宽阶跃的大小。正值表示增加燃油。"
+    accel_enrich:
+      correction_pct: "在节气门急开后，若要使 Lambda 保持在目标上，所需的加浓变化。正值表示增加燃油。"
+      depth_lambda: "节气门急开后 Lambda 偏离目标的最大幅度。正值表示稀。"
+      duration_ms: "Lambda 偏离目标的持续时间。"
+      area_pct: "修正值根据偏差面积计算，而非偏差深度。"
+      area_lambda_s: "偏差期间 Lambda 与其目标之间的面积。"
+      delay_used_ms: "从每个事件中扣除的传感器延迟：单元格可靠时取自 Lambda 延迟表，否则取假定延迟。"
+    fuel_correction:
+      correction_pct: "要使测得的 Lambda 回到目标，所需的燃油变化（已计入 ECU 修正）。正值表示增加燃油。"
+      lambda_error: "测得的 Lambda 与目标的差值。正值表示稀。"
+      measured_lambda: "宽带传感器读取的 Lambda，已扣除传感器延迟。"
+      target_lambda: "ECU 请求的 Lambda。"
+      trim_pct: "ECU 在该单元格内的燃油修正。"
+      dwell_s: "所用采样在单元格内停留的时间。"
+      delay_used_ms: "扣除的传感器延迟：单元格可靠时取自 Lambda 延迟表，否则根据 RPM 计算。"
+      duty_max_pct: "单元格中的最高喷油器占空比。超过 85 % 的单元格会被标记。"
+      fuel_pressure_deficit_pct: "燃油压力低于预期压力的幅度。超过 5 % 的单元格会被标记。"
+    knock_map:
+      knocks: "单元格中的爆震事件：爆震计数器的上升，或爆震导致的点火延迟序列。"
+      worst_retard: "单元格中爆震事件后的最大点火延迟。"
+  reject_tip:
+    unsteady: "测量期间 RPM、节气门、负荷或 Lambda 目标变化过大。请在此区域将发动机稳定保持一秒或更长时间。"
+    overlap: "另一个事件在本事件结束前开始。请在节气门或燃油步骤之间留出更多时间。"
+    no_response: "宽带传感器没有及时移动足够的幅度。请检查 Lambda 通道，或在参数中降低响应阈值。"
+    wrong_direction: "宽带传感器先朝错误方向移动，因此同时有其他因素发生了变化。"
+    fuel_cut: "燃油切断处于激活状态。在滑行时这很常见。"
+    low_pw: "脉宽低于下限，如同滑行时的情况。"
+    closed_loop_active: "事件期间闭环修正发生变化，因此 ECU 改变了燃油。请为此表在关闭闭环的情况下记录。"
+    cold_engine: "冷却液低于最低温度。请在发动机热机后记录。"
+    clutch: "离合器被踩下。"
+    invalid_samples: "缺失或超出范围的读数过多。请检查传感器及其映射的通道。"
+    out_of_axis: "RPM 或负荷超出表格的轴范围。如果此区域重要，请在配置中扩展轴范围。"
+    gear_shift: "RPM 像换挡时一样突然跳变。"
+    ae_kind_mismatch: "已映射加浓通道，但此次急加速时 ECU 的加速加浓未启用。这些事件会被排除，因此单个单元格不会混合两种类型。"
+    sensor_not_ready: "发动机刚刚启动，或宽带传感器读到的是平坦值。启动后这很常见。"
+    cut_active: "转速限制、起步、平滑换挡或牵引力切断处于激活状态。"
+    ae_active: "ECU 的加速加浓正在增加燃油。节气门动作后这很常见。"
+    too_short: "在该单元格中停留的时间太短，无法测量。请在每个单元格中保持稳定更长时间。"
+    filtered: "对于这些采样，您的公式过滤器为假。"
+    not_running: "发动机正在启动或即将停止。"
 
 # Health: the log health report (src/ui/health.rs)
+  name:
+    lambda_delay: "Lambda 延迟表"
+    accel_enrich: "加速加浓表"
+    fuel_correction: "燃油修正表"
+    knock_map: "爆震图"
+  desc:
+    lambda_delay: "测量喷油脉宽阶跃与宽带 lambda 响应之间的时间，按转速和负荷分档，用于闭环 O2 控制延迟表。"
+    accel_enrich: "检测急开节气门事件，在 lambda 延迟之后测量相对目标的稀/浓偏移，并按转速和节气门变化率分档给出初始加浓修正建议。"
+    fuel_correction: "仅根据稳态采样，给出每个单元格应做的燃油调整，使实测 lambda 达到目标，并计入 ECU 自身的修正量。"
+    knock_map: "发动机在何处发生爆震：按转速和负荷单元格统计 ECU 计数的爆震次数以及撤回的最大点火角。"
+  measure:
+    lambda_delay:
+      dead_time_ms: "死区时间"
+      t63_ms: "上升时间（t63）"
+      response_magnitude: "响应幅度"
+      step_pct: "PW 阶跃"
+    accel_enrich:
+      correction_pct: "建议修正"
+      depth_lambda: "偏移深度"
+      duration_ms: "偏移持续时间"
+      area_pct: "基于面积的修正"
+      area_lambda_s: "偏移面积"
+      delay_used_ms: "延迟补偿"
+    fuel_correction:
+      correction_pct: "建议修正"
+      lambda_error: "Lambda 误差"
+      measured_lambda: "实测 Lambda"
+      target_lambda: "目标 Lambda"
+      trim_pct: "ECU 修正"
+      dwell_s: "停留时间"
+      delay_used_ms: "延迟补偿"
+      duty_max_pct: "喷油器占空比（最大）"
+      fuel_pressure_deficit_pct: "燃油压力低于预期"
+    knock_map:
+      knocks: "爆震"
+      worst_retard: "最大推迟角"
+  reject:
+    unsteady: "不稳定"
+    overlap: "重叠"
+    no_response: "无响应"
+    wrong_direction: "方向错误"
+    fuel_cut: "断油"
+    low_pw: "脉宽过低"
+    closed_loop_active: "闭环激活"
+    cold_engine: "发动机冷机"
+    clutch: "离合器"
+    invalid_samples: "无效采样"
+    out_of_axis: "超出轴范围"
+    gear_shift: "换挡"
+    ae_kind_mismatch: "AE 类型不符"
+    sensor_not_ready: "传感器未就绪"
+    cut_active: "断油激活"
+    ae_active: "AE 激活"
+    too_short: "时间太短"
+    filtered: "已筛除"
+    not_running: "发动机未运行"
+  confidence:
+    empty: "空"
+    low: "低"
+    medium: "中"
+    high: "高"
+  delay_unit:
+    engine_cycles: "发动机循环"
+    ignition_events: "点火事件"
+  param:
+    lambda_delay:
+      profile:
+        label: "筛选配置"
+        tip: "用于修正扰动日志的严格配置（转速 ±200，间隔 600 ms）；用于行驶日志的宽松配置（转速 ±400，400 ms）。"
+      min_step_pct:
+        label: "最小 PW 阶跃 (%)"
+        tip: "阶跃前中位数的最小脉宽变化。"
+      step_window_ms:
+        label: "阶跃窗口 (ms)"
+        tip: "阶跃必须在此时间内完成。"
+      min_event_spacing_ms:
+        label: "事件间隔 (ms)"
+        tip: "间隔短于此值的阶跃因重叠而被拒绝。"
+      response_k:
+        label: "响应 k（× 噪声 σ）"
+        tip: "以传感器噪声倍数表示的响应阈值。"
+      min_response_delta:
+        label: "最小响应 (λ)"
+        tip: "以 lambda 单位表示的响应阈值下限（AFR 通道乘 ×14.7）。"
+      response_timeout_ms:
+        label: "响应超时 (ms)"
+        tip: "若传感器在此时间内未响应，则拒绝该事件。"
+      pw_floor:
+        label: "PW 下限"
+        tip: "低于此值（通道单位）的脉宽视为断油。"
+      injector_deadtime_ms:
+        label: "喷油器死区时间 (ms)"
+        tip: "当 PW 通道包含死区时间时，在相对阶跃检测前扣除。"
+      steady_rpm_band:
+        label: "稳定转速 ±"
+        tip: "事件窗口必须保持在其内的转速半带宽。"
+      steady_map_band:
+        label: "稳定 MAP ± (kPa)"
+        tip: "事件窗口必须保持在其内的 MAP 半带宽。"
+      steady_tps_band:
+        label: "稳定 TPS ± (%)"
+        tip: "事件窗口必须保持在其内的节气门半带宽。"
+      closed_loop_band:
+        label: "闭环变动"
+        tip: "使事件被拒绝的阶跃周围修正通道的变动。"
+      min_coolant_temp:
+        label: "最低冷却液温度"
+        tip: "低于此冷却液温度的事件会被拒绝（通道单位）。"
+    accel_enrich:
+      tps_rate_threshold:
+        label: "节气门变化率触发值 (%/s)"
+        tip: "开始一次急开事件的节气门变化率。"
+      map_rate_threshold:
+        label: "MAP 变化率触发值 (kPa/s)"
+        tip: "未映射节气门通道时的备用触发值。"
+      assumed_delay_ms:
+        label: "假定的 Lambda 延迟 (ms)"
+        tip: "当没有 Lambda 延迟表覆盖该单元格时使用。"
+      lean_band:
+        label: "稀区间 (λ)"
+        tip: "用于持续时间测量、计作偏移的相对偏差。"
+      recovery_band:
+        label: "恢复区间 (λ)"
+        tip: "事件被视为恢复的偏差范围。"
+      max_event_ms:
+        label: "窗口 (ms)"
+        tip: "延迟平移后的急开之后 AFR 窗口的长度。"
+      max_rpm_change_pct:
+        label: "换挡时的转速变化 (%)"
+        tip: "窗口内转速下降超过该值则判为换挡并拒绝该事件。"
+      correction_clamp_pct:
+        label: "修正限幅 (%)"
+        tip: "建议值限制在 ± 此值之内。"
+      area_over_ms:
+        label: "面积分布时长 (ms)"
+        tip: "基于面积的建议所分布到的加速时间（ECU 加速时间）。"
+      tps_rate_scale:
+        label: "原生节气门变化率比例（0 = 自动）"
+        tip: "原生节气门变化率通道的倍数；0 为自动检测（Haltech 记录为 ×10）。"
+      merge_gap_ms:
+        label: "合并间隔 (ms)"
+        tip: "间隔短于此值的急开会合并为一个事件。"
+      min_coolant_temp:
+        label: "最低冷却液温度"
+        tip: "低于此冷却液温度的事件会被拒绝（通道单位）。"
+    fuel_correction:
+      trim_scale:
+        label: "修正比例"
+        tip: "修正通道如何编码其修正量。自动模式读取单位和范围，对无法判定的修正不做合并。"
+      trim_sign:
+        label: "修正符号"
+        tip: "哪个修正符号增加燃油。自动模式保留使单元格更集中的符号。"
+      display_stoich:
+        label: "宽带显示理论空燃比"
+        tip: "宽带在 lambda 1 时显示的 AFR（汽油显示为 14.7，与燃料无关）。"
+      max_tps_rate:
+        label: "最大节气门变化率 (%/s)"
+        tip: "节气门移动更快的采样及其后 0.3 s 内的采样会被拒绝。"
+      max_map_rate_frac:
+        label: "最大 MAP 变化率（× 绝对 MAP / s）"
+        tip: "MAP 变化速度超过绝对 MAP 每秒此比例的采样会被拒绝。"
+      shift_drop_rpm:
+        label: "换挡：0.2 s 内的转速下降"
+        tip: "转速下降达到此幅度即视为换挡。"
+      max_rpm_rise_rate:
+        label: "最大转速上升 (rpm/s)"
+        tip: "更快的上升表示换挡或打滑；稳定的加速会通过。"
+      settle_s:
+        label: "瞬态后的稳定时间 (s)"
+        tip: "变化率或换挡门限未通过后的等待时间。"
+      warmup_s:
+        label: "使用前发动机运行时间 (s)"
+        tip: "启动后宽带和发动机的预热。"
+      min_coolant_temp:
+        label: "最低冷却液温度 (°C)"
+        tip: "低于此温度的采样会被拒绝（暖机加浓不在表中）。"
+      min_visit_s:
+        label: "最短停留 (s)"
+        tip: "在单个单元格内停留短于此值不计入。"
+      delay_k_ms_rpm:
+        label: "延迟 k (ms × rpm)"
+        tip: "无 Lambda 延迟表时的延迟：k / RPM。"
+      delay_min_ms:
+        label: "最小延迟 (ms)"
+        tip: "按转速缩放的延迟下限。"
+      delay_max_ms:
+        label: "最大延迟 (ms)"
+        tip: "按转速缩放的延迟上限。"
+    knock_map:
+      threshold_deg:
+        label: "推迟阈值 (°)"
+        tip: "没有爆震计数器时，超过此值的一段连续推迟角计为一次爆震事件。"
+      retard_window_s:
+        label: "推迟窗口 (s)"
+        tip: "有爆震计数器时，从每个事件起读取此时长内的最大推迟角。"
 health:
   name: "健康"
   description: "在每个日志打开时检查，并列出值得一看的地方。"
@@ -783,13 +1497,28 @@ health:
   per_second: "次读数/s"
   nothing_found: "未发现问题"
   not_run: "无法运行"
-  not_run_hint: "这些不说明发动机的任何情况。如果日志中该通道用了其他名称，请在工具属性中选择它。"
+  not_run_hint: "这些不说明发动机的任何情况。如果日志中该通道用了其他名称，请在配置中选择它。"
   disclaimer: "报告显示日志中的内容。它不说明发动机哪里有问题，也看不到没有记录的内容。"
   limits: "限值"
   limits_hint: "用于每个日志。"
   battery_low: "蓄电池电压，低"
   battery_high: "蓄电池电压，高"
   reset_limits: "重置限值"
+  limits_default: "默认值"
+  limits_changed: "已修改默认值"
+  limit_tip:
+    lean: "负荷下实测 λ 比目标稀达到此值即为发现项。"
+    duty: "喷油嘴占空比高于此值即为发现项。"
+    fuel_pressure: "燃油压力低于预期压力达到此值即为发现项。"
+    knock: "爆震延迟角高于此度数即为发现项。"
+    coolant: "冷却液温度高于此值即为发现项。"
+    battery_low: "发动机运转时电池电压低于此值即为发现项。"
+    battery_high: "发动机运转时电池电压高于此值即为发现项。"
+  what_this_means: "这意味着什么"
+  change_limit: "更改限值"
+  change_limit_tip: "在配置中打开此检查的限值。限值适用于所有日志。"
+  recordings_count: "%{count} 段记录"
+  channels_summary: "%{total} 个通道 · 找到 %{found} 个"
   channels_hint: "按名称找到。在此选择的通道会为这个日志保存。"
   automatic_channels: "自动选择通道"
   check:
@@ -870,19 +1599,57 @@ tools:
   pulls: "加速段"
   health: "健康"
   knock_map: "爆震图"
+  needs_log: "请先打开一个日志。"
+  analysis_help: "对日志数据进行信号处理和统计分析。"
+  analyzers_available: "可用分析器 %{count} 个"
+  open_analysis: "打开分析面板"
+  analysis_results: "当前文件有 %{count} 个分析结果"
+  analysis_needs_file: "请加载文件以使用分析工具"
+  templates_in_library: "库中有 %{count} 个模板"
+  new: "新建"
+  manage_library: "管理库"
+  computed_on_file: "当前文件有 %{count} 个计算通道"
+  quick_apply: "快速应用："
+  export_help: "将可视化结果导出为图像或文档。"
+  # Groups of the tool row and the View menu (src/ui/tool_switcher.rs)
+  group:
+    view: "查看"
+    check: "检查"
+    tune: "调校"
 
-# 活动栏 (src/ui/activity_bar.rs)
-activity:
-  files_tooltip: "文件"
-  channels_tooltip: "通道"
-  tools_tooltip: "工具"
-  settings_tooltip: "设置"
+# Side panels (src/state.rs ActivePanel, src/ui/activity_bar.rs, src/ui/side_panel.rs).
+# The second panel is "Channels" in the Log Viewer and "Setup" in every other tool.
+panel:
+  files: "文件"
+  channels: "通道"
+  setup: "配置"
+  analyze: "分析"
+  settings: "设置"
+  open_setup: "打开配置"
+
+# Help > Keyboard shortcuts (src/ui/shortcuts.rs)
+shortcuts:
+  open: "打开日志文件"
+  channels_or_setup: "通道或配置"
+  playback: "播放与光标"
+  play_pause: "播放或暂停"
+  stop_playback: "停止播放"
+  step: "前进或后退一条记录"
+  step_10: "前进或后退 10 条记录"
+  start_end: "日志的开头或结尾"
+  mouse: "鼠标在图表上"
+  mouse_cursor: "移动光标"
+  click: "单击"
+  mouse_range: "选择范围以计算统计"
+  shift_drag: "Shift + 拖动"
+  mouse_clear_range: "清除范围"
+  shift_click: "Shift + 单击"
 
 # Data panel (src/ui/data_panel.rs)
 data_panel:
   title: "数据面板"
-  expand: "显示数据面板"
-  hide: "隐藏数据面板"
+  expand: "显示 %{name}"
+  hide: "隐藏 %{name}"
   no_widgets: "此文件没有要显示的小部件"
   options: "数据面板选项"
   add_widget: "添加小部件"
@@ -896,6 +1663,7 @@ data_panel:
 track_map:
   title: "赛道地图"
   no_gps: "此文件中没有GPS数据"
+  needs_gps: "此日志没有 GPS 通道。"
   color_by: "按以下方式着色"
   solid: "实心"
   colormap: "颜色映射"
@@ -906,6 +1674,9 @@ track_map:
   lap: "圈"
   lap_all: "所有圈数"
   reset_view: "重置视图"
+  options: "地图选项"
+  drag_line_hint: "拖动线条以移动"
+  tooltip.click: "点击将光标放在此处"
   legend.solid_hint: "选择上面的通道来给赛道着色。"
   tiles.show: "卫星背景"
   tiles.provider: "瓦片提供商"
@@ -913,32 +1684,14 @@ track_map:
   tiles.grayscale: "灰度"
   tiles.attribution_prefix: "地图数据: "
   tiles.privacy_notice: "地图图块从 %{provider} 下载。您赛道的大致位置将共享给该提供商。"
+  tiles.notice_lead: "地图图块从 %{provider} 下载。"
+  tiles.notice_rest: "您赛道的大致位置将共享给该提供商。在您同意之前，不会请求任何图块。"
+  tiles.notice_show: "显示地图图块"
+  tiles.notice_no: "暂不"
   tooltip.time: "时间"
   tooltip.position: "位置"
 
-# Log compare (src/ui/tool_properties_panel.rs, src/ui/channels.rs, src/ui/menu.rs)
-compare:
-  title: "对比"
-  open_file: "打开文件…"
-  compare_with: "对比…"
-  hint: "通道按名称分组。日志 B 为虚线，日志 C 为点线。"
-  no_other_files: "加载第二个日志以与此日志对比。"
-  remove_group: "从所有日志中移除"
-  not_in: "%{logs} 中没有"
-  add_log: "添加要对比的日志…"
-  remove_log: "停止与此日志对比"
-  stop: "停止对比"
-  full: "一个标签页最多对比 %{max} 个日志。"
-  offset_of: "日志 %{log} 偏移"
-  align_pick_of: "点击日志 %{log} 中对应的点。"
-  align_hint_of: "将光标放在日志 A 的某个事件上，点击此处，然后点击日志 %{log} 中的同一事件。"
-  offset_hint: "加到日志 B 时间上的秒数。拖动或输入数值。"
-  reset: "重置"
-  align: "在光标处对齐"
-  align_no_cursor: "请先点击图表放置光标。"
-  align_pick_rest: "按 Esc 取消。"
-  align_cancel: "取消"
-
+# Expression filter (src/ui/expression_filter.rs), Histogram and Fuel Correction
 filter:
   expression: "公式过滤器"
   expression_hint: "仅保留公式为真（非 0）的采样。与范围过滤器结合使用。请使用计算通道的公式语法，例如 RPM > 2000 && TPS < 80"
@@ -952,7 +1705,6 @@ filter:
   preset_open_loop: "开环"
   blocked: "公式过滤器：%{error}。请修正或关闭过滤器后再运行。"
   mixed: "此表格现在混用了公式过滤器：本日志使用 %{filter}，表格中较早的日志使用了另一个。请清除表格，以便用单一过滤器重新开始。"
-
 tune:
   from_tune: "来自调校文件"
   from_tune_hint: "使用 TunerStudio 调校文件中的表格：本日志中的，或通过 文件 → 打开调校… 打开的"
@@ -963,7 +1715,6 @@ tune:
   used: "来自调校文件：%{table}"
   taken: "已从调校文件取得 %{table}。运行后将按其断点分组"
   copy_values_hint: "仅复制数值，从最高负载开始，可粘贴到 TunerStudio 的表格编辑器。低可信、空白和标记的单元格保留原值。"
-  copy_with_axes: "连同轴一起复制"
   other_tune: "此日志的调校文件中的 %{table} 与正在使用的表格不同。修正以正在使用的表格为准。"
   open: "打开调校…"
   in_log: "日志中的调校：%{tune}"
@@ -972,18 +1723,31 @@ tune:
   attached: "已将调校关联到 %{log}"
   open_log_first: "请先打开日志，再打开其调校"
   open_failed: "无法读取调校文件"
+  file_filter: "TunerStudio 调校"
   bad_axes: "无法使用调校表格的轴。"
-
+  attached_file: "调校 %{tune} 已附加到 %{log}"
 laps:
   title: "圈速"
   open: "圈速…"
   open_hint: "圈速和分段时间、起终点线，以及与参考圈的差值"
-  no_gps: "此日志没有 GPS 纬度和经度，因此没有圈。"
+  no_gps: "UltraLog 在此日志中未找到 GPS 轨迹，因此没有圈。"
+  pick_gps: "如果日志中 GPS 使用了其他名称，请选择两个通道。"
+  use_gps: "使用这些通道"
+  gps_by_name: "按名称查找"
+  latitude: "纬度"
+  longitude: "经度"
+  card_open: "GPS 轨迹 · 打开圈数"
+  card_laps: "圈数: %{count}"
+  card_best: "最佳 %{time}"
+  card_track: "赛道 %{name}"
+  card_fits: "匹配 %{name}"
   no_line: "未找到圈：车辆从未以相同方向回到同一位置。"
   no_line_hint: "道路行驶、单次加速或往返路线没有圈。"
   line_auto: "起终点线已自动放置 · 拖动到真实的起终点线位置"
   line_moved: "起终点线由您放置"
   track: "赛道：%{name}"
+  track_modified: "已修改"
+  track_modified_hint: "线或分段已被移动。在您点击保存赛道之前，已保存的赛道\"%{name}\"保持不变。"
   place_again: "自动放置起终点线"
   offer: "此日志与已保存的赛道 %{name} 匹配。"
   use_track: "使用 %{name}"
@@ -999,6 +1763,19 @@ laps:
   save_track: "保存赛道"
   save_track_hint: "保存起终点线和分段，以便下次在此赛道上的会话时自动提供"
   track_saved: "赛道 %{name} 已保存"
+  save_track_needs_name: "请先输入赛道名称"
+  replace_track: "替换“%{name}”"
+  replace_track_confirm: "替换“%{name}”？再点击一次"
+  saved_tracks: "已保存的赛道（%{count}）"
+  rename: "重命名"
+  rename_ok: "重命名"
+  cancel: "取消"
+  delete_track: "删除"
+  delete_track_confirm: "删除？再点击一次"
+  track_renamed: "赛道已重命名为 %{name}"
+  track_deleted: "赛道 %{name} 已删除"
+  track_name_in_use: "已存在名为 %{name} 的赛道，请选择其他名称。"
+  track_not_found: "没有名为 %{name} 的已保存赛道"
   no_lap_to_save: "没有完整的圈可用于保存赛道路径。请先驶过起终线完成一整圈。"
   track_save_failed: "无法保存赛道：%{error}"
   logger_count: "记录仪统计了 %{logger} 圈；UltraLog 在此线上统计为 %{ours} 圈。"
@@ -1026,3 +1803,230 @@ laps:
   overlay_against: "对比"
   overlay_delta: "第 %{a} 圈对比第 %{b} 圈（秒）：+ 表示落后"
   overlay_hint: "指向图表可读取两圈数据；点击可在第一圈的该位置放置光标"
+  resplit_lead: "分段是手动设置的。"
+  resplit_rest: "新的扇区数会重新均匀分配分段。"
+  resplit_confirm: "使用 %{count} 个扇区"
+  resplit_keep: "保留我的分段"
+
+# Channel picker (src/ui/components/picker.rs)
+picker:
+  select: "选择通道"
+  search: "搜索通道"
+  suggested: "推荐"
+  all: "所有通道"
+  more: "还有 %{count} 个。输入以缩小列表。"
+  no_match: "没有与“%{text}”匹配的通道"
+  raw_name: "日志中的名称：%{name}"
+
+# Copy menu (src/ui/components/copy_menu.rs)
+copy_menu:
+  button: "复制"
+  table: "表格"
+  table_hint: "按显示样式的网格（含轴）。粘贴到电子表格中。"
+  result: "结果"
+  result_hint: "操作后粘贴的表格，保持粘贴时的布局。粘贴回 ECU 软件。"
+  result_needs_table: "请先粘贴表格"
+  values: "数值"
+  correction: "修正（乘数）"
+  corrected: "修正后的表格"
+  corrected_with_axes: "带轴的修正表格"
+  affects: "下面两个复制项使用"
+
+# ECU table block (src/ui/table_block.rs)
+table_block:
+  clear: "清除"
+  pasted: "已粘贴 %{cols} × %{rows} 表格"
+  load_across_top: "负载在顶部（RPM 在侧边）"
+  load_unit: "负载轴单位"
+  histogram_title: "ECU 表格"
+  histogram_empty: "没有表格：从 ECU 软件粘贴一个，或从调校文件中获取，以便将日志与之比较。"
+  ignition_title: "点火表"
+  ignition_empty: "从调校文件中获取点火表，以便在其断点上映射爆震。"
+
+# Empty states, recent files, drop overlay (src/ui/empty_state.rs)
+  unit_map:
+    same: "与日志相同的单位"
+    kpa_abs_to_gauge: "kPa 绝对 → 日志 kPa 表压"
+    kpa_gauge_to_abs: "kPa 表压 → 日志 kPa 绝对"
+    psi_to_kpa: "psi → 日志 kPa"
+    bar_to_kpa: "bar → 日志 kPa"
+empty:
+  drop_to_open: "松开以打开"
+  reads: "可读取以下来源的日志："
+  any_csv: "任意带时间列的 CSV"
+  tool:
+    log_viewer: "随时间变化的通道，带光标、标记和范围统计"
+    scatter: "一个通道对另一个通道，按命中数或第三个通道着色"
+    histogram: "按两个其他通道分箱的一个通道，用于与 ECU 表格对比"
+    lambda_delay: "每个单元格中从燃油变化到宽带读数的延迟"
+    accel_enrich: "每次急加速的偏稀或偏浓程度，按转速和节气门变化率"
+    fuel_correction: "每个单元格的燃油变化量，使 lambda 达到目标"
+    pulls: "转速范围内的全油门加速段，附带估算的轮端功率"
+    health: "对每个日志的检查，并标出值得关注的位置"
+    knock_map: "按转速和负载的爆震事件"
+recent:
+  title: "最近的文件"
+  clear: "清空列表"
+  remove: "移除"
+  missing: "文件已不在 %{folder} 中"
+  none: "没有最近的文件"
+
+# Show in log: a Histogram or Scatter Plot cell as a Find condition (src/ui/tool_starters.rs)
+cells:
+  show_in_log: "在日志中显示"
+  show_in_log_tip: "在日志查看器中查找此单元格的记录：其 X、Y 范围以及已开启的筛选器。它会替换查找条件。"
+  shown: "查找已设置为此单元格：%{count} 处"
+  computed: "查找条件只读取日志自身的通道，而此单元格包含计算通道。"
+  unnamed: "公式无法指定通道 %{channel}。"
+  no_range: "此单元格没有可供查找的范围。"
+  click_hint: "点击单元格可查看其数值"
+
+# Starter buttons of the Histogram and the Scatter Plot (src/ui/tool_starters.rs)
+  z_computed: "在平均 Z 模式下，没有 Z 值的记录不属于任何单元格，查找条件也无法读取这个计算出的 Z 通道。"
+  filter_computed: "查找条件只读取日志自身的通道，而 %{channel} 上的筛选器位于计算通道上。"
+starters:
+  histogram_title: "在配置中选择 X 和 Y"
+  or_start: "或从以下之一开始："
+  histogram_lambda: "RPM × MAP 上的 Lambda"
+  histogram_time: "每个单元格的时间（RPM × MAP）"
+  histogram_ignition: "RPM × MAP 上的点火"
+  scatter_lambda: "Lambda 对 RPM"
+  scatter_map: "MAP 对 RPM"
+
+# Review bar above the chart (Show in the Log Viewer from Health or Pulls)
+review:
+  of: "%{at} / %{count}"
+  back: "返回 %{tool}"
+  close: "关闭复查栏"
+what_moved:
+  title: "4.2 的变化"
+  intro: "没有删除任何功能。这些控件只是换了位置。"
+  tools: "工具栏"
+  tools_text: "工具分为三组：查看、检查和调校。Cmd/Ctrl+1 至 9 打开的工具与以前相同。"
+  panels: "面板名称"
+  panels_text: "在日志查看器中，第二个面板称为通道；在其他所有工具中称为配置。第三个面板（工具面板）现在称为分析。"
+  channels: "通道列表"
+  channels_text: "通道列表位于通道面板顶部。绘图、起始视图、查找、标记、绘图布局、对比和计算通道是其下方的分区。分区可收起，只留标题。"
+  follow: "跟随"
+  follow_text: "跟随 取代了光标跟踪。视图随光标移动。拖动会暂停跟随，图表上方的跟随按钮可将视图拉回。跟随 开启时仍可平移和缩放。"
+  overview: "日志以总览打开"
+  overview_text: "您打开的日志会以 总览 视图开始。设置 → 日志 可恢复空白图表。"
+  cards: "通道卡片"
+  cards_text: "每张卡片占一行。最小值、最大值和跳变值在悬停卡片和卡片菜单中。设置 → 图表 可恢复大卡片。"
+  laps: "圈速"
+  laps_text: "圈速 位于 视图 菜单、分析面板和文件卡片上。"
+  shortcuts: "键盘快捷键"
+  shortcuts_text: "帮助 → 键盘快捷键 列出所有按键。按 ? 键也可打开。"
+  recent: "最近的文件"
+  recent_text: "文件 → 最近打开 和起始屏幕会列出最近打开的十个日志。"
+  reopen: "帮助 → 4.2 的变化 可再次打开此窗口。"
+  close: "知道了"
+role:
+  rpm:
+    label: "发动机转速"
+    hint: "发动机转速（RPM）。"
+  map:
+    label: "歧管压力"
+    hint: "歧管绝对压力，单位 kPa。"
+  tps:
+    label: "节气门位置"
+    hint: "节气门位置（百分比）。"
+  pulse_width:
+    label: "喷油脉宽"
+    hint: "喷油器开启时间（ms 或 us）或占空比（%）。仅使用相对变化。"
+  lambda:
+    label: "Lambda / AFR"
+    hint: "宽带 Lambda（~1.0）或 AFR（~14.7）。优先使用单个传感器，而非平均通道。"
+  lambda_target:
+    label: "Lambda / AFR 目标"
+    hint: "ECU 指定的 Lambda 或 AFR。可选：偏差相对于此值而非事件前的基线测量。"
+  tps_rate:
+    label: "节气门变化率"
+    hint: "若 ECU 记录了节气门原生导数，则以 %/s 为单位。可选：否则由节气门位置计算。"
+  fuel_cut:
+    label: "断油标志"
+    hint: "减速断油（DFCO）标志。可选：断油期间的事件会被拒绝。"
+  closed_loop_state:
+    label: "闭环修正"
+    hint: "短期修正、EGO 修正或 O2 控制状态。可选：其数值发生变化的事件会被拒绝。"
+  coolant_temp:
+    label: "冷却液温度"
+    hint: "冷却液温度。可选：发动机冷机时的事件会被拒绝。"
+  clutch:
+    label: "离合器状态"
+    hint: "离合器开关。可选：离合器踩下时的事件会被拒绝。"
+  ae_active:
+    label: "ECU 加速加浓"
+    hint: "ECU 加速加浓活动。可选：建议值变为 ECU 当前值的“附加值”。"
+  long_term_trim:
+    label: "长期燃油修正"
+    hint: "长期燃油修正。可选：与短期修正一起计入修正值。"
+  cut_active:
+    label: "限速 / 起步断油"
+    hint: "限速器、起步、平踩换挡或牵引力控制造成的断油。可选：断油期间的采样会被拒绝。"
+  injector_duty:
+    label: "喷油器占空比"
+    hint: "喷油器最高占空比（%）。可选：高于 85 % 的单元格会被标记且不复制。"
+  fuel_pressure:
+    label: "燃油压力"
+    hint: "实测燃油压力。可选：与预期压力比较，标出燃油压力偏低的单元格。"
+  fuel_pressure_expected:
+    label: "预期燃油压力"
+    hint: "ECU 的预期燃油压力。可选：与实测燃油压力比较。"
+  accelerator_pedal:
+    label: "油门踏板"
+    hint: "油门踏板位置。在节气门之前使用，因为 ECU 可能在踏板踩下时关闭节气门。"
+  vehicle_speed:
+    label: "车速"
+    hint: "道路车速。最好使用驱动轮：它与发动机同步转动。"
+  gear:
+    label: "挡位"
+    hint: "日志自身的挡位通道。仅显示。"
+  barometer:
+    label: "大气压力"
+    hint: "外部空气压力。"
+  battery:
+    label: "电池电压"
+    hint: "电池或 ECU 供电电压。"
+  knock_count:
+    label: "爆震计数"
+    hint: "ECU 的爆震事件计数器，而非噪声水平。"
+  knock_retard:
+    label: "爆震推迟角"
+    hint: "ECU 因爆震而撤回的点火时间，单位为度。"
+  trigger_errors:
+    label: "触发错误"
+    hint: "触发或同步错误的计数器。"
+  warning_lamp:
+    label: "警告灯"
+    hint: "发动机检查灯或发动机保护等级。"
+  ignition_timing:
+    label: "点火提前角"
+    hint: "点火提前角，单位为度。"
+  intake_air_temp:
+    label: "进气温度"
+    hint: "进气道或歧管中的空气温度。"
+  boost_target:
+    label: "增压目标"
+    hint: "ECU 所追求的增压压力。"
+  boost_output:
+    label: "增压控制输出"
+    hint: "增压控制电磁阀或废气门输出。"
+  oil_pressure:
+    label: "机油压力"
+    hint: "发动机机油压力。"
+  oil_temp:
+    label: "机油温度"
+    hint: "发动机机油温度。"
+  lateral_g:
+    label: "横向加速度"
+    hint: "车身横向的加速度。"
+  longitudinal_g:
+    label: "纵向加速度"
+    hint: "沿车身方向的加速与制动。"
+  brake:
+    label: "制动"
+    hint: "制动压力或制动踏板开关。"
+  short_term_trim:
+    label: "短期燃油修正"
+    hint: "短期燃油修正。"

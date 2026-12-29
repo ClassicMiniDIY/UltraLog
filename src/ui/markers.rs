@@ -184,6 +184,32 @@ impl UltraLogApp {
             (last >= first).then_some((first, Some(last)))
         });
         let place = range.or_else(|| Some((super::find::cursor_record(tab, times)?, None)));
+        self.add_marker_place(place);
+    }
+
+    /// *Add marker here* (right-click on a plot): a point marker at tab time `time`.
+    pub(crate) fn add_marker_at(&mut self, time: f64) {
+        // Log A's own record there, and none outside its span (R4): the nearest record
+        // would put the marker at the end of a log that stops earlier
+        let record = self
+            .active_tab
+            .and_then(|i| self.tabs.get(i))
+            .and_then(|tab| self.record_at(tab.file_index, time));
+        self.add_marker_place(record.map(|r| (r, None)));
+    }
+
+    /// Add a marker on log A at these records and open its text field.
+    fn add_marker_place(&mut self, place: Option<(usize, Option<usize>)>) {
+        let Some(file_index) = self
+            .active_tab
+            .and_then(|i| self.tabs.get(i))
+            .map(|t| t.file_index)
+        else {
+            return;
+        };
+        let Some(file) = self.files.get(file_index) else {
+            return;
+        };
         let Some(marker) = place.and_then(|(first, last)| Marker::new(file, first, last, ""))
         else {
             self.show_toast_warning(&t!("markers.no_cursor"));
@@ -192,7 +218,7 @@ impl UltraLogApp {
         self.commit_marker_edit();
         let id = marker.id.clone();
         if self.add_markers(file_index, vec![marker]) == 1 {
-            self.active_panel = crate::state::ActivePanel::ToolProperties;
+            self.open_panel(crate::state::ActivePanel::ToolProperties);
             self.edit_marker(file_index, &id);
         }
     }
@@ -327,7 +353,7 @@ impl UltraLogApp {
         library.items = self.markers(file_index).to_vec();
         markers::describe_log(&mut library, file);
         let Some(path) = rfd::FileDialog::new()
-            .add_filter("UltraLog markers", &["json"])
+            .add_filter(t!("markers.file_filter"), &["json"])
             .set_file_name(format!("{}.ultralog-markers.json", file.name))
             .save_file()
         else {
@@ -346,7 +372,7 @@ impl UltraLogApp {
         };
         let too_large = std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_IMPORT_BYTES);
         let text = if too_large {
-            Err("the file is too large for a marker file".to_string())
+            Err(t!("markers.import_too_large").to_string())
         } else {
             std::fs::read_to_string(path).map_err(|e| e.to_string())
         };
@@ -355,9 +381,9 @@ impl UltraLogApp {
             .and_then(|library| {
                 use crate::json_library::LibraryItem;
                 if library.version > Marker::CURRENT_VERSION {
-                    Err("the file is from a newer UltraLog".to_string())
+                    Err(t!("markers.import_newer").to_string())
                 } else if library.items.is_empty() {
-                    Err("the file has no markers".to_string())
+                    Err(t!("markers.import_empty").to_string())
                 } else {
                     Ok(library)
                 }
@@ -432,18 +458,6 @@ impl UltraLogApp {
         let key = marker_key(file).into_owned();
         let count = self.markers(file_index).len();
 
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(t!("markers.title")).heading().strong());
-            if count > 0 {
-                ui.label(
-                    egui::RichText::new(count.to_string())
-                        .small()
-                        .color(t.ink_subtle),
-                );
-            }
-        });
-        ui.add_space(4.0);
-
         ui.horizontal_wrapped(|ui| {
             if components::button_sm(
                 ui,
@@ -458,7 +472,7 @@ impl UltraLogApp {
             }
             if components::button_sm(ui, Kind::Ghost, None, t!("markers.import")).clicked()
                 && let Some(path) = rfd::FileDialog::new()
-                    .add_filter("UltraLog markers", &["json"])
+                    .add_filter(t!("markers.file_filter"), &["json"])
                     .pick_file()
             {
                 self.import_markers(file_index, &path);

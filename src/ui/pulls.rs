@@ -63,6 +63,10 @@ struct LogPulls {
     unseen: bool,
     /// A problem reading the saved choices, kept for the view and for MCP.
     load_warning: Option<String>,
+    /// The channel the lower plot shows while the user has picked none: boost, else lambda.
+    auto_channel: Option<String>,
+    /// `auto_channel` is boost (else lambda).
+    auto_boost: bool,
 }
 
 impl LogPulls {
@@ -87,6 +91,17 @@ enum At {
     Crank,
 }
 
+/// Why a log gives no gear ratio for a pull (H1). "Gear needed" meant all three.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RatioCause {
+    /// No speed channel is mapped.
+    NoSpeed,
+    /// The speed channel states no unit and the user has chosen none.
+    NoUnit,
+    /// Speed and RPM did not hold one ratio during the pull.
+    NotSteady,
+}
+
 /// One pull with everything that is shown of it.
 #[derive(Clone, Debug)]
 pub(crate) struct PullView {
@@ -101,6 +116,8 @@ pub(crate) struct PullView {
     pub curve: Result<Vec<CurvePoint>, NoPower>,
     /// The compared channel over RPM, in the display unit.
     pub channel: Vec<[f64; 2]>,
+    /// Why this log gives no gear ratio, when it gives none.
+    cause: RatioCause,
     /// The values the power was worked out with.
     physics: Option<Physics>,
     loss_pct: f64,
@@ -118,12 +135,15 @@ pub struct PullsState {
     at: At,
     /// A custom normalization changed: map every scanned log again.
     pub(crate) stale: bool,
-    /// The channel on the lower plot.
+    /// The channel on the lower plot, when the user picked one (or picked none).
     channel: Option<String>,
-    /// The picker that is searched, and its text.
-    channel_search: (String, String),
-    /// The car whose *Delete* was clicked once.
-    confirm_delete: Option<String>,
+    /// The user used the compared-channel picker. Until then each log shows its
+    /// `LogPulls::auto_channel`.
+    channel_picked: bool,
+    /// The car chosen last in this session: offered on a log that has none (H7).
+    last_car: Option<String>,
+    /// The weight typed in the setup card before a car exists, in kg.
+    new_mass_kg: f64,
     /// The mouse button is down: a dragged number changes on every frame, and is written once
     /// when the button is released.
     hold: bool,
@@ -292,6 +312,31 @@ fn gear_letter(gear: Option<usize>) -> Option<String> {
 }
 
 impl UltraLogApp {
+    /// What the armed *Delete* of a car says: the open logs whose setup uses the car, so the
+    /// user sees what the delete takes away (F8). Logs that are not open are not known here.
+    pub(crate) fn delete_car_confirm_text(&self, id: &str) -> String {
+        const SHOWN: usize = 3;
+        let users: Vec<&str> = self
+            .files
+            .iter()
+            .filter(|f| {
+                self.pulls
+                    .logs
+                    .get(&f.load_id)
+                    .is_some_and(|l| l.setup().vehicle.as_deref() == Some(id))
+            })
+            .map(|f| f.name.as_str())
+            .collect();
+        if users.is_empty() {
+            return t!("layouts.confirm_delete").to_string();
+        }
+        let mut names = users[..users.len().min(SHOWN)].join(", ");
+        if users.len() > SHOWN {
+            names.push_str(&format!(", +{}", users.len() - SHOWN));
+        }
+        t!("pulls.delete_car_used", logs = names).to_string()
+    }
+
     /// Find the pulls of every open log that has none yet.
     pub(crate) fn find_all_pulls(&mut self) {
         for file_index in 0..self.files.len() {
@@ -317,6 +362,8 @@ impl UltraLogApp {
                     found: Found::default(),
                     unseen: true,
                     load_warning: warning,
+                    auto_channel: None,
+                    auto_boost: false,
                 },
             );
             self.rescan_pulls(file_index);
@@ -372,6 +419,23 @@ impl UltraLogApp {
         };
         let setup = log.setup();
         log.mapping = map_channels(file, &setup, &self.custom_normalizations);
+        // What to show over RPM while there is no power: boost, else lambda (A2)
+        let wanted = [ChannelRole::Map, ChannelRole::Lambda];
+        let roles = crate::starter_views::find_roles(
+            &file.log,
+            &self.custom_normalizations,
+            &std::collections::BTreeMap::new(),
+            &wanted,
+        );
+        let rescanned = file.load_id;
+        log.auto_boost = roles.contains_key(&ChannelRole::Map);
+        log.auto_channel = wanted
+            .iter()
+            .find_map(|r| roles.get(r))
+            .and_then(|i| file.log.channels.get(*i))
+            .map(|c| c.name());
+        // The cause of a missing ratio is read from the mapping made above
+        self.pulls.view = None;
         let channels = pull_channels(file, &log.mapping, &setup);
         let found = pulls::find_pulls(&channels, setup.full_throttle);
         // Ticks stay on pulls that are still there
@@ -394,6 +458,8 @@ impl UltraLogApp {
             .ticked
             .retain(|t| seen.insert((t.load_id, t.pull)));
         log.found = found;
+        // The bar counts the pulls of the scan before
+        self.drop_review_of(rescanned, Some(ActiveTool::Pulls));
     }
 
     /// Change what was chosen for a log, and save it.
@@ -504,12 +570,13 @@ impl UltraLogApp {
             })
             .collect();
         let key = format!(
-            "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+            "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
             state.vehicles.items,
             setups,
             state.ticked,
             state.smoothing,
             state.channel,
+            state.channel_picked,
             compared,
             self.unit_preferences
         );
@@ -523,10 +590,44 @@ impl UltraLogApp {
         view
     }
 
+    /// The channel a log shows on the lower plot: the user's pick, else boost or lambda.
+    fn pull_channel_name(&self, file_index: usize) -> Option<String> {
+        if self.pulls.channel_picked {
+            return self.pulls.channel.clone();
+        }
+        let file = self.files.get(file_index)?;
+        let log = self.pulls.logs.get(&file.load_id)?;
+        // One plot has one axis and one title: when a ticked log has boost, a log with
+        // lambda only shows nothing there, never lambda on a kPa axis
+        let boost = self.pulls.ticked.iter().any(|t| {
+            self.pulls
+                .logs
+                .get(&t.load_id)
+                .is_some_and(|l| l.auto_boost && l.auto_channel.is_some())
+        });
+        if boost && !log.auto_boost {
+            return None;
+        }
+        log.auto_channel.clone()
+    }
+
     fn pull_channel_index(&self, file_index: usize) -> Option<usize> {
-        let name = self.pulls.channel.as_deref()?;
-        self.resolve_layout_channel(file_index, name)
-            .or_else(|| self.resolve_layout_computed(file_index, name))
+        let name = self.pull_channel_name(file_index)?;
+        self.resolve_layout_channel(file_index, &name)
+            .or_else(|| self.resolve_layout_computed(file_index, &name))
+    }
+
+    /// Why a log gives no gear ratio.
+    fn ratio_cause(&self, file_index: usize) -> RatioCause {
+        let file = &self.files[file_index];
+        let Some(log) = self.pulls.logs.get(&file.load_id) else {
+            return RatioCause::NoSpeed;
+        };
+        match log.mapping.get(ChannelRole::VehicleSpeed) {
+            None => RatioCause::NoSpeed,
+            Some(name) if speed_to_mps(file, name, &log.setup()).is_none() => RatioCause::NoUnit,
+            Some(_) => RatioCause::NotSteady,
+        }
     }
 
     fn build_pull_views(&self) -> Vec<PullView> {
@@ -551,6 +652,7 @@ impl UltraLogApp {
                 sae: setup.sae,
             });
             let compared = self.pull_channel_index(file_index);
+            let cause = self.ratio_cause(file_index);
             for (index, pull) in log.found.pulls.iter().enumerate() {
                 let (gear, kmh) = gear_of(pull, &log.found, &setup, car);
                 let curve = match (physics, kmh) {
@@ -592,6 +694,7 @@ impl UltraLogApp {
                     kmh_per_1000: kmh,
                     curve,
                     channel,
+                    cause,
                     physics,
                     loss_pct: car.map_or(0.0, |c| c.loss_pct),
                     slot,
@@ -601,7 +704,7 @@ impl UltraLogApp {
         views
     }
 
-    fn channel_unit(&self, file_index: usize, channel: usize) -> String {
+    pub(crate) fn channel_unit(&self, file_index: usize, channel: usize) -> String {
         let channels = &self.files[file_index].log.channels;
         match channels.get(channel) {
             Some(c) => c.unit().to_string(),
@@ -692,12 +795,16 @@ impl UltraLogApp {
         let has_power = !powered.is_empty();
         let has_channel = ticked.iter().any(|v| !v.channel.is_empty());
         if !has_power {
-            let why = ticked[0]
-                .curve
-                .as_ref()
-                .err()
-                .map(|e| no_power(*e, &rust_i18n::locale()));
-            components::notice(ui, Status::Info, "", &why.unwrap_or_default());
+            let first = ticked[0];
+            let why = first.curve.as_ref().err().copied();
+            // Weight, gear and speed unit are what the user can give: a card with each one's
+            // state and its fix (A2, H1). A pull that slips or is too short has no fix here.
+            if matches!(why, Some(NoPower::NoMass | NoPower::NoRatio)) {
+                self.render_pull_setup_card(ui, first.file_index, first.kmh_per_1000.is_some());
+            } else if let Some(e) = why {
+                let text = no_power(e, first.cause, self.pulls.smoothing, &rust_i18n::locale());
+                components::notice(ui, Status::Info, "", &text);
+            }
         }
         let left = (ui.available_height() - 52.0).max(160.0);
         let upper = if has_channel { left * 0.6 } else { left };
@@ -724,9 +831,14 @@ impl UltraLogApp {
             Gear(usize, usize, Option<String>),
             Show(usize, usize),
             Mark(usize, Option<usize>),
+            Car(usize, Option<String>),
+            CarAll(String),
+            Threshold(usize, Option<f64>),
         }
         let t = self.tokens;
         let mut action = None;
+        let mut open_setup = false;
+        let speed_symbol = self.unit_preferences.speed.symbol();
         let max_height = (ui.available_height() * 0.36).max(120.0);
         egui::ScrollArea::both()
             .id_salt("pull_list")
@@ -748,11 +860,25 @@ impl UltraLogApp {
                         } else if log.mapping.get(ChannelRole::Rpm).is_none() {
                             t!("pulls.no_rpm").to_string()
                         } else if own.is_empty() {
-                            t!("pulls.none_found").to_string()
+                            none_found_text(&log.found)
                         } else {
                             t!("pulls.count", count = own.len()).to_string()
                         };
                         ui.label(egui::RichText::new(text).small().color(t.ink_subtle));
+                        // The message names the side panel: a door to it (C3)
+                        if log.found.never_full.is_none()
+                            && log.mapping.get(ChannelRole::Rpm).is_none()
+                            && self.active_panel != crate::state::ActivePanel::ToolProperties
+                            && components::button_sm(
+                                ui,
+                                components::Kind::Ghost,
+                                Some(crate::state::ActivePanel::ToolProperties.icon()),
+                                t!("panel.open_setup"),
+                            )
+                            .clicked()
+                        {
+                            open_setup = true;
+                        }
                         if !own.is_empty() && log.found.threshold.is_none() {
                             components::status_badge(ui, Status::Warning, &t!("pulls.no_throttle"));
                         }
@@ -767,17 +893,97 @@ impl UltraLogApp {
                         {
                             action = Some(Action::Mark(file_index, None));
                         }
+                        // No pull: the level that counts as full throttle is the one thing
+                        // the user can change, so it is here and not only in Setup (H1)
+                        // It stays while a level is set by hand, or it would go from under
+                        // the pointer at the first dragged level that finds a pull
+                        if (own.is_empty() || log.setup().full_throttle.is_some())
+                            && let Some(level) = threshold_control(ui, &t, &log.setup(), &log.found)
+                        {
+                            action = Some(Action::Threshold(file_index, level));
+                        }
                     });
                     if own.is_empty() {
                         continue;
                     }
                     let setup = log.setup();
                     let car = self.pulls.car(&setup);
+                    // The car of this log, on its own row (H7)
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(t!("pulls.car"))
+                                .small()
+                                .color(t.ink_subtle),
+                        );
+                        let current = car.map(|c| c.id.clone());
+                        let mut chosen = current.clone();
+                        egui::ComboBox::from_id_salt(("pull_row_car", file.load_id))
+                            .selected_text(
+                                car.map_or_else(|| t!("pulls.no_car").into(), |c| c.name.clone()),
+                            )
+                            .width(180.0)
+                            .truncate()
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut chosen, None, t!("pulls.no_car"));
+                                for c in &self.pulls.vehicles.items {
+                                    ui.selectable_value(&mut chosen, Some(c.id.clone()), &c.name);
+                                }
+                            });
+                        if chosen != current {
+                            action = Some(Action::Car(file_index, chosen));
+                        }
+                        let last =
+                            self.pulls.last_car.as_ref().and_then(|id| {
+                                self.pulls.vehicles.items.iter().find(|c| c.id == *id)
+                            });
+                        match (car, last) {
+                            // Offered, never applied: no power value is guessed
+                            (None, Some(last)) => {
+                                let label = t!("pulls.use_car", name = last.name.as_str());
+                                if components::button_sm(ui, Kind::Secondary, None, label).clicked()
+                                {
+                                    action = Some(Action::Car(file_index, Some(last.id.clone())));
+                                }
+                            }
+                            (Some(car), _) => {
+                                let others = self.files.iter().any(|f| {
+                                    self.pulls.logs.get(&f.load_id).is_some_and(|l| {
+                                        l.setup().vehicle.as_deref() != Some(car.id.as_str())
+                                    })
+                                });
+                                if others
+                                    && components::button_sm(
+                                        ui,
+                                        Kind::Ghost,
+                                        None,
+                                        t!("pulls.car_for_all"),
+                                    )
+                                    .clicked()
+                                {
+                                    action = Some(Action::CarAll(car.id.clone()));
+                                }
+                            }
+                            _ => {}
+                        }
+                    });
                     egui::Grid::new(("pull_grid", file.load_id))
                         .num_columns(9)
                         .striped(true)
                         .spacing([space::SPACE_4, space::SPACE_1])
                         .show(ui, |ui| {
+                            let titles = [
+                                t!("pulls.col_pull").to_string(),
+                                t!("pulls.col_start").to_string(),
+                                "RPM".to_string(),
+                                t!("pulls.col_time").to_string(),
+                                t!("pulls.col_gear", unit = speed_symbol).to_string(),
+                                t!("pulls.col_power").to_string(),
+                                t!("pulls.col_torque").to_string(),
+                            ];
+                            for title in titles {
+                                ui.label(egui::RichText::new(title).small().color(t.ink_subtle));
+                            }
+                            ui.end_row();
                             for v in own {
                                 ui.horizontal(|ui| {
                                     let mut on = v.slot.is_some();
@@ -847,15 +1053,32 @@ impl UltraLogApp {
                                             NoPower::TooShort => {
                                                 (Status::Info, t!("pulls.too_short"))
                                             }
-                                            NoPower::NoRatio => {
-                                                (Status::Info, t!("pulls.needs_gear"))
-                                            }
+                                            NoPower::NoRatio => (
+                                                Status::Info,
+                                                match v.cause {
+                                                    RatioCause::NoSpeed => {
+                                                        t!("pulls.needs_speed")
+                                                    }
+                                                    RatioCause::NoUnit => {
+                                                        t!("pulls.needs_speed_unit")
+                                                    }
+                                                    RatioCause::NotSteady => {
+                                                        t!("pulls.needs_gear")
+                                                    }
+                                                },
+                                            ),
                                             NoPower::NoMass => {
                                                 (Status::Info, t!("pulls.needs_car"))
                                             }
                                         };
-                                        components::status_badge(ui, status, &word)
-                                            .on_hover_text(no_power(*e, &rust_i18n::locale()));
+                                        components::status_badge(ui, status, &word).on_hover_text(
+                                            no_power(
+                                                *e,
+                                                v.cause,
+                                                self.pulls.smoothing,
+                                                &rust_i18n::locale(),
+                                            ),
+                                        );
                                         ui.label("");
                                     }
                                 }
@@ -877,6 +1100,9 @@ impl UltraLogApp {
                         });
                 }
             });
+        if open_setup {
+            self.open_panel(crate::state::ActivePanel::ToolProperties);
+        }
         match action {
             Some(Action::Tick(load_id, pull, on)) => {
                 if !self.pulls.tick(load_id, pull, on) {
@@ -899,6 +1125,264 @@ impl UltraLogApp {
             }
             Some(Action::Show(file_index, pull)) => self.show_pull_in_log(file_index, pull),
             Some(Action::Mark(file_index, pull)) => self.mark_pulls(file_index, pull),
+            Some(Action::Car(file_index, car)) => self.choose_pull_car(file_index, car),
+            Some(Action::CarAll(car)) => {
+                for file_index in 0..self.files.len() {
+                    self.choose_pull_car(file_index, Some(car.clone()));
+                }
+            }
+            Some(Action::Threshold(file_index, level)) => {
+                self.change_pull_setup(file_index, true, |s| s.full_throttle = level);
+            }
+            None => {}
+        }
+    }
+
+    /// Choose the car of a log (or none). The car is then the one offered on other logs.
+    pub(crate) fn choose_pull_car(&mut self, file_index: usize, car: Option<String>) {
+        if self.pull_setup(file_index).vehicle == car {
+            return;
+        }
+        if car.is_some() {
+            self.pulls.last_car = car.clone();
+        }
+        self.change_pull_setup(file_index, false, |s| s.vehicle = car);
+    }
+
+    /// Make a car with this weight and choose it for the log.
+    fn create_pull_car(&mut self, file_index: usize, mass_kg: f64) {
+        let names = self.pulls.vehicles.names();
+        let word = t!("pulls.car").to_string();
+        let name = (1..)
+            .map(|n: usize| format!("{word} {n}"))
+            .find(|n| !names.contains(n))
+            .unwrap_or(word);
+        let mut car = Vehicle::new(name);
+        car.mass_kg = mass_kg;
+        let id = car.id.clone();
+        self.change_vehicles(|cars| cars.push(car));
+        self.choose_pull_car(file_index, Some(id));
+    }
+
+    /// In the plot area while a log gives no power: what power needs (weight, a gear ratio,
+    /// the speed's unit), the state of each and its fix. Nothing here guesses a value
+    /// (Pulls Contract): the weight is the user's, the unit is the user's choice.
+    fn render_pull_setup_card(&mut self, ui: &mut egui::Ui, file_index: usize, has_ratio: bool) {
+        enum Fix {
+            Create(f64),
+            Mass(String, f64),
+            Car(String),
+            Unit(f64),
+            Gears(String, Vec<f64>),
+            Setup,
+        }
+        let t = self.tokens;
+        let file = &self.files[file_index];
+        let Some(log) = self.pulls.logs.get(&file.load_id) else {
+            return;
+        };
+        let setup = log.setup();
+        let car = self.pulls.car(&setup).cloned();
+        let cause = self.ratio_cause(file_index);
+        let speed = log
+            .mapping
+            .get(ChannelRole::VehicleSpeed)
+            .map(str::to_owned);
+        let stated = speed.as_deref().and_then(|n| {
+            let channel = file.log.channels.iter().find(|c| c.name() == n)?;
+            crate::expression::speed_unit_to_mps(channel.unit()).map(|_| channel.unit().to_string())
+        });
+        let measured: Vec<f64> = log.found.gears.iter().map(|g| g * KMH_PER_1000).collect();
+        let mut fix = None;
+        let mut draft = self.pulls.new_mass_kg;
+        let line = |ui: &mut egui::Ui, ok: bool, text: String| {
+            let status = if ok { Status::Success } else { Status::Warning };
+            ui.label(egui::RichText::new(status.icon()).color(status.color(&t)));
+            ui.label(text);
+        };
+        egui::Frame::NONE
+            .fill(t.bg_raised)
+            .corner_radius(crate::ui::theme::tokens::radius::RADIUS_MD)
+            .inner_margin(egui::Margin::same(space::SPACE_3 as i8))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.label(egui::RichText::new(t!("pulls.card_title")).strong());
+                ui.label(
+                    egui::RichText::new(t!("pulls.card_hint"))
+                        .small()
+                        .color(t.ink_subtle),
+                );
+                ui.add_space(space::SPACE_1);
+                // 1 Weight
+                ui.horizontal_wrapped(|ui| match &car {
+                    Some(c) if c.mass_kg > 0.0 => {
+                        let mass = format!("{} kg", thousands(c.mass_kg));
+                        line(
+                            ui,
+                            true,
+                            t!("pulls.card_weight_ok", mass = mass, car = c.name.as_str()).into(),
+                        );
+                    }
+                    Some(c) => {
+                        line(
+                            ui,
+                            false,
+                            t!("pulls.card_weight_missing", car = c.name.as_str()).into(),
+                        );
+                        // Kept as a draft until the pointer is up and the field has lost
+                        // the focus: the first dragged kilogram would end the line
+                        mass_fields(ui, &mut draft);
+                        let busy = ui.input(|i| i.pointer.any_down())
+                            || ui.memory(|m| m.focused().is_some());
+                        if draft > 0.0 && !busy {
+                            fix = Some(Fix::Mass(c.id.clone(), draft));
+                        }
+                    }
+                    None => {
+                        line(ui, false, t!("pulls.card_weight").into());
+                        mass_fields(ui, &mut draft);
+                        let create = components::disabled_reason(
+                            ui,
+                            draft > 0.0,
+                            t!("pulls.card_weight_first"),
+                            |ui| {
+                                components::button_sm(
+                                    ui,
+                                    Kind::Primary,
+                                    Some(icon::PLUS),
+                                    t!("pulls.create_car"),
+                                )
+                            },
+                        );
+                        if create.clicked() {
+                            fix = Some(Fix::Create(draft));
+                        }
+                        if !self.pulls.vehicles.items.is_empty() {
+                            let mut chosen: Option<String> = None;
+                            egui::ComboBox::from_id_salt("pull_card_car")
+                                .selected_text(t!("pulls.card_choose_car"))
+                                .show_ui(ui, |ui| {
+                                    for c in &self.pulls.vehicles.items {
+                                        ui.selectable_value(
+                                            &mut chosen,
+                                            Some(c.id.clone()),
+                                            &c.name,
+                                        );
+                                    }
+                                });
+                            if let Some(id) = chosen {
+                                fix = Some(Fix::Car(id));
+                            }
+                        }
+                    }
+                });
+                // 2 Gear
+                ui.horizontal_wrapped(|ui| {
+                    if has_ratio {
+                        line(ui, true, t!("pulls.card_gear_ok").into());
+                        return;
+                    }
+                    let text = match cause {
+                        RatioCause::NoSpeed => t!("pulls.card_gear_no_speed"),
+                        RatioCause::NoUnit => t!("pulls.card_gear_no_unit"),
+                        RatioCause::NotSteady => t!("pulls.card_gear_not_steady"),
+                    };
+                    line(ui, false, text.into());
+                    let new: Vec<f64> = measured
+                        .iter()
+                        .copied()
+                        .filter(|m| {
+                            !car.iter()
+                                .flat_map(|c| &c.gears)
+                                .any(|g| (g.kmh_per_1000 / m - 1.0).abs() <= CAR_GEAR)
+                        })
+                        .collect();
+                    if let (Some(c), false) = (&car, new.is_empty()) {
+                        let label = t!("pulls.add_measured", count = new.len());
+                        if components::button_sm(ui, Kind::Secondary, Some(icon::PLUS), label)
+                            .on_hover_text(t!("pulls.add_measured_hint"))
+                            .clicked()
+                        {
+                            fix = Some(Fix::Gears(c.id.clone(), new));
+                        }
+                    } else if cause != RatioCause::NoUnit
+                        && components::button_sm(
+                            ui,
+                            Kind::Secondary,
+                            Some(crate::state::ActivePanel::ToolProperties.icon()),
+                            t!("panel.open_setup"),
+                        )
+                        .clicked()
+                    {
+                        fix = Some(Fix::Setup);
+                    }
+                });
+                // 3 Speed unit
+                ui.horizontal_wrapped(|ui| match (&speed, &stated, setup.speed_unit_mps) {
+                    (None, _, _) => {
+                        line(ui, false, t!("pulls.card_unit_no_speed").into());
+                        if components::button_sm(
+                            ui,
+                            Kind::Secondary,
+                            Some(crate::state::ActivePanel::ToolProperties.icon()),
+                            t!("panel.open_setup"),
+                        )
+                        .clicked()
+                        {
+                            fix = Some(Fix::Setup);
+                        }
+                    }
+                    (Some(_), Some(unit), _) => {
+                        line(
+                            ui,
+                            true,
+                            t!("pulls.card_unit_stated", unit = unit.as_str()).into(),
+                        );
+                    }
+                    (Some(name), None, chosen) => {
+                        let text = match chosen {
+                            Some(_) => t!("pulls.card_unit_chosen", channel = name.as_str()),
+                            None => t!("pulls.card_unit_unknown", channel = name.as_str()),
+                        };
+                        line(ui, chosen.is_some(), text.into());
+                        let mut unit = chosen;
+                        components::segmented(
+                            ui,
+                            &mut unit,
+                            &[(Some(KMH_MPS), "km/h"), (Some(MPH_MPS), "mph")],
+                        );
+                        if let (true, Some(u)) = (unit != chosen, unit) {
+                            fix = Some(Fix::Unit(u));
+                        }
+                    }
+                });
+            });
+        self.pulls.new_mass_kg = draft;
+        match fix {
+            Some(Fix::Create(mass)) => {
+                self.create_pull_car(file_index, mass);
+                self.pulls.new_mass_kg = 0.0;
+            }
+            Some(Fix::Mass(id, mass)) => {
+                self.pulls.new_mass_kg = 0.0;
+                self.change_vehicles(|cars| {
+                    if let Some(c) = cars.iter_mut().find(|c| c.id == id) {
+                        c.mass_kg = mass;
+                    }
+                })
+            }
+            Some(Fix::Car(id)) => self.choose_pull_car(file_index, Some(id)),
+            Some(Fix::Unit(unit)) => {
+                self.change_pull_setup(file_index, true, |s| s.speed_unit_mps = Some(unit));
+            }
+            Some(Fix::Gears(id, gears)) => self.change_vehicles(|cars| {
+                if let Some(c) = cars.iter_mut().find(|c| c.id == id) {
+                    for g in gears {
+                        c.add_gear(g);
+                    }
+                }
+            }),
+            Some(Fix::Setup) => self.open_panel(crate::state::ActivePanel::ToolProperties),
             None => {}
         }
     }
@@ -1102,8 +1586,11 @@ impl UltraLogApp {
     }
 
     fn compared_title(&self, ticked: &[&PullView]) -> String {
-        let name = self.pulls.channel.clone().unwrap_or_default();
-        let unit = ticked.iter().find(|v| !v.channel.is_empty()).and_then(|v| {
+        let shown = ticked.iter().find(|v| !v.channel.is_empty());
+        let name = shown
+            .and_then(|v| self.pull_channel_name(v.file_index))
+            .unwrap_or_default();
+        let unit = shown.and_then(|v| {
             let unit = self.channel_unit(v.file_index, self.pull_channel_index(v.file_index)?);
             let shown = self.unit_preferences.convert_value(0.0, &unit).1;
             (!shown.is_empty()).then(|| shown.to_string())
@@ -1121,7 +1608,7 @@ impl UltraLogApp {
             let p = log.found.pulls.get(pull)?;
             let names = [
                 log.mapping.get(ChannelRole::Rpm).map(str::to_owned),
-                self.pulls.channel.clone(),
+                self.pull_channel_name(file_index),
             ];
             // The channels the pull was seen with, for a chart that is still empty
             let shown: Vec<usize> = names
@@ -1140,6 +1627,20 @@ impl UltraLogApp {
             Vec::new()
         };
         self.show_range_in_log(file_index, range, first, &shown, 0.0, false);
+        let file = &self.files[file_index];
+        let count = self
+            .pulls
+            .logs
+            .get(&file.load_id)
+            .map_or(0, |l| l.found.pulls.len());
+        self.review = Some(crate::ui::review::Review {
+            source: ActiveTool::Pulls,
+            load_id: file.load_id,
+            title: t!("pulls.review_title").to_string(),
+            finding: 0,
+            at: pull,
+            count,
+        });
     }
 
     /// Open a log in the Log Viewer at a range that starts at record `first`, with the given
@@ -1202,10 +1703,10 @@ impl UltraLogApp {
         self.set_cursor_record(Some(first));
         self.is_playing = false;
         self.last_frame_time = None;
-        if !self.cursor_tracking {
-            let margin = (0.1 * (range.1 - range.0)).max(min_margin);
-            self.zoom_to_range = Some((range.0 - margin, range.1 + margin));
-        }
+        // Always: until 4.2.0 this was skipped while the view followed the cursor, and the
+        // user was sent to a view that did not show the pull
+        let margin = (0.1 * (range.1 - range.0)).max(min_margin);
+        self.zoom_to((range.0 - margin, range.1 + margin));
     }
 
     /// Put a range marker on one pull, or on every pull of a log.
@@ -1311,7 +1812,12 @@ impl UltraLogApp {
             let why = ticked.first().and_then(|v| v.curve.as_ref().err());
             return Err(why
                 .map_or(t!("pulls.tick_hint").into(), |e| {
-                    no_power(*e, &rust_i18n::locale())
+                    no_power(
+                        *e,
+                        ticked[0].cause,
+                        self.pulls.smoothing,
+                        &rust_i18n::locale(),
+                    )
                 })
                 .into());
         }
@@ -1535,7 +2041,8 @@ impl UltraLogApp {
                         gear: v.gear.clone(),
                         kmh_per_1000_rpm: v.kmh_per_1000,
                         no_power_id: why.map(|w| no_power_id(w).to_string()),
-                        no_power: why.map(|w| no_power(w, MCP_LOCALE)),
+                        no_power: why
+                            .map(|w| no_power(w, v.cause, self.pulls.smoothing, MCP_LOCALE)),
                         peak_power: peaks.map(|p| peak(p.0, false)),
                         peak_torque: peaks.map(|p| peak(p.1, true)),
                     }
@@ -1558,7 +2065,10 @@ impl UltraLogApp {
             .iter()
             .find(|v| v.file_index == file_index && v.index + 1 == number)
             .ok_or_else(|| format!("The log has no pull {number}. Call find_pulls first"))?;
-        let curve = v.curve.as_ref().map_err(|e| no_power(*e, MCP_LOCALE))?;
+        let curve = v
+            .curve
+            .as_ref()
+            .map_err(|e| no_power(*e, v.cause, self.pulls.smoothing, MCP_LOCALE))?;
         let mut notes = vec![
             "Estimated at the wheels, from the car's weight and acceleration".to_string(),
             t!("pulls.validity", locale = MCP_LOCALE).to_string(),
@@ -1962,7 +2472,7 @@ impl UltraLogApp {
         ui.add_space(space::SPACE_2);
         let Some(file_index) = self.selected_file.filter(|i| *i < self.files.len()) else {
             ui.label(
-                egui::RichText::new(t!("table_gen.load_file_hint"))
+                egui::RichText::new(t!("pulls.load_file_hint"))
                     .small()
                     .color(t.ink_subtle),
             );
@@ -2020,36 +2530,27 @@ impl UltraLogApp {
                 }
             });
         if chosen != current {
-            let vehicle = chosen.clone();
-            self.change_pull_setup(file_index, false, |s| s.vehicle = vehicle);
+            self.choose_pull_car(file_index, chosen.clone());
         }
         ui.horizontal(|ui| {
             if components::button_sm(ui, Kind::Secondary, Some(icon::PLUS), t!("pulls.new_car"))
                 .clicked()
             {
-                let word = t!("pulls.car").to_string();
-                let name = (1..)
-                    .map(|n: usize| format!("{word} {n}"))
-                    .find(|n| !names.contains(n))
-                    .unwrap_or(word);
-                let car = Vehicle::new(name);
-                let id = car.id.clone();
-                self.change_vehicles(|cars| cars.push(car));
-                self.change_pull_setup(file_index, false, |s| s.vehicle = Some(id));
+                self.create_pull_car(file_index, 0.0);
             }
             if let Some(id) = &current {
-                let armed = self.pulls.confirm_delete.as_ref() == Some(id);
-                // Two clicks: it is permanent
-                let (kind, label) = if armed {
-                    (Kind::Danger, t!("layouts.confirm_delete"))
-                } else {
-                    (Kind::Ghost, t!("layouts.delete"))
-                };
-                if components::button_sm(ui, kind, Some(icon::TRASH), label).clicked() {
-                    if armed {
-                        self.change_vehicles(|cars| cars.retain(|c| c.id != *id));
-                    }
-                    self.pulls.confirm_delete = (!armed).then(|| id.clone());
+                // Two clicks: it is permanent. The second label names the open logs that use
+                // the car (F8).
+                let confirm = self.delete_car_confirm_text(id);
+                if components::confirm_button(
+                    ui,
+                    ("delete_car", id),
+                    Kind::Ghost,
+                    Some(icon::TRASH),
+                    t!("layouts.delete"),
+                    confirm,
+                ) {
+                    self.change_vehicles(|cars| cars.retain(|c| c.id != *id));
                 }
             }
         });
@@ -2070,7 +2571,6 @@ impl UltraLogApp {
             edited.name = name;
         }
 
-        const LB: f64 = 0.453_592_37;
         egui::Grid::new("pull_car_values")
             .num_columns(2)
             .spacing([space::SPACE_3, space::SPACE_1])
@@ -2078,29 +2578,41 @@ impl UltraLogApp {
                 ui.label(t!("pulls.mass"))
                     .on_hover_text(t!("pulls.mass_hint"));
                 ui.horizontal(|ui| {
-                    number(ui, &mut edited.mass_kg, 0.0..=60_000.0, 0, " kg");
-                    let mut lb = edited.mass_kg / LB;
-                    if number(ui, &mut lb, 0.0..=130_000.0, 0, " lb") {
-                        edited.mass_kg = lb * LB;
-                    }
+                    mass_fields(ui, &mut edited.mass_kg);
                 });
                 ui.end_row();
-                ui.label(t!("pulls.cda"))
-                    .on_hover_text(t!("pulls.cda_hint"));
-                number(ui, &mut edited.cda_m2, 0.0..=20.0, 2, " m²");
-                ui.end_row();
-                ui.label(t!("pulls.crr"))
-                    .on_hover_text(t!("pulls.crr_hint"));
-                number(ui, &mut edited.crr, 0.0..=0.2, 3, "");
-                ui.end_row();
-                ui.label(t!("pulls.inertia"))
-                    .on_hover_text(t!("pulls.inertia_hint"));
-                number(ui, &mut edited.inertia, 0.0..=5.0, 3, " kg\u{00B7}m²");
-                ui.end_row();
-                ui.label(t!("pulls.loss"))
-                    .on_hover_text(t!("pulls.loss_hint"));
-                number(ui, &mut edited.loss_pct, 0.0..=50.0, 1, " %");
-                ui.end_row();
+            });
+        // Values most users leave alone (B3); the summary gives the two that matter most
+        let advanced = format!(
+            "CdA {:.2} m² \u{00B7} {} {:.0} %",
+            edited.cda_m2,
+            t!("pulls.loss"),
+            edited.loss_pct
+        );
+        components::Section::new("pulls.advanced", t!("pulls.advanced"))
+            .summary(advanced)
+            .show(ui, |ui| {
+                egui::Grid::new("pull_car_advanced")
+                    .num_columns(2)
+                    .spacing([space::SPACE_3, space::SPACE_1])
+                    .show(ui, |ui| {
+                        ui.label(t!("pulls.cda"))
+                            .on_hover_text(t!("pulls.cda_hint"));
+                        number(ui, &mut edited.cda_m2, 0.0..=20.0, 2, " m²");
+                        ui.end_row();
+                        ui.label(t!("pulls.crr"))
+                            .on_hover_text(t!("pulls.crr_hint"));
+                        number(ui, &mut edited.crr, 0.0..=0.2, 3, "");
+                        ui.end_row();
+                        ui.label(t!("pulls.inertia"))
+                            .on_hover_text(t!("pulls.inertia_hint"));
+                        number(ui, &mut edited.inertia, 0.0..=5.0, 3, " kg\u{00B7}m²");
+                        ui.end_row();
+                        ui.label(t!("pulls.loss"))
+                            .on_hover_text(t!("pulls.loss_hint"));
+                        number(ui, &mut edited.loss_pct, 0.0..=50.0, 1, " %");
+                        ui.end_row();
+                    });
             });
 
         let speed = self.unit_preferences.speed;
@@ -2232,107 +2744,96 @@ impl UltraLogApp {
         );
         ui.add_space(space::SPACE_1);
         ui.label(t!("pulls.compare_channel"));
-        let mut names = crate::expression::channel_names(&self.files[file_index].log);
-        if let Some(computed) = self.file_computed_channels.get(&file_index) {
-            names.extend(computed.iter().map(|c| c.template.name.clone()));
+        let options = self.name_list(file_index, true);
+        let before = self.pull_channel_name(file_index);
+        let mut chosen = before.clone();
+        channel_picker(ui, "pull_compare", &options, &mut chosen, Vec::new);
+        let chosen = chosen.filter(|c| !c.is_empty());
+        if chosen != before {
+            self.pulls.channel = chosen;
+            self.pulls.channel_picked = true;
         }
-        let mut chosen = self.pulls.channel.clone();
-        channel_picker(
-            ui,
-            "pull_compare",
-            &names,
-            &mut chosen,
-            &mut self.pulls.channel_search,
-        );
-        self.pulls.channel = chosen.filter(|c| !c.is_empty());
 
         ui.add_space(space::SPACE_1);
         let load_id = self.files[file_index].load_id;
-        let found = self.pulls.logs.get(&load_id).map(|l| &l.found);
-        let auto = found.and_then(|f| f.threshold.or(f.never_full));
-        if let Some(auto) = auto {
-            let setup = self.pull_setup(file_index);
-            let mut by_hand = setup.full_throttle.is_some();
-            let mut level = setup.full_throttle.unwrap_or(auto);
-            ui.horizontal(|ui| {
-                components::checkbox(ui, &mut by_hand, t!("pulls.full_throttle"))
-                    .on_hover_text(t!("pulls.full_throttle_hint"));
-                if by_hand {
-                    number(ui, &mut level, 0.0..=1000.0, 1, "");
-                } else {
-                    ui.label(
-                        egui::RichText::new(format!("\u{2265} {auto:.0}"))
-                            .monospace()
-                            .color(t.ink_subtle),
-                    );
-                }
-            });
-            let full = by_hand.then_some(level);
-            if full != setup.full_throttle {
-                self.change_pull_setup(file_index, true, |s| s.full_throttle = full);
-            }
+        let setup = self.pull_setup(file_index);
+        let full = self.pulls.logs.get(&load_id).and_then(|l| {
+            ui.horizontal(|ui| threshold_control(ui, &t, &setup, &l.found))
+                .inner
+        });
+        if let Some(full) = full {
+            self.change_pull_setup(file_index, true, |s| s.full_throttle = full);
         }
     }
 
     fn render_pull_weather(&mut self, ui: &mut egui::Ui, file_index: usize) {
         let t = self.tokens;
-        section(ui, &t!("pulls.weather"));
         let setup = self.pull_setup(file_index);
         let (mut on, mut sae) = (setup.weather.is_some(), setup.sae);
         let mut weather = setup.weather;
-        components::checkbox(ui, &mut on, t!("pulls.use_weather"))
-            .on_hover_text(t!("pulls.use_weather_hint"));
-        if on && weather.is_none() {
-            let file = &self.files[file_index];
-            let logged = self
-                .pulls
-                .logs
-                .get(&file.load_id)
-                .and_then(|l| column(file, l.mapping.get(ChannelRole::Barometer)?))
-                .and_then(crate::analysis::tables::stats::median)
-                .and_then(to_kpa);
-            weather = Some(Weather {
-                pressure_kpa: logged.unwrap_or(101.3),
-                temperature_c: 20.0,
-                humidity_pct: 50.0,
-            });
-        }
-        if !on {
-            weather = None;
-            sae = false;
-        }
-        if let Some(w) = &mut weather {
-            let unit = self.unit_preferences.temperature;
-            let zero = unit.convert_from_celsius(0.0);
-            let per_degree = unit.convert_from_celsius(1.0) - zero;
-            egui::Grid::new("pull_weather")
-                .num_columns(2)
-                .spacing([space::SPACE_3, space::SPACE_1])
-                .show(ui, |ui| {
-                    ui.label(t!("pulls.pressure"));
-                    number(ui, &mut w.pressure_kpa, 50.0..=110.0, 1, " kPa");
-                    ui.end_row();
-                    ui.label(t!("pulls.temperature"))
-                        .on_hover_text(t!("pulls.temperature_hint"));
-                    let mut shown = w.temperature_c * per_degree + zero;
-                    let range = -40.0 * per_degree + zero..=60.0 * per_degree + zero;
-                    if number(ui, &mut shown, range, 1, &format!(" {}", unit.symbol())) {
-                        w.temperature_c = (shown - zero) / per_degree;
+        let summary = match (weather, sae) {
+            (None, _) => t!("pulls.weather_off").to_string(),
+            (Some(w), false) => format!("{:.1} kPa", w.pressure_kpa),
+            (Some(w), true) => format!("{:.1} kPa \u{00B7} SAE J1349", w.pressure_kpa),
+        };
+        ui.add_space(space::SPACE_2);
+        components::Section::new("pulls.weather", t!("pulls.weather"))
+            .summary(summary)
+            .show(ui, |ui| {
+                components::checkbox(ui, &mut on, t!("pulls.use_weather"))
+                    .on_hover_text(t!("pulls.use_weather_hint"));
+                if on && weather.is_none() {
+                    let file = &self.files[file_index];
+                    let logged = self
+                        .pulls
+                        .logs
+                        .get(&file.load_id)
+                        .and_then(|l| column(file, l.mapping.get(ChannelRole::Barometer)?))
+                        .and_then(crate::analysis::tables::stats::median)
+                        .and_then(to_kpa);
+                    weather = Some(Weather {
+                        pressure_kpa: logged.unwrap_or(101.3),
+                        temperature_c: 20.0,
+                        humidity_pct: 50.0,
+                    });
+                }
+                if !on {
+                    weather = None;
+                    sae = false;
+                }
+                if let Some(w) = &mut weather {
+                    let unit = self.unit_preferences.temperature;
+                    let zero = unit.convert_from_celsius(0.0);
+                    let per_degree = unit.convert_from_celsius(1.0) - zero;
+                    egui::Grid::new("pull_weather")
+                        .num_columns(2)
+                        .spacing([space::SPACE_3, space::SPACE_1])
+                        .show(ui, |ui| {
+                            ui.label(t!("pulls.pressure"));
+                            number(ui, &mut w.pressure_kpa, 50.0..=110.0, 1, " kPa");
+                            ui.end_row();
+                            ui.label(t!("pulls.temperature"))
+                                .on_hover_text(t!("pulls.temperature_hint"));
+                            let mut shown = w.temperature_c * per_degree + zero;
+                            let range = -40.0 * per_degree + zero..=60.0 * per_degree + zero;
+                            if number(ui, &mut shown, range, 1, &format!(" {}", unit.symbol())) {
+                                w.temperature_c = (shown - zero) / per_degree;
+                            }
+                            ui.end_row();
+                            ui.label(t!("pulls.humidity"));
+                            number(ui, &mut w.humidity_pct, 0.0..=100.0, 0, " %");
+                            ui.end_row();
+                        });
+                    components::checkbox(ui, &mut sae, t!("pulls.sae"));
+                    if sae {
+                        ui.label(
+                            egui::RichText::new(t!("pulls.sae_note"))
+                                .small()
+                                .color(t.warning),
+                        );
                     }
-                    ui.end_row();
-                    ui.label(t!("pulls.humidity"));
-                    number(ui, &mut w.humidity_pct, 0.0..=100.0, 0, " %");
-                    ui.end_row();
-                });
-            components::checkbox(ui, &mut sae, t!("pulls.sae"));
-            if sae {
-                ui.label(
-                    egui::RichText::new(t!("pulls.sae_note"))
-                        .small()
-                        .color(t.warning),
-                );
-            }
-        }
+                }
+            });
         if (weather, sae) != (setup.weather, setup.sae) {
             self.change_pull_setup(file_index, false, |s| (s.weather, s.sae) = (weather, sae));
         }
@@ -2349,40 +2850,51 @@ impl UltraLogApp {
         let speed = mapping.get(ChannelRole::VehicleSpeed);
         let unit_unknown =
             speed.is_some_and(|n| speed_to_mps(file, n, &PullSetup::default()).is_none());
-        let names = crate::expression::channel_names(&file.log);
+        let options = self.name_list(file_index, false);
+        let custom = &self.custom_normalizations;
         let mut changed: Option<(ChannelRole, String)> = None;
         let mut unit = setup.speed_unit_mps;
 
-        section(ui, &t!("pulls.channels"));
-        for role in ROLES {
-            ui.label(egui::RichText::new(role.label()).small())
-                .on_hover_text(role.hint());
-            let mut chosen = mapping.get(role).map(str::to_string);
-            let before = chosen.clone();
-            channel_picker(
-                ui,
-                role.label(),
-                &names,
-                &mut chosen,
-                &mut self.pulls.channel_search,
-            );
-            if chosen != before {
-                changed = Some((role, chosen.unwrap_or_default()));
-            }
-            if role == ChannelRole::VehicleSpeed && unit_unknown {
-                // A wrapped label: a notice would widen the side panel
-                ui.label(
-                    egui::RichText::new(format!("{} {}", icon::WARNING, t!("pulls.speed_unit")))
-                        .small()
-                        .color(self.tokens.warning),
-                );
-                components::segmented(
-                    ui,
-                    &mut unit,
-                    &[(Some(1.0 / 3.6), "km/h"), (Some(0.44704), "mph")],
-                );
-            }
-        }
+        let found = ROLES.iter().filter(|r| mapping.get(**r).is_some()).count();
+        let summary = t!("pulls.channels_summary", found = found, total = ROLES.len());
+        // Open by itself while something the tool needs is missing (B3)
+        let missing = mapping.get(ChannelRole::Rpm).is_none() || (unit_unknown && unit.is_none());
+        components::Section::new("pulls.channels", t!("pulls.channels"))
+            .summary(summary)
+            .force_open(missing)
+            .show(ui, |ui| {
+                for role in ROLES {
+                    ui.label(
+                        egui::RichText::new(crate::ui::channel_list::role_label(role)).small(),
+                    )
+                    .on_hover_text(crate::ui::channel_list::role_hint(role));
+                    let mut chosen = mapping.get(role).map(str::to_string);
+                    let before = chosen.clone();
+                    channel_picker(ui, role.label(), &options, &mut chosen, || {
+                        candidate_names(&file.log, role, custom)
+                    });
+                    if chosen != before {
+                        changed = Some((role, chosen.unwrap_or_default()));
+                    }
+                    if role == ChannelRole::VehicleSpeed && unit_unknown {
+                        // A wrapped label: a notice would widen the side panel
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{} {}",
+                                icon::WARNING,
+                                t!("pulls.speed_unit")
+                            ))
+                            .small()
+                            .color(self.tokens.warning),
+                        );
+                        components::segmented(
+                            ui,
+                            &mut unit,
+                            &[(Some(KMH_MPS), "km/h"), (Some(MPH_MPS), "mph")],
+                        );
+                    }
+                }
+            });
         if changed.is_some() || unit != setup.speed_unit_mps {
             self.change_pull_setup(file_index, true, |s| {
                 s.speed_unit_mps = unit;
@@ -2444,6 +2956,82 @@ fn chart_model(
     }
 }
 
+/// Metres per second in 1 km/h and in 1 mph: the two units a speed without a unit can be.
+const KMH_MPS: f64 = 1.0 / 3.6;
+const MPH_MPS: f64 = 0.44704;
+
+/// A weight in kg and in lb; either field changes the kg value. True when it changed.
+fn mass_fields(ui: &mut egui::Ui, mass_kg: &mut f64) -> bool {
+    const LB: f64 = 0.453_592_37;
+    let mut changed = number(ui, mass_kg, 0.0..=60_000.0, 0, " kg");
+    let mut lb = *mass_kg / LB;
+    if number(ui, &mut lb, 0.0..=130_000.0, 0, " lb") {
+        *mass_kg = lb * LB;
+        changed = true;
+    }
+    changed
+}
+
+/// What counts as full throttle: found by UltraLog, or typed. Returns the new choice when
+/// it changed (`None` inside is "automatic"). Draws nothing for a log with no throttle.
+fn threshold_control(
+    ui: &mut egui::Ui,
+    t: &theme::Tokens,
+    setup: &PullSetup,
+    found: &Found,
+) -> Option<Option<f64>> {
+    let auto = found.threshold.or(found.never_full)?;
+    let mut by_hand = setup.full_throttle.is_some();
+    let mut level = setup.full_throttle.unwrap_or(auto);
+    components::checkbox(ui, &mut by_hand, t!("pulls.full_throttle"))
+        .on_hover_text(t!("pulls.full_throttle_hint"));
+    if by_hand {
+        number(ui, &mut level, 0.0..=1000.0, 1, "");
+    } else {
+        ui.label(
+            egui::RichText::new(format!("\u{2265} {auto:.0}"))
+                .monospace()
+                .color(t.ink_subtle),
+        );
+    }
+    let full = by_hand.then_some(level);
+    (full != setup.full_throttle).then_some(full)
+}
+
+/// "No full-throttle pull found", with what the scan saw (H1): the highest throttle held
+/// and the longest run that was not kept, beside what a pull needs.
+fn none_found_text(found: &Found) -> String {
+    let mut text = t!("pulls.none_found").to_string();
+    if let Some(top) = found.top_throttle {
+        text.push_str(&format!(
+            " \u{00B7} {}",
+            // A throttle logged as 0 to 1 would read "1"
+            t!(
+                "pulls.seen_throttle",
+                value = if top <= 1.05 {
+                    format!("{top:.2}")
+                } else {
+                    format!("{top:.0}")
+                }
+            )
+        ));
+    }
+    if let Some((seconds, gain)) = found.longest_rejected {
+        let (need_s, need_gain) = pulls::pull_minimums(found.threshold.is_some());
+        text.push_str(&format!(
+            " \u{00B7} {}",
+            t!(
+                "pulls.seen_run",
+                seconds = format!("{seconds:.1}"),
+                gain = format!("{gain:.0}"),
+                need_s = format!("{need_s:.1}"),
+                need_gain = format!("{need_gain:.0}")
+            )
+        ));
+    }
+    text
+}
+
 pub(super) fn section(ui: &mut egui::Ui, title: &str) {
     ui.add_space(space::SPACE_3);
     ui.label(egui::RichText::new(title).heading().strong());
@@ -2486,50 +3074,38 @@ pub(super) fn number(
     components::number_field(ui, field).changed()
 }
 
-/// A channel from a list with a search box. An empty name means none.
+/// The channels whose names fit a role, best first: the picker's *Suggested* group.
+pub(super) fn candidate_names(
+    log: &crate::parsers::types::Log,
+    role: ChannelRole,
+    custom: &HashMap<String, String>,
+) -> Vec<String> {
+    crate::analysis::tables::channel_map::name_candidates(log, role, Some(custom))
+        .into_iter()
+        .take(5)
+        .map(|c| c.channel)
+        .collect()
+}
+
+/// A channel from the picker. `None` means none. `suggest` gives the candidates for this
+/// pick and is called only while the list is open.
 pub(super) fn channel_picker(
     ui: &mut egui::Ui,
     id: &str,
-    names: &[String],
+    options: &[components::ChannelOption],
     chosen: &mut Option<String>,
-    search: &mut (String, String),
+    suggest: impl FnOnce() -> Vec<String>,
 ) {
-    let text = chosen
-        .clone()
-        .filter(|c| !c.is_empty())
-        .unwrap_or_else(|| t!("pulls.none").into());
-    egui::ComboBox::from_id_salt(("pull_channel", id))
-        .selected_text(text)
-        .width(ui.available_width() - space::SPACE_2)
-        .truncate()
-        .show_ui(ui, |ui| {
-            // A search belongs to the list it was typed in
-            if search.0 != id {
-                *search = (id.to_string(), String::new());
-            }
-            let search = &mut search.1;
-            ui.text_edit_singleline(search);
-            if ui
-                .selectable_label(chosen.is_none(), t!("pulls.none"))
-                .clicked()
-            {
-                *chosen = None;
-            }
-            let wanted = search.to_lowercase();
-            for name in names
-                .iter()
-                .filter(|n| n.to_lowercase().contains(&wanted))
-                .take(200)
-            {
-                if ui
-                    .selectable_label(chosen.as_ref() == Some(name), name)
-                    .clicked()
-                {
-                    *chosen = Some(name.clone());
-                    search.clear();
-                }
-            }
-        });
+    let width = ui.available_width() - space::SPACE_2;
+    crate::ui::channel_list::pick_name(
+        ui,
+        ("pull_channel", id),
+        options,
+        chosen,
+        &t!("pulls.none"),
+        Some(width),
+        suggest,
+    );
 }
 
 /// Whether the power of two pulls was worked out with different values: another weight, or
@@ -2543,11 +3119,19 @@ fn differs(a: &PullView, b: &PullView) -> bool {
 }
 
 /// Why a pull has no power, as a sentence.
-fn no_power(why: NoPower, locale: &str) -> String {
+fn no_power(why: NoPower, cause: RatioCause, smoothing: Smoothing, locale: &str) -> String {
     match why {
+        // "Choose less smoothing" is no help at the least smoothing (D16)
+        NoPower::TooShort if smoothing == Smoothing::Less => {
+            t!("pulls.too_short_least_hint", locale = locale)
+        }
         NoPower::TooShort => t!("pulls.too_short_hint", locale = locale),
         NoPower::Slip => t!("pulls.slip_hint", locale = locale),
-        NoPower::NoRatio => t!("pulls.needs_gear_hint", locale = locale),
+        NoPower::NoRatio => match cause {
+            RatioCause::NoSpeed => t!("pulls.needs_speed_hint", locale = locale),
+            RatioCause::NoUnit => t!("pulls.needs_speed_unit_hint", locale = locale),
+            RatioCause::NotSteady => t!("pulls.needs_gear_hint", locale = locale),
+        },
         NoPower::NoMass => t!("pulls.needs_car_hint", locale = locale),
     }
     .to_string()
@@ -2842,6 +3426,7 @@ mod tests {
         let mut app = app_with(&[RUSEFI]);
         with_car(&mut app, 900.0, &[]);
         app.pulls.channel = Some("MAP".into());
+        app.pulls.channel_picked = true;
         // The view ticks the default pull when it first draws the log
         app.settle_new_pulls();
         let views = app.pull_views();
@@ -2896,10 +3481,24 @@ mod tests {
         app.show_pull_in_log(0, 1);
         assert!(app.active_tool == ActiveTool::LogViewer);
         assert!(app.stats_range().is_some());
-        // An empty chart gets the RPM, and the cursor goes to the pull
-        assert_eq!(app.get_selected_channels().len(), 1);
+        // An empty chart gets the RPM and the channel the pull was seen with (boost, else
+        // lambda), and the cursor goes to the pull
+        assert_eq!(app.get_selected_channels().len(), 2);
         let start = app.pulls.logs[&app.files[0].load_id].found.pulls[1].first;
         assert_eq!(app.get_cursor_record(), Some(start));
+    }
+
+    /// D16: the hint for a short pull does not say "choose less smoothing" at Less.
+    #[test]
+    fn a_short_pull_hint_fits_the_smoothing() {
+        let at = |s| no_power(NoPower::TooShort, RatioCause::NotSteady, s, "en");
+        assert!(at(Smoothing::Normal).contains("less smoothing"));
+        assert!(at(Smoothing::More).contains("less smoothing"));
+        let least = at(Smoothing::Less);
+        assert!(!least.contains("Choose less smoothing"), "{least}");
+        assert_ne!(least, at(Smoothing::Normal));
+        // Without a file the panel does not talk about tables
+        assert!(!t!("pulls.load_file_hint", locale = "en").contains("table"));
     }
 
     #[test]
@@ -2958,6 +3557,149 @@ mod tests {
         assert!((curve.display_power_per_watt - 1.0 / 745.699_872).abs() < 1e-12);
     }
 
+    /// H1: "Gear needed" was three causes. A log with no speed channel says that.
+    #[test]
+    fn a_missing_ratio_names_its_cause() {
+        let mut app = app_with(&[BOOST_RUN]);
+        with_car(&mut app, 1200.0, &[]);
+        let views = app.pull_views();
+        assert!(!views.is_empty());
+        assert!(views.iter().all(|v| v.curve == Err(NoPower::NoRatio)));
+        assert!(views.iter().all(|v| v.cause == RatioCause::NoSpeed));
+        let text = |cause| no_power(NoPower::NoRatio, cause, Smoothing::Normal, "en");
+        let all = [
+            text(RatioCause::NoSpeed),
+            text(RatioCause::NoUnit),
+            text(RatioCause::NotSteady),
+        ];
+        assert!(all[0] != all[1] && all[1] != all[2] && all[0] != all[2]);
+        assert!(all.iter().all(|t| !t.starts_with("pulls.")));
+        // MCP keeps its one id
+        assert_eq!(no_power_id(NoPower::NoRatio), "no_ratio");
+    }
+
+    /// A2: with no car there is still something to look at: boost or lambda over RPM. The
+    /// user's own pick, also "none", wins.
+    #[test]
+    fn without_a_pick_the_lower_plot_shows_boost_or_lambda() {
+        let mut app = app_with(&["exampleLogs/mhd/mhd-n55-pull.csv"]);
+        app.settle_new_pulls();
+        let name = app.pull_channel_name(0).expect("boost or lambda");
+        let views = app.pull_views();
+        let ticked: Vec<_> = views.iter().filter(|v| v.slot.is_some()).collect();
+        assert!(!ticked.is_empty());
+        assert!(ticked.iter().all(|v| v.curve.is_err()), "no car, no power");
+        assert!(ticked.iter().any(|v| !v.channel.is_empty()), "{name}");
+
+        app.pulls.channel = None;
+        app.pulls.channel_picked = true;
+        assert_eq!(app.pull_channel_name(0), None);
+        assert!(app.pull_views().iter().all(|v| v.channel.is_empty()));
+    }
+
+    /// The lower plot has one axis: boost of one log and lambda of another never share it.
+    #[test]
+    fn the_default_channel_is_one_kind_for_all_ticked_logs() {
+        let log = "exampleLogs/mhd/mhd-n55-pull.csv";
+        let mut app = app_with(&[log, log]);
+        app.settle_new_pulls();
+        app.find_all_pulls();
+        let ids: Vec<u64> = app.files.iter().map(|f| f.load_id).collect();
+        // The first log's default is boost, the second's is lambda
+        app.pulls.logs.get_mut(&ids[0]).unwrap().auto_boost = true;
+        let second = app.pulls.logs.get_mut(&ids[1]).unwrap();
+        second.auto_boost = false;
+        let lambda = second.auto_channel.clone();
+        assert!(lambda.is_some());
+        app.pulls.ticked.clear();
+        assert_eq!(
+            app.pull_channel_name(1),
+            lambda,
+            "alone, it shows its lambda"
+        );
+        app.pulls.ticked = ids
+            .iter()
+            .enumerate()
+            .map(|(slot, &load_id)| Ticked {
+                load_id,
+                pull: 0,
+                slot,
+            })
+            .collect();
+        assert!(app.pull_channel_name(0).is_some());
+        assert_eq!(app.pull_channel_name(1), None);
+        // With only the lambda log ticked, its lambda is the plot
+        app.pulls.ticked.remove(0);
+        assert_eq!(app.pull_channel_name(1), lambda);
+    }
+
+    /// A2, H7: the card's *Create car* makes a car with the typed weight for this log only;
+    /// the next log is offered that car and does not get it by itself.
+    #[test]
+    fn a_car_made_for_one_log_is_offered_to_the_next_and_not_applied() {
+        let mut app = app_with(&[RUSEFI, BOOST_RUN]);
+        app.find_all_pulls();
+        app.create_pull_car(0, 1100.0);
+        let car = app.pulls.vehicles.items[0].clone();
+        assert_eq!(car.mass_kg, 1100.0);
+        assert_eq!(app.pull_setup(0).vehicle.as_deref(), Some(car.id.as_str()));
+        assert_eq!(app.pull_setup(1).vehicle, None);
+        assert_eq!(app.pulls.last_car.as_deref(), Some(car.id.as_str()));
+        // *Use this car for all open logs*
+        for i in 0..app.files.len() {
+            app.choose_pull_car(i, Some(car.id.clone()));
+        }
+        assert_eq!(app.pull_setup(1).vehicle.as_deref(), Some(car.id.as_str()));
+        // Choosing "no car" keeps the offer
+        app.choose_pull_car(1, None);
+        assert_eq!(app.pulls.last_car.as_deref(), Some(car.id.as_str()));
+    }
+
+    #[test]
+    fn no_pull_found_says_what_the_scan_saw() {
+        let found = Found {
+            threshold: Some(90.0),
+            top_throttle: Some(100.0),
+            longest_rejected: Some((0.9, 350.0)),
+            ..Found::default()
+        };
+        let text = none_found_text(&found);
+        for part in ["100", "0.9", "350", "1.5", "800"] {
+            assert!(text.contains(part), "{text}");
+        }
+        assert_eq!(
+            none_found_text(&Found::default()),
+            t!("pulls.none_found").to_string()
+        );
+    }
+
+    /// A2: the setup card draws for each state: no car, a car with no weight, no gear.
+    #[test]
+    fn the_setup_card_draws_in_each_state() {
+        let ctx = egui::Context::default();
+        let frames = |app: &mut UltraLogApp| {
+            app.sync_theme(&ctx);
+            app.sync_fonts(&ctx);
+            for _ in 0..2 {
+                let mut out = ctx.run_ui(Default::default(), |ui| {
+                    app.render_pulls_view(ui);
+                    app.render_pulls_properties(ui);
+                });
+                out.textures_delta.clear();
+            }
+        };
+        let mut app = app_with(&[BOOST_RUN, HALTECH]);
+        app.set_active_tool(ActiveTool::Pulls);
+        frames(&mut app);
+        assert!(app.pulls.vehicles.items.is_empty(), "drawing makes no car");
+        app.create_pull_car(0, 0.0);
+        frames(&mut app);
+        app.change_vehicles(|cars| cars[0].mass_kg = 1000.0);
+        frames(&mut app);
+        assert_eq!(app.pulls.vehicles.items[0].mass_kg, 1000.0);
+        assert!(app.pulls.vehicles.items[0].gears.is_empty());
+    }
+
     #[test]
     fn the_view_and_the_panel_draw() {
         let mut app = app_with(&[RUSEFI, BOOST_RUN]);
@@ -2997,6 +3739,25 @@ mod tests {
         assert_eq!(
             parts(&curve),
             vec![(0..3, true), (2..4, false), (3..5, true)]
+        );
+    }
+    /// F8: the armed *Delete* of a car names the open logs that use it.
+    #[test]
+    fn the_armed_car_delete_names_the_logs_that_use_it() {
+        let mut app = app_with(&[RUSEFI]);
+        with_car(&mut app, 700.0, &[3.6, 2.2]);
+        let id = app.pulls.vehicles.items[0].id.clone();
+        let text = app.delete_car_confirm_text(&id);
+        assert!(text.contains(&app.files[0].name), "{text}");
+
+        // A car no open log uses gets the plain second label
+        let mut spare = Vehicle::new("Spare".into());
+        spare.mass_kg = 800.0;
+        let spare_id = spare.id.clone();
+        app.change_vehicles(|cars| cars.push(spare));
+        assert_eq!(
+            app.delete_car_confirm_text(&spare_id),
+            t!("layouts.confirm_delete")
         );
     }
 }

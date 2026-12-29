@@ -30,6 +30,10 @@ pub struct UserSettings {
     /// On by default, also for settings files from before it existed.
     #[serde(default = "default_hover_readout")]
     pub hover_readout: bool,
+    /// The files the user opened last, newest first (File → Open recent, the empty state).
+    /// Paths stay on this machine: they are never sent to analytics.
+    #[serde(default)]
+    pub recent_files: Vec<std::path::PathBuf>,
     /// Grid line opacity, 0..=255. Modulates the base grid color's alpha
     /// before egui_plot's distance-based fade
     #[serde(default = "default_grid_opacity")]
@@ -101,11 +105,39 @@ pub struct UserSettings {
     /// opened. The user re-adds it via the panel header's "+" button.
     #[serde(default)]
     pub hidden_widgets: HashSet<String>,
+    /// One-time hints the user has seen, by id (`lap_line_drag`). Never rename an id.
+    #[serde(default)]
+    pub hints_seen: Vec<String>,
+    /// Side-panel sections the user opened (true) or closed (false), by section id
+    /// (`components::Section`). A section that is not here follows its own default.
+    #[serde(default)]
+    pub open_sections: std::collections::BTreeMap<String, bool>,
+    /// Seconds of log the chart shows while it follows the cursor (Settings → Chart).
+    /// Until 4.2.0 it went back to 30 s on every start.
+    #[serde(default = "default_view_window_seconds")]
+    pub view_window_seconds: f64,
+    /// What a log opened by the user shows first (Settings → Logs).
+    #[serde(default)]
+    pub open_with: OpenWith,
+    /// Channels the user starred, by the log's own channel name. They are listed first in
+    /// the Channels panel of every log that has them.
+    #[serde(default)]
+    pub favourite_channels: std::collections::BTreeSet<String>,
+    /// Channel cards as one line (colour, name, remove). Off gives the cards of 4.1 and
+    /// before, with min and max on every card.
+    #[serde(default = "default_true")]
+    pub compact_cards: bool,
     /// Whether the one-time "map tiles are downloaded from a third-party
     /// provider" notice has been shown. Set the first time the user
     /// enables the tile background.
     #[serde(default)]
     pub tile_privacy_notice_seen: bool,
+    /// The tile providers (`TileProviderId::key`) whose notice the user confirmed. No tile is
+    /// requested from a provider that is not in this list (D11). Until 4.2.0 the notice was a
+    /// toast after the first requests had gone out, kept in `tile_privacy_notice_seen`; that
+    /// flag is still written (true when this list is not empty) for an older build.
+    #[serde(default)]
+    pub tile_notice_seen: Vec<String>,
 }
 
 fn default_version() -> u32 {
@@ -148,6 +180,7 @@ impl Default for UserSettings {
             scroll_to_zoom: false,
             show_grid: default_show_grid(),
             hover_readout: default_hover_readout(),
+            recent_files: Vec::new(),
             grid_opacity: default_grid_opacity(),
             unit_preferences: UnitPreferences::default(),
             font_scale: FontScale::default(),
@@ -168,12 +201,59 @@ impl Default for UserSettings {
             tile_opacity: default_tile_opacity(),
             tile_grayscale: false,
             hidden_widgets: HashSet::new(),
+            hints_seen: Vec::new(),
+            open_sections: Default::default(),
+            view_window_seconds: default_view_window_seconds(),
+            open_with: OpenWith::default(),
+            favourite_channels: Default::default(),
+            compact_cards: default_true(),
             tile_privacy_notice_seen: false,
+            tile_notice_seen: Vec::new(),
         }
     }
 }
 
+/// What a log the user opens shows first.
+///
+/// A value this build does not know (written by a newer one) reads as `Empty`: an unknown
+/// variant would otherwise fail the whole settings file and reset every preference.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpenWith {
+    /// The Overview starter view, when the log has one.
+    #[default]
+    Overview,
+    /// An empty chart with the starter view buttons, as before 4.2.0.
+    #[serde(other)]
+    Empty,
+}
+
+/// The follow window of a new install, and of a settings file from before 4.2.0.
+pub fn default_view_window_seconds() -> f64 {
+    30.0
+}
+
 impl UserSettings {
+    /// The saved follow window, inside the slider's range (5 to 120 s).
+    pub fn follow_window(&self) -> f64 {
+        if self.view_window_seconds.is_finite() {
+            self.view_window_seconds.clamp(5.0, 120.0)
+        } else {
+            default_view_window_seconds()
+        }
+    }
+
+    /// The providers whose tile notice counts as confirmed. A settings file from before
+    /// 4.2.0 has only the one flag: the user saw the notice for the provider they then used,
+    /// so it covers the saved provider and no other.
+    pub fn tile_notices(&self) -> Vec<String> {
+        if self.tile_notice_seen.is_empty() && self.tile_privacy_notice_seen {
+            vec![self.tile_provider.key().to_string()]
+        } else {
+            self.tile_notice_seen.clone()
+        }
+    }
+
     /// Get the config directory path for UltraLog
     pub fn get_config_dir() -> Option<PathBuf> {
         #[cfg(target_os = "macos")]

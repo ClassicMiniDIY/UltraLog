@@ -9,7 +9,7 @@ use memmap2::Mmap;
 use rust_i18n::t;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
@@ -27,12 +27,14 @@ use crate::parsers::{
 };
 use crate::settings::UserSettings;
 use crate::state::{
-    ActivePanel, ActiveTool, CacheKey, ChannelExtrema, DownsampleCache, FontScale, LoadResult,
-    LoadedFile, LoadingState, LogRole, MAX_CHANNELS, MAX_CHANNELS_PER_PLOT, MAX_TOTAL_CHANNELS,
-    MIN_PLOT_HEIGHT, PlotArea, ScatterHistogramCache, ScatterPlotConfig, ScatterPlotState,
-    SelectedChannel, Tab, TileProviderId, ToastType,
+    ActivePanel, ActiveTool, CacheKey, ChannelExtrema, DownsampleCache, FontScale, LoadOrigin,
+    LoadResult, LoadedFile, LoadingState, LogRole, MAX_CHANNELS, MAX_CHANNELS_PER_PLOT,
+    MAX_PLOT_AREAS, MAX_TOTAL_CHANNELS, MIN_PLOT_HEIGHT, PlotArea, ScatterHistogramCache,
+    ScatterPlotConfig, ScatterPlotState, SelectedChannel, Tab, TileProviderId, Toast, ToastAction,
+    ToastType,
 };
 use crate::ui::table_generator::TableGeneratorState;
+use crate::ui::undo::{TabView, UndoSnapshot};
 use crate::units::UnitPreferences;
 use crate::updater::{DownloadResult, UpdateCheckResult, UpdateState};
 
@@ -46,19 +48,80 @@ pub struct UltraLogApp {
     pub(crate) files: Vec<LoadedFile>,
     /// Currently selected file index (matches active tab's file)
     pub(crate) selected_file: Option<usize>,
-    /// Toast messages for user feedback (message, time, type)
-    pub(crate) toast_message: Option<(String, std::time::Instant, ToastType)>,
-    /// Track dropped files to prevent duplicates
-    last_drop_time: Option<std::time::Instant>,
-    /// A tune dropped together with a log: (the log, the tune). Attached when that log has
-    /// loaded, never to another one (tune T7).
-    pending_tune: Option<(PathBuf, PathBuf)>,
+    /// The toast queue, oldest first (E1). Read it in tests through `last_toast`.
+    pub(crate) toasts: std::collections::VecDeque<crate::state::Toast>,
+    next_toast_id: u64,
+    /// Files that did not load, oldest first (E2). Session-only.
+    pub(crate) failed_loads: Vec<crate::state::FailedLoad>,
+    /// The undo slot (see `ui::undo`).
+    pub(crate) undo: Option<crate::ui::undo::PendingUndo>,
+    pub(crate) next_undo_id: u64,
+    /// Tunes dropped together with a log: (the log, the tune). Each is attached when its log
+    /// has loaded, never to another one (tune T7).
+    pending_tunes: Vec<(PathBuf, PathBuf)>,
+    /// File names of dropped tunes that went to no log, until the warning is shown
+    /// (`report_tunes_not_attached`).
+    tunes_not_attached: Vec<String>,
     /// Channel for receiving loaded files from background thread
     load_receiver: Option<Receiver<LoadResult>>,
     /// Files queued to load once the current background load finishes.
     /// Starting a second load while one is in flight would drop the first
     /// receiver and silently lose its result.
     pending_loads: Vec<PathBuf>,
+    /// Files loaded since the load queue was last empty: the loading tab's "2 of 4".
+    load_batch_done: usize,
+    /// The files the user opened last, newest first (`UserSettings::recent_files`).
+    pub(crate) recent_files: Vec<PathBuf>,
+    /// Which recent files are gone, as a worker thread last found them.
+    pub(crate) recent_missing: crate::ui::empty_state::MissingFiles,
+    /// How the tool row was drawn last frame (tabs, or one menu per group when narrow).
+    pub(crate) tool_row_layout: Option<crate::ui::tool_switcher::RowLayout>,
+    /// Help → Keyboard shortcuts is open
+    pub(crate) show_shortcuts: bool,
+    /// Help → What moved is open (`ui::what_moved`).
+    pub(crate) show_what_moved: bool,
+    /// Follow: the view goes with the cursor in this frame (`begin_follow_frame`)
+    pub(crate) follow_now: bool,
+    /// Playback was running in the last chart frame (a new Play ends a Follow pause)
+    pub(crate) was_playing: bool,
+    /// The tab whose chart was drawn last, and whether this frame is its first
+    pub(crate) chart_drawn_tab: Option<u64>,
+    pub(crate) chart_fresh_tab: bool,
+    /// Where the plots start, below the chart toolbar (screen y)
+    pub(crate) chart_top: f32,
+    /// *Select range*: the next drag on a plot selects a range without Shift
+    pub(crate) range_armed: bool,
+    /// The last closed tab, for *Reopen closed tab*. It is outside `tabs`, so nothing remaps
+    /// it: it is dropped when a file is removed, a computed channel is removed or a time
+    /// unit is switched.
+    pub(crate) closed_tab: Option<Box<Tab>>,
+    /// Right-click on a plot: the time under the pointer, for the menu's items
+    pub(crate) plot_menu_time: Option<f64>,
+    /// *Start range here* was chosen at this time; *End range here* closes the range
+    /// With the id of its tab: it is in that tab's time.
+    pub(crate) range_anchor: Option<(u64, f64)>,
+    /// The range the plots show in this frame (`zoom_to_range` taken at the frame's start)
+    pub(crate) zoom_now: Option<(f64, f64)>,
+    /// The Follow button asked for the view to go to the cursor in the next frame
+    pub(crate) follow_request: bool,
+    /// What a log the user opens shows first (Settings → Logs)
+    pub(crate) open_with: crate::settings::OpenWith,
+    /// Starred channels, by the log's own channel name
+    pub(crate) favourite_channels: std::collections::BTreeSet<String>,
+    /// One-line channel cards
+    pub(crate) compact_cards: bool,
+    /// Logs of the load batch in progress that opened with the Overview view, and the
+    /// channels and the view before of the last one (for the one toast at the end)
+    pub(crate) overview_batch: Vec<(u64, usize, u64)>,
+    /// Edit > Find was clicked: the find box takes the focus on the next frame
+    pub(crate) pending_find_focus: bool,
+    /// The text in the Settings panel's filter box
+    pub(crate) settings_filter: String,
+    /// Side-panel sections the user opened or closed (`components::Section`). Saved.
+    pub(crate) open_sections: crate::ui::components::SectionStates,
+    /// Loads asked for through MCP: they are not listed as recent, because no MCP tool may
+    /// change `UserSettings`.
+    pub(crate) loads_not_recent: Vec<PathBuf>,
     /// The file the background load is reading, if any.
     loading_path: Option<PathBuf>,
     /// "Open file…" requests from a tab's Compare row: (path, `Tab::id`). When that file
@@ -173,13 +236,11 @@ pub struct UltraLogApp {
     pub(crate) custom_normalizations: HashMap<String, String>,
     /// Whether to show the normalization editor window
     pub(crate) show_normalization_editor: bool,
-    /// Input field for source name in "Extend Built-in" section
-    pub(crate) norm_editor_extend_source: String,
-    /// Selected built-in target in the extend dropdown
-    pub(crate) norm_editor_selected_target: Option<String>,
-    /// Input field for source name in "Create New Mapping" section
+    /// Channel names form: give the "Show as" field the focus on the next draw
+    pub(crate) norm_editor_focus_target: bool,
+    /// Channel names form: the channel's name in the log
     pub(crate) norm_editor_custom_source: String,
-    /// Input field for new normalized name in "Create New Mapping" section
+    /// Channel names form: the name to show
     pub(crate) norm_editor_custom_target: String,
     // === Tool/View Selection ===
     /// Currently active tool/view
@@ -205,6 +266,9 @@ pub struct UltraLogApp {
     pub(crate) auto_check_updates: bool,
     /// Whether the startup check has been performed
     startup_check_done: bool,
+    /// The running update check was asked for by the user, so its result is reported
+    /// whatever it is (the startup check reports only an available update).
+    update_check_manual: bool,
     /// Set to true when the app should exit for an update to be applied
     pub(crate) should_exit_for_update: bool,
     // === Computed Channels ===
@@ -229,6 +293,8 @@ pub struct UltraLogApp {
     pub(crate) show_analysis_panel: bool,
     /// Selected category in analysis panel (None = show all)
     pub(crate) analysis_selected_category: Option<String>,
+    /// The analyzer whose card is open in the Analysis window (id). One at a time.
+    pub(crate) analysis_open_card: Option<String>,
     // === Plot Layouts (issue #124) ===
     /// Saved plot layouts, written to `plot_layouts.json` on every change. In memory until
     /// `new` loads it, so tests never touch the user's file.
@@ -244,6 +310,10 @@ pub struct UltraLogApp {
     pub(crate) histogram_templates: crate::histogram_templates::HistogramTemplateLibrary,
     /// The Pulls tool: saved cars, pulls per log, what is ticked
     pub(crate) pulls: crate::ui::pulls::PullsState,
+    /// The review bar above the chart, after *Show in the Log Viewer* from Health or Pulls.
+    pub(crate) review: Option<crate::ui::review::Review>,
+    /// A widget had the keyboard focus when the last frame's shortcuts were read.
+    focus_last_frame: bool,
     /// Lap timing per log, saved tracks and the Laps window (lap delta design, D9)
     pub(crate) laps: crate::ui::laps::LapsState,
     /// The frequency window (roadmap item 13)
@@ -277,9 +347,13 @@ pub struct UltraLogApp {
     /// Whether tiles render in grayscale
     pub(crate) tile_grayscale: bool,
     /// Whether the one-time tile privacy notice has been shown
-    pub(crate) tile_privacy_notice_seen: bool,
+    /// Tile providers whose notice the user confirmed (`TileProviderId::key`); see
+    /// `tiles_allowed`
+    pub(crate) tile_notice_seen: Vec<String>,
     /// Widget IDs the user has hidden from the data panel
     pub(crate) hidden_widgets: HashSet<String>,
+    /// One-time hints the user has seen, by id (`UserSettings::hints_seen`).
+    pub(crate) hints_seen: Vec<String>,
     // === Internationalization ===
     /// User settings (persisted to disk)
     pub(crate) user_settings: UserSettings,
@@ -297,11 +371,40 @@ impl Default for UltraLogApp {
         Self {
             files: Vec::new(),
             selected_file: None,
-            toast_message: None,
-            last_drop_time: None,
-            pending_tune: None,
+            toasts: std::collections::VecDeque::new(),
+            next_toast_id: 0,
+            failed_loads: Vec::new(),
+            undo: None,
+            next_undo_id: 0,
+            pending_tunes: Vec::new(),
+            tunes_not_attached: Vec::new(),
             load_receiver: None,
             pending_loads: Vec::new(),
+            load_batch_done: 0,
+            recent_files: Vec::new(),
+            recent_missing: Default::default(),
+            tool_row_layout: None,
+            show_shortcuts: false,
+            show_what_moved: false,
+            follow_now: false,
+            was_playing: false,
+            chart_drawn_tab: None,
+            chart_fresh_tab: false,
+            chart_top: 0.0,
+            range_armed: false,
+            closed_tab: None,
+            plot_menu_time: None,
+            range_anchor: None,
+            zoom_now: None,
+            follow_request: false,
+            open_with: Default::default(),
+            favourite_channels: Default::default(),
+            compact_cards: true,
+            overview_batch: Vec::new(),
+            pending_find_focus: false,
+            settings_filter: String::new(),
+            open_sections: Default::default(),
+            loads_not_recent: Vec::new(),
             loading_path: None,
             pending_compare: Vec::new(),
             loading_state: LoadingState::Idle,
@@ -348,8 +451,7 @@ impl Default for UltraLogApp {
             font_scale: FontScale::default(),
             custom_normalizations: HashMap::new(),
             show_normalization_editor: false,
-            norm_editor_extend_source: String::new(),
-            norm_editor_selected_target: None,
+            norm_editor_focus_target: false,
             norm_editor_custom_source: String::new(),
             norm_editor_custom_target: String::new(),
             active_tool: ActiveTool::default(),
@@ -362,6 +464,7 @@ impl Default for UltraLogApp {
             show_update_dialog: false,
             auto_check_updates: true, // Enabled by default
             startup_check_done: false,
+            update_check_manual: false,
             should_exit_for_update: false,
             computed_library: ComputedChannelLibrary::load(),
             file_computed_channels: HashMap::new(),
@@ -373,12 +476,15 @@ impl Default for UltraLogApp {
             analysis_results: HashMap::new(),
             show_analysis_panel: false,
             analysis_selected_category: None,
+            analysis_open_card: None,
             plot_layouts: PlotLayoutLibrary::default(),
             selected_plot_layout: None,
             plot_layout_name: String::new(),
             confirm_delete_layout: None,
             histogram_templates: Default::default(),
             pulls: Default::default(),
+            review: None,
+            focus_last_frame: false,
             laps: Default::default(),
             spectrum: Default::default(),
             health: Default::default(),
@@ -393,8 +499,9 @@ impl Default for UltraLogApp {
             tiles_enabled: false,
             tile_opacity: 1.0,
             tile_grayscale: false,
-            tile_privacy_notice_seen: false,
+            tile_notice_seen: Vec::new(),
             hidden_widgets: HashSet::new(),
+            hints_seen: Vec::new(),
             user_settings: UserSettings::default(),
             language: Language::default(),
             ipc_server: None,
@@ -409,6 +516,11 @@ impl UltraLogApp {
         // Fonts and the Night Drive theme are installed by `sync_fonts` / `sync_theme`,
         // before the first frame below.
 
+        // Before anything below can write to the config folder: did an earlier launch use it?
+        let existing_install = UserSettings::get_config_dir()
+            .is_some_and(|dir| crate::ui::what_moved::is_existing_install(&dir))
+            || crate::ui::what_moved::has_traces_elsewhere();
+
         // Load user settings and set locale
         let user_settings = UserSettings::load();
         rust_i18n::set_locale(user_settings.language.locale_code());
@@ -419,6 +531,10 @@ impl UltraLogApp {
             scroll_to_zoom: user_settings.scroll_to_zoom,
             show_grid: user_settings.show_grid,
             hover_readout: user_settings.hover_readout,
+            open_with: user_settings.open_with,
+            favourite_channels: user_settings.favourite_channels.clone(),
+            compact_cards: user_settings.compact_cards,
+            recent_files: user_settings.recent_files.clone(),
             grid_opacity: user_settings.grid_opacity,
             unit_preferences: user_settings.unit_preferences.clone(),
             font_scale: user_settings.font_scale,
@@ -435,12 +551,19 @@ impl UltraLogApp {
             tiles_enabled: user_settings.tiles_enabled,
             tile_opacity: user_settings.tile_opacity,
             tile_grayscale: user_settings.tile_grayscale,
-            tile_privacy_notice_seen: user_settings.tile_privacy_notice_seen,
+            tile_notice_seen: user_settings.tile_notices(),
             hidden_widgets: user_settings.hidden_widgets.clone(),
+            hints_seen: user_settings.hints_seen.clone(),
+            open_sections: user_settings.open_sections.clone(),
+            // A value outside the slider's range (a hand-edited file) would break the zoom
+            view_window_seconds: user_settings.follow_window(),
+            current_view_window: user_settings.follow_window(),
             plot_layouts: PlotLayoutLibrary::load(),
             markers_dir: UserSettings::get_config_dir().map(|d| d.join("markers")),
             histogram_templates: crate::histogram_templates::HistogramTemplateLibrary::load(),
             pulls: crate::ui::pulls::PullsState::load(),
+            review: None,
+            focus_last_frame: false,
             laps: crate::ui::laps::LapsState::load(),
             spectrum: Default::default(),
             health: crate::ui::health::HealthState::new(
@@ -450,6 +573,7 @@ impl UltraLogApp {
             power_unit: user_settings.power_unit,
             ..Self::default()
         };
+        crate::ui::components::section::load_states(&cc.egui_ctx, &app.open_sections);
 
         // Start the IPC server for MCP integration. Commands wake the GUI
         // via request_repaint instead of a fixed polling interval.
@@ -495,6 +619,7 @@ impl UltraLogApp {
             app.show_toast_warning(&t!("pulls.load_problem", details = warning));
         }
 
+        app.settle_what_moved(existing_install);
         app.sync_fonts(&cc.egui_ctx);
         app.sync_theme(&cc.egui_ctx);
         app
@@ -600,12 +725,173 @@ impl UltraLogApp {
         self.applied_font_language = Some(self.language);
     }
 
+    /// An app with these example logs open, one tab each, the first active (tests only).
+    #[cfg(test)]
+    pub(crate) fn with_logs(paths: &[&str]) -> Self {
+        let mut app = Self::default();
+        for path in paths {
+            let LoadResult::Success(file) = Self::load_file_sync(PathBuf::from(path)) else {
+                panic!("{path} does not load");
+            };
+            let index = app.files.len();
+            let name = file.name.clone();
+            app.files.push(*file);
+            app.tabs.push(Tab::new(index, name));
+            app.update_tab_time_range(index);
+        }
+        app.selected_file = (!app.files.is_empty()).then_some(0);
+        app.active_tab = (!app.tabs.is_empty()).then_some(0);
+        app
+    }
+
     // ========================================================================
     // File Loading
     // ========================================================================
 
-    /// Start loading a file in the background
+    /// Keep a failed load as a card in the Files panel and say so in a toast that opens the
+    /// panel. One card per path: a second failure of the same file replaces the first.
+    pub(crate) fn note_failed_load(&mut self, path: PathBuf, reason: String) {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| path.to_string_lossy().to_string());
+        self.drop_failed_load(&path);
+        // The reason may quote a sibling file with its folder (Emerald's .lg2): the name is
+        // enough, and *Copy details* is meant for a public report
+        let reason = match path.parent().map(|p| p.to_string_lossy().to_string()) {
+            Some(folder) if !folder.is_empty() => reason
+                .replace(&format!("{folder}{}", std::path::MAIN_SEPARATOR), "")
+                .replace(&format!("{folder}/"), ""),
+            _ => reason,
+        };
+        self.show_toast_action(
+            &t!(
+                "files.load_failed",
+                name = name.as_str(),
+                reason = reason.as_str()
+            ),
+            ToastType::Error,
+            ToastAction::ShowFiles(path.clone()),
+        );
+        self.failed_loads
+            .push(crate::state::FailedLoad { name, reason, path });
+    }
+
+    /// Take the card of this path down, and the toast that pointed at it.
+    pub(crate) fn drop_failed_load(&mut self, path: &std::path::Path) {
+        self.failed_loads.retain(|f| f.path != path);
+        let action = Some(ToastAction::ShowFiles(path.to_path_buf()));
+        self.toasts.retain(|t| t.action != action);
+    }
+
+    /// The load in progress for the loading tab (A5): file name, its place in the batch and
+    /// the size of the batch (1 and 1 for a single file).
+    pub(crate) fn load_progress(&self) -> Option<(String, usize, usize)> {
+        let LoadingState::Loading(name) = &self.loading_state else {
+            return None;
+        };
+        let at = self.load_batch_done + 1;
+        Some((name.clone(), at, at + self.pending_loads.len()))
+    }
+
+    /// *Retry* on a failed-load card: the card goes and the file is loaded again.
+    pub(crate) fn retry_failed_load(&mut self, index: usize) {
+        if index < self.failed_loads.len() {
+            let failed = self.failed_loads.remove(index);
+            self.start_loading_file(failed.path);
+        }
+    }
+
+    /// Start loading a file the user asked for. It is listed as recent when it has loaded,
+    /// also when MCP asked for the same file first.
     pub fn start_loading_file(&mut self, path: PathBuf) {
+        self.loads_not_recent.retain(|p| *p != path);
+        self.begin_load(path);
+    }
+
+    /// MCP `load_file`: load a file without listing it as recent (no MCP tool may change
+    /// `UserSettings`). A file the user is already loading stays the user's.
+    pub(crate) fn start_loading_file_unlisted(&mut self, path: PathBuf) {
+        let users = self.loading_path.as_ref() == Some(&path) || self.pending_loads.contains(&path);
+        if !users && !self.loads_not_recent.contains(&path) {
+            self.loads_not_recent.push(path.clone());
+        }
+        self.begin_load(path.clone());
+        // Refused at once (already open): nothing will come back to clear the mark
+        if self.loading_path.as_ref() != Some(&path) && !self.pending_loads.contains(&path) {
+            self.loads_not_recent.retain(|p| *p != path);
+        }
+    }
+
+    /// Who asked for the load of `path` that is finishing. MCP loads carry the
+    /// `loads_not_recent` mark and a compare open waits in `pending_compare`, so the queue
+    /// needs no second field.
+    fn load_origin(&self, path: &Path) -> LoadOrigin {
+        if self.loads_not_recent.iter().any(|p| p == path) {
+            LoadOrigin::Mcp
+        } else if self.pending_compare.iter().any(|(p, _)| p == path) {
+            LoadOrigin::Compare
+        } else {
+            LoadOrigin::Gui
+        }
+    }
+
+    /// A log the user opened starts on the Overview starter view (Q2), when the setting
+    /// asks for it and the log has one. The toast waits for the end of the load batch.
+    fn open_with_overview(&mut self, tab_idx: usize) {
+        if self.open_with != crate::settings::OpenWith::Overview {
+            return;
+        }
+        let Some(tab) = self.tabs.get(tab_idx) else {
+            return;
+        };
+        if !tab.selected_channels.is_empty() {
+            return;
+        }
+        let tab_id = tab.id;
+        let kind = crate::starter_views::ViewKind::Overview;
+        if let Some(report) = self.apply_starter_view_to(tab_idx, kind, |id| {
+            t!(format!("views.plot.{id}")).to_string()
+        }) && report.added > 0
+        {
+            let mark = crate::ui::undo::tab_mark(&self.tabs[tab_idx]);
+            self.overview_batch.push((tab_id, report.added, mark));
+        }
+    }
+
+    /// One toast for the logs of a batch that opened on Overview. One log: its channel
+    /// count and Undo (back to the empty chart). Several: the count of logs, no Undo.
+    fn report_overview_batch(&mut self) {
+        let batch = std::mem::take(&mut self.overview_batch);
+        match batch.as_slice() {
+            [] => {}
+            [(tab_id, added, mark)] => {
+                let message = t!("views.opened", count = added).to_string();
+                // The batch can end long after the view went on (a slow second file that
+                // then fails). A tab the user changed meanwhile gets no Undo: it would take
+                // their changes with it.
+                let unchanged = |tab: &&Tab| crate::ui::undo::tab_mark(tab) == *mark;
+                let tab = self.tabs.iter().find(|t| t.id == *tab_id);
+                let empty = tab.filter(unchanged).map(|tab| {
+                    let mut blank = Tab::new(tab.file_index, tab.name.clone());
+                    blank.id = tab.id;
+                    crate::ui::undo::UndoSnapshot::TabView(Box::new(crate::ui::undo::TabView::of(
+                        &blank,
+                    )))
+                });
+                match empty {
+                    Some(empty) => self.toast_with_undo(&message, ToastType::Success, empty),
+                    None => self.show_toast_success(&message),
+                }
+            }
+            many => self.show_toast_success(&t!("views.opened_many", count = many.len())),
+        }
+    }
+
+    /// Start loading a file in the background, or queue it behind the load in progress.
+    fn begin_load(&mut self, path: PathBuf) {
+        // A new attempt takes the old card down; a new failure puts a new one up
+        self.drop_failed_load(&path);
         // Check for duplicate
         if self.files.iter().any(|f| f.path == path) {
             self.show_toast_warning(&t!("toast.file_already_loaded"));
@@ -615,7 +901,7 @@ impl UltraLogApp {
         // A load is already in flight — queue this one instead of
         // overwriting the receiver (which would lose the first result).
         if self.load_receiver.is_some() {
-            if !self.pending_loads.contains(&path) {
+            if self.loading_path.as_ref() != Some(&path) && !self.pending_loads.contains(&path) {
                 self.pending_loads.push(path);
             }
             return;
@@ -1042,6 +1328,12 @@ impl UltraLogApp {
         Self::parse_text_content(&contents)
     }
 
+    /// The tune that was dropped with this log and waits for it to load, if any.
+    fn take_pending_tune(&mut self, log: &std::path::Path) -> Option<PathBuf> {
+        let at = self.pending_tunes.iter().position(|(l, _)| l == log)?;
+        Some(self.pending_tunes.remove(at).1)
+    }
+
     /// Check for completed background loads
     fn check_loading_complete(&mut self) {
         if let Some(receiver) = &self.load_receiver {
@@ -1099,39 +1391,53 @@ impl UltraLogApp {
                     }
 
                     // Switch to Channels panel so user can select channels
-                    self.active_panel = ActivePanel::ToolProperties;
+                    self.open_panel(ActivePanel::ToolProperties);
 
                     self.load_markers(file_index);
-                    self.finish_compare_request(file_index);
                     // After the load toast, so the tune's own toast (or its error) is seen
-                    if self
-                        .pending_tune
-                        .as_ref()
-                        .is_some_and(|(log, _)| *log == self.files[file_index].path)
-                        && let Some((_, tune)) = self.pending_tune.take()
-                    {
+                    let path = self.files[file_index].path.clone();
+                    if self.load_origin(&path) == LoadOrigin::Gui {
+                        self.open_with_overview(self.tabs.len() - 1);
+                    }
+                    self.finish_compare_request(file_index);
+                    match self.loads_not_recent.iter().position(|p| *p == path) {
+                        Some(at) => {
+                            self.loads_not_recent.remove(at);
+                        }
+                        None => self.note_recent_file(&path),
+                    }
+                    if let Some(tune) = self.take_pending_tune(&path) {
                         self.attach_tune(file_index, tune);
                     }
                 }
                 LoadResult::Error(e) => {
-                    if self.pending_tune.as_ref().map(|(log, _)| log) == self.loading_path.as_ref()
-                    {
-                        self.pending_tune = None;
+                    if let Some(path) = self.loading_path.clone() {
+                        self.take_pending_tune(&path);
+                        self.loads_not_recent.retain(|p| *p != path);
                     }
-                    self.show_toast_error(&format!("Error: {}", e));
-                    if let Some(path) = &self.loading_path {
-                        self.pending_compare.retain(|(p, _)| p != path);
+                    match self.loading_path.clone() {
+                        Some(path) => {
+                            self.pending_compare.retain(|(p, _)| *p != path);
+                            self.note_failed_load(path, e);
+                        }
+                        None => self.show_toast_error(&t!("toast.error", error = e)),
                     }
                 }
             }
             self.loading_path = None;
             self.load_receiver = None;
             self.loading_state = LoadingState::Idle;
+            self.load_batch_done += 1;
+            if self.pending_loads.is_empty() {
+                self.load_batch_done = 0;
+                self.report_overview_batch();
+                self.report_tunes_not_attached();
+            }
 
             // Start the next queued load, if any
             if !self.pending_loads.is_empty() {
                 let next = self.pending_loads.remove(0);
-                self.start_loading_file(next);
+                self.begin_load(next);
             }
         }
     }
@@ -1266,6 +1572,15 @@ impl UltraLogApp {
     ) -> bool {
         use crate::state::TimeUnit;
 
+        match self.files.get(file_index).and_then(|f| f.assumed_time_unit) {
+            Some(current) if current != unit => {}
+            _ => return false,
+        }
+        // A snapshot holds times-dependent state; a refused switch above keeps the slot
+        self.clear_undo();
+        self.closed_tab = None;
+        // In the old unit
+        self.range_anchor = None;
         let Some(file) = self.files.get_mut(file_index) else {
             return false;
         };
@@ -1291,7 +1606,11 @@ impl UltraLogApp {
         for acc in self.table_generator.accumulators.values_mut() {
             acc.remove_log(load_id);
         }
+        for kind in crate::analysis::tables::GeneratorKind::ALL {
+            self.table_emptied(kind);
+        }
         self.pulls.forget(load_id);
+        self.drop_review_of(load_id, None);
         self.starter.forget(load_id);
         if self.files[file_index].health.is_some() {
             self.refresh_health(file_index);
@@ -1308,6 +1627,12 @@ impl UltraLogApp {
         self.scatter_histogram_cache.clear();
         self.histogram_grid_cache.clear();
         self.chart_last_x_bounds.clear();
+        // The visible range is in the old unit
+        for tab in &mut self.tabs {
+            if tab.accepts_file(file_index) {
+                tab.x_bounds = None;
+            }
+        }
 
         for tab_idx in 0..self.tabs.len() {
             let tab = &self.tabs[tab_idx];
@@ -1351,6 +1676,10 @@ impl UltraLogApp {
             self.update_tab_time_range(tab_idx);
         }
         self.update_time_range();
+        // An open formula editor shows a preview made on the old time axis
+        if self.formula_editor_state.is_open {
+            self.validate_current_formula();
+        }
         true
     }
 
@@ -1687,6 +2016,8 @@ impl UltraLogApp {
     /// Remove a loaded file
     pub fn remove_file(&mut self, index: usize) {
         if index < self.files.len() {
+            // An undo snapshot holds file indices of the old numbering
+            self.clear_undo();
             // A marker note being typed may belong to this file
             self.commit_marker_edit();
             // Find and close the tab for this file
@@ -1717,6 +2048,8 @@ impl UltraLogApp {
             // Reset viewport-bounds memory so the next frame after a file is
             // removed picks fresh bounds from whatever data remains.
             self.chart_last_x_bounds.clear();
+            // A closed tab holds file indices of the old numbering (and may be this file's)
+            self.closed_tab = None;
 
             // File indices shift, so cached downsampled points and scatter
             // histograms are stale.
@@ -1758,7 +2091,8 @@ impl UltraLogApp {
 
             let removed = self.files.remove(index);
             self.pulls.forget(removed.load_id);
-            self.laps.forget(removed.load_id);
+            self.drop_review_of(removed.load_id, None);
+            self.laps.forget_file(removed.load_id);
             self.refresh_logs_referencing(removed.load_id);
             self.health.forget(removed.load_id);
             self.starter.forget(removed.load_id);
@@ -1809,14 +2143,14 @@ impl UltraLogApp {
             if let Some(plot_id) = plot_with_capacity {
                 self.add_channel_to_plot(file_index, channel_index, plot_id);
             } else {
-                self.show_toast_warning("All plots are full. Create a new plot area.");
+                self.show_toast_warning(&t!("toast.plots_full", max = MAX_CHANNELS_PER_PLOT));
             }
             return;
         }
 
         // Single-plot mode logic (original). A compare pair counts as one channel (R2).
         if !free && tab.total_channel_units() >= MAX_CHANNELS {
-            self.show_toast_warning(&t!("toast.max_channels"));
+            self.show_chart_full(&Self::plot_full_text());
             return;
         }
 
@@ -1830,9 +2164,181 @@ impl UltraLogApp {
             return;
         }
 
-        // In single-plot mode, the channel also goes into the default plot area
-        let plot_idx = (!tab.plot_areas.is_empty()).then_some(0);
-        self.insert_channel(tab_idx, file_index, channel_index, plot_idx);
+        // In single mode a new channel goes to no plot area (F1); the switch to stacked plots
+        // places it (`Tab::place_unplaced_channels`). A compare mate still joins its group's
+        // area inside `insert_channel`.
+        self.insert_channel(tab_idx, file_index, channel_index, None);
+    }
+
+    /// E6: what a full single plot says, with the next step in it.
+    pub(crate) fn plot_full_text() -> String {
+        Self::plot_full_text_in(&rust_i18n::locale())
+    }
+
+    /// [`Self::plot_full_text`] in a given language (MCP answers are English).
+    pub(crate) fn plot_full_text_in(locale: &str) -> String {
+        t!(
+            "toast.plot_full",
+            locale = locale,
+            max = MAX_CHANNELS,
+            total = MAX_TOTAL_CHANNELS
+        )
+        .to_string()
+    }
+
+    /// Say why a channel did not go on the chart. When the reason is the single plot's cap,
+    /// the toast carries a *Use stacked plots* button (E6); any other reason is a plain
+    /// warning.
+    #[track_caller]
+    pub(crate) fn show_chart_full(&mut self, reason: &str) {
+        let full_single_plot = self.active_tab.and_then(|i| {
+            let tab = &self.tabs[i];
+            (!tab.stacked_mode && tab.total_channel_units() >= MAX_CHANNELS).then_some(tab.id)
+        });
+        // Only for that cap: "already on the chart" has nothing stacked plots would fix
+        let full_single_plot = full_single_plot.filter(|_| reason == Self::plot_full_text());
+        match full_single_plot {
+            Some(tab_id) => self.show_toast_action(
+                reason,
+                ToastType::Warning,
+                ToastAction::UseStackedPlots(tab_id),
+            ),
+            None => self.show_toast_warning(reason),
+        }
+    }
+
+    /// Where the next computed channel of the tab is drawn: the plot area index (`None` in
+    /// single mode before any plot area exists), or why the chart cannot take it. The same
+    /// plot choice and caps as a log channel (`add_channel`); a computed channel is never
+    /// part of a compare group, so it always costs one unit.
+    pub(crate) fn computed_chart_place(&self, tab_idx: usize) -> Result<Option<usize>, String> {
+        self.computed_chart_place_in(tab_idx, &rust_i18n::locale())
+    }
+
+    /// [`Self::computed_chart_place`] with the reason in a given language: an MCP handler
+    /// passes `i18n::MCP_LOCALE`, because MCP text is English whatever the UI language is.
+    pub(crate) fn computed_chart_place_in(
+        &self,
+        tab_idx: usize,
+        locale: &str,
+    ) -> Result<Option<usize>, String> {
+        let tab = &self.tabs[tab_idx];
+        if tab.stacked_mode {
+            if tab.total_cap_units() >= MAX_TOTAL_CHANNELS {
+                return Err(t!(
+                    "toast.total_full",
+                    locale = locale,
+                    max = MAX_TOTAL_CHANNELS
+                )
+                .to_string());
+            }
+            return tab
+                .plot_areas
+                .iter()
+                .position(|p| tab.plot_has_capacity(p.id))
+                .map(Some)
+                .ok_or_else(|| {
+                    t!(
+                        "toast.plots_full",
+                        locale = locale,
+                        max = MAX_CHANNELS_PER_PLOT
+                    )
+                    .to_string()
+                });
+        }
+        if tab.total_channel_units() >= MAX_CHANNELS {
+            return Err(Self::plot_full_text_in(locale));
+        }
+        Ok(None)
+    }
+
+    /// Put computed channel `computed_idx` of `file_idx` on the active tab's chart: the one
+    /// path for the computed-channel manager, the Analysis window, the lap delta and MCP.
+    /// The channel goes into a plot area, so it also draws in stacked mode (until 4.2.0 two
+    /// of the three callers only selected it, and a stacked chart never drew it).
+    pub(crate) fn add_computed_to_chart(
+        &mut self,
+        file_idx: usize,
+        computed_idx: usize,
+    ) -> Result<(), String> {
+        self.add_computed_to_plot(file_idx, computed_idx, None)
+    }
+
+    /// [`Self::add_computed_to_chart`] with a refusal in a given language (MCP: English).
+    pub(crate) fn add_computed_to_chart_in(
+        &mut self,
+        file_idx: usize,
+        computed_idx: usize,
+        locale: &str,
+    ) -> Result<(), String> {
+        self.add_computed_to_plot_in(file_idx, computed_idx, None, locale)
+    }
+
+    /// [`Self::add_computed_to_chart`] with the plot the user works in (`prefer`, a plot
+    /// area id): the Channels list sends a clicked channel to the active plot. The plot is
+    /// used when the tab is stacked and it has room; else the usual first plot with room.
+    pub(crate) fn add_computed_to_plot(
+        &mut self,
+        file_idx: usize,
+        computed_idx: usize,
+        prefer: Option<usize>,
+    ) -> Result<(), String> {
+        self.add_computed_to_plot_in(file_idx, computed_idx, prefer, &rust_i18n::locale())
+    }
+
+    fn add_computed_to_plot_in(
+        &mut self,
+        file_idx: usize,
+        computed_idx: usize,
+        prefer: Option<usize>,
+        locale: &str,
+    ) -> Result<(), String> {
+        let tab_idx = self
+            .active_tab
+            .ok_or_else(|| t!("toast.no_active_tab", locale = locale).to_string())?;
+        if self.tabs[tab_idx].file_index != file_idx {
+            return Err(t!("toast.channel_from_active_tab", locale = locale).to_string());
+        }
+        let computed = self
+            .file_computed_channels
+            .get(&file_idx)
+            .and_then(|list| list.get(computed_idx))
+            .ok_or("Channel not found")?;
+        let channel =
+            crate::parsers::Channel::Computed(crate::parsers::types::ComputedChannelInfo {
+                name: computed.name().to_string(),
+                formula: computed.formula().to_string(),
+                unit: computed.unit().to_string(),
+            });
+        // A virtual index: the log's channel count + the computed channel's place
+        let channel_index = self.files[file_idx].log.channels.len() + computed_idx;
+        if self.tabs[tab_idx]
+            .selected_channels
+            .iter()
+            .any(|c| c.file_index == file_idx && c.channel_index == channel_index)
+        {
+            return Err(t!("toast.channel_already_on_chart", locale = locale).to_string());
+        }
+        let mut plot = self.computed_chart_place_in(tab_idx, locale)?;
+        let tab = &self.tabs[tab_idx];
+        if let Some(id) = prefer.filter(|&id| tab.stacked_mode && tab.plot_has_capacity(id))
+            && let Some(at) = tab.plot_areas.iter().position(|p| p.id == id)
+        {
+            plot = Some(at);
+        }
+        let color_index = self.new_color_index(tab_idx);
+        let tab = &mut self.tabs[tab_idx];
+        tab.selected_channels.push(SelectedChannel {
+            file_index: file_idx,
+            channel_index,
+            channel,
+            color_index,
+        });
+        let new_idx = tab.selected_channels.len() - 1;
+        if let Some(area) = plot.and_then(|p| tab.plot_areas.get_mut(p)) {
+            area.channel_indices.push(new_idx);
+        }
+        Ok(())
     }
 
     /// Remove a channel from the active tab's selection
@@ -1870,6 +2376,20 @@ impl UltraLogApp {
     // Stacked Plot Area Management
     // ============================================================================
 
+    /// Switch the tab with this id to stacked plots (the action on the "plot is full" toast,
+    /// E6). Does nothing when the tab is gone or already stacked.
+    pub(crate) fn use_stacked_plots(&mut self, tab_id: u64) {
+        let Some(tab_idx) = self.tabs.iter().position(|t| t.id == tab_id) else {
+            return;
+        };
+        if self.tabs[tab_idx].stacked_mode {
+            return;
+        }
+        let front = self.active_tab.replace(tab_idx);
+        self.toggle_stacked_mode();
+        self.active_tab = front;
+    }
+
     /// Toggle stacked plot mode for the active tab
     pub fn toggle_stacked_mode(&mut self) {
         let Some(tab_idx) = self.active_tab else {
@@ -1877,47 +2397,79 @@ impl UltraLogApp {
         };
 
         let tab = &mut self.tabs[tab_idx];
-        tab.stacked_mode = !tab.stacked_mode;
-
         if tab.stacked_mode {
-            // Entering stacked mode
-            if tab.plot_areas.is_empty() {
-                // Create default plot if none exist
-                tab.plot_areas.push(PlotArea::new(0, "Plot 1".to_string()));
-                tab.next_plot_area_id = 1;
+            // To the single plot. The plot areas are kept (F1): until 4.2.0 the switch put
+            // every channel in the first plot and deleted the others, so a look at the single
+            // plot cost the user their stacked view.
+            let units = tab.total_channel_units();
+            if units > MAX_CHANNELS {
+                self.show_toast_warning(&t!(
+                    "toast.single_too_many",
+                    max = MAX_CHANNELS,
+                    count = units
+                ));
+                return;
             }
-
-            // If all channels need to be assigned to a plot
-            if !tab.selected_channels.is_empty() && tab.plot_areas[0].channel_indices.is_empty() {
-                // All channels go to first plot by default
-                tab.plot_areas[0].channel_indices = (0..tab.selected_channels.len()).collect();
-            }
-
-            self.show_toast_success("Stacked plot mode enabled");
-            // TODO: Add analytics tracking for stacked plots
+            tab.stacked_mode = false;
+            self.show_toast_success(&t!("toast.single_mode"));
         } else {
-            // Exiting stacked mode - consolidate to single plot
-            if !tab.plot_areas.is_empty() {
-                tab.plot_areas[0].channel_indices = (0..tab.selected_channels.len()).collect();
-                tab.plot_areas.truncate(1);
-            }
+            tab.stacked_mode = true;
+            tab.place_unplaced_channels();
+            self.show_toast_success(&t!("toast.stacked_mode"));
+        }
+    }
 
-            self.show_toast_success("Stacked plot mode disabled");
+    /// Give selected channel `idx` of the active tab palette slot `slot` (the card's Colour
+    /// menu). A compare group is the channels with one slot, so the whole group moves, and
+    /// channels that had `slot` take the old one: two groups never end up in one slot.
+    pub(crate) fn set_channel_colour(&mut self, idx: usize, slot: usize) {
+        let Some(tab) = self.active_tab.and_then(|i| self.tabs.get_mut(i)) else {
+            return;
+        };
+        let Some(old) = tab.selected_channels.get(idx).map(|c| c.color_index) else {
+            return;
+        };
+        if old == slot {
+            return;
+        }
+        for channel in &mut tab.selected_channels {
+            if channel.color_index == old {
+                channel.color_index = slot;
+            } else if channel.color_index == slot {
+                channel.color_index = old;
+            }
+        }
+    }
+
+    /// A channel clicked in the Channels panel: in stacked mode it goes to the active plot
+    /// (D-7), else where `add_channel` puts it. `add_channel` keeps its own rule (the first
+    /// plot with room) because MCP `select_channel` calls it.
+    pub(crate) fn add_channel_from_list(&mut self, file_index: usize, channel_index: usize) {
+        let active = self.active_tab.and_then(|i| {
+            let tab = &self.tabs[i];
+            tab.stacked_mode
+                .then_some(tab.active_plot)
+                .flatten()
+                .filter(|id| tab.plot_areas.iter().any(|p| p.id == *id))
+        });
+        match active {
+            Some(plot) => self.add_channel_to_plot(file_index, channel_index, plot),
+            None => self.add_channel(file_index, channel_index),
         }
     }
 
     /// Create a new plot area in the active tab
     pub fn create_plot_area(&mut self, name: String) {
         let Some(tab_idx) = self.active_tab else {
-            self.show_toast_warning("No active tab");
+            self.show_toast_warning(&t!("toast.no_active_tab"));
             return;
         };
 
         let tab = &mut self.tabs[tab_idx];
 
         // Limit number of plot areas (reasonable maximum)
-        if tab.plot_areas.len() >= 10 {
-            self.show_toast_warning("Maximum 10 plot areas allowed");
+        if tab.plot_areas.len() >= MAX_PLOT_AREAS {
+            self.show_toast_warning(&t!("toast.plot_areas_max"));
             return;
         }
 
@@ -1929,7 +2481,7 @@ impl UltraLogApp {
         // No need to redistribute heights - each plot has its own independent pixel height
 
         tab.plot_areas.push(new_plot);
-        self.show_toast_success("Plot area created");
+        self.show_toast_success(&t!("toast.plot_area_created"));
     }
 
     /// Put log channels of `file_index` in a new plot area of their own with *Same scale* on
@@ -1942,7 +2494,6 @@ impl UltraLogApp {
         channels: &[usize],
         name: String,
     ) -> bool {
-        const MAX_PLOT_AREAS: usize = 10;
         let adds: usize = if self.tabs[tab_idx].others.len() > 1 {
             channels
                 .iter()
@@ -2006,7 +2557,7 @@ impl UltraLogApp {
 
         // Can't delete if it's the only plot
         if tab.plot_areas.len() <= 1 {
-            self.show_toast_warning("Cannot delete the last plot area");
+            self.show_toast_warning(&t!("toast.plot_area_last"));
             return;
         }
 
@@ -2015,6 +2566,7 @@ impl UltraLogApp {
         if plot_idx.is_none() {
             return;
         }
+        let before = UndoSnapshot::TabView(Box::new(TabView::of(tab)));
 
         let plot_idx = plot_idx.unwrap();
         let plot = &tab.plot_areas[plot_idx];
@@ -2025,9 +2577,6 @@ impl UltraLogApp {
 
         for idx in indices_to_remove {
             if idx < tab.selected_channels.len() {
-                tab.data_panel_state
-                    .track_map
-                    .remove_color_channel_slot(idx);
                 tab.selected_channels.remove(idx);
             }
         }
@@ -2056,7 +2605,7 @@ impl UltraLogApp {
 
         // No need to redistribute heights - each plot maintains its own pixel height
 
-        self.show_toast_success("Plot area deleted");
+        self.toast_with_undo(&t!("toast.plot_removed"), ToastType::Success, before);
     }
 
     /// Add a channel to a specific plot area (stacked mode)
@@ -2085,17 +2634,14 @@ impl UltraLogApp {
         // Check total channel limit (a compare group counts as one with one compared log, R2;
         // every line counts with two)
         if self.over_total_cap(tab_idx, file_index, channel_index, MAX_TOTAL_CHANNELS) {
-            self.show_toast_warning(&format!(
-                "Maximum {} total channels reached",
-                MAX_TOTAL_CHANNELS
-            ));
+            self.show_toast_warning(&t!("toast.total_full", max = MAX_TOTAL_CHANNELS));
             return;
         }
 
         // Find the plot area
         let plot_idx = tab.plot_areas.iter().position(|p| p.id == plot_area_id);
         if plot_idx.is_none() {
-            self.show_toast_error("Plot area not found");
+            self.show_toast_error(&t!("toast.plot_area_not_found"));
             return;
         }
 
@@ -2103,9 +2649,10 @@ impl UltraLogApp {
 
         // Check plot area capacity
         if !free && !tab.plot_has_capacity(plot_area_id) {
-            self.show_toast_warning(&format!(
-                "Plot '{}' is full (max {} channels)",
-                plot.name, MAX_CHANNELS_PER_PLOT
+            self.show_toast_warning(&t!(
+                "toast.plot_area_full",
+                name = plot.name.clone(),
+                max = MAX_CHANNELS_PER_PLOT
             ));
             return;
         }
@@ -2482,7 +3029,12 @@ impl UltraLogApp {
             .iter()
             .any(|p| tab.plot_areas[target_idx].channel_indices.contains(p));
         if !joins_partner && !tab.plot_has_capacity(target_plot_id) {
-            self.show_toast_warning("Target plot is full");
+            let name = tab.plot_areas[target_idx].name.clone();
+            self.show_toast_warning(&t!(
+                "toast.plot_area_full",
+                name = name,
+                max = MAX_CHANNELS_PER_PLOT
+            ));
             return;
         }
 
@@ -2544,7 +3096,7 @@ impl UltraLogApp {
         } else {
             let first = tab.plot_areas.first();
             vec![LayoutPlot {
-                name: first.map_or_else(|| "Plot 1".to_string(), |p| p.name.clone()),
+                name: first.map_or_else(|| PlotArea::default_name(1), |p| p.name.clone()),
                 height_px: first.map_or(300.0, |p| p.height_pixels),
                 collapsed: false,
                 channels: (0..tab.selected_channels.len()).filter_map(entry).collect(),
@@ -2613,6 +3165,7 @@ impl UltraLogApp {
         let Some(layout) = self.plot_layouts.find(name).cloned() else {
             return;
         };
+        let before = self.view_snapshot(tab_idx);
         let report = self.apply_plot_layout(tab_idx, &layout);
         // An entry that named an already-added channel is not a channel the log lacks.
         let total = layout.channel_count() - report.duplicates;
@@ -2636,10 +3189,14 @@ impl UltraLogApp {
             message.push(' ');
             message.push_str(&t!("layouts.over_capacity", count = report.over_capacity));
         }
-        if report.added == total {
-            self.show_toast_success(&message);
+        let kind = if report.added == total {
+            ToastType::Success
         } else {
-            self.show_toast_warning(&message);
+            ToastType::Warning
+        };
+        match before {
+            Some(before) => self.toast_with_undo(&message, kind, before),
+            None => self.show_toast_with_type(&message, kind),
         }
     }
 
@@ -2647,7 +3204,6 @@ impl UltraLogApp {
     /// names resolve against the tab's own file (D4); log-B partners are re-added by
     /// `insert_channel` as usual. The caps of D6 apply.
     pub(crate) fn apply_plot_layout(&mut self, tab_idx: usize, layout: &PlotLayout) -> ApplyReport {
-        const MAX_PLOT_AREAS: usize = 10;
         let mut report = ApplyReport::default();
         let file_index = self.tabs[tab_idx].file_index;
 
@@ -2686,7 +3242,7 @@ impl UltraLogApp {
             .enumerate()
             .map(|(i, p)| {
                 let name = if p.name.trim().is_empty() {
-                    format!("Plot {}", i + 1)
+                    PlotArea::default_name(i + 1)
                 } else {
                     p.name.clone()
                 };
@@ -2703,7 +3259,8 @@ impl UltraLogApp {
             tab.single_same_scale = plots.first().is_some_and(|p| p.same_scale);
         }
         if tab.plot_areas.is_empty() {
-            tab.plot_areas.push(PlotArea::new(0, "Plot 1".to_string()));
+            tab.plot_areas
+                .push(PlotArea::new(0, PlotArea::default_name(1)));
         }
         tab.next_plot_area_id = tab.plot_areas.len();
 
@@ -2839,7 +3396,10 @@ impl UltraLogApp {
             return;
         }
 
-        self.tabs.remove(tab_index);
+        // Kept for View → Reopen closed tab (F5): the log stays loaded, so the view can
+        // come back. One tab only.
+        self.closed_tab = Some(Box::new(self.tabs.remove(tab_index)));
+        self.settle_undo();
 
         // Adjust active_tab if needed
         if self.tabs.is_empty() {
@@ -2858,6 +3418,32 @@ impl UltraLogApp {
         }
     }
 
+    /// View → Reopen closed tab (Cmd/Ctrl+Shift+W): the last closed tab with its channels,
+    /// plots and cursor, while its log is still loaded and has no tab of its own.
+    pub fn reopen_closed_tab(&mut self) {
+        let Some(tab) = self.closed_tab.take() else {
+            return;
+        };
+        // `closed_tab` is dropped wherever file or channel indices change, so its indices
+        // are good; a log that got a new tab meanwhile keeps that one
+        if tab.file_index >= self.files.len()
+            || self.tabs.iter().any(|t| t.file_index == tab.file_index)
+        {
+            return;
+        }
+        self.selected_file = Some(tab.file_index);
+        self.tabs.push(*tab);
+        self.active_tab = Some(self.tabs.len() - 1);
+    }
+
+    /// Whether *Reopen closed tab* has a tab to bring back.
+    pub(crate) fn can_reopen_tab(&self) -> bool {
+        self.closed_tab.as_ref().is_some_and(|tab| {
+            tab.file_index < self.files.len()
+                && !self.tabs.iter().any(|t| t.file_index == tab.file_index)
+        })
+    }
+
     /// Switch the active tool. The single entry point for the tool switcher,
     /// menu radios, and Cmd+1..5, so analytics and table-tool selection
     /// reset stay in one place.
@@ -2866,9 +3452,55 @@ impl UltraLogApp {
             return;
         }
         self.active_tool = tool;
+        // A tool without a timeline cannot show or stop a playback (C5)
+        if !self.timeline_visible() {
+            self.stop_playback();
+        }
         self.table_generator.clear_selection();
         self.cancel_alignment_elsewhere();
         analytics::track_tool_switched(tool.name());
+    }
+
+    /// Show a side panel. Every door to a panel goes through here: the rail, the View menu,
+    /// the shortcuts and the *Open setup* buttons (C3).
+    pub fn open_panel(&mut self, panel: crate::state::ActivePanel) {
+        self.active_panel = panel;
+    }
+
+    /// Why View → Track Map cannot open the map, or `None` when it can (C4).
+    pub(crate) fn track_map_block(&self) -> Option<String> {
+        if self.active_tab.is_none() {
+            Some(rust_i18n::t!("tools.needs_log").to_string())
+        } else if !self.data_panel_has_content() {
+            Some(rust_i18n::t!("track_map.needs_gps").to_string())
+        } else {
+            None
+        }
+    }
+
+    /// Whether the Track Map is on screen in the active tab.
+    pub(crate) fn track_map_shown(&self) -> bool {
+        self.active_tool == ActiveTool::LogViewer
+            && self.data_panel_should_show()
+            && !self.hidden_widgets.contains("track_map")
+    }
+
+    /// View → Track Map: show the map beside the chart, or hide it.
+    pub(crate) fn toggle_track_map(&mut self) {
+        let Some(tab_idx) = self.active_tab else {
+            return;
+        };
+        if self.track_map_block().is_some() {
+            return;
+        }
+        if self.track_map_shown() {
+            self.tabs[tab_idx].data_panel_state.visible = false;
+        } else {
+            // The map is beside the Log Viewer's chart
+            self.set_active_tool(ActiveTool::LogViewer);
+            self.hidden_widgets.remove("track_map");
+            self.tabs[tab_idx].data_panel_state.visible = true;
+        }
     }
 
     /// Get the cursor time for the active tab
@@ -3038,6 +3670,9 @@ impl UltraLogApp {
         file_idx: usize,
         computed_idx: usize,
     ) {
+        // An undo snapshot holds channel indices of the old numbering
+        self.clear_undo();
+        self.closed_tab = None;
         let Some(file) = self.files.get(file_idx) else {
             return;
         };
@@ -3057,6 +3692,10 @@ impl UltraLogApp {
                 tab.histogram_state
                     .config
                     .remap_after_channel_removed(removed);
+                // So does the Track Map's colour
+                tab.data_panel_state
+                    .track_map
+                    .remap_color_after_channel_removed(removed);
             }
         }
     }
@@ -3072,23 +3711,13 @@ impl UltraLogApp {
                 .and_then(|c| c.get(index))
                 .is_some_and(|c| matches!(c.source, crate::computed::ComputedSource::Lap(_)))
             {
-                self.set_lap_channels(file_idx, false);
+                // Taking the channels away cannot be refused
+                let _ = self.set_lap_channels(file_idx, false);
                 return;
             }
-            if let Some(channels) = self.file_computed_channels.get_mut(&file_idx)
-                && index < channels.len()
-            {
-                channels.remove(index);
-                self.remap_selections_after_computed_removed(file_idx, index);
-                // Later computed channels shift down one index, so cached
-                // downsampled points, min/max and scatter grids no longer line up.
-                self.downsample_cache.clear();
-                self.spectrum.clear();
-                self.range_stats_cache.clear();
-                self.minmax_cache.clear();
-                self.scatter_histogram_cache.clear();
-                self.histogram_grid_cache.clear();
-            }
+            // One core for every removal: it also takes the channel off every tab's chart
+            // and shifts the later computed channels' selections down one
+            self.remove_file_computed_channel(file_idx, index);
         }
     }
 
@@ -3105,8 +3734,22 @@ impl UltraLogApp {
     // Auto-Update System
     // ========================================================================
 
-    /// Start checking for updates in background
+    /// Check for updates because the user asked (menu, Settings, About). Its result is
+    /// always reported, also "up to date" and a failure.
     pub fn start_update_check(&mut self) {
+        self.start_update_check_with(true, crate::updater::check_for_updates);
+    }
+
+    /// Start an update check in the background. `manual` is a check the user asked for; the
+    /// startup check reports only an available update.
+    fn start_update_check_with(
+        &mut self,
+        manual: bool,
+        check: impl FnOnce() -> UpdateCheckResult + Send + 'static,
+    ) {
+        // A manual request while the startup check runs makes that check report
+        self.update_check_manual |= manual;
+
         // Don't start if already checking or downloading
         if matches!(
             self.update_state,
@@ -3121,8 +3764,7 @@ impl UltraLogApp {
         self.update_check_receiver = Some(receiver);
 
         thread::spawn(move || {
-            let result = crate::updater::check_for_updates();
-            let _ = sender.send(result);
+            let _ = sender.send(check());
         });
     }
 
@@ -3155,19 +3797,20 @@ impl UltraLogApp {
                     self.update_state = UpdateState::Idle;
                     analytics::track_update_checked(false);
                     // Only show toast for manual checks (not startup)
-                    if self.startup_check_done {
+                    if self.update_check_manual {
                         self.show_toast_success(&t!("toast.up_to_date"));
                     }
                 }
                 UpdateCheckResult::Error(e) => {
                     self.update_state = UpdateState::Error(e.clone());
                     // Only show error toast for manual checks
-                    if self.startup_check_done {
+                    if self.update_check_manual {
                         self.show_toast_error(&t!("toast.update_check_failed", error = &e));
                     }
                 }
             }
             self.update_check_receiver = None;
+            self.update_check_manual = false;
             self.startup_check_done = true;
         }
 
@@ -3192,7 +3835,7 @@ impl UltraLogApp {
     /// Check for updates on startup (runs once)
     fn check_startup_update(&mut self) {
         if !self.startup_check_done && self.auto_check_updates {
-            self.start_update_check();
+            self.start_update_check_with(false, crate::updater::check_for_updates);
         }
     }
 
@@ -3201,26 +3844,92 @@ impl UltraLogApp {
     // ========================================================================
 
     /// Show a toast message with a specific type
+    #[track_caller]
     pub fn show_toast_with_type(&mut self, message: &str, toast_type: ToastType) {
-        self.toast_message = Some((message.to_string(), std::time::Instant::now(), toast_type));
+        self.push_toast(message, toast_type, None, std::panic::Location::caller());
+    }
+
+    /// Show a toast with a button (E1). It stays 10 s and takes clicks inside its own
+    /// rectangle only.
+    #[track_caller]
+    pub(crate) fn show_toast_action(
+        &mut self,
+        message: &str,
+        toast_type: ToastType,
+        action: ToastAction,
+    ) {
+        self.push_toast(
+            message,
+            toast_type,
+            Some(action),
+            std::panic::Location::caller(),
+        );
+    }
+
+    /// Put a toast at the end of the queue (the bottom of the stack).
+    ///
+    /// The same message is not shown twice: the older copy goes. An error also replaces the
+    /// sticky error its own call site raised before. Over [`Toast::MAX_SHOWN`], the oldest toast
+    /// that is not sticky goes, or the oldest when all are.
+    fn push_toast(
+        &mut self,
+        message: &str,
+        kind: ToastType,
+        action: Option<ToastAction>,
+        source: &'static std::panic::Location<'static>,
+    ) {
+        self.toasts.retain(|t| {
+            let same_text = t.kind == kind && t.message == message;
+            let same_error = kind == ToastType::Error && t.sticky() && t.source == source;
+            !(same_text || same_error)
+        });
+        while self.toasts.len() >= Toast::MAX_SHOWN {
+            let oldest = self.toasts.iter().position(|t| !t.sticky()).unwrap_or(0);
+            self.toasts.remove(oldest);
+        }
+        self.next_toast_id += 1;
+        self.toasts.push_back(Toast {
+            id: self.next_toast_id,
+            message: message.to_string(),
+            kind,
+            shown: std::time::Instant::now(),
+            action,
+            source,
+            height: 0.0,
+        });
+    }
+
+    /// Take one toast down.
+    pub(crate) fn dismiss_toast(&mut self, id: u64) {
+        self.toasts.retain(|t| t.id != id);
+    }
+
+    /// The newest toast: its text and type.
+    #[cfg(test)]
+    pub(crate) fn last_toast(&self) -> Option<(&str, ToastType)> {
+        self.toasts.back().map(|t| (t.message.as_str(), t.kind))
     }
 
     /// Show an info toast (blue) - default for general messages
+    #[track_caller]
     pub fn show_toast(&mut self, message: &str) {
         self.show_toast_with_type(message, ToastType::Info);
     }
 
     /// Show a success toast (green)
+    #[track_caller]
     pub fn show_toast_success(&mut self, message: &str) {
         self.show_toast_with_type(message, ToastType::Success);
     }
 
     /// Show a warning toast (amber)
+    #[track_caller]
     pub fn show_toast_warning(&mut self, message: &str) {
         self.show_toast_with_type(message, ToastType::Warning);
     }
 
     /// Show an error toast (red)
+    #[track_caller]
     pub fn show_toast_error(&mut self, message: &str) {
         self.show_toast_with_type(message, ToastType::Error);
     }
@@ -3231,18 +3940,6 @@ impl UltraLogApp {
 
     /// Handle file drops
     fn handle_dropped_files(&mut self, ctx: &egui::Context) {
-        // Don't accept drops while loading
-        if matches!(self.loading_state, LoadingState::Loading(_)) {
-            return;
-        }
-
-        // Debounce file drops (5 second window)
-        if let Some(last_drop) = self.last_drop_time
-            && last_drop.elapsed().as_secs() < 5
-        {
-            return;
-        }
-
         let dropped_files: Vec<PathBuf> = ctx.input(|i| {
             i.raw
                 .dropped_files
@@ -3250,29 +3947,113 @@ impl UltraLogApp {
                 .map(|f| f.path().to_path_buf())
                 .collect()
         });
+        self.accept_dropped_files(dropped_files);
+    }
 
-        if !dropped_files.is_empty() {
-            self.last_drop_time = Some(std::time::Instant::now());
-
-            // A tune never reaches the log loader (so it is not a failed load): it is told
-            // apart by its first bytes and attached to a log (tune design T7)
-            let (tunes, logs): (Vec<PathBuf>, Vec<PathBuf>) =
-                dropped_files.into_iter().partition(|p| is_tune_file(p));
-            if let Some(tune) = tunes.into_iter().next() {
-                match logs.first() {
-                    None => self.open_tune_file(tune),
-                    // The log is open already: attach now, it will not load again
-                    Some(log) => match self.files.iter().position(|f| &f.path == log) {
-                        Some(i) => self.attach_tune(i, tune),
-                        None => self.pending_tune = Some((log.clone(), tune)),
-                    },
+    /// Open what was dropped on the window. Never refused: a drop during a load joins the
+    /// load queue (`start_loading_file`), so no file is ignored without a message.
+    pub(crate) fn accept_dropped_files(&mut self, dropped_files: Vec<PathBuf>) {
+        if dropped_files.is_empty() {
+            return;
+        }
+        // A tune never reaches the log loader (so it is not a failed load): it is told
+        // apart by its first bytes and attached to a log (tune design T7)
+        let (tunes, logs): (Vec<PathBuf>, Vec<PathBuf>) =
+            dropped_files.into_iter().partition(|p| is_tune_file(p));
+        // A tune with the file name of a log is that log's (`run1.msq` with `run1.mlg`).
+        // Logs of the drop come first (in the tune's own folder before another), then the
+        // logs that load or wait, then the open ones. Each log takes one tune per drop
+        let stem = |p: &std::path::Path| p.file_stem().map(|s| s.to_string_lossy().to_lowercase());
+        let mut known: Vec<PathBuf> = logs.clone();
+        known.extend(self.loading_path.iter().cloned());
+        known.extend(self.pending_loads.iter().cloned());
+        known.extend(self.files.iter().map(|f| f.path.clone()));
+        let mut taken: Vec<PathBuf> = Vec::new();
+        let mut pairs: Vec<(PathBuf, PathBuf)> = Vec::new();
+        let mut unpaired: Vec<PathBuf> = Vec::new();
+        for tune in tunes {
+            let fits = |log: &&PathBuf| {
+                !taken.contains(log) && stem(log).is_some() && stem(log) == stem(&tune)
+            };
+            let own = known
+                .iter()
+                .find(|log| fits(log) && log.parent() == tune.parent())
+                .or_else(|| known.iter().find(fits))
+                .cloned();
+            match own {
+                Some(log) => {
+                    taken.push(log.clone());
+                    pairs.push((log, tune));
                 }
-            }
-            // First file loads immediately; the rest queue behind it
-            for path in logs {
-                self.start_loading_file(path);
+                None => unpaired.push(tune),
             }
         }
+        if unpaired.len() == 1 {
+            // One tune without a log of its name goes to the first log of the drop that has
+            // no tune. Dropped by itself while a log loads it is for that log (the newest
+            // one dropped), not for the tab that happens to be in front
+            let loading = self
+                .load_receiver
+                .is_some()
+                .then(|| self.pending_loads.last().or(self.loading_path.as_ref()))
+                .flatten()
+                .cloned();
+            let free = logs.iter().find(|log| !taken.contains(log)).cloned();
+            match free.or(if logs.is_empty() { loading } else { None }) {
+                Some(log) => pairs.push((log, unpaired.remove(0))),
+                None if logs.is_empty() && pairs.is_empty() => {
+                    self.open_tune_file(unpaired.remove(0))
+                }
+                // Every log of the drop has its tune already
+                None => {}
+            }
+        }
+        // Which log a tune is for cannot be known when two or more have no log of their
+        // name, and a wrong tune is not a visible fault: they are named, never guessed
+        self.tunes_not_attached.extend(unpaired.iter().map(|p| {
+            p.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        }));
+        for (log, tune) in pairs {
+            // The log is open already: attach now, it will not load again
+            match self.files.iter().position(|f| f.path == log) {
+                Some(i) => self.attach_tune(i, tune),
+                None => {
+                    // One tune per waiting log; a new drop for the same log replaces it
+                    self.pending_tunes.retain(|(l, _)| *l != log);
+                    self.pending_tunes.push((log, tune));
+                }
+            }
+        }
+        // First file loads immediately; the rest queue behind it
+        for path in logs {
+            self.start_loading_file(path);
+        }
+        // With a load on its way the warning waits for the end of the batch, or the load
+        // and attach toasts push it out before it is read
+        if self.load_receiver.is_none() {
+            self.report_tunes_not_attached();
+        }
+    }
+
+    /// Name the dropped tunes that went to no log. Called after the toasts of the drop or
+    /// of its load batch, so it is the newest.
+    fn report_tunes_not_attached(&mut self) {
+        if self.tunes_not_attached.is_empty() {
+            return;
+        }
+        let names = std::mem::take(&mut self.tunes_not_attached).join(", ");
+        self.show_toast_warning(&t!("toast.tunes_not_attached", names = names));
+    }
+
+    /// Whether the timeline (transport and scrubber) is on screen: a log with a time range in
+    /// a tool that has a cursor. The playback keys follow this, so they act only where the
+    /// user can see the result.
+    pub(crate) fn timeline_visible(&self) -> bool {
+        self.get_time_range().is_some()
+            && self.active_tool != ActiveTool::ScatterPlot
+            && self.active_tool.generator_kind().is_none()
     }
 
     /// Stop playback and reset the frame timer
@@ -3286,24 +4067,26 @@ impl UltraLogApp {
     // ========================================================================
 
     /// Handle keyboard shortcuts
-    fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
-        // ⌘F - Find by condition; ⌘G / ⇧⌘G - next / previous place. Outside the `input` closure,
-        // because focusing the field locks the context. Before the focus check: the find box keeps
-        // the focus after Enter, and a text field uses neither key.
-        let (find, step) = ctx.input(|i| {
-            let cmd = i.modifiers.command;
-            let shift = i.modifiers.shift;
-            (
-                cmd && !shift && i.key_pressed(egui::Key::F),
-                (cmd && i.key_pressed(egui::Key::G)).then_some(!shift),
-            )
-        });
-        if find {
+    pub(crate) fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
+        use crate::ui::shortcuts::Shortcut;
+        let pressed = |shortcut: Shortcut| ctx.input(|i| shortcut.pressed(i));
+        // egui gives up the focus on Escape before this runs, so "a field had the focus"
+        // is read from the frame before
+        let focus_now = ctx.memory(|m| m.focused().is_some());
+        let had_focus = std::mem::replace(&mut self.focus_last_frame, focus_now);
+
+        // ⌘F - Find by condition; ⌘G / ⇧⌘G - next / previous place. Before the focus check:
+        // the find box keeps the focus after Enter, and a text field uses neither key.
+        if pressed(Shortcut::Find) {
             self.focus_find(ctx);
             return;
         }
-        if let Some(forward) = step {
-            self.find_step(forward);
+        if pressed(Shortcut::FindNext) {
+            self.find_step(true);
+            return;
+        }
+        if pressed(Shortcut::FindPrevious) {
+            self.find_step(false);
             return;
         }
 
@@ -3312,87 +4095,110 @@ impl UltraLogApp {
             return;
         }
 
+        // ⌘Z - Undo the last undoable action (plot delete, layout or starter view, ...).
+        // Below the focus check: in a text field ⌘Z is the field's own undo.
+        if pressed(Shortcut::Undo) {
+            self.undo_last();
+            return;
+        }
+
+        // ? - the shortcuts window
+        if pressed(Shortcut::Help) {
+            self.show_shortcuts = !self.show_shortcuts;
+            return;
+        }
+
         // M - Add a marker at the cursor or on the selected range
-        if self.active_tool == ActiveTool::LogViewer
-            && ctx.input(|i| i.key_pressed(egui::Key::M) && i.modifiers.is_none())
-        {
+        if self.active_tool == ActiveTool::LogViewer && pressed(Shortcut::AddMarker) {
             self.add_marker_here();
             return;
         }
 
+        // ⌘O - Open file
+        if pressed(Shortcut::Open) {
+            if let Some(path) = rfd::FileDialog::new()
+                .add_filter(t!("files.filter_logs"), crate::state::SUPPORTED_EXTENSIONS)
+                .pick_file()
+            {
+                self.start_loading_file(path);
+            }
+            return;
+        }
+
+        // ⌘W - Close current tab
+        if pressed(Shortcut::ReopenTab) {
+            self.reopen_closed_tab();
+            return;
+        }
+
+        if pressed(Shortcut::CloseTab) {
+            if let Some(tab_idx) = self.active_tab {
+                self.close_tab(tab_idx);
+            }
+            return;
+        }
+
+        // ⌘1..9 - Switch tool. The digits follow `ActiveTool::ALL`, not the grouped row.
+        if let Some(tool) = ActiveTool::ALL
+            .into_iter()
+            .find(|tool| pressed(Shortcut::Tool(*tool)))
+        {
+            self.set_active_tool(tool);
+            return;
+        }
+
+        // ⌘⇧F/C/T and ⌘, - Switch panels
+        if let Some(panel) = crate::state::ActivePanel::ALL
+            .into_iter()
+            .find(|panel| pressed(Shortcut::Panel(*panel)))
+        {
+            self.open_panel(panel);
+            return;
+        }
+
+        // ⌘E - open the ExportDialog for the current view, or say why it cannot export.
+        // Above the playback check: every tool that exports has this key.
+        if pressed(Shortcut::Export) {
+            self.request_export();
+            return;
+        }
+
+        // Escape - stop playback, in any tool
+        if pressed(Shortcut::StopPlayback) {
+            // While nothing plays, Escape closes the review bar (G5)
+            // and nothing else on screen takes the key: a window, a popup, a range being
+            // selected or an alignment pick. (A text field never gets here: see above.)
+            let window_open = ctx.memory(|m| {
+                m.areas()
+                    .visible_layer_ids()
+                    .iter()
+                    .any(|l| l.order == egui::Order::Middle)
+            });
+            let taken = window_open
+                || had_focus
+                || egui::Popup::is_any_open(ctx)
+                || self.range_armed
+                || self.range_anchor.is_some()
+                || self.picking_alignment();
+            if !self.is_playing && !taken && self.review_shown() {
+                self.review = None;
+            }
+            self.stop_playback();
+            return;
+        }
+
         ctx.input(|i| {
-            let cmd = i.modifiers.command;
             let shift = i.modifiers.shift;
 
-            // ⌘O - Open file
-            if cmd && i.key_pressed(egui::Key::O) {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("Log Files", crate::state::SUPPORTED_EXTENSIONS)
-                    .pick_file()
-                {
-                    self.start_loading_file(path);
-                }
-                return;
-            }
-
-            // ⌘W - Close current tab
-            if cmd && i.key_pressed(egui::Key::W) {
-                if let Some(tab_idx) = self.active_tab {
-                    self.close_tab(tab_idx);
-                }
-                return;
-            }
-
-            // ⌘, - Open Settings panel
-            if cmd && i.key_pressed(egui::Key::Comma) {
-                self.active_panel = crate::state::ActivePanel::Settings;
-                return;
-            }
-
-            // ⌘1..9 - Switch tool modes (same order as ActiveTool::ALL)
-            if cmd && !shift {
-                const KEYS: [egui::Key; 9] = [
-                    egui::Key::Num1,
-                    egui::Key::Num2,
-                    egui::Key::Num3,
-                    egui::Key::Num4,
-                    egui::Key::Num5,
-                    egui::Key::Num6,
-                    egui::Key::Num7,
-                    egui::Key::Num8,
-                    egui::Key::Num9,
-                ];
-                for (key, tool) in KEYS.into_iter().zip(ActiveTool::ALL) {
-                    if i.key_pressed(key) {
-                        self.set_active_tool(tool);
-                        return;
-                    }
-                }
-            }
-
-            // ⌘⇧F/C/T - Switch panels
-            if cmd && shift {
-                if i.key_pressed(egui::Key::F) {
-                    self.active_panel = crate::state::ActivePanel::Files;
-                    return;
-                }
-                if i.key_pressed(egui::Key::C) {
-                    self.active_panel = crate::state::ActivePanel::ToolProperties;
-                    return;
-                }
-                if i.key_pressed(egui::Key::T) {
-                    self.active_panel = crate::state::ActivePanel::Tools;
-                    return;
-                }
-            }
-
-            // Playback shortcuts (require file loaded with channels selected)
-            if self.files.is_empty() || self.get_selected_channels().is_empty() {
+            // Playback and cursor keys need the timeline on screen, not a selected channel:
+            // the Histogram and Health show it with no Log Viewer channel, and Space must
+            // not start a playback that a tool without a timeline cannot show or stop.
+            if !self.timeline_visible() {
                 return;
             }
 
             // Arrow Left - step one record backward (Shift = 10 records)
-            if i.key_pressed(egui::Key::ArrowLeft) {
+            if i.key_pressed(Shortcut::StepBack.keys().logical_key) {
                 self.stop_playback();
                 if let Some(tab_idx) = self.active_tab {
                     let file_index = self.tabs[tab_idx].file_index;
@@ -3412,7 +4218,7 @@ impl UltraLogApp {
             }
 
             // Arrow Right - step one record forward (Shift = 10 records)
-            if i.key_pressed(egui::Key::ArrowRight) {
+            if i.key_pressed(Shortcut::StepForward.keys().logical_key) {
                 self.stop_playback();
                 if let Some(tab_idx) = self.active_tab {
                     let file_index = self.tabs[tab_idx].file_index;
@@ -3432,7 +4238,7 @@ impl UltraLogApp {
             }
 
             // Home - jump to start of log
-            if i.key_pressed(egui::Key::Home) {
+            if i.key_pressed(Shortcut::Start.keys().logical_key) {
                 self.stop_playback();
                 if let Some((min, _)) = self.get_time_range() {
                     self.set_cursor_time(Some(min));
@@ -3443,7 +4249,7 @@ impl UltraLogApp {
             }
 
             // End - jump to end of log
-            if i.key_pressed(egui::Key::End) {
+            if i.key_pressed(Shortcut::End.keys().logical_key) {
                 self.stop_playback();
                 if let Some((_, max)) = self.get_time_range() {
                     self.set_cursor_time(Some(max));
@@ -3453,20 +4259,8 @@ impl UltraLogApp {
                 return;
             }
 
-            // Escape - stop playback
-            if i.key_pressed(egui::Key::Escape) {
-                self.stop_playback();
-                return;
-            }
-
-            // ⌘E - open the ExportDialog for the current view
-            if cmd && i.key_pressed(egui::Key::E) {
-                self.show_export_dialog = true;
-                return;
-            }
-
             // Spacebar to toggle play/pause
-            if i.key_pressed(egui::Key::Space) {
+            if i.key_pressed(Shortcut::PlayPause.keys().logical_key) {
                 self.is_playing = !self.is_playing;
                 if self.is_playing {
                     // Reset frame time when starting playback
@@ -3533,6 +4327,7 @@ impl eframe::App for UltraLogApp {
             scroll_to_zoom: self.scroll_to_zoom,
             show_grid: self.show_grid,
             hover_readout: self.hover_readout,
+            recent_files: self.recent_files.clone(),
             grid_opacity: self.grid_opacity,
             unit_preferences: self.unit_preferences.clone(),
             font_scale: self.font_scale,
@@ -3552,8 +4347,15 @@ impl eframe::App for UltraLogApp {
             tiles_enabled: self.tiles_enabled,
             tile_opacity: self.tile_opacity,
             tile_grayscale: self.tile_grayscale,
-            tile_privacy_notice_seen: self.tile_privacy_notice_seen,
+            tile_privacy_notice_seen: !self.tile_notice_seen.is_empty(),
+            tile_notice_seen: self.tile_notice_seen.clone(),
             hidden_widgets: self.hidden_widgets.clone(),
+            hints_seen: self.hints_seen.clone(),
+            open_sections: self.open_sections.clone(),
+            view_window_seconds: self.view_window_seconds,
+            open_with: self.open_with,
+            favourite_channels: self.favourite_channels.clone(),
+            compact_cards: self.compact_cards,
         };
         if settings != self.user_settings {
             self.user_settings = settings;
@@ -3572,10 +4374,16 @@ impl eframe::App for UltraLogApp {
 
         self.cancel_alignment_elsewhere();
         self.check_marker_edit();
+        self.settle_find_focus(ctx);
+        // A section opened or closed last frame: keep it for the next save
+        if let Some(states) = crate::ui::components::section::take_changed(ctx) {
+            self.open_sections = states;
+        }
 
         // Rebuild fonts and theme if the language, font scale or a theme setting changed
         self.sync_fonts(ctx);
         self.sync_theme(ctx);
+        self.settle_undo();
         let button_down = ctx.input(|i| i.pointer.any_down());
         self.settle_pull_changes(button_down);
         self.settle_health_limits(button_down);
@@ -3616,6 +4424,8 @@ impl eframe::App for UltraLogApp {
             ctx.request_repaint();
         }
 
+        self.render_drop_overlay(ctx);
+
         // Toast notifications
         self.render_toast(ctx);
 
@@ -3630,6 +4440,8 @@ impl eframe::App for UltraLogApp {
         self.render_laps_window(ctx);
         self.render_lap_overlay(ctx);
         self.render_spectrum_window(ctx);
+        self.render_shortcuts_window(ctx);
+        self.render_what_moved_window(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -3714,9 +4526,7 @@ impl UltraLogApp {
             .width();
 
         // Bottom panel for timeline scrubber (visible in LogViewer and Histogram modes)
-        let show_timeline = self.get_time_range().is_some()
-            && self.active_tool != ActiveTool::ScatterPlot
-            && self.active_tool.generator_kind().is_none();
+        let show_timeline = self.timeline_visible();
 
         if show_timeline {
             egui::Panel::bottom("timeline_panel")
@@ -3736,11 +4546,16 @@ impl UltraLogApp {
         egui::CentralPanel::default()
             .frame(central_frame)
             .show(ui, |ui| {
+                if self.shows_no_file() {
+                    // The tab bar holds the loading tab
+                    self.render_tab_bar(ui);
+                    self.render_no_file(ui);
+                    return;
+                }
+                // The file tabs, in every tool (C5): the active tab is the log a tool reads
+                self.render_tab_bar(ui);
                 match self.active_tool {
                     ActiveTool::LogViewer => {
-                        // Tab bar at top (Chrome-style tabs for log files)
-                        self.render_tab_bar(ui);
-
                         // Selected channels below tabs
                         ui.add_space(10.0);
                         self.render_selected_channels(ui);
@@ -3803,10 +4618,7 @@ impl UltraLogApp {
                         self.render_table_tool_view(ui);
                     }
                     ActiveTool::Pulls => self.render_pulls_view(ui),
-                    ActiveTool::Health => {
-                        self.render_tab_bar(ui);
-                        self.render_health_view(ui);
-                    }
+                    ActiveTool::Health => self.render_health_view(ui),
                 }
             });
 
@@ -4418,6 +5230,9 @@ mod tests {
             .map(|c| c.file_index)
             .collect();
         assert_eq!(files, vec![0, 1]);
+        assert!(app.tabs[0].plot_areas[0].channel_indices.is_empty());
+        // Single mode: the channels are in no plot area until the tab goes to stacked plots
+        app.tabs[0].place_unplaced_channels();
         assert_eq!(app.tabs[0].plot_areas[0].channel_indices, vec![0, 1]);
     }
 
@@ -4482,7 +5297,7 @@ mod tests {
         let t = &app.tabs[0];
         assert_eq!((t.file_index, t.compare_file()), (0, None));
         assert_eq!(t.selected_channels.len(), 1);
-        assert_eq!(t.plot_areas[0].channel_indices, vec![0]);
+        assert!(t.plot_areas[0].channel_indices.is_empty(), "single mode");
         assert_eq!(t.time_range, Some((0.0, 5.0)));
     }
 
@@ -4528,6 +5343,173 @@ mod tests {
         app.active_tab = Some(0);
         app.update_tab_time_range(0);
         app
+    }
+
+    fn areas(app: &UltraLogApp) -> Vec<Vec<usize>> {
+        app.tabs[0]
+            .plot_areas
+            .iter()
+            .map(|p| p.channel_indices.clone())
+            .collect()
+    }
+
+    /// F1: a look at the single plot does not cost the stacked view.
+    #[test]
+    fn single_mode_keeps_the_stacked_plots() {
+        let mut app = pairing_app();
+        app.toggle_stacked_mode();
+        app.create_plot_area("P2".to_string());
+        let p2 = app.tabs[0].plot_areas[1].id;
+        app.add_channel(0, 0);
+        app.add_channel_to_plot(0, 1, p2);
+        assert_eq!(areas(&app), vec![vec![0], vec![1]]);
+
+        app.toggle_stacked_mode();
+        assert!(!app.tabs[0].stacked_mode);
+        assert_eq!(areas(&app), vec![vec![0], vec![1]], "the plots are kept");
+
+        // A channel added in single mode is in no plot; one removed leaves its plot
+        app.add_channel(0, 2);
+        assert_eq!(areas(&app), vec![vec![0], vec![1]]);
+        app.remove_channel(0);
+        assert_eq!(areas(&app), vec![vec![], vec![0]]);
+
+        // Back to stacked: only the channel without a plot is placed
+        app.toggle_stacked_mode();
+        assert!(app.tabs[0].stacked_mode);
+        assert_eq!(areas(&app), vec![vec![1], vec![0]]);
+    }
+
+    #[test]
+    fn a_switch_to_single_with_too_many_channels_is_refused() {
+        let names: Vec<String> = (0..12).map(|i| format!("Ch{i}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut app = UltraLogApp::default();
+        app.files.push(file_with_channels("a.csv", &names));
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        app.active_tab = Some(0);
+        app.update_tab_time_range(0);
+        app.toggle_stacked_mode();
+        app.create_plot_area("P2".to_string());
+        let p2 = app.tabs[0].plot_areas[1].id;
+        for channel in 0..12 {
+            if channel < 6 {
+                app.add_channel(0, channel);
+            } else {
+                app.add_channel_to_plot(0, channel, p2);
+            }
+        }
+        let before = areas(&app);
+        app.toggle_stacked_mode();
+        assert!(app.tabs[0].stacked_mode, "12 channels do not fit one plot");
+        assert_eq!(areas(&app), before);
+        let (toast, _) = app.last_toast().expect("the reason is given");
+        assert!(toast.contains("12") && toast.contains("10"), "{toast}");
+    }
+
+    /// D-7: a channel clicked in the list goes to the active plot; MCP's path does not change.
+    #[test]
+    fn a_colour_pick_moves_the_group_and_swaps_with_the_slot_in_use() {
+        let mut app = pairing_app();
+        app.choose_compare_file(0, Some(1));
+        app.add_channel(0, 0); // RPM, with its log-B mate
+        app.add_channel(0, 1); // Boost, with its mate
+        let slots = |app: &UltraLogApp| -> Vec<usize> {
+            app.tabs[0]
+                .selected_channels
+                .iter()
+                .map(|c| c.color_index)
+                .collect()
+        };
+        let before = slots(&app);
+        assert_eq!(before[0], before[1], "a group is one slot");
+        assert_ne!(before[0], before[2]);
+
+        // A free slot: the whole group takes it
+        app.set_channel_colour(0, 7);
+        let after = slots(&app);
+        assert_eq!((after[0], after[1]), (7, 7));
+        assert_eq!(&after[2..], &before[2..]);
+
+        // The slot of another group: the two groups swap, they never merge
+        app.set_channel_colour(2, 7);
+        let swapped = slots(&app);
+        assert_eq!((swapped[2], swapped[3]), (7, 7));
+        assert_eq!((swapped[0], swapped[1]), (before[2], before[2]));
+    }
+
+    /// F5: a closed tab comes back with its view while its log is loaded.
+    #[test]
+    fn a_closed_tab_reopens_with_its_view() {
+        let mut app = pairing_app();
+        app.files.push(file_with_channels("c.csv", &["RPM"]));
+        app.tabs.push(Tab::new(2, "c.csv".to_string()));
+        app.add_channel(0, 0);
+        app.add_channel(0, 2);
+        app.set_cursor_time(Some(0.5));
+        assert!(!app.can_reopen_tab());
+
+        app.close_tab(0);
+        assert_eq!(app.tabs.len(), 1);
+        assert!(app.can_reopen_tab());
+        app.reopen_closed_tab();
+        assert_eq!(app.tabs.len(), 2);
+        assert_eq!(app.active_tab, Some(1));
+        let tab = &app.tabs[1];
+        assert_eq!((tab.file_index, tab.selected_channels.len()), (0, 2));
+        assert_eq!(tab.cursor_time, Some(0.5));
+        assert!(!app.can_reopen_tab(), "one tab, once");
+
+        // A removed file drops the kept tab: its indices are of the old numbering
+        app.active_tab = Some(1);
+        app.close_tab(1);
+        assert!(app.can_reopen_tab());
+        app.remove_file(1);
+        assert!(!app.can_reopen_tab());
+        app.reopen_closed_tab();
+        assert_eq!(app.tabs.len(), 1);
+
+        // A log that has a tab again keeps that tab
+        let mut app = pairing_app();
+        app.close_tab(0);
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        assert!(!app.can_reopen_tab());
+        app.reopen_closed_tab();
+        assert_eq!(app.tabs.len(), 1);
+    }
+
+    #[test]
+    fn a_clicked_channel_goes_to_the_active_plot() {
+        let mut app = pairing_app();
+        app.toggle_stacked_mode();
+        app.create_plot_area("P2".to_string());
+        let p2 = app.tabs[0].plot_areas[1].id;
+
+        app.add_channel_from_list(0, 0);
+        assert_eq!(
+            areas(&app),
+            vec![vec![0], vec![]],
+            "no active plot: the first"
+        );
+        app.tabs[0].active_plot = Some(p2);
+        app.add_channel_from_list(0, 1);
+        assert_eq!(areas(&app), vec![vec![0], vec![1]]);
+        // `add_channel` is what MCP select_channel calls: the first plot with room
+        app.add_channel(0, 2);
+        assert_eq!(areas(&app), vec![vec![0, 2], vec![1]]);
+
+        // A plot that is gone is not a target
+        app.remove_channel(2);
+        app.tabs[0].active_plot = Some(99);
+        app.add_channel_from_list(0, 2);
+        assert_eq!(areas(&app), vec![vec![0, 2], vec![1]]);
+
+        // In single mode the active plot has no effect
+        app.remove_channel(2);
+        app.tabs[0].active_plot = Some(p2);
+        app.toggle_stacked_mode();
+        app.add_channel_from_list(0, 2);
+        assert_eq!(areas(&app), vec![vec![0], vec![1]]);
     }
 
     fn picked(app: &UltraLogApp) -> Vec<(usize, usize, usize)> {
@@ -4660,6 +5642,8 @@ mod tests {
         assert_eq!(picked(&app), vec![(0, 0, 0), (0, 2, 1), (1, 0, 0)]);
         assert_eq!(app.tabs[0].partner(0), Some(2));
         assert_eq!(app.tabs[0].partner(1), None);
+        // Single mode: the channels are in no plot area until the tab goes to stacked plots
+        app.tabs[0].place_unplaced_channels();
         assert_eq!(app.tabs[0].plot_areas[0].channel_indices, vec![0, 1, 2]);
     }
 
@@ -4691,6 +5675,8 @@ mod tests {
         app.add_channel(0, 0);
         app.remove_pair(0);
         assert_eq!(picked(&app), vec![(0, 0, 1), (1, 0, 1)]);
+        // Single mode: the channels are in no plot area until the tab goes to stacked plots
+        app.tabs[0].place_unplaced_channels();
         assert_eq!(app.tabs[0].plot_areas[0].channel_indices, vec![0, 1]);
     }
 
@@ -5337,5 +6323,1010 @@ mod side_panel_width_tests {
                 }
             }
         }
+    }
+}
+
+/// Tests for the trust fixes of 4.2.0 (`docs/plans/2026-12-27-ux-audit.md`, D1-D16) that act
+/// on the app as a whole.
+#[cfg(test)]
+mod trust_fix_tests {
+    use super::*;
+
+    const HALTECH: &str = "exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv";
+
+    /// One frame with these key presses.
+    fn press(app: &mut UltraLogApp, keys: &[(egui::Key, egui::Modifiers)]) {
+        let ctx = egui::Context::default();
+        let mut events = vec![egui::Event::ModifiersChanged(
+            keys.first().map(|k| k.1).unwrap_or_default(),
+        )];
+        events.extend(keys.iter().map(|&(key, modifiers)| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }));
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| app.handle_keyboard_shortcuts(ui.ctx()));
+        out.textures_delta.clear();
+    }
+
+    const NONE: egui::Modifiers = egui::Modifiers::NONE;
+
+    /// D6: the cursor keys work wherever the timeline shows, with no Log Viewer channel.
+    #[test]
+    fn cursor_keys_need_a_timeline_not_a_selected_channel() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        assert!(app.get_selected_channels().is_empty());
+        for tool in [
+            ActiveTool::LogViewer,
+            ActiveTool::Histogram,
+            ActiveTool::Health,
+        ] {
+            app.active_tool = tool;
+            assert!(app.timeline_visible(), "{tool:?}");
+            app.set_cursor_time(None);
+            app.set_cursor_record(Some(0));
+            press(&mut app, &[(egui::Key::ArrowRight, NONE)]);
+            assert_eq!(app.get_cursor_record(), Some(1), "{tool:?}");
+            press(&mut app, &[(egui::Key::End, NONE)]);
+            let last = app.files[0].log.times.len() - 1;
+            assert_eq!(app.get_cursor_record(), Some(last), "{tool:?}");
+            press(&mut app, &[(egui::Key::Space, NONE)]);
+            assert!(app.is_playing, "{tool:?}");
+            press(&mut app, &[(egui::Key::Escape, NONE)]);
+            assert!(!app.is_playing, "{tool:?}");
+        }
+    }
+
+    /// D6: a tool without a timeline starts no playback and moves no cursor.
+    #[test]
+    fn playback_keys_do_nothing_without_a_timeline() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        app.add_channel(0, 0);
+        for tool in [ActiveTool::ScatterPlot, ActiveTool::FuelCorrection] {
+            app.active_tool = tool;
+            assert!(!app.timeline_visible(), "{tool:?}");
+            app.set_cursor_record(Some(5));
+            press(
+                &mut app,
+                &[(egui::Key::Space, NONE), (egui::Key::ArrowRight, NONE)],
+            );
+            assert!(!app.is_playing, "{tool:?}");
+            assert_eq!(app.get_cursor_record(), Some(5), "{tool:?}");
+        }
+        // Escape still stops a playback started elsewhere
+        app.is_playing = true;
+        press(&mut app, &[(egui::Key::Escape, NONE)]);
+        assert!(!app.is_playing);
+    }
+
+    /// D6: Cmd+E reaches every tool that exports, with no Log Viewer channel selected.
+    #[test]
+    fn cmd_e_opens_the_export_in_a_tool_without_selected_channels() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        app.active_tool = ActiveTool::Histogram;
+        app.tabs[0].histogram_state.config.x_channel = Some(0);
+        app.tabs[0].histogram_state.config.y_channel = Some(1);
+        press(&mut app, &[(egui::Key::E, egui::Modifiers::COMMAND)]);
+        assert!(app.show_export_dialog);
+
+        // And says why when the tool has nothing to export
+        app.show_export_dialog = false;
+        app.active_tool = ActiveTool::Health;
+        press(&mut app, &[(egui::Key::E, egui::Modifiers::COMMAND)]);
+        assert!(!app.show_export_dialog);
+        assert!(app.last_toast().is_some());
+    }
+
+    /// Run the load queue to its end.
+    fn finish_loads(app: &mut UltraLogApp) {
+        let start = std::time::Instant::now();
+        while app.load_receiver.is_some() {
+            app.check_loading_complete();
+            assert!(start.elapsed().as_secs() < 60, "the loads did not finish");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    fn example(path: &str) -> PathBuf {
+        std::env::current_dir().unwrap().join(path)
+    }
+
+    /// A3: a file the user opened is listed as recent when it has loaded; a failed load and a
+    /// load asked for through MCP are not. A5: the loading tab counts the batch.
+    #[test]
+    fn recent_files_and_the_loading_count() {
+        const HALTECH: &str = "exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv";
+        let mut app = UltraLogApp::default();
+        assert_eq!(app.load_progress(), None);
+        let (log, second, bad) = (
+            example(HALTECH),
+            example("exampleLogs/speeduino/speeduino.mlg"),
+            example("exampleLogs/not-a-log/BaseMegaJolt.mjlj"),
+        );
+        app.accept_dropped_files(vec![log.clone(), bad.clone(), second.clone()]);
+        let (name, at, total) = app.load_progress().expect("a load runs");
+        assert_eq!(
+            (name.as_str(), at, total),
+            ("2025-07-18_0221pm_Log1120.csv", 1, 3)
+        );
+        // One done: the second of three
+        let start = std::time::Instant::now();
+        while app.files.is_empty() {
+            app.check_loading_complete();
+            assert!(start.elapsed().as_secs() < 60);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        if let Some((_, at, total)) = app.load_progress() {
+            assert_eq!((at, total), (2, 3));
+        }
+        finish_loads(&mut app);
+        assert_eq!(app.load_progress(), None);
+        assert_eq!(app.files.len(), 2);
+        // Newest first; the refused file is not listed
+        assert_eq!(app.recent_files, vec![second.clone(), log.clone()]);
+
+        // The next batch counts from one again
+        app.remove_file(0);
+        app.start_loading_file(log.clone());
+        assert_eq!(app.load_progress().map(|p| (p.1, p.2)), Some((1, 1)));
+        finish_loads(&mut app);
+        assert_eq!(app.recent_files, vec![log.clone(), second.clone()]);
+
+        // MCP load_file: loaded, not listed
+        let mut app = UltraLogApp::default();
+        let response = app.handle_ipc_command(crate::ipc::commands::IpcCommand::LoadFile {
+            path: log.to_string_lossy().to_string(),
+        });
+        assert!(matches!(response, crate::ipc::commands::IpcResponse::Ok(_)));
+        finish_loads(&mut app);
+        assert_eq!(app.files.len(), 1);
+        assert!(app.recent_files.is_empty() && app.loads_not_recent.is_empty());
+
+        // MCP asks twice, then for a file that is open: no mark is left behind, so the
+        // file is listed when the user opens it later
+        let load = |app: &mut UltraLogApp| {
+            app.handle_ipc_command(crate::ipc::commands::IpcCommand::LoadFile {
+                path: second.to_string_lossy().to_string(),
+            })
+        };
+        load(&mut app);
+        load(&mut app);
+        finish_loads(&mut app);
+        load(&mut app);
+        assert!(app.recent_files.is_empty() && app.loads_not_recent.is_empty());
+        app.remove_file(1);
+        app.start_loading_file(second.clone());
+        finish_loads(&mut app);
+        assert_eq!(app.recent_files, vec![second.clone()]);
+
+        // The user's load of a file stays the user's when MCP asks for it meanwhile, and
+        // a file MCP queued becomes the user's when the user opens it
+        let mut app = UltraLogApp::default();
+        app.start_loading_file(log.clone());
+        app.start_loading_file_unlisted(log.clone());
+        app.start_loading_file_unlisted(second.clone());
+        app.start_loading_file(second.clone());
+        finish_loads(&mut app);
+        assert_eq!(app.recent_files, vec![second.clone(), log.clone()]);
+        assert!(app.loads_not_recent.is_empty());
+    }
+
+    /// Q2: a log the user opens starts on the Overview view, with one toast and an Undo back
+    /// to the empty chart. A log opened through MCP starts empty, and so does every log when
+    /// the setting says so.
+    #[test]
+    fn a_log_the_user_opens_starts_on_overview() {
+        let log = example(HALTECH);
+        let mut app = UltraLogApp::default();
+        app.start_loading_file(log.clone());
+        finish_loads(&mut app);
+        assert!(!app.tabs[0].selected_channels.is_empty());
+        assert!(app.tabs[0].stacked_mode);
+        let toast = app
+            .toasts
+            .iter()
+            .find(|t| matches!(t.action, Some(ToastAction::Undo(_))))
+            .expect("a toast with Undo");
+        assert!(toast.message.starts_with("Overview: "), "{}", toast.message);
+        let action = toast.action.clone().unwrap();
+        app.run_toast_action(action);
+        assert!(app.tabs[0].selected_channels.is_empty());
+
+        // Through MCP: no view
+        let mut app = UltraLogApp::default();
+        app.handle_ipc_command(crate::ipc::commands::IpcCommand::LoadFile {
+            path: log.to_string_lossy().to_string(),
+        });
+        finish_loads(&mut app);
+        assert_eq!(app.files.len(), 1);
+        assert!(app.tabs[0].selected_channels.is_empty());
+
+        // Setting: empty chart
+        let mut app = UltraLogApp {
+            open_with: crate::settings::OpenWith::Empty,
+            ..Default::default()
+        };
+        app.start_loading_file(log.clone());
+        finish_loads(&mut app);
+        assert!(app.tabs[0].selected_channels.is_empty());
+
+        // Two logs in one batch: one toast for both, without Undo
+        let mut app = UltraLogApp::default();
+        app.start_loading_file(log);
+        app.start_loading_file(example("exampleLogs/rusefi/rusefilog.mlg"));
+        finish_loads(&mut app);
+        assert!(app.tabs.iter().all(|t| !t.selected_channels.is_empty()));
+        assert!(app.toasts.iter().any(|t| t.message.contains("2 logs")));
+        assert!(app.toasts.iter().all(|t| t.action.is_none()));
+    }
+
+    /// A settings file from a newer build with a value this build does not know still loads.
+    /// Review of PR E: the Overview toast offers Undo only for a tab the user has not
+    /// changed since the view went on (the batch can end much later).
+    #[test]
+    fn the_overview_undo_is_not_offered_for_a_tab_changed_meanwhile() {
+        for edit in [false, true] {
+            let mut app = UltraLogApp::with_logs(&[HALTECH]);
+            app.active_tab = Some(0);
+            app.open_with_overview(0);
+            assert_eq!(app.overview_batch.len(), 1);
+            if edit {
+                app.remove_channel(0);
+            }
+            app.report_overview_batch();
+            let toast = app.toasts.back().expect("a toast");
+            assert_eq!(toast.action.is_some(), !edit, "edit {edit}");
+            assert_eq!(app.undo.is_some(), !edit);
+        }
+    }
+
+    #[test]
+    fn an_unknown_open_with_value_does_not_reset_the_settings() {
+        let json = r#"{"open_with":"something_new","show_grid":false}"#;
+        let settings: crate::settings::UserSettings = serde_json::from_str(json).unwrap();
+        assert_eq!(settings.open_with, crate::settings::OpenWith::Empty);
+        assert!(!settings.show_grid);
+    }
+
+    /// A path serde cannot write is not listed: it would stop every setting from saving.
+    #[cfg(unix)]
+    #[test]
+    fn a_recent_file_with_a_name_that_is_not_utf8_is_not_listed() {
+        use std::os::unix::ffi::OsStrExt;
+        let mut app = UltraLogApp::default();
+        let path = PathBuf::from(std::ffi::OsStr::from_bytes(b"/logs/caf\xe9.csv"));
+        app.note_recent_file(&path);
+        assert!(app.recent_files.is_empty());
+        app.note_recent_file(std::path::Path::new("/logs/ok.csv"));
+        let settings = crate::settings::UserSettings {
+            recent_files: app.recent_files.clone(),
+            ..Default::default()
+        };
+        assert!(serde_json::to_string(&settings).is_ok());
+    }
+
+    /// The recent list is a persisted preference: a settings file from before it has none.
+    #[test]
+    fn recent_files_are_saved_in_the_settings() {
+        let old: crate::settings::UserSettings = serde_json::from_str("{}").unwrap();
+        assert!(old.recent_files.is_empty());
+        let settings = crate::settings::UserSettings {
+            recent_files: vec![PathBuf::from("/logs/a.csv")],
+            ..Default::default()
+        };
+        let text = serde_json::to_string(&settings).unwrap();
+        let back: crate::settings::UserSettings = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.recent_files, settings.recent_files);
+    }
+
+    /// E2: a file that does not load keeps a card with the reason; one card per path; Retry
+    /// takes the card down and loads again; the toast opens the Files panel.
+    #[test]
+    fn a_failed_load_keeps_a_card() {
+        let tune = example("exampleLogs/not-a-log/BaseMegaJolt.mjlj");
+        let mut app = UltraLogApp::default();
+        app.start_loading_file(tune.clone());
+        finish_loads(&mut app);
+        assert!(app.files.is_empty());
+        assert_eq!(app.failed_loads.len(), 1);
+        let card = app.failed_loads[0].clone();
+        assert_eq!(card.name, "BaseMegaJolt.mjlj");
+        assert_eq!(card.path, tune);
+        assert!(!card.reason.is_empty());
+        let toast = app.toasts.back().expect("a toast");
+        assert_eq!(toast.kind, ToastType::Error);
+        assert_eq!(toast.action, Some(ToastAction::ShowFiles(tune.clone())));
+        assert!(toast.message.contains(&card.reason));
+
+        // The details name the file, never its folder
+        let details = card.details();
+        assert!(details.contains("BaseMegaJolt.mjlj") && details.contains(&card.reason));
+        assert!(!details.contains("not-a-log"));
+        assert!(!crate::state::FailedLoad::REPORT_URL.contains('?'));
+
+        // A reason that quotes a sibling file loses the folder (Emerald's missing .lg2)
+        let lg1 = std::path::PathBuf::from("/home/someone/logs/run.lg1");
+        app.note_failed_load(
+            lg1.clone(),
+            "Cannot read LG2 file '/home/someone/logs/run.lg2': not found".to_string(),
+        );
+        let quoted = app.failed_loads.last().unwrap();
+        assert_eq!(quoted.reason, "Cannot read LG2 file 'run.lg2': not found");
+        assert!(!quoted.details().contains("someone"));
+        assert!(!app.toasts.back().unwrap().message.contains("someone"));
+        // Dismissed: its toast goes with the card, the other card stays
+        app.drop_failed_load(&lg1);
+        assert_eq!(app.failed_loads.len(), 1);
+        assert!(app.toasts.iter().all(|t| !t.message.contains("run.lg1")));
+
+        // Retry: the card and its toast go while the load runs, and one card comes back
+        app.retry_failed_load(0);
+        assert!(app.failed_loads.is_empty());
+        assert!(app.toasts.iter().all(|t| t.action.is_none()));
+        finish_loads(&mut app);
+        assert_eq!(app.failed_loads, [card]);
+
+        // A good file leaves the card alone
+        app.start_loading_file(example("exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv"));
+        finish_loads(&mut app);
+        assert_eq!(app.files.len(), 1);
+        assert_eq!(app.failed_loads.len(), 1);
+    }
+
+    /// E6: a full single plot says what to do, and its button switches to stacked plots.
+    #[test]
+    fn a_full_plot_offers_stacked_plots() {
+        let mut app =
+            UltraLogApp::with_logs(&["exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv"]);
+        for channel in 0..MAX_CHANNELS {
+            app.add_channel(0, channel);
+        }
+        assert_eq!(app.tabs[0].selected_channels.len(), MAX_CHANNELS);
+        app.toasts.clear();
+        app.add_channel(0, MAX_CHANNELS);
+        assert_eq!(app.tabs[0].selected_channels.len(), MAX_CHANNELS);
+        let toast = app.toasts.back().cloned().expect("a toast");
+        assert_eq!(toast.message, UltraLogApp::plot_full_text());
+        assert!(toast.message.contains("10") && toast.message.contains("60"));
+        let action = toast.action.expect("a button");
+        assert_eq!(action, ToastAction::UseStackedPlots(app.tabs[0].id));
+        // A reason that is not the cap gets no button, on the same full single plot
+        app.show_chart_full("another reason");
+        assert_eq!(app.toasts.back().unwrap().action, None);
+
+        app.run_toast_action(action.clone());
+        assert!(app.tabs[0].stacked_mode);
+        assert_eq!(app.tabs[0].selected_channels.len(), MAX_CHANNELS);
+        // Pressed again (or for a closed tab) it changes nothing
+        app.run_toast_action(action);
+        assert!(app.tabs[0].stacked_mode);
+        app.run_toast_action(ToastAction::UseStackedPlots(u64::MAX));
+    }
+
+    /// Cmd+Z restores the undo slot; with no slot it does nothing.
+    #[test]
+    fn cmd_z_undoes_the_last_action() {
+        let mut app =
+            UltraLogApp::with_logs(&["exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv"]);
+        app.custom_normalizations
+            .insert("a".to_string(), "b".to_string());
+        app.reset_name_mappings();
+        assert!(app.custom_normalizations.is_empty());
+        press(&mut app, &[(egui::Key::Z, egui::Modifiers::COMMAND)]);
+        assert_eq!(app.custom_normalizations.len(), 1);
+        press(&mut app, &[(egui::Key::Z, egui::Modifiers::COMMAND)]);
+        assert_eq!(app.custom_normalizations.len(), 1);
+    }
+
+    /// D8: a drop during a load, or right after another drop, is queued, not ignored.
+    #[test]
+    fn a_second_drop_during_a_load_also_loads() {
+        let mut app = UltraLogApp::default();
+        app.accept_dropped_files(vec![example(HALTECH)]);
+        assert!(matches!(app.loading_state, LoadingState::Loading(_)));
+        // Less than a second later, while the first still loads
+        app.accept_dropped_files(vec![example("exampleLogs/speeduino/speeduino.mlg")]);
+        // The same file again adds nothing
+        app.accept_dropped_files(vec![example(HALTECH)]);
+        finish_loads(&mut app);
+        let names: Vec<&str> = app.files.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["2025-07-18_0221pm_Log1120.csv", "speeduino.mlg"],
+            "both drops loaded, once each"
+        );
+    }
+
+    /// D8: two log + tune pairs dropped one after the other both attach; the second tune
+    /// does not replace the first while its log waits.
+    #[test]
+    fn two_dropped_log_and_tune_pairs_both_attach() {
+        let tune = example("exampleLogs/not-a-log/BaseSpeeduinoMegaSquirt.msq");
+        let logs = [
+            example("exampleLogs/megasquirt/2026-04-12_12.49.36.mlg"),
+            example("exampleLogs/megasquirt/2026-04-12_12.49.36_gps.mlg"),
+        ];
+        let mut app = UltraLogApp::default();
+        app.accept_dropped_files(vec![logs[0].clone(), tune.clone()]);
+        app.accept_dropped_files(vec![tune.clone(), logs[1].clone()]);
+        assert_eq!(app.pending_tunes.len(), 2);
+        finish_loads(&mut app);
+        assert_eq!(app.files.len(), 2);
+        assert!(app.pending_tunes.is_empty());
+        for file in &app.files {
+            assert!(file.opened_tune.is_some(), "{}", file.name);
+        }
+    }
+
+    /// Several tunes in one drop: each goes to the log with its file name, one more to the
+    /// log that is left, and a tune with no log is named in a warning. Until 4.2.0 only the
+    /// first tune was used and the others were dropped with no message.
+    #[test]
+    fn each_dropped_tune_goes_to_its_own_log() {
+        let dir = std::env::temp_dir().join(format!("ultralog-tunes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let copy = |from: &str, to: &str| {
+            let path = dir.join(to);
+            std::fs::copy(from, &path).unwrap();
+            path
+        };
+        const TUNE: &str = "exampleLogs/not-a-log/BaseSpeeduinoMegaSquirt.msq";
+        let run1 = copy("exampleLogs/megasquirt/2026-04-12_12.49.36.mlg", "run1.mlg");
+        let run2 = copy(
+            "exampleLogs/megasquirt/2026-04-12_12.49.36_gps.mlg",
+            "run2.mlg",
+        );
+        // The tunes come first and in the other order: the name decides, not the order
+        let tune2 = copy(TUNE, "RUN2.msq");
+        let tune1 = copy(TUNE, "run1.msq");
+        let other = copy(TUNE, "other.msq");
+        let extra = copy(TUNE, "extra.msq");
+
+        let mut app = UltraLogApp::default();
+        app.accept_dropped_files(vec![
+            tune2.clone(),
+            other.clone(),
+            tune1.clone(),
+            extra.clone(),
+            run1.clone(),
+            run2.clone(),
+        ]);
+        let waiting = |app: &UltraLogApp, log: &PathBuf| {
+            app.pending_tunes
+                .iter()
+                .find(|(l, _)| l == log)
+                .map(|(_, t)| t.clone())
+        };
+        assert_eq!(waiting(&app, &run1), Some(tune1.clone()));
+        assert_eq!(waiting(&app, &run2), Some(tune2.clone()));
+        // The two others are named, not attached: after the loads, so the load and attach
+        // toasts do not push the warning out before it is read
+        assert!(app.toasts.is_empty(), "the warning waits for the batch");
+        finish_loads(&mut app);
+        assert!(app.files.iter().all(|f| f.opened_tune.is_some()));
+        let named = |app: &UltraLogApp| {
+            let (toast, kind) = app.last_toast().expect("a warning");
+            assert!(kind == ToastType::Warning, "{toast}");
+            toast.to_string()
+        };
+        let toast = named(&app);
+        assert!(
+            toast.contains("other.msq") && toast.contains("extra.msq"),
+            "{toast}"
+        );
+
+        // Tunes only, both logs open and run2 in front: each tune still goes to the log of
+        // its name, and the attach toast names the tune
+        for file in &mut app.files {
+            file.opened_tune = None;
+        }
+        app.toasts.clear();
+        app.active_tab = app
+            .tabs
+            .iter()
+            .position(|t| app.files[t.file_index].path == run2);
+        app.accept_dropped_files(vec![tune1.clone(), tune2.clone(), other.clone()]);
+        let tune_of = |app: &UltraLogApp, log: &PathBuf| {
+            let file = app.files.iter().find(|f| &f.path == log).unwrap();
+            match &file.opened_tune.as_ref().expect("a tune").source {
+                crate::tune::TuneSource::File(path) => path.clone(),
+                _ => panic!("not an opened tune"),
+            }
+        };
+        assert_eq!(tune_of(&app, &run1), tune1);
+        assert_eq!(tune_of(&app, &run2), tune2);
+        // The third has no log of its name and is not put on the tab in front
+        assert!(named(&app).contains("other.msq"));
+        assert!(app.toasts.iter().any(|t| t.message.contains("run1.msq")));
+
+        // Two tunes with no log of their name and one log: neither is guessed
+        let mut app = UltraLogApp::default();
+        app.accept_dropped_files(vec![other.clone(), extra.clone(), run1.clone()]);
+        assert!(app.pending_tunes.is_empty());
+        finish_loads(&mut app);
+        assert!(app.files[0].opened_tune.is_none());
+        assert!(named(&app).contains("extra.msq"));
+
+        // The same name in two folders: a tune goes to the log beside it
+        let sub = dir.join("b");
+        std::fs::create_dir_all(&sub).unwrap();
+        let run1_b = sub.join("run1.mlg");
+        std::fs::copy(&run2, &run1_b).unwrap();
+        let tune_b = sub.join("run1.msq");
+        std::fs::copy(TUNE, &tune_b).unwrap();
+        let mut app = UltraLogApp::default();
+        app.accept_dropped_files(vec![
+            run1.clone(),
+            run1_b.clone(),
+            tune_b.clone(),
+            tune1.clone(),
+        ]);
+        assert_eq!(waiting(&app, &run1_b), Some(tune_b));
+        assert_eq!(waiting(&app, &run1), Some(tune1.clone()));
+
+        // One tune with another name and one log without a tune: as before, it is that log's
+        let mut app = UltraLogApp::default();
+        app.accept_dropped_files(vec![other.clone(), run1.clone()]);
+        assert_eq!(waiting(&app, &run1), Some(other));
+        assert!(app.toasts.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A tune dropped by itself while a log loads goes to that log, not to the open tab.
+    #[test]
+    fn a_tune_dropped_during_a_load_waits_for_that_log() {
+        let tune = example("exampleLogs/not-a-log/BaseSpeeduinoMegaSquirt.msq");
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        let log = example("exampleLogs/megasquirt/2026-04-12_12.49.36.mlg");
+        app.accept_dropped_files(vec![log.clone()]);
+        assert!(app.load_receiver.is_some());
+        app.accept_dropped_files(vec![tune]);
+        assert_eq!(app.pending_tunes.len(), 1);
+        assert_eq!(app.pending_tunes[0].0, log);
+        finish_loads(&mut app);
+        assert!(app.files[0].opened_tune.is_none(), "not the open log");
+        assert!(app.files[1].opened_tune.is_some());
+    }
+
+    /// Run an update check with a fixed answer to its end; the toast it left, if any.
+    fn update_check(app: &mut UltraLogApp, manual: bool) -> Option<String> {
+        app.toasts.clear();
+        app.start_update_check_with(manual, || UpdateCheckResult::UpToDate);
+        let start = std::time::Instant::now();
+        while app.update_check_receiver.is_some() {
+            app.check_update_complete();
+            assert!(start.elapsed().as_secs() < 10);
+            std::thread::yield_now();
+        }
+        app.toasts.pop_back().map(|t| t.message)
+    }
+
+    /// D9: a manual check answers when startup checks are off (no startup check has run).
+    #[test]
+    fn a_manual_update_check_always_reports() {
+        let mut app = UltraLogApp {
+            auto_check_updates: false,
+            ..Default::default()
+        };
+        assert!(!app.startup_check_done);
+        assert_eq!(
+            update_check(&mut app, true),
+            Some(t!("toast.up_to_date").to_string())
+        );
+        // The startup check stays silent when there is nothing new, before and after
+        assert_eq!(update_check(&mut app, false), None);
+        let mut app = UltraLogApp::default();
+        assert_eq!(update_check(&mut app, false), None);
+    }
+
+    /// A computed channel of file 0 with one value per record.
+    fn push_computed(app: &mut UltraLogApp, name: &str) -> usize {
+        let template = crate::computed::ComputedChannelTemplate::new(
+            name.to_string(),
+            "1".to_string(),
+            String::new(),
+            String::new(),
+        );
+        let mut channel = crate::computed::ComputedChannel::from_template(template);
+        channel.cached_data = Some(vec![1.0; app.files[0].log.times.len()]);
+        let list = app.file_computed_channels.entry(0).or_default();
+        list.push(channel);
+        list.len() - 1
+    }
+
+    /// D3: a computed channel added in stacked mode is in a plot area, so it is drawn.
+    #[test]
+    fn a_computed_channel_added_in_stacked_mode_is_in_a_plot() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        app.add_channel(0, 0);
+        app.toggle_stacked_mode();
+        let computed = push_computed(&mut app, "Mine");
+        app.add_computed_channel_to_chart(computed);
+        let tab = &app.tabs[0];
+        let selected = tab.selected_channels.len() - 1;
+        assert_eq!(tab.selected_channels[selected].channel.name(), "Mine");
+        assert!(
+            tab.plot_areas
+                .iter()
+                .any(|p| p.channel_indices.contains(&selected)),
+            "the channel is selected but in no plot area"
+        );
+        // A second add is refused, and adds no second line
+        assert_eq!(
+            app.add_computed_to_chart(0, computed),
+            Err(t!("toast.channel_already_on_chart").to_string())
+        );
+        assert_eq!(app.tabs[0].selected_channels.len(), 2);
+    }
+
+    /// D3: the stacked limit applies to computed channels (a full plot, not 10 in all), and
+    /// a refused add says why.
+    #[test]
+    fn computed_channels_use_the_plot_caps() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        app.toggle_stacked_mode();
+        for i in 0..crate::state::MAX_CHANNELS_PER_PLOT {
+            let c = push_computed(&mut app, &format!("C{i}"));
+            app.add_computed_to_chart(0, c).unwrap();
+        }
+        let c = push_computed(&mut app, "One more");
+        assert!(
+            app.add_computed_to_chart(0, c).is_err(),
+            "the one plot is full"
+        );
+        app.create_plot_area("Plot 2".to_string());
+        app.add_computed_to_chart(0, c).unwrap();
+        let tab = &app.tabs[0];
+        assert_eq!(
+            tab.plot_areas[1].channel_indices,
+            [crate::state::MAX_CHANNELS_PER_PLOT]
+        );
+    }
+}
+
+#[cfg(test)]
+mod shell_tests {
+    //! 4.2.0 shell and navigation (plan section 7): tool groups, panel names, shortcuts, the
+    //! tab bar in every tool, Settings sections.
+    use super::*;
+    use crate::state::{ActivePanel, ToolGroup};
+    use crate::ui::shortcuts::Shortcut;
+    use crate::ui::tool_switcher::RowLayout;
+
+    const HALTECH: &str = "exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv";
+
+    fn ctx_for(app: &mut UltraLogApp) -> egui::Context {
+        let ctx = egui::Context::default();
+        app.sync_fonts(&ctx);
+        app.sync_theme(&ctx);
+        ctx
+    }
+
+    /// One frame of the whole window at `width`, with the key handler, as `logic` + `ui` run.
+    fn frame(app: &mut UltraLogApp, ctx: &egui::Context, width: f32, keys: &[Shortcut]) {
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(width, 700.0),
+            )),
+            ..Default::default()
+        };
+        for shortcut in keys {
+            let keys = shortcut.keys();
+            let mut modifiers = keys.modifiers;
+            // What a real key event carries on this platform
+            if modifiers.command {
+                if cfg!(target_os = "macos") {
+                    modifiers.mac_cmd = true;
+                } else {
+                    modifiers.ctrl = true;
+                }
+            }
+            input.events.push(egui::Event::ModifiersChanged(modifiers));
+            input.events.push(egui::Event::Key {
+                key: keys.logical_key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            });
+            // And let go: egui marks a press of a key that is still down as a repeat
+            input.events.push(egui::Event::Key {
+                key: keys.logical_key,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers,
+            });
+        }
+        if keys.is_empty() {
+            input
+                .events
+                .push(egui::Event::ModifiersChanged(Default::default()));
+        }
+        let mut out = ctx.run_ui(input, |ui| {
+            app.handle_keyboard_shortcuts(ui.ctx());
+            app.render_root(ui);
+        });
+        out.textures_delta.clear();
+    }
+
+    /// Edit > Find: the click's own frame cannot give the field the focus (egui gives it up
+    /// when the pointer is elsewhere), so it is asked for on the frame after.
+    #[test]
+    fn find_from_the_menu_puts_the_text_cursor_in_the_find_box() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        let ctx = ctx_for(&mut app);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 700.0));
+        let at = egui::pos2(1000.0, 400.0);
+        let run = |app: &mut UltraLogApp, events: Vec<egui::Event>, menu: bool| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                app.settle_find_focus(ui.ctx());
+                if menu {
+                    app.focus_find_next_frame(ui.ctx());
+                }
+                app.render_root(ui);
+            });
+            out.textures_delta.clear();
+        };
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        run(&mut app, vec![egui::Event::PointerMoved(at)], false);
+        run(&mut app, vec![button(true)], false);
+        // The frame of the click on the menu item
+        run(&mut app, vec![button(false)], true);
+        assert!(app.pending_find_focus);
+        run(&mut app, vec![], false);
+        run(&mut app, vec![], false);
+        assert!(!app.pending_find_focus);
+        assert!(app.active_panel == ActivePanel::ToolProperties);
+        let field = UltraLogApp::find_field_id(app.tabs[0].id);
+        assert_eq!(ctx.memory(|m| m.focused()), Some(field));
+    }
+
+    #[test]
+    fn every_tool_is_in_one_group_and_the_groups_are_whole() {
+        let mut grouped = ActiveTool::GROUPED.to_vec();
+        for tool in ActiveTool::ALL {
+            assert_eq!(
+                grouped.iter().filter(|t| **t == tool).count(),
+                1,
+                "{tool:?}"
+            );
+        }
+        // A group's tools are next to each other, in View, Check, Tune order
+        grouped.dedup_by_key(|t| t.group());
+        assert_eq!(
+            grouped.iter().map(|t| t.group()).collect::<Vec<_>>(),
+            ToolGroup::ALL
+        );
+        assert_eq!(ToolGroup::View.tools().next(), Some(ActiveTool::LogViewer));
+        assert_eq!(ToolGroup::Check.tools().count(), 2);
+        assert_eq!(ToolGroup::Tune.tools().count(), 4);
+        // The shortcut digits did not move with the row
+        assert_eq!(ActiveTool::LambdaDelay.shortcut_digit(), 4);
+        assert_eq!(ActiveTool::KnockMap.shortcut_digit(), 9);
+    }
+
+    #[test]
+    fn the_tool_row_is_tabs_when_wide_and_one_menu_per_group_when_narrow() {
+        let mut app = UltraLogApp::default();
+        let ctx = ctx_for(&mut app);
+        frame(&mut app, &ctx, 1700.0, &[]);
+        assert_eq!(app.tool_row_layout, Some(RowLayout::Tabs));
+        frame(&mut app, &ctx, 700.0, &[]);
+        assert_eq!(app.tool_row_layout, Some(RowLayout::Menus));
+        // The narrow row keeps every tool reachable by its key
+        frame(
+            &mut app,
+            &ctx,
+            700.0,
+            &[Shortcut::Tool(ActiveTool::KnockMap)],
+        );
+        assert_eq!(app.active_tool, ActiveTool::KnockMap);
+    }
+
+    #[test]
+    fn the_second_panel_is_channels_in_the_log_viewer_and_setup_elsewhere() {
+        rust_i18n::set_locale("en");
+        let panel = ActivePanel::ToolProperties;
+        assert_eq!(panel.label(ActiveTool::LogViewer), "Channels");
+        for tool in ActiveTool::ALL.into_iter().skip(1) {
+            assert_eq!(panel.label(tool), "Setup", "{tool:?}");
+        }
+        assert_eq!(ActivePanel::Tools.label(ActiveTool::Pulls), "Analyze");
+        assert_ne!(ActivePanel::Tools.icon(), ActiveTool::AccelEnrich.icon());
+    }
+
+    #[test]
+    fn the_keys_reach_their_actions_through_a_real_frame() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        let ctx = ctx_for(&mut app);
+        frame(
+            &mut app,
+            &ctx,
+            1400.0,
+            &[Shortcut::Tool(ActiveTool::LambdaDelay)],
+        );
+        assert_eq!(app.active_tool, ActiveTool::LambdaDelay);
+        frame(
+            &mut app,
+            &ctx,
+            1400.0,
+            &[Shortcut::Panel(ActivePanel::Tools)],
+        );
+        assert!(app.active_panel == ActivePanel::Tools);
+        frame(
+            &mut app,
+            &ctx,
+            1400.0,
+            &[Shortcut::Panel(ActivePanel::Settings)],
+        );
+        assert!(app.active_panel == ActivePanel::Settings);
+        frame(
+            &mut app,
+            &ctx,
+            1400.0,
+            &[Shortcut::Panel(ActivePanel::Files)],
+        );
+        assert!(app.active_panel == ActivePanel::Files);
+        // Cmd+F is Find, not the Files panel
+        frame(&mut app, &ctx, 1400.0, &[Shortcut::Find]);
+        assert_eq!(app.active_tool, ActiveTool::LogViewer);
+        assert!(app.active_panel == ActivePanel::ToolProperties);
+    }
+
+    #[test]
+    fn the_question_mark_opens_the_shortcuts_window() {
+        let mut app = UltraLogApp::default();
+        let ctx = ctx_for(&mut app);
+        frame(&mut app, &ctx, 1400.0, &[Shortcut::Help]);
+        assert!(app.show_shortcuts);
+        // The window draws (a frame with it open), and the key closes it again
+        frame(&mut app, &ctx, 1400.0, &[]);
+        app.render_shortcuts_window(&ctx);
+        frame(&mut app, &ctx, 1400.0, &[Shortcut::Help]);
+        assert!(!app.show_shortcuts);
+    }
+
+    /// C5: a tool without a timeline cannot show or stop a playback.
+    #[test]
+    fn playback_stops_on_a_switch_to_a_tool_without_a_timeline() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        assert!(app.timeline_visible());
+        app.is_playing = true;
+        app.set_active_tool(ActiveTool::Histogram);
+        assert!(app.is_playing, "the Histogram has the timeline");
+        app.set_active_tool(ActiveTool::ScatterPlot);
+        assert!(!app.is_playing);
+        app.set_active_tool(ActiveTool::LogViewer);
+        app.is_playing = true;
+        app.set_active_tool(ActiveTool::Pulls);
+        assert!(app.is_playing, "Pulls has the timeline today");
+        app.set_active_tool(ActiveTool::FuelCorrection);
+        assert!(!app.is_playing);
+    }
+
+    /// C5: every tool draws with a log open and with none, at both row layouts.
+    #[test]
+    fn every_tool_draws_with_the_tab_bar() {
+        for logs in [&[][..], &[HALTECH][..]] {
+            let mut app = UltraLogApp::with_logs(logs);
+            let ctx = ctx_for(&mut app);
+            for tool in ActiveTool::ALL {
+                app.set_active_tool(tool);
+                for panel in ActivePanel::ALL {
+                    app.open_panel(panel);
+                    frame(&mut app, &ctx, 1400.0, &[]);
+                    frame(&mut app, &ctx, 760.0, &[]);
+                }
+            }
+        }
+    }
+
+    /// C4: View → Track Map says why it cannot open, and never opens on a log with no GPS.
+    #[test]
+    fn the_track_map_door_gives_its_reason() {
+        rust_i18n::set_locale("en");
+        let app = UltraLogApp::default();
+        assert_eq!(
+            app.track_map_block(),
+            Some(t!("tools.needs_log").to_string())
+        );
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        assert_eq!(
+            app.track_map_block(),
+            Some(t!("track_map.needs_gps").to_string())
+        );
+        app.toggle_track_map();
+        assert!(!app.track_map_shown());
+
+        let mut app = crate::ui::laps::tests::app_with_circuit(2, None);
+        assert_eq!(app.track_map_block(), None);
+        app.tabs[0].data_panel_state.visible = false;
+        app.set_active_tool(ActiveTool::Histogram);
+        app.hidden_widgets.insert("track_map".to_string());
+        app.toggle_track_map();
+        assert!(app.track_map_shown());
+        assert_eq!(app.active_tool, ActiveTool::LogViewer);
+        app.toggle_track_map();
+        assert!(!app.track_map_shown());
+        // With one widget the panel has the widget's name
+        assert_eq!(app.data_panel_title(), t!("track_map.title"));
+    }
+
+    /// B4: the sections are saved by id, the follow window is saved, and a file from before
+    /// 4.2.0 opens with the defaults.
+    #[test]
+    fn section_states_and_the_follow_window_are_saved() {
+        let old: crate::settings::UserSettings = serde_json::from_str("{}").unwrap();
+        assert!(old.open_sections.is_empty());
+        assert_eq!(old.view_window_seconds, 30.0);
+        let settings = crate::settings::UserSettings {
+            open_sections: [("settings.units".to_string(), false)].into(),
+            view_window_seconds: 12.5,
+            ..Default::default()
+        };
+        let text = serde_json::to_string(&settings).unwrap();
+        let back: crate::settings::UserSettings = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.open_sections, settings.open_sections);
+        assert_eq!(back.follow_window(), 12.5);
+        // A value outside the slider's range cannot reach the chart
+        let wide = crate::settings::UserSettings {
+            view_window_seconds: 9000.0,
+            ..Default::default()
+        };
+        assert_eq!(wide.follow_window(), 120.0);
+    }
+
+    #[test]
+    fn the_settings_filter_keeps_only_matching_sections() {
+        use crate::ui::settings_panel::{SettingsSection, section_matches};
+        rust_i18n::set_locale("en");
+        let words = vec!["Temperature".to_string(), "Pressure".to_string()];
+        assert!(section_matches("", "Units", &words));
+        assert!(section_matches("press", "Units", &words));
+        assert!(section_matches("unit", "Units", &words));
+        assert!(!section_matches("grid", "Units", &words));
+        // Ids are saved: these never change
+        let ids: Vec<&str> = SettingsSection::ALL.iter().map(|s| s.id()).collect();
+        assert_eq!(
+            ids,
+            [
+                "settings.units",
+                "settings.chart",
+                "settings.appearance",
+                "settings.accessibility",
+                "settings.channel_names",
+                "settings.logs",
+                "settings.updates",
+                "settings.language"
+            ]
+        );
+        // The panel draws with a filter that matches one section and with one that matches none
+        let mut app = UltraLogApp::default();
+        let ctx = ctx_for(&mut app);
+        app.open_panel(ActivePanel::Settings);
+        for text in ["", "grid", "no such setting"] {
+            app.settings_filter = text.to_string();
+            frame(&mut app, &ctx, 1400.0, &[]);
+        }
+        assert!(app.open_sections.is_empty(), "drawing saves nothing");
     }
 }

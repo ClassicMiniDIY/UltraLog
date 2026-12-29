@@ -22,6 +22,8 @@ pub const MAX_CHANNELS: usize = 10;
 
 /// Maximum number of channels per plot area in stacked mode
 pub const MAX_CHANNELS_PER_PLOT: usize = 10;
+/// The most plot areas a tab holds in stacked mode.
+pub const MAX_PLOT_AREAS: usize = 10;
 
 /// Maximum total channels across all plots in stacked mode (6 plots × 10 channels)
 pub const MAX_TOTAL_CHANNELS: usize = 60;
@@ -199,6 +201,15 @@ pub enum LoadResult {
     Error(String),
 }
 
+/// Who asked for a load. Only a log the user opened gets the Overview starter view: MCP
+/// callers set their own view, and a compared log joins another tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoadOrigin {
+    Gui,
+    Mcp,
+    Compare,
+}
+
 /// Current state of file loading
 pub enum LoadingState {
     /// No loading in progress
@@ -207,8 +218,35 @@ pub enum LoadingState {
     Loading(String),
 }
 
+/// A file that did not load. It keeps a card at the top of the Files panel until it is
+/// dismissed, retried or loaded (E2): a toast alone is gone before the reason is read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FailedLoad {
+    /// The file name, for the card's title.
+    pub name: String,
+    /// The loader's own message.
+    pub reason: String,
+    pub path: std::path::PathBuf,
+}
+
+impl FailedLoad {
+    /// Where *Report issue* goes. The address holds nothing about the file: the user decides
+    /// what to put in the report.
+    pub const REPORT_URL: &'static str = "https://github.com/ClassicMiniDIY/UltraLog/issues/new";
+
+    /// The text *Copy details* puts on the clipboard, ready to paste into a report.
+    pub fn details(&self) -> String {
+        format!(
+            "UltraLog {}\nFile: {}\nReason: {}",
+            env!("CARGO_PKG_VERSION"),
+            self.name,
+            self.reason
+        )
+    }
+}
+
 /// Type of toast notification (determines color)
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ToastType {
     /// Informational message (blue)
     #[default]
@@ -241,6 +279,68 @@ impl ToastType {
             ToastType::Warning => t.warning_soft,
             ToastType::Error => t.danger_soft,
         }
+    }
+}
+
+/// What the button on a toast does (E1). A toast with an action takes clicks inside its own
+/// rectangle; one without is not interactable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ToastAction {
+    /// Restore the undo slot with this id. Dead once the slot is cleared or replaced, and
+    /// `UltraLogApp::clear_undo` then takes it off the toast.
+    Undo(u64),
+    /// Switch the tab with this id to stacked plots (E6).
+    UseStackedPlots(u64),
+    /// Open the Files panel, where the failed load of this path keeps its card (E2). The
+    /// toast goes when the card does.
+    ShowFiles(std::path::PathBuf),
+}
+
+/// One message in the toast queue.
+#[derive(Clone, Debug)]
+pub struct Toast {
+    /// Identity of the toast, for its `Area` and for taking it down.
+    pub id: u64,
+    pub message: String,
+    pub kind: ToastType,
+    /// When it was put up; its time on screen counts from here.
+    pub shown: std::time::Instant,
+    pub action: Option<ToastAction>,
+    /// The call site that raised it. The next error from the same place replaces a sticky one.
+    pub source: &'static std::panic::Location<'static>,
+    /// Height it was drawn at in the last frame, to stack the ones above it.
+    pub height: f32,
+}
+
+impl Toast {
+    /// Most toasts shown at once; a fourth takes the oldest one down.
+    pub const MAX_SHOWN: usize = 3;
+    const BASE: std::time::Duration = std::time::Duration::from_secs(3);
+    const PER_CHAR: std::time::Duration = std::time::Duration::from_millis(40);
+    const LONGEST: std::time::Duration = std::time::Duration::from_secs(10);
+
+    /// An error stays until it is dismissed, replaced by the next error from the same place, or
+    /// pushed out by newer toasts.
+    pub fn sticky(&self) -> bool {
+        self.kind == ToastType::Error
+    }
+
+    /// How long the toast stays: 3 s and 40 ms per character, at most 10 s; 10 s with an
+    /// action. `None` for a sticky one.
+    pub fn lifetime(&self) -> Option<std::time::Duration> {
+        if self.sticky() {
+            None
+        } else if self.action.is_some() {
+            Some(Self::LONGEST)
+        } else {
+            let chars = self.message.chars().count() as u32;
+            Some((Self::BASE + Self::PER_CHAR * chars).min(Self::LONGEST))
+        }
+    }
+
+    /// Whether the pointer can act on it: it has a button, or a dismiss button.
+    pub fn interactable(&self) -> bool {
+        self.action.is_some() || self.sticky()
     }
 }
 
@@ -433,8 +533,44 @@ pub enum DownsampleViewKey {
 // Tool/View Types
 // ============================================================================
 
+/// A group of tools in the tool row and the View menu (4.2.0, C1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolGroup {
+    /// Look at the data: Log Viewer, Scatter Plot, Histogram
+    View,
+    /// What the log says about the car: Health, Pulls
+    Check,
+    /// Tables to take back to the ECU software
+    Tune,
+}
+
+impl ToolGroup {
+    pub const ALL: [ToolGroup; 3] = [ToolGroup::View, ToolGroup::Check, ToolGroup::Tune];
+
+    /// The i18n key of the group's name.
+    pub fn label_key(self) -> &'static str {
+        match self {
+            ToolGroup::View => "tools.group.view",
+            ToolGroup::Check => "tools.group.check",
+            ToolGroup::Tune => "tools.group.tune",
+        }
+    }
+
+    /// The group's name in the user's language.
+    pub fn label(self) -> String {
+        rust_i18n::t!(self.label_key()).to_string()
+    }
+
+    /// The group's tools, in tool-row order.
+    pub fn tools(self) -> impl Iterator<Item = ActiveTool> {
+        ActiveTool::GROUPED
+            .into_iter()
+            .filter(move |t| t.group() == self)
+    }
+}
+
 /// The currently active tool/view in the application
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ActiveTool {
     /// Standard log viewer with time-series chart
     #[default]
@@ -471,7 +607,60 @@ impl ActiveTool {
         ActiveTool::KnockMap,
     ];
 
-    /// Get the display name for this tool
+    /// Every tool in the order the tool row and the View menu draw it: by group, and inside a
+    /// group by how often it is used. Shortcuts keep the [`ALL`](Self::ALL) order.
+    pub const GROUPED: [ActiveTool; 9] = [
+        ActiveTool::LogViewer,
+        ActiveTool::ScatterPlot,
+        ActiveTool::Histogram,
+        ActiveTool::Health,
+        ActiveTool::Pulls,
+        ActiveTool::FuelCorrection,
+        ActiveTool::KnockMap,
+        ActiveTool::LambdaDelay,
+        ActiveTool::AccelEnrich,
+    ];
+
+    /// The group the tool row puts this tool in.
+    pub fn group(self) -> ToolGroup {
+        match self {
+            ActiveTool::LogViewer | ActiveTool::ScatterPlot | ActiveTool::Histogram => {
+                ToolGroup::View
+            }
+            ActiveTool::Health | ActiveTool::Pulls => ToolGroup::Check,
+            ActiveTool::FuelCorrection
+            | ActiveTool::KnockMap
+            | ActiveTool::LambdaDelay
+            | ActiveTool::AccelEnrich => ToolGroup::Tune,
+        }
+    }
+
+    /// The digit of this tool's shortcut (Cmd/Ctrl+1..9): its place in [`ALL`](Self::ALL).
+    pub fn shortcut_digit(self) -> usize {
+        Self::ALL.iter().position(|t| *t == self).unwrap_or(0) + 1
+    }
+
+    /// The i18n key of the tool's name.
+    pub fn label_key(self) -> &'static str {
+        match self {
+            ActiveTool::LogViewer => "tools.log_viewer",
+            ActiveTool::ScatterPlot => "tools.scatter_plots",
+            ActiveTool::Histogram => "tools.histogram",
+            ActiveTool::LambdaDelay => "tools.lambda_delay",
+            ActiveTool::AccelEnrich => "tools.accel_enrich",
+            ActiveTool::FuelCorrection => "tools.fuel_correction",
+            ActiveTool::Pulls => "tools.pulls",
+            ActiveTool::Health => "tools.health",
+            ActiveTool::KnockMap => "tools.knock_map",
+        }
+    }
+
+    /// The tool's name in the user's language.
+    pub fn label(self) -> String {
+        rust_i18n::t!(self.label_key()).to_string()
+    }
+
+    /// The tool's fixed English name, for analytics
     pub fn name(&self) -> &'static str {
         match self {
             ActiveTool::LogViewer => "Log Viewer",
@@ -513,7 +702,7 @@ impl ActiveTool {
 }
 
 /// The currently active side panel in the activity bar
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ActivePanel {
     /// Files panel - file management, loading, file list
     #[default]
@@ -528,14 +717,30 @@ pub enum ActivePanel {
 }
 
 impl ActivePanel {
-    /// Get the display name for this panel
-    pub fn name(&self) -> &'static str {
+    /// The rail's panels, top to bottom; Settings is pinned to the bottom.
+    pub const ALL: [ActivePanel; 4] = [
+        ActivePanel::Files,
+        ActivePanel::ToolProperties,
+        ActivePanel::Tools,
+        ActivePanel::Settings,
+    ];
+
+    /// The i18n key of the panel's name. The second panel holds the active tool's own
+    /// controls: "Channels" in the Log Viewer, "Setup" in every other tool (4.2.0, C2).
+    /// The third panel is "Analyze". The variant names are the older ones.
+    pub fn label_key(self, tool: ActiveTool) -> &'static str {
         match self {
-            ActivePanel::Files => "Files",
-            ActivePanel::ToolProperties => "Properties",
-            ActivePanel::Tools => "Tools",
-            ActivePanel::Settings => "Settings",
+            ActivePanel::Files => "panel.files",
+            ActivePanel::ToolProperties if tool == ActiveTool::LogViewer => "panel.channels",
+            ActivePanel::ToolProperties => "panel.setup",
+            ActivePanel::Tools => "panel.analyze",
+            ActivePanel::Settings => "panel.settings",
         }
+    }
+
+    /// The panel's name in the user's language.
+    pub fn label(self, tool: ActiveTool) -> String {
+        rust_i18n::t!(self.label_key(tool)).to_string()
     }
 
     /// The Phosphor icon for this panel (activity rail)
@@ -544,7 +749,7 @@ impl ActivePanel {
         match self {
             ActivePanel::Files => icon::FOLDER_SIMPLE,
             ActivePanel::ToolProperties => icon::SLIDERS_HORIZONTAL,
-            ActivePanel::Tools => icon::CHART_LINE_UP,
+            ActivePanel::Tools => icon::FLASK,
             ActivePanel::Settings => icon::GEAR_SIX,
         }
     }
@@ -588,6 +793,12 @@ pub struct SelectedHeatmapPoint {
     /// The cell's Z statistic and how many Z samples it summarises, when the plot is coloured
     /// by a Z channel and the cell holds one.
     pub z: Option<(f32, u32)>,
+    /// The range of X and of Y the cell holds, and whether it is the last cell of each axis
+    /// (which holds its upper edge too). For the legend and *Show in log*.
+    pub x_cell: (f64, f64),
+    pub y_cell: (f64, f64),
+    pub last_cell: (bool, bool),
+    pub first_cell: (bool, bool),
 }
 
 /// What colours a scatter plot's cells (issue #114).
@@ -864,21 +1075,23 @@ pub struct HistogramConfig {
 }
 
 impl HistogramConfig {
-    /// Get the effective grid size as (columns, rows)
-    /// Returns custom grid if set, otherwise uses the square grid_size enum for both dimensions
+    /// Get the effective grid size as (columns, rows).
+    /// Each dimension is its own custom value when set (above 0), else the `grid_size`
+    /// preset: a change to only Columns or only Rows takes effect (until 4.2.0 both had to
+    /// be set, so the first edit of either field did nothing).
     pub fn effective_grid_size(&self) -> (usize, usize) {
         if let Some(Ok((x, y))) = self.breakpoint_axes() {
             return (x.bins(), y.bins());
         }
-        if self.custom_grid_columns > 0 && self.custom_grid_rows > 0 {
-            (
-                self.custom_grid_columns.clamp(4, 256),
-                self.custom_grid_rows.clamp(4, 256),
-            )
-        } else {
-            let size = self.grid_size.size();
-            (size, size)
-        }
+        let preset = self.grid_size.size();
+        let side = |custom: usize| {
+            if custom > 0 {
+                custom.clamp(4, 256)
+            } else {
+                preset
+            }
+        };
+        (side(self.custom_grid_columns), side(self.custom_grid_rows))
     }
 
     /// The pasted table's breakpoints as `(x, y)` axes, the Y breakpoints mapped into the Y
@@ -948,6 +1161,47 @@ impl HistogramConfig {
 pub struct HistogramState {
     /// Histogram configuration
     pub config: HistogramConfig,
+    /// What the last paste or *From tune* did, shown under the Paste button until the next
+    /// attempt (E3). Session-only.
+    pub paste_notice: Option<PasteNotice>,
+}
+
+/// The result of an attempt to paste a table, kept where the paste was made (E3): an error
+/// stays readable for as long as it takes to fix the table, and a good paste says what is next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PasteNotice {
+    pub status: crate::ui::components::Status,
+    pub lead: String,
+    pub rest: String,
+}
+
+impl PasteNotice {
+    pub fn error(lead: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self {
+            status: crate::ui::components::Status::Danger,
+            lead: lead.into(),
+            rest: reason.into(),
+        }
+    }
+
+    /// A paste that was read. `warning` is something the user must check (a suggested unit
+    /// map); without one, `next` says what to do now.
+    pub fn pasted(lead: impl Into<String>, warning: Option<String>, next: String) -> Self {
+        Self {
+            status: if warning.is_some() {
+                crate::ui::components::Status::Warning
+            } else {
+                crate::ui::components::Status::Success
+            },
+            lead: lead.into(),
+            rest: warning.unwrap_or(next),
+        }
+    }
+
+    /// Whether the table was refused.
+    pub fn failed(&self) -> bool {
+        self.status == crate::ui::components::Status::Danger
+    }
 }
 
 // ============================================================================
@@ -972,6 +1226,13 @@ pub struct PlotArea {
 }
 
 impl PlotArea {
+    /// The name a plot gets when the user gives none: "Plot 1" in the UI language at the
+    /// time it is made. The name is then stored (also in a saved layout) and is the user's
+    /// to change, so a later change of language does not rename a plot.
+    pub fn default_name(number: usize) -> String {
+        rust_i18n::t!("chart.plot_name", number = number).to_string()
+    }
+
     /// Create a new plot area with default settings
     pub fn new(id: usize, name: String) -> Self {
         Self {
@@ -1000,6 +1261,25 @@ pub enum TileProviderId {
     #[default]
     EsriWorldImagery,
     OpenStreetMap,
+}
+
+impl TileProviderId {
+    /// The name saved in `UserSettings::tile_notice_seen`. Never change one: the user would
+    /// be asked again.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::EsriWorldImagery => "esri_world_imagery",
+            Self::OpenStreetMap => "openstreetmap",
+        }
+    }
+
+    /// The provider's own name, not translated.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::EsriWorldImagery => "Esri World Imagery",
+            Self::OpenStreetMap => "OpenStreetMap",
+        }
+    }
 }
 
 /// Pan + zoom state for the track map. Independent of the chosen projection.
@@ -1083,8 +1363,10 @@ pub struct ColorSignature {
 #[derive(Debug, Clone)]
 pub struct TrackMapState {
     pub enabled: bool,
-    /// Index into `Tab.selected_channels` used to color the polyline.
-    /// `None` means a single solid color.
+    /// The channel of the tab's own file (log A) that colours the polyline: a channel
+    /// index, the computed channels after the log's. `None` means a single solid color.
+    /// Until 4.2.0 this was a slot of `Tab.selected_channels`, so only a plotted channel
+    /// could colour the track (D-10).
     pub color_channel: Option<usize>,
     pub colormap: Colormap,
     pub color_min: Option<f64>,
@@ -1112,6 +1394,14 @@ pub struct TrackMapState {
     pub line_drag: Option<usize>,
     /// Where the lap lines' handles were drawn last frame, for a drag to start on
     pub line_handles: Vec<(usize, eframe::egui::Pos2)>,
+    /// The record under the pointer: a preview, drawn as a ring. A click makes it the
+    /// cursor; the hover alone does not (F9).
+    pub preview_record: Option<usize>,
+    /// How long the "drag the line" hint has been on screen, in seconds.
+    pub hint_shown_s: f32,
+    /// A lap asked for by the Laps window (position among the full laps), chosen once the
+    /// map has its track and laps: a first draw resets `selected_lap`.
+    pub pending_lap: Option<usize>,
 }
 
 impl Default for TrackMapState {
@@ -1134,6 +1424,9 @@ impl Default for TrackMapState {
             tile_grayscale: false,
             line_drag: None,
             line_handles: Vec::new(),
+            preview_record: None,
+            hint_shown_s: 0.0,
+            pending_lap: None,
         }
     }
 }
@@ -1150,7 +1443,8 @@ pub struct GpsChannelCache {
 }
 
 impl TrackMapState {
-    pub(crate) fn remove_color_channel_slot(&mut self, removed_index: usize) {
+    /// A computed channel of the tab's file was removed: later channel indices shift down.
+    pub(crate) fn remap_color_after_channel_removed(&mut self, removed_index: usize) {
         match self.color_channel {
             Some(index) if index == removed_index => self.clear_color_channel(),
             Some(index) if index > removed_index => {
@@ -1158,6 +1452,20 @@ impl TrackMapState {
             }
             _ => {}
         }
+    }
+
+    /// Put back a "Color by" slot and range taken before a view change (undo). The colour
+    /// cache is dropped, because the slot may name another channel now.
+    pub(crate) fn restore_color(
+        &mut self,
+        channel: Option<usize>,
+        min: Option<f64>,
+        max: Option<f64>,
+    ) {
+        self.clear_color_channel();
+        self.color_channel = channel;
+        self.color_min = min;
+        self.color_max = max;
     }
 
     pub(crate) fn clear_color_channel(&mut self) {
@@ -1246,6 +1554,23 @@ pub struct Tab {
     /// *Same scale* in single-plot mode. Its own switch, which a change of plot mode does not
     /// touch (S1).
     pub single_same_scale: bool,
+    /// The part of the log the chart shows, in tab time: the one source for linked stacked
+    /// plots, the export and *Range stats*. With `independent_time` it is the first open
+    /// plot's range. `None` until the chart has drawn.
+    pub x_bounds: Option<(f64, f64)>,
+    /// Stacked plots pan and zoom each on its own.
+    pub independent_time: bool,
+    /// The user panned away while the view follows the cursor. Playback does not clear it;
+    /// the Follow toggle, a new Play, a scrub, a step and a jump do.
+    pub follow_paused: bool,
+    /// The cursor time the view last followed (bits). The view moves only when the cursor
+    /// is somewhere else, so a click on the chart does not move it.
+    pub follow_seen: Option<u64>,
+    /// The time under the pointer on the Track Map, set by the map and drawn by the chart
+    /// as a dashed line in the same frame. Not the cursor.
+    pub map_preview_time: Option<f64>,
+    /// The stacked plot a click on a channel adds to (`PlotArea::id`).
+    pub active_plot: Option<usize>,
 }
 
 impl Tab {
@@ -1257,7 +1582,7 @@ impl Tab {
         scatter_plot_state.right.file_index = Some(file_index);
 
         // Initialize with a single default plot area
-        let default_plot = PlotArea::new(0, "Plot 1".to_string());
+        let default_plot = PlotArea::new(0, PlotArea::default_name(1));
 
         Self {
             id: NEXT_TAB_ID.fetch_add(1, Ordering::Relaxed),
@@ -1282,6 +1607,12 @@ impl Tab {
             stacked_mode: false,
             next_plot_area_id: 1,
             single_same_scale: false,
+            x_bounds: None,
+            independent_time: false,
+            follow_paused: false,
+            follow_seen: None,
+            map_preview_time: None,
+            active_plot: None,
         }
     }
 
@@ -1454,6 +1785,50 @@ impl Tab {
             .is_some_and(|p| self.channel_units(&p.channel_indices) < MAX_CHANNELS_PER_PLOT)
     }
 
+    /// Put every selected channel that is in no plot area into one (F1): its compare group's
+    /// plot, else the first plot with room, else a new plot. Called on the switch to stacked
+    /// plots, where a channel in no area would have a card and no line.
+    pub fn place_unplaced_channels(&mut self) {
+        if self.plot_areas.is_empty() {
+            self.plot_areas
+                .push(PlotArea::new(0, PlotArea::default_name(1)));
+            self.next_plot_area_id = self.next_plot_area_id.max(1);
+        }
+        for idx in 0..self.selected_channels.len() {
+            if self
+                .plot_areas
+                .iter()
+                .any(|p| p.channel_indices.contains(&idx))
+            {
+                continue;
+            }
+            let mates: Vec<usize> = self.group_mates(idx).collect();
+            let with_mate = self
+                .plot_areas
+                .iter()
+                .position(|p| p.channel_indices.iter().any(|i| mates.contains(i)));
+            let with_room = || {
+                self.plot_areas
+                    .iter()
+                    .position(|p| self.plot_has_capacity(p.id))
+            };
+            let place = match with_mate.or_else(with_room) {
+                Some(place) => place,
+                None if self.plot_areas.len() < MAX_PLOT_AREAS => {
+                    let id = self.next_plot_area_id;
+                    self.next_plot_area_id += 1;
+                    self.plot_areas
+                        .push(PlotArea::new(id, PlotArea::default_name(id + 1)));
+                    self.plot_areas.len() - 1
+                }
+                // Every plot is full and there is no room for another: over the cap in the
+                // last plot is better than a channel that is not drawn
+                None => self.plot_areas.len() - 1,
+            };
+            self.plot_areas[place].channel_indices.push(idx);
+        }
+    }
+
     /// Remove the selected channel at `idx`, keeping plot areas and the track map's colour slot
     /// pointing at the right channels. The one removal path for any tab.
     pub fn remove_selected_channel(&mut self, idx: usize) {
@@ -1468,9 +1843,6 @@ impl Tab {
                 }
             }
         }
-        self.data_panel_state
-            .track_map
-            .remove_color_channel_slot(idx);
         self.selected_channels.remove(idx);
     }
 
@@ -1646,11 +2018,29 @@ static NEXT_TAB_ID: AtomicU64 = AtomicU64::new(1);
 #[cfg(test)]
 mod tests {
     use super::{
-        CompareLog, LogRole, PlotArea, SelectedChannel, Tab, TrackMapState, arrow_step,
-        nearest_record, record_at, union_range,
+        CompareLog, HistogramConfig, HistogramGridSize, LogRole, PlotArea, SelectedChannel, Tab,
+        TrackMapState, arrow_step, nearest_record, record_at, union_range,
     };
     use crate::parsers::Channel;
     use crate::parsers::aim::AimChannel;
+
+    /// D4: Columns and Rows resolve separately.
+    #[test]
+    fn histogram_grid_size_takes_one_custom_dimension() {
+        let mut config = HistogramConfig {
+            grid_size: HistogramGridSize::Size32,
+            ..Default::default()
+        };
+        assert_eq!(config.effective_grid_size(), (32, 32));
+        config.custom_grid_columns = 20;
+        assert_eq!(config.effective_grid_size(), (20, 32));
+        config.custom_grid_columns = 0;
+        config.custom_grid_rows = 12;
+        assert_eq!(config.effective_grid_size(), (32, 12));
+        config.custom_grid_columns = 300;
+        config.custom_grid_rows = 1;
+        assert_eq!(config.effective_grid_size(), (256, 4));
+    }
 
     fn channel(file_index: usize, channel_index: usize, color_index: usize) -> SelectedChannel {
         SelectedChannel {
@@ -1842,7 +2232,8 @@ mod tests {
         assert_eq!(tab.selected_channels.len(), 2);
         assert_eq!(tab.plot_areas[0].channel_indices, vec![0]);
         assert_eq!(tab.plot_areas[1].channel_indices, vec![1]);
-        assert_eq!(tab.data_panel_state.track_map.color_channel, None);
+        // The colour is a channel of log A, not a plotted slot: it stays
+        assert_eq!(tab.data_panel_state.track_map.color_channel, Some(3));
     }
 
     #[test]
@@ -1886,7 +2277,7 @@ mod tests {
     }
 
     #[test]
-    fn track_map_color_slot_follows_channel_removals() {
+    fn track_map_colour_follows_computed_channel_removals() {
         let mut state = TrackMapState {
             color_channel: Some(3),
             color_min: Some(1.0),
@@ -1894,12 +2285,12 @@ mod tests {
             ..TrackMapState::default()
         };
 
-        state.remove_color_channel_slot(1);
+        state.remap_color_after_channel_removed(1);
         assert_eq!(state.color_channel, Some(2));
         assert_eq!(state.color_min, Some(1.0));
         assert_eq!(state.color_max, Some(2.0));
 
-        state.remove_color_channel_slot(2);
+        state.remap_color_after_channel_removed(2);
         assert_eq!(state.color_channel, None);
         assert_eq!(state.color_min, None);
         assert_eq!(state.color_max, None);

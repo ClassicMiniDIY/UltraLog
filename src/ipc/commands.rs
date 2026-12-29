@@ -882,7 +882,7 @@ pub struct TableRunParams {
     #[schemars(description = "lambda_delay, accel_enrich, fuel_correction or knock_map")]
     pub generator: String,
     #[schemars(
-        description = "IDs of the loaded files to read (at most 8). Events from all of them go into one table"
+        description = "IDs of the loaded files to read (at most 8). Events from all of them go into one table on the first file's axes. A file whose axes are on another basis (another load, another unit, gauge against absolute pressure) is left out: its error starts with axes_basis_differs"
     )]
     pub file_ids: Vec<String>,
     #[schemars(

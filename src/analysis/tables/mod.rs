@@ -81,6 +81,41 @@ pub enum RejectReason {
 }
 
 impl RejectReason {
+    pub const ALL: [RejectReason; 19] = [
+        Self::Unsteady,
+        Self::Overlap,
+        Self::NoResponse,
+        Self::WrongDirection,
+        Self::FuelCut,
+        Self::LowPw,
+        Self::ClosedLoopActive,
+        Self::ColdEngine,
+        Self::Clutch,
+        Self::InvalidSamples,
+        Self::OutOfAxis,
+        Self::GearShift,
+        Self::AeKindMismatch,
+        Self::SensorNotReady,
+        Self::CutActive,
+        Self::AeActive,
+        Self::TooShort,
+        Self::Filtered,
+        Self::NotRunning,
+    ];
+
+    /// The variant name in snake case: the id MCP gives and the key of the reason's help text.
+    pub fn id(self) -> String {
+        let name = format!("{self:?}");
+        let mut id = String::with_capacity(name.len() + 4);
+        for (i, c) in name.chars().enumerate() {
+            if c.is_uppercase() && i > 0 {
+                id.push('_');
+            }
+            id.push(c.to_ascii_lowercase());
+        }
+        id
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Unsteady => "unsteady",
@@ -194,6 +229,10 @@ pub struct RunReport {
     /// The expression filter this run used, if any. Logs in one accumulator can differ.
     #[serde(default)]
     pub filter: Option<String>,
+    /// Notes the user has to act on (no lambda target, a table from another tune, mixed
+    /// filters). The table view shows them open above the grid; `warnings` are in Details.
+    #[serde(default)]
+    pub attention: Vec<String>,
 }
 
 impl RunReport {
@@ -483,6 +522,100 @@ impl TableAccumulator {
                     && self.axes.1.bin_index(e.axis_value) == Some(row)
             })
             .collect()
+    }
+}
+
+/// What a table's axes mean in the log they were run on: what the Y axis is, the units of the
+/// channels behind the axes, and whether a pressure load reads gauge. Two logs go into one
+/// table only when these are equal: the axes hold bare numbers, so a psi log binned on kPa
+/// edges, a gauge log on absolute ones, or a MAP-rate log on a TPS-rate axis lands in the wrong
+/// cells with no error.
+///
+/// It costs a column copy and a sort, so callers keep it per mapping and never make it per
+/// frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AxisBasis {
+    /// Label of the Y axis the generator gives this log (`MAP`, `TPS`, `TPS rate`, `MAP rate`)
+    pub y_label: String,
+    /// Unit of the RPM channel, lower case.
+    pub rpm_unit: String,
+    /// Unit of the load channel, lower case. Empty when the Y axis is not the load.
+    pub load_unit: String,
+    /// The Y axis is manifold pressure and reads gauge.
+    pub gauge: bool,
+}
+
+/// Why a log cannot join a table run on another [`AxisBasis`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BasisDifference {
+    /// The Y axis is another quantity: (table, log).
+    Load(String, String),
+    /// A channel behind an axis is in another unit: (axis label, table, log).
+    Unit(String, String, String),
+    /// Manifold pressure is gauge in one and absolute in the other: `true` when the table's
+    /// is gauge.
+    Reference(bool),
+}
+
+impl AxisBasis {
+    /// The basis of `log` under `mapping`. `y` is the Y axis the generator gives this log
+    /// (`default_axes`): for Accel Enrichment that is a rate, not the load, so the load's unit
+    /// and reference do not count there. A channel that is not mapped or not aligned gives an
+    /// empty unit and no gauge reading: the run itself refuses those.
+    pub fn of(log: &Log, mapping: &ChannelMapping, y: &AxisSpec) -> Self {
+        let unit = |role| {
+            fuel_correction::channel_unit(log, mapping, role)
+                .trim()
+                .to_lowercase()
+        };
+        let load = mapping.load_kind;
+        let y_is_load = y.label == load.label();
+        let load_unit = if y_is_load {
+            unit(load.role())
+        } else {
+            String::new()
+        };
+        let gauge = y_is_load
+            && load == LoadKind::Map
+            && mapped_column(log, mapping, ChannelRole::Map)
+                .ok()
+                .flatten()
+                .is_some_and(|map| {
+                    let map = events::mask_invalid(&map, Some((-110.0, 600.0)));
+                    fuel_correction::reads_gauge(&map, &load_unit)
+                });
+        Self {
+            y_label: y.label.clone(),
+            rpm_unit: unit(ChannelRole::Rpm),
+            load_unit,
+            gauge,
+        }
+    }
+
+    /// The first difference from the basis a table was run on (`self`), if any.
+    pub fn difference(&self, log: &Self) -> Option<BasisDifference> {
+        if self.y_label != log.y_label {
+            Some(BasisDifference::Load(
+                self.y_label.clone(),
+                log.y_label.clone(),
+            ))
+        } else if self.load_unit != log.load_unit {
+            Some(BasisDifference::Unit(
+                self.y_label.clone(),
+                self.load_unit.clone(),
+                log.load_unit.clone(),
+            ))
+        } else if self.rpm_unit != log.rpm_unit {
+            Some(BasisDifference::Unit(
+                "RPM".to_string(),
+                self.rpm_unit.clone(),
+                log.rpm_unit.clone(),
+            ))
+        } else if self.gauge != log.gauge {
+            Some(BasisDifference::Reference(self.gauge))
+        } else {
+            None
+        }
     }
 }
 

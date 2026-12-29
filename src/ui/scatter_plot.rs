@@ -11,7 +11,6 @@ use crate::analysis::scatter::{ScatterError, ScatterGrid, ZStat, bin_scatter};
 use crate::analysis::tables::binning::finite_bounds;
 use crate::app::UltraLogApp;
 use crate::colormap::{Colormap, ColormapLut};
-use crate::normalize::sort_channels_by_priority;
 use crate::state::{
     SCATTER_CACHE_MAX_ENTRIES, ScatterCacheKey, ScatterPlotConfig, ScatterZ, SelectedHeatmapPoint,
 };
@@ -225,16 +224,17 @@ impl UltraLogApp {
     /// Get the title for a heatmap based on selected axes
     fn get_scatter_plot_title(&self, config: &ScatterPlotConfig, file_idx: usize) -> String {
         if file_idx >= self.files.len() {
-            return "No Data".to_string();
+            return t!("scatter.title_no_data").to_string();
         }
         let x_name = self.scatter_channel_name(file_idx, config.x_channel);
         let y_name = self.scatter_channel_name(file_idx, config.y_channel);
-        format!(
-            "{} vs {} vs {}",
-            y_name,
-            x_name,
-            self.scatter_z_label(config, file_idx)
+        t!(
+            "scatter.title_vs",
+            y = y_name,
+            x = x_name,
+            z = self.scatter_z_label(config, file_idx)
         )
+        .to_string()
     }
 
     /// Bin a plot's channels. Shared by the screen (512 bins) and the export.
@@ -282,11 +282,7 @@ impl UltraLogApp {
         let (x_idx, y_idx) = match (config.x_channel, config.y_channel) {
             (Some(x), Some(y)) => (x, y),
             _ => {
-                placeholder(
-                    ui,
-                    t!("scatter.select_axes").to_string(),
-                    self.tokens.ink_subtle,
-                );
+                self.render_scatter_start(ui, tab_idx, is_left);
                 return;
             }
         };
@@ -474,7 +470,24 @@ impl UltraLogApp {
             let (x_bin, y_bin) = grid.cell_of(x_val, y_val);
             let idx = grid.index(x_bin, y_bin);
             let z = z_stat.and_then(|stat| grid.z_value(idx, stat));
-            Some((pos, x_val, y_val, grid.hits[idx], z))
+            // The cell's own ranges, for the legend and *Show in log*
+            let (w, h) = (
+                grid.x_range() / grid.bins as f64,
+                grid.y_range() / grid.bins as f64,
+            );
+            let cell = (
+                (
+                    grid.x_min + x_bin as f64 * w,
+                    grid.x_min + (x_bin + 1) as f64 * w,
+                ),
+                (
+                    grid.y_min + y_bin as f64 * h,
+                    grid.y_min + (y_bin + 1) as f64 * h,
+                ),
+                (x_bin + 1 == grid.bins, y_bin + 1 == grid.bins),
+                (x_bin == 0, y_bin == 0),
+            );
+            Some((pos, x_val, y_val, grid.hits[idx], z, cell))
         });
 
         // Selected point crosshairs (persistent)
@@ -507,7 +520,7 @@ impl UltraLogApp {
         }
 
         // Hover crosshairs, read-out and click-to-select (only within the plot area)
-        if let Some((pos, x_val, y_val, hits, z)) = hover {
+        if let Some((pos, x_val, y_val, hits, z, cell)) = hover {
             painter.line_segment(
                 [
                     egui::pos2(pos.x, plot_rect.top()),
@@ -552,6 +565,10 @@ impl UltraLogApp {
                         y_value: y_val,
                         hits,
                         z,
+                        x_cell: cell.0,
+                        y_cell: cell.1,
+                        last_cell: cell.2,
+                        first_cell: cell.3,
                     });
             }
         }
@@ -592,8 +609,33 @@ impl UltraLogApp {
         };
 
         let mut should_clear = false;
+        // The selected cell as ranges and as a Find condition (G4)
+        let cell = selected_point.as_ref().and_then(|sel| {
+            let (x, y) = (config.x_channel?, config.y_channel?);
+            // The outer edge of an outer cell is the channel's own minimum or maximum: it
+            // is left open, so no sample at it is lost to a bound written as text
+            let side = |channel: usize, range: (f64, f64), first: bool, last: bool| {
+                crate::ui::tool_starters::CellSide {
+                    channel,
+                    lo: (!first).then_some(range.0),
+                    hi: (!last).then_some(range.1),
+                    hi_inclusive: false,
+                }
+            };
+            let sides = [
+                side(x, sel.x_cell, sel.first_cell.0, sel.last_cell.0),
+                side(y, sel.y_cell, sel.first_cell.1, sel.last_cell.1),
+            ];
+            let text = format!(
+                "{}  \u{00B7}  {}",
+                self.cell_side_text(file_idx, &sides[0]),
+                self.cell_side_text(file_idx, &sides[1])
+            );
+            Some((text, self.cell_condition(file_idx, &sides)))
+        });
+        let mut show = false;
 
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.add_space(4.0);
 
             // Color scale legend
@@ -640,21 +682,52 @@ impl UltraLogApp {
 
                             ui.add_space(4.0);
 
-                            let mut text = format!(
-                                "{}: {:.1}  |  {}: {:.1}  |  {}: {}",
-                                x_name,
-                                selected.x_value,
-                                y_name,
-                                selected.y_value,
-                                t!("scatter.hits"),
-                                selected.hits
-                            );
+                            let mut text = match &cell {
+                                Some((ranges, _)) => {
+                                    format!(
+                                        "{ranges}  |  {}: {}",
+                                        t!("scatter.hits"),
+                                        selected.hits
+                                    )
+                                }
+                                None => format!(
+                                    "{}: {:.1}  |  {}: {:.1}  |  {}: {}",
+                                    x_name,
+                                    selected.x_value,
+                                    y_name,
+                                    selected.y_value,
+                                    t!("scatter.hits"),
+                                    selected.hits
+                                ),
+                            };
                             if let Some((v, n)) = selected.z {
                                 text.push_str(&format!("  |  {z_label}: {v:.z_decimals$} (n={n})"));
                             }
                             ui.label(egui::RichText::new(text).small().color(self.tokens.ink));
 
                             ui.add_space(8.0);
+
+                            if let Some((_, condition)) = &cell {
+                                let reason = condition.as_ref().err().cloned().unwrap_or_default();
+                                if components::disabled_reason(
+                                    ui,
+                                    condition.is_ok(),
+                                    reason,
+                                    |ui| {
+                                        components::button_sm(
+                                            ui,
+                                            components::Kind::Secondary,
+                                            None,
+                                            t!("cells.show_in_log"),
+                                        )
+                                    },
+                                )
+                                .on_hover_text(t!("cells.show_in_log_tip"))
+                                .clicked()
+                                {
+                                    show = true;
+                                }
+                            }
 
                             if components::icon_button(
                                 ui,
@@ -673,6 +746,9 @@ impl UltraLogApp {
         if should_clear {
             self.scatter_config_mut(tab_idx, is_left).selected_point = None;
         }
+        if show && let Some((_, Ok(formula))) = cell {
+            self.show_cell_in_log(ui.ctx(), tab_idx, formula);
+        }
     }
 
     /// Render scatter plot controls in the sidebar - optimized for vertical layout
@@ -686,24 +762,8 @@ impl UltraLogApp {
             return;
         }
 
-        let file = &self.files[file_idx];
-        let base_channel_count = file.log.channels.len();
-        let mut channels = sort_channels_by_priority(
-            base_channel_count,
-            |idx| file.log.channels[idx].name(),
-            self.field_normalization,
-            Some(&self.custom_normalizations),
-        );
-        // Computed channels follow the log's own channels (same indices as `get_channel_data`).
-        if let Some(computed) = self.file_computed_channels.get(&file_idx) {
-            for (i, c) in computed.iter().enumerate() {
-                channels.push((
-                    base_channel_count + i,
-                    format!("{} {}", icon::FUNCTION, c.template.name),
-                    false,
-                ));
-            }
-        }
+        // Computed channels follow the log's own channels (same indices as `get_channel_data`)
+        let channels = self.channel_list(file_idx, true);
 
         for is_left in [true, false] {
             if !is_left {
@@ -722,14 +782,9 @@ impl UltraLogApp {
         tab_idx: usize,
         file_idx: usize,
         is_left: bool,
-        channels: &[(usize, String, bool)],
+        channels: &crate::ui::channel_list::ChannelList,
     ) {
         let side = if is_left { "left" } else { "right" };
-        let name_of = |idx: Option<usize>| -> String {
-            idx.and_then(|i| channels.iter().find(|(c, _, _)| *c == i))
-                .map(|(_, n, _)| n.clone())
-                .unwrap_or_else(|| t!("scatter.select").to_string())
-        };
         let config = self.scatter_config(tab_idx, is_left).clone();
         let mut new = config.clone();
 
@@ -766,54 +821,37 @@ impl UltraLogApp {
                     ),
                 ] {
                     ui.label(egui::RichText::new(label).heading().strong());
-                    egui::ComboBox::from_id_salt(format!("{side}_{salt}_sidebar"))
-                        .selected_text(name_of(current))
-                        .width(ui.available_width())
-                        .truncate()
-                        .show_ui(ui, |ui| {
-                            for (idx, name, _) in channels {
-                                if ui.selectable_label(current == Some(*idx), name).clicked() {
-                                    *target = Some(*idx);
-                                }
-                            }
-                        });
+                    if let Some(Some(idx)) = channels.pick(
+                        ui,
+                        |p| p.placeholder(t!("scatter.select")),
+                        format!("{side}_{salt}_sidebar"),
+                        current,
+                    ) {
+                        *target = Some(idx);
+                    }
                     ui.add_space(8.0);
                 }
 
                 // Z: hit count or a channel
                 ui.add_space(4.0);
                 ui.label(egui::RichText::new(t!("scatter.z_axis")).heading().strong());
-                let z_text = match config.z {
-                    ScatterZ::Hits => t!("scatter.hits").to_string(),
-                    ScatterZ::Channel { index, .. } => name_of(Some(index)),
-                };
-                egui::ComboBox::from_id_salt(format!("{side}_z_sidebar"))
-                    .selected_text(z_text)
-                    .width(ui.available_width())
-                    .truncate()
-                    .show_ui(ui, |ui| {
-                        if ui
-                            .selectable_label(
-                                config.z == ScatterZ::Hits,
-                                t!("scatter.hits").to_string(),
-                            )
-                            .clicked()
-                        {
-                            new.z = ScatterZ::Hits;
+                if let Some(pick) = channels.pick(
+                    ui,
+                    |p| p.none(t!("scatter.hits")),
+                    format!("{side}_z_sidebar"),
+                    config.z.channel(),
+                ) {
+                    new.z = match pick {
+                        None => ScatterZ::Hits,
+                        Some(index) => {
+                            let stat = match config.z {
+                                ScatterZ::Channel { stat, .. } => stat,
+                                ScatterZ::Hits => ZStat::default(),
+                            };
+                            ScatterZ::Channel { index, stat }
                         }
-                        for (idx, name, _) in channels {
-                            if ui
-                                .selectable_label(config.z.channel() == Some(*idx), name)
-                                .clicked()
-                            {
-                                let stat = match config.z {
-                                    ScatterZ::Channel { stat, .. } => stat,
-                                    ScatterZ::Hits => ZStat::default(),
-                                };
-                                new.z = ScatterZ::Channel { index: *idx, stat };
-                            }
-                        }
-                    });
+                    };
+                }
 
                 if let ScatterZ::Channel { index, mut stat } = new.z {
                     ui.add_space(8.0);

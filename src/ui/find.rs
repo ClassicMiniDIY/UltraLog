@@ -22,7 +22,7 @@ pub(super) fn cursor_record(tab: &Tab, times: &[f64]) -> Option<usize> {
 }
 
 impl UltraLogApp {
-    fn find_field_id(tab_id: u64) -> egui::Id {
+    pub(crate) fn find_field_id(tab_id: u64) -> egui::Id {
         egui::Id::unique(("find_formula", tab_id))
     }
 
@@ -33,8 +33,25 @@ impl UltraLogApp {
         };
         let id = Self::find_field_id(tab.id);
         self.set_active_tool(crate::state::ActiveTool::LogViewer);
-        self.active_panel = crate::state::ActivePanel::ToolProperties;
+        self.open_panel(crate::state::ActivePanel::ToolProperties);
+        // The field is in a section that may be closed
+        components::section::open(ctx, "log.find");
         ctx.memory_mut(|m| m.request_focus(id));
+    }
+
+    /// Find from a menu: the focus is asked for on the next frame. egui gives up the focus of
+    /// a field the pointer is not on in a frame with a click, so a request made in the menu
+    /// click's own frame is lost and the next key typed goes to the shortcuts.
+    pub fn focus_find_next_frame(&mut self, ctx: &egui::Context) {
+        self.pending_find_focus = true;
+        ctx.request_repaint();
+    }
+
+    /// Once per frame, before the panels are drawn: give the find box the focus a menu asked for.
+    pub(crate) fn settle_find_focus(&mut self, ctx: &egui::Context) {
+        if std::mem::take(&mut self.pending_find_focus) {
+            self.focus_find(ctx);
+        }
     }
 
     /// Go to the next or previous place where the active tab's formula is true. Searches first
@@ -81,8 +98,6 @@ impl UltraLogApp {
             return;
         };
         let mut step = None;
-        ui.label(egui::RichText::new(t!("find.title")).heading().strong());
-        ui.add_space(4.0);
 
         let font = fonts::text_style(style::DATA).resolve(ui.style());
         let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
@@ -114,10 +129,16 @@ impl UltraLogApp {
         ui.horizontal_wrapped(|ui| {
             let ready = !tab.find.formula.trim().is_empty();
             ui.add_enabled_ui(ready, |ui| {
-                if components::icon_button(ui, icon::CARET_LEFT, t!("find.previous")).clicked() {
+                if components::icon_button(ui, icon::CARET_LEFT, t!("find.previous"))
+                    .on_disabled_hover_text(t!("find.needs_condition"))
+                    .clicked()
+                {
                     step = Some(false);
                 }
-                if components::icon_button(ui, icon::CARET_RIGHT, t!("find.next")).clicked() {
+                if components::icon_button(ui, icon::CARET_RIGHT, t!("find.next"))
+                    .on_disabled_hover_text(t!("find.needs_condition"))
+                    .clicked()
+                {
                     step = Some(true);
                 }
             });
@@ -158,6 +179,37 @@ impl UltraLogApp {
         };
         if !text.is_empty() {
             ui.label(egui::RichText::new(text).small().color(color));
+        }
+        // H5: a condition compares with the log's own values, not the display units
+        let mut units: Vec<String> = Vec::new();
+        for reference in crate::expression::extract_channel_references(&tab.find.formula) {
+            let channel = file
+                .log
+                .channels
+                .iter()
+                .find(|c| c.name().eq_ignore_ascii_case(&reference.name));
+            if let Some(channel) = channel
+                && !channel.unit().is_empty()
+            {
+                let line = format!("{}: {}", channel.name(), channel.unit());
+                if !units.contains(&line) {
+                    units.push(line);
+                }
+            }
+        }
+        if !units.is_empty() {
+            ui.label(
+                egui::RichText::new(t!("find.log_units", units = units.join(" \u{00B7} ")))
+                    .small()
+                    .color(t.ink_subtle),
+            );
+        }
+        if tab.is_comparing() {
+            ui.label(
+                egui::RichText::new(t!("find.searches_a"))
+                    .small()
+                    .color(t.ink_subtle),
+            );
         }
 
         if mark_all {

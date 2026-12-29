@@ -1,38 +1,48 @@
 # Traducciones en espanol para UltraLog
 
-# Barra de menu (src/ui/menu.rs)
+# Menu bar (src/ui/menu.rs)
 menu:
   file: "Archivo"
   open_log_file: "Abrir Archivo de Log..."
+  open_recent: "Abrir recientes"
   close_tab: "Cerrar Pestana"
+  reopen_tab: "Reabrir pestaña cerrada"
+  reopen_tab_none: "No hay ninguna pestaña cerrada para reabrir. Una pestaña puede volver mientras su registro esté cargado."
   export: "Exportar"
   export_ellipsis: "Exportar..."
+  edit: "Editar"
+  undo: "Deshacer"
+  nothing_to_undo: "Nada que deshacer"
+  find: "Buscar por condición"
+  find_first: "Escriba primero una condición en el cuadro de búsqueda"
+  find_next: "Buscar siguiente"
+  find_previous: "Buscar anterior"
+  add_marker: "Añadir marcador"
   view: "Vista"
   show_grid: "Mostrar cuadrícula"
-  tool_mode: "Modo de Herramienta"
-  log_viewer: "Visor de Log"
-  scatter_plots: "Graficos de Dispersion"
-  histogram: "Histograma"
-  lambda_delay: "Retardo Lambda"
-  accel_enrich: "Enriquecimiento de Aceleración"
-  fuel_correction: "Corrección de combustible"
   side_panel: "Panel Lateral"
-  files: "Archivos"
-  channels: "Canales"
-  tools: "Herramientas"
-  settings: "Configuracion"
   help: "Ayuda"
+  keyboard_shortcuts: "Atajos de teclado"
   documentation: "Documentacion"
   report_issue: "Reportar Problema"
   support_development: "Apoyar el Desarrollo"
   check_for_updates: "Buscar Actualizaciones"
   checking_for_updates: "Buscando Actualizaciones..."
   about: "Acerca de UltraLog"
+  what_moved: "Novedades en 4.2"
   version: "Version %{version}"
 
-# Panel de archivos (src/ui/files_panel.rs)
+# Tab bar (src/ui/tab_bar.rs)
+tabs:
+  close: "Cerrar pestaña (el registro sigue cargado)"
+
+# Files panel (src/ui/files_panel.rs)
 files:
+  unload: "Descargar registro"
+  filter_logs: "Archivos de log"
   loading: "Cargando %{filename}..."
+  loading_of: "Cargando %{name}... %{at} de %{total}"
+  none_open: "No hay ningún log abierto. Suelte un archivo en la ventana o use Seleccionar archivo."
   loaded_files: "Archivos Cargados (%{count})"
   add_file: "Agregar Archivo"
   select_file: "Seleccionar archivo"
@@ -43,17 +53,81 @@ files:
   time_unit_switch: "Lee la columna de tiempo en segundos o milisegundos. Úsalo si la duración del registro parece errónea por un factor de 1000."
   time_unit_seconds: "segundos"
   time_unit_milliseconds: "milisegundos"
+  load_failed: "%{name} no se cargó. %{reason}"
+  failed:
+    title: "%{name} no se cargó."
+    retry: "Reintentar"
+    copy: "Copiar detalles"
+    copied: "Detalles copiados"
+    report: "Informar del problema"
+    report_hint: "Abre una nueva incidencia en GitHub. No se envía nada sobre el archivo: pegue los detalles y adjunte allí el archivo si quiere que se atienda."
+    dismiss: "Descartar"
 
-# Panel de canales (src/ui/channels_panel.rs)
+# Channels panel (src/ui/channels_panel.rs)
 channels:
   computed_channels: "Canales Calculados"
   computed_channels_tooltip: "Crear canales virtuales a partir de formulas matematicas"
   search_hint: "Buscar canales..."
-  selected_count: "Seleccionados: %{selected} / %{max} | Total: %{total}"
+  selected_count: "Seleccionados: %{selected} de %{max} \u00B7 %{total} canales"
+  selected_title: "Canales seleccionados"
+  click_to_add: "Haga clic en un canal del panel Canales para añadirlo al gráfico."
+  min: "Mín"
+  max: "Máx"
+  jump_min: "Ir al mínimo"
+  jump_max: "Ir al máximo"
+  colour: "Color"
+  move_to_plot: "Mover al gráfico"
+  remove: "Quitar del gráfico"
+  computed_badge: "Canal calculado (desde una fórmula)"
+  clear_search: "Borrar la búsqueda"
+  none_found: "Ningún canal coincide con la búsqueda."
+  favourites: "Favoritos (%{count})"
+  computed_list: "Calculados (%{count})"
+  add_to_chart: "Añadir al gráfico"
+  rename: "Renombrar canal…"
+  favourite_add: "Añadir a favoritos. Los favoritos aparecen primero en cada registro."
+  favourite_remove: "Quitar de favoritos"
+  plots: "Gráficos"
+  single_plot: "Gráfico único"
+  stacked_plots: "Gráficos apilados"
+  plots_stacked: "Apilados \u00B7 %{count} gráficos"
+  same_scale_on: "Misma escala activada"
+  new_plot: "Nuevo gráfico"
+  delete_plot: "Eliminar este gráfico"
+  plot_empty: "Haga clic en el nombre del gráfico y luego en un canal. O arrastre un canal aquí."
+  click_to_remove: "Haga clic para quitar del gráfico"
+  independent_time: "Tiempo independiente"
+  independent_time_tip: "Cada gráfico se desplaza y amplía por sí mismo. Desactivado: todos los gráficos muestran el mismo rango de tiempo."
+  saved_count: "%{count} guardados"
+  computed_count: "%{count} en este registro"
+  computed_open: "Abrir la biblioteca"
   no_file_selected: "Ningun archivo seleccionado"
   load_file_to_view: "Cargue un archivo para ver canales"
   with_data: "Con Datos (%{count})"
   empty: "Vacios (%{count})"
+
+# Log compare (src/ui/tool_properties_panel.rs, src/ui/channels.rs, src/ui/menu.rs)
+compare:
+  title: "Comparar"
+  open_file: "Abrir archivo…"
+  compare_with: "Comparar con…"
+  hint: "Los canales se agrupan por nombre. El registro B es discontinuo y el C punteado."
+  no_other_files: "Cargue un segundo registro para compararlo con este."
+  remove_group: "Quitar de todos los registros"
+  not_in: "no está en %{logs}"
+  add_log: "Añadir registro para comparar…"
+  remove_log: "Dejar de comparar con este registro"
+  stop: "Dejar de comparar"
+  full: "Una pestaña compara como máximo %{max} registros."
+  offset_of: "Desfase del registro %{log}"
+  align_pick_of: "Haga clic en el punto correspondiente del registro %{log}."
+  align_hint_of: "Ponga el cursor en un evento del registro A, haga clic aquí y luego en el mismo evento del registro %{log}."
+  offset_hint: "Segundos que se suman a los tiempos del registro B. Arrastre o escriba un valor."
+  reset: "Restablecer"
+  align: "Alinear en el cursor"
+  align_no_cursor: "Haga clic en el gráfico para colocar el cursor primero."
+  align_pick_rest: "Esc cancela."
+  align_cancel: "Cancelar"
 
 # Plot layouts (src/ui/tool_properties_panel.rs, src/app.rs)
 views:
@@ -62,6 +136,8 @@ views:
   none: "Este registro no tiene canales para una vista inicial."
   or_start_with: "O empieza con una vista:"
   applied: "%{name}: se añadieron %{count} canales."
+  opened: "Resumen: %{count} canales"
+  opened_many: "Resumen aplicado a %{count} registros"
   overview: "Resumen"
   fuel: "Combustible"
   boost: "Sobrealimentación"
@@ -107,8 +183,10 @@ layouts:
   missing: "No están en este registro: %{names}."
   over_capacity: "%{count} omitidos (gráfico lleno)."
   load_problem: "Diseños de gráficos: %{details}"
+  needs_pick: "Primero elija un diseño."
+  save_needs_name: "Escriba un nombre para el diseño."
 
-# Histogram templates (src/histogram_templates.rs, Tool Properties > Histogram)
+# Histogram templates (src/histogram_templates.rs, Setup > Histogram)
 histogram_templates:
   title: "Preajustes de histograma"
   none_saved: "Aún no hay preajustes guardados. Configure el histograma y guárdelo aquí."
@@ -129,12 +207,21 @@ histogram_templates:
   applied: "«%{name}» aplicado: %{matched} de %{total} canales."
   missing: "No están en este registro: %{names}."
   load_problem: "Preajustes de histograma: %{details}"
+  needs_pick: "Primero elija un preajuste."
+  save_needs_name: "Escriba un nombre para el preajuste."
 
-# Panel de configuracion (src/ui/settings_panel.rs)
+# Settings panel (src/ui/settings_panel.rs)
 settings:
   language: "Idioma"
   language_desc: "Seleccionar idioma de visualizacion"
-  display: "Pantalla"
+  chart: "Gráfico"
+  appearance: "Apariencia"
+  accessibility: "Accesibilidad"
+  channel_names: "Nombres de canal"
+  logs: "Registros"
+  filter_hint: "Buscar un ajuste"
+  no_match: "No hay ningún ajuste que coincida con \"%{text}\"."
+  turned_off: "Desactivado"
   ultra_intensity: "Intensidad Ultra"
   ultra_intensity_desc: "Cuánto neón muestra la app. Nunca cambia los colores de tus datos ni el contraste del texto."
   ultra_intensity_locked: "Bloqueado mientras el Contraste alto está activado: sin brillo, degradados ni cuadrícula de fondo."
@@ -143,8 +230,8 @@ settings:
   high_contrast: "Contraste alto"
   high_contrast_desc: "Fondos negros, texto blanco y controles con contorno. Desactiva los efectos de neón."
   font_size: "Tamano de Fuente:"
-  cursor_tracking: "Seguimiento del Cursor"
-  cursor_tracking_desc: "Mantener el cursor centrado al desplazar"
+  cursor_tracking: "Seguir el cursor"
+  cursor_tracking_desc: "El gráfico sigue al cursor en la reproducción, el desplazamiento, los pasos y los saltos. Un desplazamiento en el gráfico lo pone en pausa."
   window: "Ventana:"
   scroll_to_zoom: "Desplazar para Zoom"
   scroll_to_zoom_desc: "La rueda de desplazamiento amplía el gráfico directamente en lugar de desplazarse"
@@ -152,14 +239,19 @@ settings:
   show_grid_desc: "Mostrar la cuadrícula de fondo del gráfico"
   hover_readout: "Valores en el puntero"
   hover_readout_desc: "Muestra una línea y el valor de cada canal donde apunta el ratón en el gráfico"
+  open_with: "Abrir un registro con"
+  open_with_overview: "Resumen"
+  open_with_empty: "Gráfico vacío"
+  compact_cards: "Tarjetas de canal compactas"
+  compact_cards_desc: "Una línea por canal sobre el gráfico. Mín y máx están en la tarjeta emergente y en el menú de la tarjeta."
+  open_with_desc: "Resumen pone la velocidad del motor, el acelerador, la carga y lambda en el gráfico cuando el registro los tiene. Los registros abiertos a través de Claude siempre empiezan vacíos."
   health_auto: "Revisar los registros al abrirlos"
   health_auto_desc: "Busca marcha pobre, presión de combustible baja, picado y otros puntos que vale la pena mirar. El resultado aparece en la tarjeta del archivo y en la herramienta Salud."
   grid_opacity: "Opacidad:"
-  field_names: "Nombres de Campos"
-  field_normalization: "Normalizacion de Campos"
+  field_normalization: "Usar nombres de canal estándar"
   field_normalization_desc: "Estandarizar nombres de canales entre tipos de ECU"
-  custom_mappings: "%{count} mapeos personalizados"
-  edit_custom_mappings: "Editar Mapeos Personalizados"
+  custom_mappings: "%{count} nombres propios"
+  edit_custom_mappings: "Editar nombres de canal…"
   units: "Unidades"
   units_desc: "Seleccionar unidades preferidas para mostrar"
   temperature: "Temperatura:"
@@ -180,7 +272,7 @@ settings:
   update_available: "Actualizacion disponible: v%{version}"
   view_details: "Ver Detalles"
 
-# Linea de tiempo (src/ui/timeline.rs)
+# Timeline (src/ui/timeline.rs)
 timeline:
   speed: "Velocidad:"
   time: "Tiempo: %{time}"
@@ -189,7 +281,7 @@ timeline:
   pause: "Pausar"
   stop: "Detener"
 
-# Editor de formulas (src/ui/formula_editor.rs)
+# Formula editor (src/ui/formula_editor.rs)
 formula:
   new_computed_channel: "Nuevo Canal Calculado"
   edit_computed_channel: "Editar Canal Calculado"
@@ -207,19 +299,24 @@ formula:
   unit_hint: "ej., RPM/s"
   description: "Descripcion:"
   description_hint: "Descripcion opcional"
-  available_channels: "Canales Disponibles"
-  no_channels_available: "No hay canales disponibles - cargue un archivo de log primero"
-  click_to_insert: "Clic para insertar en la formula:"
-  preview: "Vista Previa"
   min: "Min:"
   avg: "Prom:"
   max: "Max:"
-  sample: "Muestra:"
   cancel: "Cancelar"
-  save: "Guardar"
-  validate: "Validar"
+  insert_channel: "Canal…"
+  preview_records: "Resultado sobre %{count} registros"
+  first_values: "Primeros valores:"
+  save_add: "Guardar y añadir al gráfico"
+  save_add_tip: "Guarda el canal en la biblioteca, lo aplica a este log y lo pone en el gráfico"
+  save_library: "Guardar en la biblioteca"
+  channels_not_in_log: "Este log no tiene ningún canal llamado: %{names}. La fórmula se puede guardar en la biblioteca."
+  channels_not_checked: "No hay ningún log abierto, así que no se comprueban estos nombres: %{names}"
+  chart_needs_channels: "Este log no tiene ningún canal llamado: %{names}"
+  save_needs_name: "Ponga un nombre al canal."
+  save_needs_formula: "Escriba una fórmula."
+  save_fix_error: "Primero corrija el error de la fórmula."
 
-# Dialogo de actualizacion (src/ui/update_dialog.rs)
+# Update dialog (src/ui/update_dialog.rs)
 update:
   update_available: "Actualizacion Disponible"
   new_version_available: "Una nueva version esta disponible!"
@@ -246,18 +343,23 @@ update:
   copy_command: "Copiar comando"
   command_copied: "Comando copiado"
 
-# Mensajes toast (src/app.rs)
+# Toast messages (src/app.rs)
 toast:
+  error: "Error: %{error}"
+  plot_areas_max: "Se permiten como máximo 10 áreas del gráfico"
+  plot_area_created: "Área del gráfico creada"
+  plot_area_last: "No se puede eliminar la última área del gráfico"
+  plot_area_not_found: "Área del gráfico no encontrada"
   file_already_loaded: "Archivo ya cargado"
   file_loaded: "Archivo cargado exitosamente"
   time_unit_assumed: "Archivo cargado. No indica la unidad de tiempo, así que el tiempo se leyó como %{unit}. Cámbialo en el panel de Archivos si la duración parece errónea."
-  max_channels: "Maximo 10 canales alcanzado"
   channel_already_selected: "Canal ya seleccionado"
   channel_from_active_tab: "El canal debe ser del archivo de la pestana activa"
   no_active_tab: "Sin pestana activa"
   library_saved: "Biblioteca guardada"
   library_save_failed: "Error al guardar biblioteca: %{error}"
   channel_saved: "Canal guardado en biblioteca"
+  channel_saved_added: "'%{name}' guardado y añadido al gráfico"
   up_to_date: "Tiene la ultima version"
   update_check_failed: "Error al buscar actualizaciones: %{error}"
   update_downloaded: "Actualizacion descargada exitosamente"
@@ -281,14 +383,28 @@ toast:
   applied_template: "Aplicado '%{name}'"
   added_to_chart: "'%{name}' agregado al grafico"
   channel_already_on_chart: "Canal ya esta en el grafico"
-  max_channels_reached: "Maximo de 10 canales alcanzado"
   analysis_complete: "Analisis completo: %{name}"
   analysis_failed: "Error en analisis: %{error}"
   analyzer_not_found: "Analizador no encontrado: %{id}"
   no_file_selected: "Ningun archivo seleccionado"
   file_not_found: "Archivo no encontrado"
+  undone: "Deshecho"
+  plot_removed: "Gráfico eliminado"
+  action:
+    undo: "Deshacer"
+    use_stacked: "Usar gráficos apilados"
+    show_files: "Mostrar en Archivos"
+    dismiss: "Descartar"
+  plot_full: "Este gráfico admite %{max} canales. Quite uno o use gráficos apilados para hasta %{total}."
+  single_too_many: "Un gráfico único admite %{max} canales y esta pestaña tiene %{count}. Quite algunos primero."
+  single_mode: "Gráfico único. Sus gráficos apilados se conservan."
+  stacked_mode: "Gráficos apilados"
+  plot_area_full: "%{name} admite %{max} canales. Quite uno o use otro gráfico."
+  plots_full: "Cada gráfico admite %{max} canales. Añada un gráfico o quite un canal."
+  total_full: "El diagrama admite %{max} canales. Quite uno para añadir otro."
 
-# Cadenas comunes/compartidas
+# Common/shared strings
+  tunes_not_attached: "No adjuntado: %{names}. Un tune va al log con el mismo nombre de archivo. Suelte cada uno de estos solo en la pestaña de su log, o junto con su log."
 common:
   loading: "Cargando..."
   error: "Error"
@@ -308,13 +424,16 @@ common:
   cancel: "Cancelar"
   reset: "Restablecer"
 
-# Gestor de canales calculados (src/ui/computed_channels_manager.rs)
+# Computed channels manager (src/ui/computed_channels_manager.rs)
 computed:
   title: "Canales Calculados"
   show_help: "Mostrar ayuda de sintaxis de formulas"
   new: "+ Nuevo"
   description: "Crear canales virtuales a partir de formulas matematicas."
   quick_create: "Creacion Rapida:"
+  quick_pick_channel: "Canal…"
+  quick_needs_file: "Abre antes un registro: el patrón está hecho para uno de sus canales"
+  quick_bad_name: "Ninguna fórmula puede nombrar el canal %{name}, porque su nombre tiene una comilla"
   rate_of_change: "Tasa de Cambio"
   rate_of_change_hint: "Crear: Canal - Canal[-1]"
   rate_of_change_desc: "Tasa de cambio por muestra"
@@ -325,7 +444,7 @@ computed:
   deviation_hint: "Crear: Desviacion porcentual de un objetivo"
   deviation_desc: "Desviacion porcentual del valor objetivo"
   your_library: "Su Biblioteca (%{count})"
-  search: "🔍 Buscar..."
+  search: "Buscar..."
   no_channels: "Sin canales calculados aun"
   get_started: "Use Creacion Rapida o clic en '+ Nuevo' para comenzar"
   copy: "copia"
@@ -373,29 +492,35 @@ computed:
   help_ex_deviation: "% desviacion AFR"
   help_ex_zscore: "Puntuacion Z"
   help_ex_conditional: "AFR por encima de 3000 rpm y 80 % de acelerador, si no 0"
+  template_deleted: "\"%{name}\" eliminado de la biblioteca"
 
-# Editor de normalizacion (src/ui/normalization_editor.rs)
+# Normalization editor (src/ui/normalization_editor.rs)
 normalization:
-  title: "Editor de Normalizacion de Campos"
-  field_mappings: "Mapeos de Nombres de Campos"
-  reset_defaults: "Restablecer Valores Predeterminados"
-  extend_builtin: "Extender Mapeos Incorporados"
-  extend_description: "Agregar sus propios nombres fuente que mapeen a nombres de campos normalizados existentes."
-  source_name: "Nombre Fuente:"
+  title: "Nombres de canal"
+  intro: "Muestra un canal de sus logs con otro nombre. Con un nombre estándar, las herramientas también encuentran el canal por sí solas."
+  off_lead: "Los nombres estándar de canal están desactivados."
+  off_rest: "Sus nombres se conservan y se muestran cuando está activado."
+  turn_on: "Activar"
+  reset_defaults: "Quitar todos"
+  source_name: "Nombre en el log"
   source_hint: "ej., MiRPMPersonalizado"
-  maps_to: "Mapea A:"
-  select: "Seleccionar..."
-  create_new: "Crear Nuevo Mapeo"
-  create_description: "Definir nombres normalizados completamente nuevos para sus canales personalizados."
-  custom_source_hint: "ej., Sensor_XYZ"
-  display_as: "Mostrar Como:"
-  custom_target_hint: "ej., Sensor Personalizado"
-  your_mappings: "Sus Mapeos Personalizados"
-  source: "Fuente"
-  builtin_reference: "Referencia de Mapeos Incorporados"
-  builtin_description: "Estos son los mapeos predeterminados. Puede extenderlos agregando nuevos nombres fuente arriba."
+  from_log: "Desde este log…"
+  no_log: "Abra un log para elegir entre sus canales."
+  display_as: "Mostrar como"
+  custom_target_hint: "p. ej., Temp. de aceite"
+  standard_names: "Nombres estándar…"
+  add_needs_source: "Escriba el nombre del canal en el log, o elíjalo."
+  add_needs_target: "Escriba el nombre a mostrar, o elija un nombre estándar."
+  add_same: "Los dos nombres son iguales."
+  add_exists: "El canal ya se muestra con este nombre."
+  replaces: "Esto reemplaza \"%{old}\" para ese canal."
+  added: "\"%{source}\" ahora se muestra como \"%{target}\""
+  your_mappings: "Sus nombres"
+  builtin_reference: "Nombres estándar y los nombres del log que cubren"
+  builtin_description: "Estos nombres vienen incluidos. Para asignar otro nombre del log a uno de ellos, añádalo arriba."
+  reset_done: "Se quitaron %{count} nombres propios"
 
-# Grafico de dispersion (src/ui/scatter_plot.rs)
+# Scatter plot (src/ui/scatter_plot.rs)
 scatter:
   no_file_loaded: "Cargue un archivo de log para usar graficos de dispersion"
   x_axis: "Eje X:"
@@ -404,6 +529,8 @@ scatter:
   hits: "Impactos"
   select_axes: "Selecciona los ejes X e Y"
   no_data: "No hay datos para mostrar"
+  title_no_data: "Sin datos"
+  title_vs: "%{y} frente a %{x} frente a %{z}"
   mixed_lengths: "Estos canales tienen longitudes distintas y no se pueden representar juntos"
   select: "Seleccionar..."
   left_plot: "Gráfico izquierdo"
@@ -415,8 +542,16 @@ scatter:
   z_auto_range: "Rango de color automático"
   clear_point: "Borrar punto seleccionado"
 
-# Histograma (src/ui/histogram.rs)
+# Histogram (src/ui/histogram.rs)
 histogram:
+  range_min: "Mín:"
+  range_max: "Máx:"
+  result_left: "Resultado = Histograma"
+  result_right: "Tabla"
+  op_hint_add: "Sumar: la tabla más el valor del log en cada celda."
+  op_hint_subtract: "Restar: cuánto se aleja el log de la tabla en cada celda."
+  op_hint_multiply: "Multiplicar: la tabla escalada por el valor del log en cada celda."
+  op_hint_divide: "Dividir: el valor del log como proporción de la tabla en cada celda."
   no_file_loaded: "Cargue un archivo de log para usar histograma"
   x_axis: "Eje X:"
   y_axis: "Eje Y:"
@@ -429,15 +564,15 @@ histogram:
   x_range: "Rango X"
   y_range: "Rango Y"
   auto: "Automático"
-  copy: "Copiar"
   paste: "Pegar"
-  clear: "Limpiar"
-  operation: "Operación"
   compare: "Comparar"
   comparison_histogram: "Histograma"
   comparison_pasted: "Pegado"
   comparison_result: "Resultado"
-  copy_result: "Copiar Resultado"
+  copied: "Histograma copiado"
+  result_copied: "Resultado copiado"
+  copy_needs_axes: "Selecciona primero un canal X y un canal Y"
+  no_pasted_table: "Pega primero una tabla"
   sample_filters: "Filtros de Muestras"
   add_filter: "Agregar Filtro"
   remove_filter: "Eliminar"
@@ -447,12 +582,40 @@ histogram:
   no_filters: "Sin filtros activos"
   scale_hits: "Conteo de Impactos"
   scale_average: "Valor promedio"
+  paste_failed: "No se pudo leer la tabla."
+  paste_no_text: "El portapapeles no contiene texto."
+  pasted: "Tabla de %{cols} × %{rows} pegada."
+  paste_pick_axes: "Elija X e Y para comparar."
+  paste_map: "Su eje de carga y el registro parecen usar referencias de presión distintas. Usando: %{map}. Compruébelo debajo de la tabla pegada."
+  paste_example: "Una tabla necesita sus ejes: la primera fila y la primera columna son puntos de ruptura, y la celda de la esquina está vacía."
+  axes: "Ejes"
+  display: "Mostrar"
+  data_range: "Rango de datos"
+  table_ops: "Operaciones de tabla"
+  table_cells: "Las celdas siguen los puntos de ruptura de la tabla pegada (%{cols} × %{rows})"
+  table_axes: "Agrupar en los puntos de ruptura de la tabla"
+  table_axes_tip: "Una celda por punto de ruptura, centrada en él, para que el resultado coincida con la tabla. Desactivado: una cuadrícula uniforme a la que se remuestrea la tabla."
+  table_axes_error: "Ejes de la tabla"
+  axis_mismatch: "Eje no coincidente"
+  axis_mismatch_text: "El %{percent} % del log está fuera del eje de columnas de la tabla. Compruebe el canal en X y que el eje se copió sin separadores de miles."
+  load_mismatch: "Eje de carga no coincidente"
+  load_mismatch_text: "El %{percent} % del log está fuera del eje de carga de la tabla. Compruebe la unidad del eje de carga (manométrica o absoluta) y que el canal correcto está en Y."
+  select_z: "Seleccione el eje Z para el modo Promedio"
+  cell_hits: "Aciertos:"
+  cell_mean: "Media:"
+  cell_avg: "Prom.:"
+  grid_cols: "Columnas (intervalos X)"
+  grid_rows: "Filas (intervalos Y)"
+  range_from_table: "Definido por la tabla pegada: los datos más allá de sus puntos de ruptura exteriores cuentan para las celdas exteriores, como la búsqueda de la ECU las limita ahí."
+  range_line: "%{name}: %{min} a %{max}"
 
-# Grafico (src/ui/chart.rs)
+# Chart (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
 find:
   title: "Buscar"
   hint: "p. ej. RPM > 4000 && TPS > 80"
+  log_units: "Unidades en el registro: %{units}"
+  searches_a: "Busca en el registro A"
   tooltip: "Escribe una fórmula y pulsa Intro. Intro otra vez va al siguiente lugar, Mayús+Intro al anterior. Solo se busca en el registro propio de la pestaña."
   previous: "Lugar anterior"
   next: "Lugar siguiente"
@@ -460,6 +623,7 @@ find:
   count: "%{count} lugares"
   position: "Lugar %{index} de %{count}"
   stats_tooltip: "Mostrar las estadísticas de este lugar"
+  needs_condition: "Escriba primero una condición."
 
 # Markers and notes (src/ui/markers.rs)
 markers:
@@ -483,6 +647,10 @@ markers:
   save_failed: "No se guardaron los marcadores: %{details}"
   exported: "%{count} marcadores exportados"
   import_failed: "No se pudieron importar los marcadores: %{details}"
+  import_too_large: "el archivo es demasiado grande para un archivo de marcadores"
+  import_newer: "el archivo es de una versión más nueva de UltraLog"
+  import_empty: "el archivo no tiene marcadores"
+  file_filter: "Marcadores de UltraLog"
   imported: "%{count} marcadores importados"
   imported_some: "%{count} marcadores importados. %{skipped} quedan fuera de este registro."
   marked: "%{count} de %{total} lugares marcados"
@@ -492,6 +660,7 @@ markers:
 
 # Pulls: pull finder and virtual dyno (src/ui/pulls.rs)
 pulls:
+  review_title: "Pull"
   name: "Pasadas"
   description: "Encuentra las pasadas a fondo en cada registro abierto, las dibuja en un solo eje de RPM y estima la potencia en las ruedas."
   load_problem: "Coches guardados o ajustes de pasada: %{details}"
@@ -499,7 +668,7 @@ pulls:
   count: "%{count} pasadas"
   none_found: "No se encontró ninguna pasada a fondo"
   never_full: "Sin marcha a fondo: el acelerador más alto sostenido es %{value}"
-  no_rpm: "Sin canal de RPM. Elija uno en Propiedades de Herramienta"
+  no_rpm: "Sin canal de RPM. Elija uno en Ajustes"
   no_throttle: "Acelerador desconocido: encontrada solo por RPM"
   mark: "Poner un marcador en esta pasada"
   mark_all: "Marcar todas"
@@ -520,10 +689,45 @@ pulls:
   slip_hint: "Patinaje del embrague o de los neumáticos, o una mala señal de velocidad. La pasada se puede comparar, pero no da potencia. El patinaje constante no se puede ver."
   too_short: "Muy corta"
   too_short_hint: "La pasada cubre muy pocas RPM para dar una potencia. Elige menos suavizado: también funciona con pasadas más cortas."
+  too_short_least_hint: "La pasada cubre muy pocas RPM para dar una potencia, incluso con el mínimo suavizado. Una pasada necesita unas 1400 RPM."
+  load_file_hint: "Carga un registro para encontrar sus pasadas"
   needs_gear: "Falta la marcha"
-  needs_gear_hint: "No se conoce la marcha. Añada las marchas del coche en Propiedades de Herramienta y elija en la lista la marcha de la pasada."
+  needs_gear_hint: "Velocidad y RPM no dieron una relación estable en este pull, así que la marcha no se conoce. Añada las marchas del coche en Ajustes y luego elija la marcha del pull en la lista."
+  needs_speed: "Falta el canal de velocidad"
+  needs_speed_hint: "El registro no tiene canal de velocidad, así que la relación de marcha no se conoce. Elija el canal de velocidad en Ajustes, o añada las marchas del coche y elija la marcha del pull en la lista."
+  needs_speed_unit: "Falta la unidad de velocidad"
+  needs_speed_unit_hint: "El registro no da unidad a su canal de velocidad, así que la relación de marcha no se conoce. Elija km/h o mph."
+  use_car: "Usar %{name}"
+  car_for_all: "Usar este coche para todos los registros abiertos"
+  col_pull: "Pull"
+  col_start: "Inicio"
+  col_time: "Tiempo"
+  col_gear: "Marcha · %{unit} por 1000 RPM"
+  col_power: "Potencia máxima"
+  col_torque: "Par máximo"
+  card_title: "La potencia necesita el peso del coche, una relación de marcha y la unidad de la velocidad"
+  card_hint: "UltraLog no adivina ninguna. Hasta que la potencia sea posible, el gráfico muestra sobrealimentación o lambda frente a RPM."
+  card_weight_ok: "Peso: %{mass} (%{car})"
+  card_weight_missing: "%{car} aún no tiene peso"
+  card_weight: "Peso del coche con conductor y combustible"
+  card_weight_first: "Escriba primero el peso"
+  create_car: "Crear coche"
+  card_choose_car: "O elija un coche guardado"
+  card_gear_ok: "Relación de marcha encontrada"
+  card_gear_no_speed: "Marcha: desconocida, el registro no tiene canal de velocidad"
+  card_gear_no_unit: "Marcha: desconocida hasta que la velocidad tenga unidad"
+  card_gear_not_steady: "Marcha: velocidad y RPM no dieron una relación estable en este pull"
+  card_unit_no_speed: "Unidad de velocidad: no se eligió canal de velocidad"
+  card_unit_stated: "Unidad de velocidad: %{unit}, del registro"
+  card_unit_chosen: "Unidad de velocidad de %{channel}: su elección"
+  card_unit_unknown: "Unidad de velocidad de %{channel}: el registro no da ninguna"
+  advanced: "Valores avanzados del coche"
+  weather_off: "No usado"
+  channels_summary: "%{found} de %{total} encontrados"
+  seen_throttle: "acelerador más alto mantenido %{value}"
+  seen_run: "tramo más largo %{seconds} s, +%{gain} RPM (un pull necesita %{need_s} s y %{need_gain} RPM)"
   needs_car: "Falta el peso"
-  needs_car_hint: "Elija o añada un coche en Propiedades de Herramienta e introduzca su peso para ver la potencia."
+  needs_car_hint: "Elija o añada un coche en Ajustes e introduzca su peso para ver la potencia."
   gear_auto: "Automática"
   gear_hint: "Marcha y velocidad en %{unit} por cada 1000 RPM"
   logged_gear: "El canal de marcha del registro indica %{gear}"
@@ -575,6 +779,7 @@ pulls:
   speed_unit: "El registro no indica la unidad de esta velocidad. Elija una."
   none: "Ninguno"
   csv_note: "Una fila por cada 50 RPM, con la potencia, el par y el canal comparado de cada pasada marcada."
+  delete_car_used: "¿Eliminar? Usado por %{logs}"
 
 # Range statistics (src/ui/range_stats.rs)
 range:
@@ -587,6 +792,7 @@ range:
   copy: "Copiar"
   clear: "Borrar"
   copied: "Estadísticas del rango copiadas"
+  needs_channels: "Añada primero un canal al gráfico."
 
 # Frequency window (src/ui/spectrum.rs)
 spectrum:
@@ -616,13 +822,37 @@ spectrum:
 chart:
   select_channels: "Seleccione canales para mostrar grafico"
   same_scale: "Misma escala"
+  drop_here: "Suelte el canal aquí"
+  plot_no_channels: "No hay canales en este gráfico"
+  delete_plot_area: "Eliminar área del gráfico"
   same_scale_tooltip: "Los canales con la misma unidad comparten un rango, para que un valor y su objetivo se dibujen en el orden correcto. Lambda y AFR cuentan como una sola unidad."
   cursor: "Cursor"
+  plot_active: "Gráfico activo: un canal que haga clic en el panel Canales irá aquí."
+  plot_make_active: "Haga clic para convertir este en el gráfico activo."
+  own_scale: "Cada línea tiene su propia escala"
+  legend_hide: "Ocultar la leyenda"
+  legend_show: "Mostrar la leyenda"
+  select_range: "Seleccionar rango"
+  select_range_tip: "Luego arrastre sobre un gráfico para elegir un rango para las estadísticas. Mayús+arrastrar hace lo mismo."
+  zoom_in: "Acercar"
+  zoom_out: "Alejar"
+  fit: "Ajustar registro"
+  fit_tip: "Mostrar todo el registro"
+  follow: "Seguir"
+  follow_tip: "La vista sigue al cursor en la reproducción, el desplazamiento, los pasos y los saltos. Un desplazamiento la pone en pausa."
+  follow_paused: "Seguir (en pausa)"
+  follow_paused_tip: "Ha movido la vista. Haga clic para volver al cursor."
+  menu_add_marker: "Añadir marcador aquí"
+  menu_start_range: "Empezar rango aquí"
+  menu_end_range: "Terminar rango aquí"
+  menu_needs_range: "Seleccione primero un rango."
+  menu_marker_outside: "El registro A no tiene datos aquí. El marcador se pone en el registro A."
   rich: "rica"
   target: "objetivo"
   lean: "pobre"
 
 # Export dialog (src/ui/export_dialog.rs, src/ui/tools_panel.rs)
+  plot_name: "Gráfico %{number}"
 export:
   open: "Exportar..."
   title_chart: "Exportar gráfico"
@@ -644,6 +874,42 @@ export:
   csv_visible: "Rango visible"
   csv_note: "Canales seleccionados como en la leyenda, en sus unidades de visualización. Una fila por registro del log de la pestaña."
   export_csv: "Exportar CSV"
+  block_no_file: "Abre un registro para exportar."
+  block_no_channels: "Selecciona un canal para exportar el gráfico."
+  block_no_axes: "Selecciona un canal X y un canal Y para exportar."
+  block_no_table: "Ejecuta la herramienta para obtener una tabla que exportar."
+  block_no_pull: "Marca una pasada para exportar su gráfico."
+  block_health: "Salud no tiene exportación de imagen. Usa Copiar como texto en la herramienta."
+  filter_pdf: "Documento PDF"
+  filter_png: "Imagen PNG"
+  err:
+    nothing: "Nada que exportar"
+    no_time_range: "No hay rango de tiempo disponible"
+    no_log: "No hay ningún log abierto"
+    no_channels: "No hay canales seleccionados"
+    invalid_file: "Índice de archivo no válido"
+    empty_range: "El rango no contiene registros del log de esta pestaña"
+    no_channel_data: "No hay datos de canal disponibles"
+    invalid_range: "Rango de tiempo no válido"
+    no_data: "No hay datos disponibles"
+    no_file: "No hay ningún archivo cargado"
+    no_x: "No se ha seleccionado el eje X"
+    no_y: "No se ha seleccionado el eje Y"
+    scatter_axes: "Seleccione los canales X e Y para exportar un gráfico de dispersión"
+    no_measures: "La tabla no tiene medidas"
+    no_cells: "La tabla no tiene celdas"
+  meta:
+    records_channels: "%{records} registros · %{channels} canales"
+    records: "%{count} registros"
+    samples: "%{count} muestras"
+    offset: "%{role} %{file} · desfase %{offset} s"
+    filter: "filtro: %{formula}"
+    filter_none: "ninguno"
+    vs: "%{y} frente a %{x}"
+    cells_events: "%{filled}/%{total} celdas · %{events} eventos"
+    cells_high: "%{filled}/%{total} celdas · %{high} de confianza alta"
+    low_blank: "baja en blanco"
+    footer: "v%{version} · exportado %{date}"
 
 # About window (src/ui/about_window.rs)
 about:
@@ -653,7 +919,7 @@ about:
   website: "Sitio web"
   source: "Código fuente"
 
-# Panel de analisis (src/ui/analysis_panel.rs)
+# Analysis panel (src/ui/analysis_panel.rs)
 analysis:
   window_title: "Herramientas de Analisis"
   no_file_loaded: "Sin archivo de log cargado"
@@ -671,30 +937,204 @@ analysis:
   run: "Ejecutar"
   add_chart: "+ Grafico"
   remove_all_tooltip: "Eliminar todos los resultados"
-  select_valid_channels: "Seleccione canales validos primero"
   run_add_tooltip: "Ejecutar analisis y agregar resultado al grafico"
   run_tooltip: "Ejecutar analisis (agregar al grafico despues)"
   remove_result_tooltip: "Eliminar resultado"
   add_to_chart_result: "Agregar al grafico como canal"
+  advanced: "Avanzado"
+  pick_channel: "Elija un canal…"
+  switch_on: "activado"
+  switch_off: "desactivado"
+  needs_channel: "Elija un canal para %{role}."
+  channel_missing: "Este log no tiene el canal \"%{name}\". Elija uno para %{role}."
+  result_stats: "Mín: %{min}  Máx: %{max}  Media: %{mean}  (%{count} pts)"
+  unit:
+    samples: "muestras"
+    of_sample_rate: "× frecuencia de muestreo"
+    afr_or_lambda: "AFR o λ"
+  purpose:
+    moving_average: "Suaviza un canal con ruido usando el promedio de las últimas muestras."
+    exponential_moving_average: "Suaviza un canal y sigue rápido sus cambios."
+    median_filter: "Quita los picos aislados de un canal sin redondear sus bordes."
+    butterworth_lowpass: "Quita el ruido rápido y conserva la forma lenta de un canal."
+    butterworth_highpass: "Quita la deriva lenta y conserva los cambios rápidos de un canal."
+    descriptive_stats: "Mínimo, máximo, media y dispersión de un canal."
+    correlation: "Cuánto se mueven juntos dos canales."
+    rate_of_change: "Qué tan rápido cambia un canal, por segundo o por muestra."
+    fuel_trim_drift: "Encuentra dónde la corrección de combustible se aleja lentamente de su inicio."
+    rich_lean_zone: "Marca cada muestra como rica, en objetivo o pobre."
+    afr_deviation: "Cuánto se aleja la mezcla del objetivo, en porcentaje."
+    volumetric_efficiency: "Estima la eficiencia volumétrica a partir de RPM, MAP y temperatura de admisión."
+    injector_duty_cycle: "Ciclo de trabajo del inyector a partir del ancho de pulso y las RPM."
+    lambda_calculator: "Convierte un canal AFR a lambda para su combustible."
+  param:
+    moving_average:
+      channel:
+        label: "Canal:"
+        tip: "Cualquier canal numérico a suavizar"
+      window_size:
+        label: "Ventana:"
+        tip: "Número de muestras a promediar (más grande = más suave)"
+    exponential_moving_average:
+      channel:
+        label: "Canal:"
+        tip: "Cualquier canal numérico a suavizar"
+      alpha:
+        label: "Alfa:"
+        tip: "Factor de suavizado: 0,1 = muy suave, 0,5 = moderado, 0,9 = reactivo"
+    median_filter:
+      channel:
+        label: "Canal:"
+        tip: "Canal con picos de ruido a eliminar"
+      window_size:
+        label: "Ventana:"
+        tip: "Debe ser un número impar. Más grande = elimina picos más anchos"
+    butterworth_lowpass:
+      channel:
+        label: "Canal:"
+        tip: "Canal a filtrar. Habituales: RPM, MAP, TPS, AFR, Knock"
+      cutoff_normalized:
+        label: "Corte:"
+        tip: "Corte normalizado (0-0,5). 0,1 = 10 % de la frecuencia de muestreo. Más bajo = más suavizado"
+      order:
+        label: "Orden:"
+        tip: "Orden del filtro (1-8). Más alto = corte más abrupto pero más oscilación. Se recomienda 2-4"
+    butterworth_highpass:
+      channel:
+        label: "Canal:"
+        tip: "Canal del que quitar la componente continua y la deriva. Habituales: sensor de detonación, datos de vibración"
+      cutoff_normalized:
+        label: "Corte:"
+        tip: "Corte normalizado (0-0,5). Las frecuencias por debajo se eliminan"
+      order:
+        label: "Orden:"
+        tip: "Orden del filtro (1-8). Más alto = corte más abrupto. Se recomienda 2-4"
+    descriptive_stats:
+      channel:
+        label: "Canal:"
+        tip: "Cualquier canal para calcular mín/máx/media/desviación típica"
+    correlation:
+      channel_x:
+        label: "Canal X:"
+        tip: "Primer canal (p. ej., RPM, TPS, MAP)"
+      channel_y:
+        label: "Canal Y:"
+        tip: "Segundo canal a correlacionar (p. ej., AFR, Fuel Trim)"
+    rate_of_change:
+      channel:
+        label: "Canal:"
+        tip: "Canal a derivar. Habituales: RPM (aceleración), TPS (velocidad del acelerador)"
+      time_based:
+        label: "Por segundo:"
+        tip: "Si está marcado, la tasa es por segundo. Si no, por muestra"
+    fuel_trim_drift:
+      channel:
+        label: "Fuel Trim:"
+        tip: "Canal de corrección de combustible. Nombres habituales: LTFT, STFT, Long Term FT, Short Term FT, Fuel Trim, FT Bank1"
+      k:
+        label: "Sensibilidad (k):"
+        tip: "Parámetro de holgura CUSUM. Más bajo = más sensible a derivas pequeñas. Por defecto 2,5"
+      h:
+        label: "Umbral (h):"
+        tip: "Umbral de detección. Más bajo = detección más rápida, más falsas alarmas. Por defecto 20"
+      baseline_pct:
+        label: "Referencia:"
+        tip: "% de los datos desde el inicio que se usa como referencia. Por defecto 10 %"
+    rich_lean_zone:
+      channel:
+        label: "AFR/Lambda:"
+        tip: "Canal AFR o Lambda. Detecta el tipo de unidad automáticamente. Habituales: AFR, Lambda, Wideband O2, O2"
+      target:
+        label: "Objetivo:"
+        tip: "Valor objetivo. Ponga 0 para detección automática (AFR: 14,7, Lambda: 1,0). O introdúzcalo manualmente."
+      rich_threshold:
+        label: "Umbral rico:"
+        tip: "Ponga 0 para detección automática (AFR: 0,5, Lambda: 0,03). Rico = por debajo de (objetivo - umbral)"
+      lean_threshold:
+        label: "Umbral pobre:"
+        tip: "Ponga 0 para detección automática (AFR: 0,5, Lambda: 0,03). Pobre = por encima de (objetivo + umbral)"
+    afr_deviation:
+      channel:
+        label: "AFR/Lambda:"
+        tip: "Canal AFR o Lambda. Detecta el tipo de unidad automáticamente. Habituales: AFR, Lambda, Wideband O2, O2"
+      target:
+        label: "Objetivo:"
+        tip: "Valor objetivo. Ponga 0 para detección automática (AFR: 14,7, Lambda: 1,0). O introdúzcalo manualmente."
+    volumetric_efficiency:
+      rpm_channel:
+        label: "RPM:"
+        tip: "Canal de RPM del motor. Nombres habituales: RPM, Engine Speed, Engine RPM"
+      map_channel:
+        label: "MAP (kPa):"
+        tip: "Presión absoluta del colector en kPa. Nombres habituales: MAP, Manifold Pressure, Boost"
+      iat_channel:
+        label: "IAT:"
+        tip: "Temperatura del aire de admisión en °C. Nombres habituales: IAT, Intake Temp, Air Temp, ACT"
+      displacement_l:
+        label: "Cilindrada:"
+        tip: "Cilindrada del motor en litros. P. ej., 2,0, 3,5, 5,7"
+      is_iat_kelvin:
+        label: "IAT en Kelvin:"
+        tip: "Marque si el canal IAT ya está en Kelvin (raro). Normalmente está en °C."
+    injector_duty_cycle:
+      pulse_width_channel:
+        label: "Ancho de pulso (ms):"
+        tip: "Ancho de pulso del inyector en milisegundos. Nombres habituales: IPW, Inj PW, Pulse Width, Fuel PW, Inj DC"
+      rpm_channel:
+        label: "RPM:"
+        tip: "Canal de RPM del motor. Nombres habituales: RPM, Engine Speed, Engine RPM"
+    lambda_calculator:
+      afr_channel:
+        label: "Canal AFR:"
+        tip: "Canal de relación aire-combustible. Nombres habituales: AFR, O2, Wideband, A/F Ratio"
+      stoich_afr:
+        label: "AFR estequiométrico:"
+        tip: "AFR estequiométrico de su combustible. Gasolina: 14,7, E85: 9,8, E10: 14,1, Metanol: 6,4"
 
+# Fuel Correction tool (src/ui/table_generator.rs)
+  name:
+    moving_average: "Media móvil"
+    exponential_moving_average: "Media móvil exponencial"
+    median_filter: "Filtro de mediana"
+    butterworth_lowpass: "Paso bajo Butterworth"
+    butterworth_highpass: "Paso alto Butterworth"
+    descriptive_stats: "Estadística descriptiva"
+    correlation: "Correlación de canales"
+    rate_of_change: "Tasa de cambio"
+    fuel_trim_drift: "Detección de deriva del ajuste de combustible"
+    rich_lean_zone: "Detección de zonas rica/pobre"
+    afr_deviation: "Desviación AFR/lambda %"
+    volumetric_efficiency: "Eficiencia volumétrica"
+    injector_duty_cycle: "Ciclo de trabajo del inyector"
+    lambda_calculator: "Calculadora de lambda"
+  desc:
+    moving_average: "Filtro de media móvil simple para suavizar señales ruidosas. Promedia las últimas N muestras para reducir el ruido de alta frecuencia."
+    exponential_moving_average: "Filtro de media móvil exponencial. Las muestras más recientes tienen mayor peso. El parámetro alfa controla el suavizado (0,1 = fuerte, 0,5 = ligero)."
+    median_filter: "Filtro de mediana para eliminar el ruido impulsivo (picos). Sustituye cada valor por la mediana de sus vecinos. Conserva mejor los bordes que el promedio."
+    butterworth_lowpass: "Filtro paso bajo Butterworth con respuesta de banda de paso máximamente plana. Usa filtrado de fase cero (filtfilt) para eliminar la distorsión de fase. La frecuencia de corte está normalizada (0-0,5, donde 0,5 = frecuencia de Nyquist)."
+    butterworth_highpass: "Filtro paso alto Butterworth para eliminar la deriva de baja frecuencia y el offset DC. Usa filtrado de fase cero (filtfilt) para eliminar la distorsión de fase."
+    descriptive_stats: "Calcula estadísticas básicas de un canal: media, mediana, desviación estándar, mínimo, máximo, rango y coeficiente de variación."
+    correlation: "Calcula el coeficiente de correlación de Pearson entre dos canales. Los valores cercanos a ±1 indican una relación lineal fuerte."
+    rate_of_change: "Calcula la derivada (tasa de cambio) de un canal. El modo basado en tiempo da unidades por segundo; el basado en muestras, unidades por muestra."
+    fuel_trim_drift: "El algoritmo CUSUM detecta la deriva gradual a largo plazo del ajuste de combustible, que puede indicar degradación de inyectores, fugas de aire o envejecimiento del sensor. Indicador: +1 = deriva rica, -1 = deriva pobre, 0 = normal."
+    rich_lean_zone: "Clasifica las lecturas AFR/lambda en zonas rica (-1), estequiométrica (0) y pobre (+1), según la desviación respecto al objetivo. Detecta automáticamente las unidades AFR o lambda."
+    afr_deviation: "Calcula la desviación porcentual respecto al AFR/lambda objetivo. Positivo = pobre, negativo = rico. Detecta automáticamente las unidades AFR o lambda. Útil para corregir tablas de combustible."
+    volumetric_efficiency: "Estima la eficiencia volumétrica (VE) a partir de MAP, RPM e IAT con la ecuación de velocidad-densidad. VE = (MAP × 2) / (ρ_ref × cilindrada × RPM × 60). Requiere configurar la cilindrada del motor."
+    injector_duty_cycle: "Calcula el ciclo de trabajo del inyector (%) a partir del ancho de pulso y las RPM. Fórmula: IDC = (PW_ms × RPM) / 1200 para motores de 4 tiempos. Aviso por encima del 80 % (tradicional) o del 95 % (alto rendimiento)."
+    lambda_calculator: "Convierte AFR a lambda (λ = AFR / estequiométrico). Lambda 1,0 = estequiométrico. Útil para comparar la mezcla entre distintos combustibles."
 fuel:
   table: "Tabla de combustible"
   paste: "Pegar tabla de combustible"
   paste_hint: "Copie la tabla de combustible (VE) desde su software de la ECU, con los ejes incluidos, y luego haga clic. La corrección se agrupa según sus puntos de quiebre."
-  clear: "Borrar"
   no_table: "No hay tabla pegada: la corrección usa intervalos iguales. Pegue la tabla de combustible para agrupar según sus puntos de quiebre y obtener una copia corregida."
-  pasted_size: "Tabla de %{cols} × %{rows} pegada"
-  load_across_top: "Carga en la parte superior (RPM en el lateral)"
-  load_unit: "Unidad del eje de carga"
   axes_from_table: "Ejes de la tabla pegada: %{x} RPM × %{y} carga"
   bad_axes: "No se pueden usar los ejes de la tabla pegada"
   clipboard_empty: "El portapapeles no contiene texto"
   paste_failed: "No se pudo leer la tabla"
   pasted: "Tabla de combustible pegada (%{cols} × %{rows}). Ejecute para agrupar según sus puntos de quiebre"
   pasted_with_map: "Tabla de combustible pegada (%{cols} × %{rows}). Su eje de carga y el log parecen usar referencias de presión distintas. Usando: %{map}. Revísela debajo de la tabla"
-  copy_correction: "Copiar corrección"
-  copy_correction_hint: "Copie la corrección como multiplicadores (1.05 = 5 % más combustible) en los puntos de quiebre de la tabla, de mayor a menor carga."
-  copy_corrected: "Copiar tabla corregida"
+  copy_correction_hint: "Copie la corrección como multiplicadores (1.05 = 5 % más combustible) en los puntos de quiebre de la tabla, de mayor a menor carga. Se usa Aplicar %, y una celda marcada es 1.00 salvo que Incluir celdas marcadas esté activado."
+  correction_copied: "Corrección copiada: %{cells} celda(s), %{flagged} celda(s) marcada(s) mantenidas en 1.00"
   copy_corrected_hint: "Copie la tabla pegada con la corrección aplicada, en su propio formato. Las celdas bajas, vacías y marcadas conservan su valor."
   copy_corrected_needs_table: "Pegue primero la tabla de combustible"
   apply_fraction: "Aplicar"
@@ -705,16 +1145,13 @@ fuel:
   flag_kept: "Esta celda conserva su valor de tabla en la copia corregida, salvo que se incluyan las celdas marcadas."
   corrected_copied: "Tabla corregida copiada: %{changed} celda(s) cambiada(s), %{flagged} marcada(s) y %{low} celda(s) de baja confianza conservada(s)"
 
-# Selector de herramientas (src/ui/tool_switcher.rs)
 # Table generators (src/ui/table_generator.rs, src/ui/tools_panel.rs)
 table_gen:
   section_title: "Generadores de Tablas"
   section_help: "Minar eventos registrados en tablas de retraso lambda y enriquecimiento de aceleración."
   load_file_hint: "Cargue un archivo para generar tablas"
   status: "%{logs} registro(s), %{events} eventos"
-  configure_hint: "Asigne los canales en el panel Propiedades de Herramienta y pulse Ejecutar."
   setup_header: "Configuración - %{file}"
-  channels: "Canales"
   auto_detect: "Detección automática"
   none: "(ninguno)"
   ambiguous_hint: "Dos canales obtuvieron casi la misma puntuación para este rol. Confirme la selección."
@@ -728,22 +1165,26 @@ table_gen:
   run: "Ejecutar en el archivo actual"
   add_file: "Agregar archivo actual a tabla"
   rerun: "Re-ejecutar archivo actual"
+  start_new: "Iniciar nueva tabla con el archivo actual"
+  new_table_axes: "Los ejes no son los de la tabla, así que este archivo no se puede añadir."
+  new_table_load: "La carga de la tabla es %{table} y la de este archivo es %{log}, así que no se puede añadir."
+  new_table_unit: "%{axis} está en %{table} en la tabla y en %{log} en este archivo, así que no se puede añadir."
+  new_table_reference: "La presión del colector es %{table} en la tabla y %{log} en este archivo, así que no se puede añadir."
+  new_table_drops: "Una tabla nueva deja fuera: %{logs}."
+  reference_gauge: "manométrica"
+  reference_absolute: "absoluta"
+  no_unit: "sin unidad"
   missing_roles: "Asignar roles requeridos: %{roles}"
-  results: "Resultados"
   export_csv: "Exportar CSV"
-  copy: "Copiar para pegar"
   copy_hint: "Cuadrícula de valores separados por tabulaciones para pegar en software de afinación"
   exclude_low: "Celdas en blanco de confianza baja"
   exclude_low_hint: "Las celdas con menos de 3 muestras o un rango amplio se dejan en blanco al exportar"
   cylinders: "Cilindros"
   remove_log: "Eliminar registro…"
   reset: "Restablecer"
-  coverage: "%{events} eventos aceptados de %{logs} registro(s) · %{filled}/%{total} celdas llenas, %{high} confianza alta"
-  coverage_events: "%{events} eventos aceptados de %{logs} registro(s) · %{filled}/%{total} celdas llenas"
-  notes: "Notas (%{n})"
   no_events: "Aún no hay eventos aceptados. Verifique el desglose de rechazo anterior y ajuste los parámetros o registre más de ese rango de operación."
-  cell_title: "%{x} × %{y}: %{n} eventos, mediana %{median}, MAD %{mad}, %{confidence} confianza"
-  cell_tooltip: "mediana %{median}, MAD %{mad}, n = %{n}, %{confidence} confianza"
+  cell_title: "%{x} × %{y}: %{n} eventos, mediana %{median}, dispersión ±%{mad}, confianza %{confidence}"
+  cell_tooltip: "mediana %{median}, dispersión ±%{mad}, n = %{n}, confianza %{confidence}"
   cell_tooltip_events: "%{measure} %{value}, %{n} eventos"
   cell_title_events: "%{x} × %{y}: %{n} eventos, %{measure} %{value}"
   empty_cell: "Sin eventos en esta celda"
@@ -760,8 +1201,281 @@ table_gen:
   legend_medium: "confianza media"
   legend_low: "confianza baja"
   legend_empty: "sin muestras"
+  run_needs_axes: "Corrija primero los ejes: cada uno necesita números en orden ascendente."
+  jump_closed: "El registro del que procede este evento está cerrado."
+  reset_confirm: "¿Borrar %{count} registros?"
+  step_channels: "1  Canales"
+  step_table: "2  Tabla y ejes"
+  step_run: "3  Ejecutar"
+  optional_channels: "Canales opcionales"
+  optional_summary: "%{found} de %{total} encontrados"
+  advanced: "Avanzado"
+  filter: "Filtro de fórmula"
+  filter_off: "desactivado"
+  params_changed: "cambiado"
+  params_default: "valores predeterminados"
+  reset_params: "Restablecer valores predeterminados"
+  group_hint: "Una ejecución necesita uno de los canales marcados así."
+  need_one_of: "Asigne uno de: %{roles}"
+  need_load: "Asigne el canal de carga: %{role}"
+  no_target: "No hay objetivo de lambda asignado. Una ejecución da solo lambda medido, sin corrección."
+  no_target_after: "No había objetivo de lambda asignado, así que no hay corrección. La tabla muestra lambda medido. Asigne un objetivo en Ajustes y ejecute de nuevo."
+  channels_found: "Canales encontrados: %{found} de %{total}"
+  channels_missing: "No encontrado: %{roles}"
+  run_on: "Ejecutar en %{file}"
+  setup_changed: "Los ajustes cambiaron desde esta ejecución."
+  rerun_short: "Repetir"
+  export: "Exportar"
+  export_image: "PDF o PNG…"
+  more: "Más: celdas vacías, quitar un log, restablecer"
+  status_line: "%{events} eventos de %{logs} log(s) \u00B7 %{filled} de %{total} celdas"
+  status_samples: "%{pct} % de las muestras en marcha usadas"
+  details: "Detalles"
+  events_found: "%{count} eventos encontrados"
+  most_rejected: "Más rechazado: %{reason}. %{tip}"
+  measure_tip:
+    lambda_delay:
+      dead_time_ms: "Tiempo desde el salto del ancho de pulso hasta el primer movimiento de la banda ancha. Es el retardo que hay que introducir en la ECU."
+      t63_ms: "Tiempo desde el salto hasta que la banda ancha ha hecho el 63 % de su movimiento."
+      response_magnitude: "Cuánto se movió lambda tras el salto."
+      step_pct: "Tamaño del salto del ancho de pulso. Positivo es más combustible."
+    accel_enrich:
+      correction_pct: "Cambio del enriquecimiento que habría mantenido lambda en su objetivo tras la apertura rápida. Positivo es más combustible."
+      depth_lambda: "Mayor alejamiento de lambda de su objetivo tras la apertura rápida. Positivo es pobre."
+      duration_ms: "Cuánto tiempo estuvo lambda alejado de su objetivo."
+      area_pct: "La corrección se calcula a partir del área de la excursión, no de su profundidad."
+      area_lambda_s: "Área entre lambda y su objetivo durante la excursión."
+      delay_used_ms: "Retardo del sensor descontado de cada evento: de la tabla de retardo lambda donde su celda es buena, si no el retardo supuesto."
+    fuel_correction:
+      correction_pct: "Cambio de combustible que habría llevado el lambda medido al objetivo, contando los ajustes de la ECU. Positivo es más combustible."
+      lambda_error: "Lambda medido frente al objetivo. Positivo es pobre."
+      measured_lambda: "Lambda que lee la banda ancha, retrasado en el retardo del sensor."
+      target_lambda: "Lambda que pidió la ECU."
+      trim_pct: "Corrección de combustible que tenía la ECU mientras estaba en la celda."
+      dwell_s: "Tiempo que las muestras usadas pasaron en la celda."
+      delay_used_ms: "Retardo del sensor descontado: de la tabla de retardo lambda donde su celda es buena, si no calculado a partir de las RPM."
+      duty_max_pct: "Mayor ciclo de trabajo del inyector en la celda. Una celda por encima del 85 % se marca."
+      fuel_pressure_deficit_pct: "Cuánto estuvo la presión de combustible por debajo de la presión esperada. Una celda por encima del 5 % se marca."
+    knock_map:
+      knocks: "Eventos de picado en la celda: subidas del contador de picado, o series de retardo de encendido por picado."
+      worst_retard: "Mayor retardo de encendido tras un evento de picado en la celda."
+  reject_tip:
+    unsteady: "Las RPM, la mariposa, la carga o el objetivo de lambda se movieron demasiado durante la medición. Mantenga el motor estable en esta zona durante un segundo o más."
+    overlap: "Otro evento empezó antes de que terminara este. Deje más tiempo entre los pasos de acelerador o de combustible."
+    no_response: "La banda ancha no se movió lo suficiente a tiempo. Revise el canal de lambda o baje el umbral de respuesta en Parámetros."
+    wrong_direction: "La banda ancha se movió primero en la dirección equivocada, así que algo más cambió a la vez."
+    fuel_cut: "El corte de combustible estaba activo. Es habitual en la retención."
+    low_pw: "El ancho de pulso estaba por debajo del mínimo, como en la retención."
+    closed_loop_active: "La corrección de lazo cerrado se movió durante el evento, así que la ECU cambió el combustible. Registre con el lazo cerrado desactivado para esta tabla."
+    cold_engine: "El refrigerante estaba por debajo de la temperatura mínima. Registre con el motor caliente."
+    clutch: "El embrague estaba pisado."
+    invalid_samples: "Faltaban o estaban fuera de rango demasiadas lecturas. Revise el sensor y el canal asignado a él."
+    out_of_axis: "Las RPM o la carga estaban fuera de los ejes de la tabla. Amplíe los ejes en Ajustes si esta zona importa."
+    gear_shift: "Las RPM subieron de golpe, como ocurre en un cambio de marcha."
+    ae_kind_mismatch: "Hay un canal de enriquecimiento asignado, pero el enriquecimiento de aceleración de la ECU no estaba activo en esta apertura rápida. Estos eventos se excluyen, así que una celda nunca mezcla los dos tipos."
+    sensor_not_ready: "El motor acababa de arrancar, o la banda ancha leía un valor plano. Es habitual tras un arranque."
+    cut_active: "Un limitador de revoluciones, un arranque, un cambio a fondo o un corte de tracción estaba activo."
+    ae_active: "El enriquecimiento de aceleración de la ECU estaba añadiendo combustible. Es habitual tras un movimiento del acelerador."
+    too_short: "La visita a la celda fue demasiado corta para medir. Mantenga un valor estable en cada celda durante más tiempo."
+    filtered: "Su filtro de fórmula era falso para estas muestras."
+    not_running: "El motor estaba arrancando o a punto de parar."
 
 # Health: the log health report (src/ui/health.rs)
+  name:
+    lambda_delay: "Tabla de retardo de lambda"
+    accel_enrich: "Tabla de enriquecimiento por aceleración"
+    fuel_correction: "Tabla de corrección de combustible"
+    knock_map: "Mapa de detonación"
+  desc:
+    lambda_delay: "Mide el tiempo entre los saltos de ancho de pulso del inyector y la respuesta de la lambda de banda ancha, agrupado por RPM y carga, para tablas de retardo del control O2 en lazo cerrado."
+    accel_enrich: "Detecta eventos de apertura brusca, mide la desviación pobre/rica respecto al objetivo tras el retardo de lambda y sugiere una corrección inicial de enriquecimiento agrupada por RPM y velocidad de la mariposa."
+    fuel_correction: "Sugiere el cambio de combustible por celda que habría llevado la lambda medida al objetivo, solo a partir de muestras en régimen estable, incorporando los ajustes propios de la ECU."
+    knock_map: "Dónde detonó el motor: las detonaciones que contó la ECU y el mayor retardo de encendido que aplicó, por celda de RPM y carga."
+  measure:
+    lambda_delay:
+      dead_time_ms: "Tiempo muerto"
+      t63_ms: "Tiempo de subida (t63)"
+      response_magnitude: "Magnitud de la respuesta"
+      step_pct: "Paso de PW"
+    accel_enrich:
+      correction_pct: "Corrección sugerida"
+      depth_lambda: "Profundidad del desvío"
+      duration_ms: "Duración del desvío"
+      area_pct: "Corrección basada en el área"
+      area_lambda_s: "Área de desviación"
+      delay_used_ms: "Compensación del retardo"
+    fuel_correction:
+      correction_pct: "Corrección sugerida"
+      lambda_error: "Error de lambda"
+      measured_lambda: "Lambda medida"
+      target_lambda: "Lambda objetivo"
+      trim_pct: "Ajuste de la ECU"
+      dwell_s: "Permanencia"
+      delay_used_ms: "Compensación del retardo"
+      duty_max_pct: "Ciclo del inyector (máx.)"
+      fuel_pressure_deficit_pct: "Presión de combustible bajo lo esperado"
+    knock_map:
+      knocks: "Detonaciones"
+      worst_retard: "Mayor retardo"
+  reject:
+    unsteady: "inestable"
+    overlap: "solapamiento"
+    no_response: "sin respuesta"
+    wrong_direction: "dirección incorrecta"
+    fuel_cut: "corte de combustible"
+    low_pw: "ancho de pulso bajo"
+    closed_loop_active: "lazo cerrado activo"
+    cold_engine: "motor frío"
+    clutch: "embrague"
+    invalid_samples: "muestras no válidas"
+    out_of_axis: "fuera de los ejes"
+    gear_shift: "cambio de marcha"
+    ae_kind_mismatch: "tipo de AE no coincide"
+    sensor_not_ready: "sensor no listo"
+    cut_active: "corte activo"
+    ae_active: "AE activo"
+    too_short: "demasiado corto"
+    filtered: "filtrado"
+    not_running: "motor no en marcha"
+  confidence:
+    empty: "vacío"
+    low: "baja"
+    medium: "media"
+    high: "alta"
+  delay_unit:
+    engine_cycles: "ciclos de motor"
+    ignition_events: "eventos de encendido"
+  param:
+    lambda_delay:
+      profile:
+        label: "Perfil de filtrado"
+        tip: "Estricto para registros de impulsos de ajuste (RPM ±200, separación 600 ms); relajado para registros de conducción (RPM ±400, 400 ms)."
+      min_step_pct:
+        label: "Paso mínimo de PW (%)"
+        tip: "Cambio mínimo del ancho de pulso respecto a la mediana previa al escalón."
+      step_window_ms:
+        label: "Ventana del escalón (ms)"
+        tip: "El escalón debe completarse dentro de este tiempo."
+      min_event_spacing_ms:
+        label: "Separación entre eventos (ms)"
+        tip: "Los escalones más cercanos que esto se rechazan por solaparse."
+      response_k:
+        label: "k de respuesta (× σ de ruido)"
+        tip: "Umbral de respuesta como múltiplo del ruido del sensor."
+      min_response_delta:
+        label: "Respuesta mínima (λ)"
+        tip: "Límite inferior del umbral de respuesta en unidades lambda (×14,7 para canales AFR)."
+      response_timeout_ms:
+        label: "Tiempo límite de respuesta (ms)"
+        tip: "Se rechaza el evento si el sensor no responde en este tiempo."
+      pw_floor:
+        label: "Mínimo de PW"
+        tip: "Un ancho de pulso por debajo de esto (unidades del canal) se trata como corte de combustible."
+      injector_deadtime_ms:
+        label: "Tiempo muerto del inyector (ms)"
+        tip: "Se resta antes de la prueba de escalón relativo cuando el canal de PW incluye el tiempo muerto."
+      steady_rpm_band:
+        label: "RPM estables ±"
+        tip: "Semibanda de RPM dentro de la cual debe mantenerse la ventana del evento."
+      steady_map_band:
+        label: "MAP estable ± (kPa)"
+        tip: "Semibanda de MAP dentro de la cual debe mantenerse la ventana del evento."
+      steady_tps_band:
+        label: "TPS estable ± (%)"
+        tip: "Semibanda de mariposa dentro de la cual debe mantenerse la ventana del evento."
+      closed_loop_band:
+        label: "Movimiento en lazo cerrado"
+        tip: "Movimiento del canal de corrección alrededor del escalón que rechaza el evento."
+      min_coolant_temp:
+        label: "Temp. mínima del refrigerante"
+        tip: "Se rechazan los eventos por debajo de esta temperatura del refrigerante (unidades del canal)."
+    accel_enrich:
+      tps_rate_threshold:
+        label: "Disparador de tasa de mariposa (%/s)"
+        tip: "Tasa de mariposa que inicia un evento de apertura brusca."
+      map_rate_threshold:
+        label: "Disparador de tasa de MAP (kPa/s)"
+        tip: "Disparador alternativo cuando no hay canal de mariposa asignado."
+      assumed_delay_ms:
+        label: "Retardo de lambda supuesto (ms)"
+        tip: "Se usa cuando ninguna tabla de retardo de lambda cubre la celda."
+      lean_band:
+        label: "Banda pobre (λ)"
+        tip: "Desviación relativa que cuenta como excursión para la medida de duración."
+      recovery_band:
+        label: "Banda de recuperación (λ)"
+        tip: "Desviación dentro de la cual se considera que el evento se ha recuperado."
+      max_event_ms:
+        label: "Ventana (ms)"
+        tip: "Longitud de la ventana de AFR tras la apertura brusca desplazada por el retardo."
+      max_rpm_change_pct:
+        label: "Cambio de RPM por cambio de marcha (%)"
+        tip: "Caída de RPM en la ventana que rechaza el evento como cambio de marcha."
+      correction_clamp_pct:
+        label: "Límite de corrección (%)"
+        tip: "Las sugerencias se limitan a ± este valor."
+      area_over_ms:
+        label: "Área repartida en (ms)"
+        tip: "Tiempo de aceleración sobre el que se reparte la sugerencia basada en el área (tiempo de aceleración de la ECU)."
+      tps_rate_scale:
+        label: "Escala nativa de tasa de mariposa (0 = automático)"
+        tip: "Multiplicador para un canal nativo de tasa de mariposa; 0 lo detecta (Haltech registra ×10)."
+      merge_gap_ms:
+        label: "Intervalo de fusión (ms)"
+        tip: "Las aperturas más cercanas que esto se fusionan en un solo evento."
+      min_coolant_temp:
+        label: "Temp. mínima del refrigerante"
+        tip: "Se rechazan los eventos por debajo de esta temperatura del refrigerante (unidades del canal)."
+    fuel_correction:
+      trim_scale:
+        label: "Escala del ajuste"
+        tip: "Cómo codifican los canales de ajuste su corrección. Automático lee la unidad y el rango, y no incorpora un ajuste que no puede determinar."
+      trim_sign:
+        label: "Signo del ajuste"
+        tip: "Qué signo de ajuste añade combustible. Automático mantiene el signo que da celdas más ajustadas."
+      display_stoich:
+        label: "Estequiometría mostrada por la banda ancha"
+        tip: "El AFR que muestra la banda ancha con lambda 1 (14,7 para visualización de gasolina, sea cual sea el combustible)."
+      max_tps_rate:
+        label: "Tasa máx. de mariposa (%/s)"
+        tip: "Se rechazan las muestras con movimiento de mariposa más rápido, y 0,3 s después."
+      max_map_rate_frac:
+        label: "Tasa máx. de MAP (× MAP absoluto / s)"
+        tip: "Se rechazan las muestras en las que MAP cambia más rápido, como fracción del MAP absoluto por segundo."
+      shift_drop_rpm:
+        label: "Cambio: caída de RPM en 0,2 s"
+        tip: "Una caída de RPM tan grande indica un cambio de marcha."
+      max_rpm_rise_rate:
+        label: "Subida máx. de RPM (rpm/s)"
+        tip: "Una subida más rápida indica cambio o patinaje. Una aceleración constante pasa."
+      settle_s:
+        label: "Estabilización tras transitorio (s)"
+        tip: "Espera tras fallar una puerta de tasa o de cambio."
+      warmup_s:
+        label: "Motor en marcha antes del uso (s)"
+        tip: "Calentamiento de la banda ancha y del motor tras el arranque."
+      min_coolant_temp:
+        label: "Refrigerante mínimo (°C)"
+        tip: "Se rechazan las muestras más frías (el enriquecimiento de calentamiento no está en la tabla)."
+      min_visit_s:
+        label: "Visita más corta (s)"
+        tip: "Una estancia en una celda más corta que esto no cuenta."
+      delay_k_ms_rpm:
+        label: "Retardo k (ms × rpm)"
+        tip: "Retardo sin tabla de retardo de lambda: k / RPM."
+      delay_min_ms:
+        label: "Retardo mínimo (ms)"
+        tip: "Límite inferior del retardo escalado por RPM."
+      delay_max_ms:
+        label: "Retardo máximo (ms)"
+        tip: "Límite superior del retardo escalado por RPM."
+    knock_map:
+      threshold_deg:
+        label: "Umbral de retardo (°)"
+        tip: "Sin contador de detonaciones, una serie de retardo por encima de esto es un evento de detonación."
+      retard_window_s:
+        label: "Ventana de retardo (s)"
+        tip: "Con contador de detonaciones, se lee el mayor retardo durante este tiempo desde cada evento."
 health:
   name: "Salud"
   description: "Revisa cada registro al abrirlo y lista los puntos que vale la pena mirar."
@@ -783,13 +1497,28 @@ health:
   per_second: "lecturas/s"
   nothing_found: "Nada encontrado"
   not_run: "No se pudo hacer"
-  not_run_hint: "Esto no dice nada del motor. Si el registro tiene el canal con otro nombre, elíjalo en Propiedades de Herramienta."
+  not_run_hint: "Esto no dice nada del motor. Si el registro tiene el canal con otro nombre, elíjalo en Ajustes."
   disclaimer: "El informe muestra lo que hay en el registro. No dice qué falla en el motor y no puede ver lo que no se registró."
   limits: "Límites"
   limits_hint: "Se usan para todos los registros."
   battery_low: "Tensión de batería, baja"
   battery_high: "Tensión de batería, alta"
   reset_limits: "Restablecer límites"
+  limits_default: "Los valores por defecto"
+  limits_changed: "Cambiado respecto a los valores por defecto"
+  limit_tip:
+    lean: "Una lambda medida tan pobre como su objetivo, bajo carga, es un hallazgo."
+    duty: "Un ciclo de trabajo del inyector por encima de este valor es un hallazgo."
+    fuel_pressure: "Una presión de combustible tan por debajo de la esperada es un hallazgo."
+    knock: "Un retardo por detonación por encima de este número de grados es un hallazgo."
+    coolant: "Una temperatura del refrigerante por encima de este valor es un hallazgo."
+    battery_low: "Un voltaje de batería por debajo de este valor, con el motor en marcha, es un hallazgo."
+    battery_high: "Un voltaje de batería por encima de este valor, con el motor en marcha, es un hallazgo."
+  what_this_means: "Qué significa esto"
+  change_limit: "Cambiar límite"
+  change_limit_tip: "Abre el límite de esta comprobación en Ajustes. Un límite se usa para todos los registros."
+  recordings_count: "%{count} grabaciones"
+  channels_summary: "%{total} canales · %{found} encontrados"
   channels_hint: "Encontrados por nombre. Un canal elegido aquí se guarda para este registro."
   automatic_channels: "Elegir canales automáticamente"
   check:
@@ -870,19 +1599,57 @@ tools:
   pulls: "Pasadas"
   health: "Salud"
   knock_map: "Mapa de detonación"
+  needs_log: "Abra primero un registro."
+  analysis_help: "Ejecute procesamiento de señales y análisis estadístico sobre los datos del log."
+  analyzers_available: "%{count} analizadores disponibles"
+  open_analysis: "Abrir panel de análisis"
+  analysis_results: "%{count} resultados de análisis para el archivo actual"
+  analysis_needs_file: "Cargue un archivo para acceder a las herramientas de análisis"
+  templates_in_library: "%{count} plantillas en la biblioteca"
+  new: "Nuevo"
+  manage_library: "Gestionar biblioteca"
+  computed_on_file: "%{count} canales calculados en el archivo actual"
+  quick_apply: "Aplicación rápida:"
+  export_help: "Exporte las visualizaciones como imágenes o documentos."
+  # Groups of the tool row and the View menu (src/ui/tool_switcher.rs)
+  group:
+    view: "Ver"
+    check: "Revisar"
+    tune: "Ajustar"
 
-# Barra de actividad (src/ui/activity_bar.rs)
-activity:
-  files_tooltip: "Archivos"
-  channels_tooltip: "Canales"
-  tools_tooltip: "Herramientas"
-  settings_tooltip: "Configuracion"
+# Side panels (src/state.rs ActivePanel, src/ui/activity_bar.rs, src/ui/side_panel.rs).
+# The second panel is "Channels" in the Log Viewer and "Setup" in every other tool.
+panel:
+  files: "Archivos"
+  channels: "Canales"
+  setup: "Ajustes"
+  analyze: "Analizar"
+  settings: "Configuración"
+  open_setup: "Abrir ajustes"
+
+# Help > Keyboard shortcuts (src/ui/shortcuts.rs)
+shortcuts:
+  open: "Abrir un archivo de registro"
+  channels_or_setup: "Canales o Ajustes"
+  playback: "Reproducción y cursor"
+  play_pause: "Reproducir o pausar"
+  stop_playback: "Detener reproducción"
+  step: "Avanzar o retroceder un registro"
+  step_10: "Avanzar o retroceder 10 registros"
+  start_end: "Inicio o final del registro"
+  mouse: "Ratón sobre el gráfico"
+  mouse_cursor: "Mover el cursor"
+  click: "Clic"
+  mouse_range: "Seleccionar un rango para estadísticas"
+  shift_drag: "Mayús + arrastrar"
+  mouse_clear_range: "Borrar el rango"
+  shift_click: "Mayús + clic"
 
 # Data panel (src/ui/data_panel.rs)
 data_panel:
   title: "Panel de datos"
-  expand: "Mostrar panel de datos"
-  hide: "Ocultar panel de datos"
+  expand: "Mostrar %{name}"
+  hide: "Ocultar %{name}"
   no_widgets: "No hay widgets disponibles para este archivo"
   options: "Opciones del panel de datos"
   add_widget: "Añadir widget"
@@ -896,6 +1663,7 @@ data_panel:
 track_map:
   title: "Mapa de circuito"
   no_gps: "Sin datos GPS en este archivo"
+  needs_gps: "Este registro no tiene canales GPS."
   color_by: "Colorear por"
   solid: "Sólido"
   colormap: "Mapa de colores"
@@ -906,6 +1674,9 @@ track_map:
   lap: "Vuelta"
   lap_all: "Todas las vueltas"
   reset_view: "Restablecer vista"
+  options: "Opciones del mapa"
+  drag_line_hint: "Arrastre la línea para moverla"
+  tooltip.click: "Haga clic para poner el cursor aquí"
   legend.solid_hint: "Selecciona un canal arriba para colorear el circuito."
   tiles.show: "Fondo satelital"
   tiles.provider: "Proveedor de mosaicos"
@@ -913,32 +1684,14 @@ track_map:
   tiles.grayscale: "Escala de grises"
   tiles.attribution_prefix: "Datos del mapa: "
   tiles.privacy_notice: "Los mosaicos del mapa se descargan de %{provider}. La ubicación aproximada de tu trazado se comparte con este proveedor."
+  tiles.notice_lead: "Los mosaicos del mapa se descargan de %{provider}."
+  tiles.notice_rest: "La ubicación aproximada de tu trazado se comparte con este proveedor. No se solicita ningún mosaico hasta que aceptes."
+  tiles.notice_show: "Mostrar mosaicos del mapa"
+  tiles.notice_no: "Ahora no"
   tooltip.time: "Tiempo"
   tooltip.position: "Posición"
 
-# Log compare (src/ui/tool_properties_panel.rs, src/ui/channels.rs, src/ui/menu.rs)
-compare:
-  title: "Comparar"
-  open_file: "Abrir archivo…"
-  compare_with: "Comparar con…"
-  hint: "Los canales se agrupan por nombre. El registro B es discontinuo y el C punteado."
-  no_other_files: "Cargue un segundo registro para compararlo con este."
-  remove_group: "Quitar de todos los registros"
-  not_in: "no está en %{logs}"
-  add_log: "Añadir registro para comparar…"
-  remove_log: "Dejar de comparar con este registro"
-  stop: "Dejar de comparar"
-  full: "Una pestaña compara como máximo %{max} registros."
-  offset_of: "Desfase del registro %{log}"
-  align_pick_of: "Haga clic en el punto correspondiente del registro %{log}."
-  align_hint_of: "Ponga el cursor en un evento del registro A, haga clic aquí y luego en el mismo evento del registro %{log}."
-  offset_hint: "Segundos que se suman a los tiempos del registro B. Arrastre o escriba un valor."
-  reset: "Restablecer"
-  align: "Alinear en el cursor"
-  align_no_cursor: "Haga clic en el gráfico para colocar el cursor primero."
-  align_pick_rest: "Esc cancela."
-  align_cancel: "Cancelar"
-
+# Expression filter (src/ui/expression_filter.rs), Histogram and Fuel Correction
 filter:
   expression: "Filtro de fórmula"
   expression_hint: "Conserve solo las muestras donde la fórmula sea verdadera (no 0). Se combina con los filtros de rango. Use la sintaxis de fórmulas de los canales calculados, p. ej. RPM > 2000 && TPS < 80"
@@ -952,7 +1705,6 @@ filter:
   preset_open_loop: "Lazo abierto"
   blocked: "Filtro de fórmula: %{error}. Corrija o desactive el filtro para ejecutar."
   mixed: "Esta tabla ahora mezcla filtros de fórmula: este log usó %{filter}, un log anterior de la tabla usó otro. Borre la tabla para empezar de nuevo con un solo filtro."
-
 tune:
   from_tune: "Desde la calibración"
   from_tune_hint: "Usar una tabla de la calibración de TunerStudio: la de este log o una abierta con Archivo → Abrir calibración…"
@@ -963,7 +1715,6 @@ tune:
   used: "De la calibración: %{table}"
   taken: "Se tomó %{table} de la calibración. Ejecute para clasificar según sus puntos de eje"
   copy_values_hint: "Copie solo los valores, de mayor carga a menor, para pegarlos en el editor de tablas de TunerStudio. Las celdas bajas, vacías o marcadas conservan su valor."
-  copy_with_axes: "Copiar con ejes"
   other_tune: "La calibración de este log contiene un %{table} distinto de la tabla en uso. La corrección se calcula contra la tabla en uso."
   open: "Abrir calibración…"
   in_log: "Calibración en el log: %{tune}"
@@ -972,18 +1723,31 @@ tune:
   attached: "Calibración vinculada a %{log}"
   open_log_first: "Abra primero un log y luego su calibración"
   open_failed: "No se pudo leer la calibración"
+  file_filter: "Ajuste de TunerStudio"
   bad_axes: "No se pueden usar los ejes de la tabla del tune."
-
+  attached_file: "Tune %{tune} adjuntado a %{log}"
 laps:
   title: "Vueltas"
   open: "Vueltas…"
   open_hint: "Tiempos de vuelta y de sector, la línea de meta y la diferencia con una vuelta de referencia"
-  no_gps: "Este registro no tiene latitud ni longitud GPS, así que no tiene vueltas."
+  no_gps: "UltraLog no encontró un trazado GPS en este registro, así que no tiene vueltas."
+  pick_gps: "Si el registro tiene GPS con otros nombres, elija los dos canales."
+  use_gps: "Usar estos canales"
+  gps_by_name: "Buscar por nombre"
+  latitude: "Latitud"
+  longitude: "Longitud"
+  card_open: "Trazado GPS · abrir Vueltas"
+  card_laps: "Vueltas: %{count}"
+  card_best: "mejor %{time}"
+  card_track: "trazado %{name}"
+  card_fits: "encaja con %{name}"
   no_line: "No se encontraron vueltas: el coche nunca vuelve al mismo punto en el mismo sentido."
   no_line_hint: "Una conducción por carretera, un solo acelerón o un trazado de ida y vuelta no tienen vueltas."
   line_auto: "Línea colocada automáticamente · arrástrala a la línea de meta real"
   line_moved: "Línea colocada por ti"
   track: "Circuito: %{name}"
+  track_modified: "modificado"
+  track_modified_hint: "Se movió la línea o un sector. El circuito guardado \"%{name}\" no cambia hasta que pulse Guardar circuito."
   place_again: "Colocar la línea automáticamente"
   offer: "Este registro coincide con el circuito guardado %{name}."
   use_track: "Usar %{name}"
@@ -999,6 +1763,19 @@ laps:
   save_track: "Guardar circuito"
   save_track_hint: "Guarda la línea y los parciales para que la siguiente sesión en este circuito los proponga"
   track_saved: "Circuito %{name} guardado"
+  save_track_needs_name: "Escribe primero un nombre para el circuito"
+  replace_track: "Reemplazar \"%{name}\""
+  replace_track_confirm: "¿Reemplazar \"%{name}\"? Haz clic de nuevo"
+  saved_tracks: "Circuitos guardados (%{count})"
+  rename: "Renombrar"
+  rename_ok: "Renombrar"
+  cancel: "Cancelar"
+  delete_track: "Eliminar"
+  delete_track_confirm: "¿Eliminar? Haz clic de nuevo"
+  track_renamed: "Circuito renombrado a %{name}"
+  track_deleted: "Circuito %{name} eliminado"
+  track_name_in_use: "Ya existe un circuito llamado %{name}. Elige otro nombre."
+  track_not_found: "No hay ningún circuito guardado llamado %{name}"
   no_lap_to_save: "No hay una vuelta completa desde la que guardar el trazado de la pista. Recorra primero una vuelta completa sobre la línea."
   track_save_failed: "No se pudo guardar el circuito: %{error}"
   logger_count: "El registrador contó %{logger} vueltas; UltraLog cuenta %{ours} en esta línea."
@@ -1026,3 +1803,230 @@ laps:
   overlay_against: "frente a"
   overlay_delta: "Vuelta %{a} frente a vuelta %{b} (s): + es por detrás"
   overlay_hint: "Señale un gráfico para leer ambas vueltas; haga clic para colocar allí el cursor en la primera vuelta"
+  resplit_lead: "Los parciales se colocaron a mano."
+  resplit_rest: "Un nuevo número de sectores los vuelve a repartir por igual."
+  resplit_confirm: "Usar %{count} sectores"
+  resplit_keep: "Mantener mis parciales"
+
+# Channel picker (src/ui/components/picker.rs)
+picker:
+  select: "Seleccione un canal"
+  search: "Buscar canales"
+  suggested: "Sugeridos"
+  all: "Todos los canales"
+  more: "%{count} más. Escriba para reducir la lista."
+  no_match: "Ningún canal coincide con «%{text}»"
+  raw_name: "En el log: %{name}"
+
+# Copy menu (src/ui/components/copy_menu.rs)
+copy_menu:
+  button: "Copiar"
+  table: "Tabla"
+  table_hint: "La cuadrícula tal como se muestra, con sus ejes. Péguela en una hoja de cálculo."
+  result: "Resultado"
+  result_hint: "La tabla pegada tras la operación, con el formato en que se pegó. Vuélvala a pegar en el software de la ECU."
+  result_needs_table: "Pegue primero una tabla"
+  values: "Valores"
+  correction: "Corrección (multiplicadores)"
+  corrected: "Tabla corregida"
+  corrected_with_axes: "Tabla corregida con ejes"
+  affects: "Usado por las dos copias de abajo"
+
+# ECU table block (src/ui/table_block.rs)
+table_block:
+  clear: "Borrar"
+  pasted: "Tabla pegada: %{cols} × %{rows}"
+  load_across_top: "Carga arriba (RPM a un lado)"
+  load_unit: "Unidad del eje de carga"
+  histogram_title: "Tabla de la ECU"
+  histogram_empty: "No hay tabla: pegue una del software de la ECU o tómela de la calibración para comparar el log con ella."
+  ignition_title: "Tabla de encendido"
+  ignition_empty: "Tome la tabla de encendido de la calibración para asociar el picado a sus puntos de quiebre."
+
+# Empty states, recent files, drop overlay (src/ui/empty_state.rs)
+  unit_map:
+    same: "Misma unidad que el log"
+    kpa_abs_to_gauge: "kPa absoluto → kPa manométrico del log"
+    kpa_gauge_to_abs: "kPa manométrico → kPa absoluto del log"
+    psi_to_kpa: "psi → kPa del log"
+    bar_to_kpa: "bar → kPa del log"
+empty:
+  drop_to_open: "Suelte para abrir"
+  reads: "Lee logs de"
+  any_csv: "cualquier CSV con una columna de tiempo"
+  tool:
+    log_viewer: "canales en el tiempo, con cursor, marcas y estadísticas de rango"
+    scatter: "un canal frente a otro, coloreado por aciertos o por un tercer canal"
+    histogram: "un canal agrupado sobre otros dos, para comparar con una tabla de la ECU"
+    lambda_delay: "el retardo desde un cambio de combustible hasta la lectura de banda ancha, por celda"
+    accel_enrich: "cuán pobre o rico fue cada apertura rápida, por RPM y velocidad del acelerador"
+    fuel_correction: "el cambio de combustible por celda que lleva la lambda al objetivo"
+    pulls: "pasadas a fondo sobre las RPM, con potencia estimada en las ruedas"
+    health: "comprobaciones de cada log, con los puntos que merecen revisión"
+    knock_map: "eventos de picado según RPM y carga"
+recent:
+  title: "Archivos recientes"
+  clear: "Borrar la lista"
+  remove: "Quitar"
+  missing: "El archivo ya no está en %{folder}"
+  none: "No hay archivos recientes"
+
+# Show in log: a Histogram or Scatter Plot cell as a Find condition (src/ui/tool_starters.rs)
+cells:
+  show_in_log: "Mostrar en el log"
+  show_in_log_tip: "Busca los registros de esta celda en el visor de logs: sus rangos de X e Y y los filtros activos. Reemplaza la condición de Buscar."
+  shown: "Buscar está puesto en esta celda: %{count} lugares"
+  computed: "Una condición de Buscar solo lee los canales propios del log, y esta celda tiene un canal calculado."
+  unnamed: "Una fórmula no puede nombrar el canal %{channel}."
+  no_range: "Esta celda no tiene un rango en el que buscar."
+  click_hint: "Haga clic en una celda para ver sus números"
+
+# Starter buttons of the Histogram and the Scatter Plot (src/ui/tool_starters.rs)
+  z_computed: "En el modo Z promedio, un registro sin valor Z no está en ninguna celda, y una condición de Buscar no puede leer este canal Z calculado."
+  filter_computed: "Una condición de Buscar lee solo los canales propios del log, y el filtro de %{channel} está en un canal calculado."
+starters:
+  histogram_title: "Elija X e Y en Ajustes"
+  or_start: "O empiece con una de estas:"
+  histogram_lambda: "Lambda sobre RPM × MAP"
+  histogram_time: "Tiempo por celda (RPM × MAP)"
+  histogram_ignition: "Encendido sobre RPM × MAP"
+  scatter_lambda: "Lambda frente a RPM"
+  scatter_map: "MAP frente a RPM"
+
+# Review bar above the chart (Show in the Log Viewer from Health or Pulls)
+review:
+  of: "%{at} de %{count}"
+  back: "Volver a %{tool}"
+  close: "Cerrar la barra de revisión"
+what_moved:
+  title: "Novedades en 4.2"
+  intro: "No se ha quitado ninguna función. Estos controles tienen un nuevo lugar."
+  tools: "Fila de herramientas"
+  tools_text: "Las herramientas están en tres grupos: Ver, Revisar y Ajustar. Cmd/Ctrl+1 a 9 abren las mismas herramientas que antes."
+  panels: "Nombres de los paneles"
+  panels_text: "El segundo panel se llama Canales en el visor de logs y Ajustes en todas las demás herramientas. El panel Herramientas ahora se llama Analizar."
+  channels: "Lista de canales"
+  channels_text: "La lista de canales está en la parte superior del panel Canales. Gráficos, Vistas iniciales, Buscar, Marcadores, Diseños de gráficos, Comparar y Canales calculados son secciones debajo. Una sección se cierra hasta su título."
+  follow: "Seguir"
+  follow_text: "Seguir sustituye al seguimiento del cursor. La vista va con el cursor. Un desplazamiento la pausa, y el botón Seguir encima del gráfico la devuelve al cursor. Puede desplazarse y hacer zoom mientras Seguir está activo."
+  overview: "Un log se abre en Resumen"
+  overview_text: "Un log que abre empieza en la vista Resumen. Configuración → Registros devuelve el gráfico vacío."
+  cards: "Tarjetas de canal"
+  cards_text: "Las tarjetas ocupan una línea cada una. Mín, máx y los saltos están en la tarjeta emergente y en el menú de la tarjeta. Configuración → Gráfico devuelve las tarjetas grandes."
+  laps: "Vueltas"
+  laps_text: "Vueltas está en el menú Vista, en el panel Analizar y en la tarjeta del archivo."
+  shortcuts: "Atajos de teclado"
+  shortcuts_text: "Ayuda → Atajos de teclado enumera todas las teclas. La tecla ? lo abre."
+  recent: "Archivos recientes"
+  recent_text: "Archivo → Abrir recientes y la pantalla inicial enumeran los últimos diez logs abiertos."
+  reopen: "Ayuda → Novedades en 4.2 vuelve a abrir esto."
+  close: "Entendido"
+role:
+  rpm:
+    label: "Régimen del motor"
+    hint: "RPM del motor."
+  map:
+    label: "Presión del colector"
+    hint: "Presión absoluta del colector en kPa."
+  tps:
+    label: "Posición de la mariposa"
+    hint: "Posición de la mariposa en porcentaje."
+  pulse_width:
+    label: "Ancho de pulso del inyector"
+    hint: "Tiempo de apertura del inyector (ms o us) o ciclo de trabajo (%). Solo se usan pasos relativos."
+  lambda:
+    label: "Lambda / AFR"
+    hint: "Lambda de banda ancha (~1,0) o AFR (~14,7). Prefiera un solo sensor frente a un canal promediado."
+  lambda_target:
+    label: "Objetivo de lambda / AFR"
+    hint: "Lambda o AFR ordenado por la ECU. Opcional: las desviaciones se miden respecto a él en lugar de la línea base previa al evento."
+  tps_rate:
+    label: "Tasa de la mariposa"
+    hint: "Derivada nativa de la mariposa en %/s si la ECU la registra. Opcional: si no, se calcula a partir de la posición de la mariposa."
+  fuel_cut:
+    label: "Indicador de corte de combustible"
+    hint: "Indicador de corte de combustible en deceleración (DFCO). Opcional: se descartan los eventos durante el corte de combustible."
+  closed_loop_state:
+    label: "Corrección en lazo cerrado"
+    hint: "Ajuste a corto plazo, corrección EGO o estado de control O2. Opcional: se descartan los eventos en los que se mueve."
+  coolant_temp:
+    label: "Temperatura del refrigerante"
+    hint: "Temperatura del refrigerante. Opcional: se descartan los eventos con el motor frío."
+  clutch:
+    label: "Estado del embrague"
+    hint: "Interruptor de embrague. Opcional: se descartan los eventos con el embrague pisado."
+  ae_active:
+    label: "Enriquecimiento de aceleración de la ECU"
+    hint: "Actividad de enriquecimiento de aceleración de la ECU. Opcional: las sugerencias pasan a ser 'adicionales a' el valor actual de la ECU."
+  long_term_trim:
+    label: "Ajuste de combustible a largo plazo"
+    hint: "Ajuste de combustible a largo plazo. Opcional: se incorpora a la corrección junto con el ajuste a corto plazo."
+  cut_active:
+    label: "Corte de limitador / lanzamiento"
+    hint: "Corte por limitador de revoluciones, lanzamiento, cambio a fondo o control de tracción. Opcional: se descartan las muestras durante un corte."
+  injector_duty:
+    label: "Ciclo de trabajo del inyector"
+    hint: "Ciclo de trabajo máximo del inyector (%). Opcional: las celdas por encima del 85 % se marcan y no se copian."
+  fuel_pressure:
+    label: "Presión de combustible"
+    hint: "Presión de combustible medida. Opcional: con la presión esperada, se marcan las celdas con presión de combustible baja."
+  fuel_pressure_expected:
+    label: "Presión de combustible esperada"
+    hint: "Presión de combustible esperada por la ECU. Opcional: se compara con la presión de combustible medida."
+  accelerator_pedal:
+    label: "Pedal del acelerador"
+    hint: "Posición del pedal del acelerador. Se usa antes de la mariposa, que la ECU puede cerrar con el pedal pisado."
+  vehicle_speed:
+    label: "Velocidad del vehículo"
+    hint: "Velocidad por carretera. Lo mejor es una rueda motriz: gira con el motor."
+  gear:
+    label: "Marcha"
+    hint: "El canal de marcha propio del log. Solo se muestra."
+  barometer:
+    label: "Presión atmosférica"
+    hint: "Presión del aire exterior."
+  battery:
+    label: "Voltaje de batería"
+    hint: "Voltaje de la batería o de la alimentación de la ECU."
+  knock_count:
+    label: "Contador de detonaciones"
+    hint: "El contador de eventos de detonación de la ECU. No es el nivel de ruido."
+  knock_retard:
+    label: "Retardo por detonación"
+    hint: "El avance que la ECU retira por detonación, en grados."
+  trigger_errors:
+    label: "Errores de disparo"
+    hint: "Contador de errores de disparo o sincronización."
+  warning_lamp:
+    label: "Testigo de aviso"
+    hint: "Testigo de avería del motor o gravedad de la protección del motor."
+  ignition_timing:
+    label: "Avance de encendido"
+    hint: "Avance de encendido en grados."
+  intake_air_temp:
+    label: "Temperatura del aire de admisión"
+    hint: "Temperatura del aire en la admisión o en el colector."
+  boost_target:
+    label: "Objetivo de sobrealimentación"
+    hint: "La presión de sobrealimentación a la que apunta la ECU."
+  boost_output:
+    label: "Salida de control de sobrealimentación"
+    hint: "Solenoide de control de sobrealimentación o salida de la válvula wastegate."
+  oil_pressure:
+    label: "Presión de aceite"
+    hint: "Presión del aceite del motor."
+  oil_temp:
+    label: "Temperatura del aceite"
+    hint: "Temperatura del aceite del motor."
+  lateral_g:
+    label: "Aceleración lateral"
+    hint: "Aceleración lateral del vehículo."
+  longitudinal_g:
+    label: "Aceleración longitudinal"
+    hint: "Aceleración y frenado a lo largo del vehículo."
+  brake:
+    label: "Freno"
+    hint: "Presión de freno o interruptor del pedal de freno."
+  short_term_trim:
+    label: "Ajuste de combustible a corto plazo"
+    hint: "Ajuste de combustible a corto plazo."

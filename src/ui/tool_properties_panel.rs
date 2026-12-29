@@ -15,6 +15,74 @@ use crate::ui::fonts::{self, style};
 use crate::ui::plot_style;
 use crate::ui::theme::tokens::{radius, space, stroke};
 
+/// One channel of the Channels panel's list.
+struct ChannelRow {
+    /// Index in the log's channels
+    index: usize,
+    /// The name shown (normalized when field normalization is on)
+    name: String,
+    /// The log's own name: the favourite key and the tooltip
+    raw: String,
+    /// Display unit
+    unit: String,
+    empty: bool,
+    favourite: bool,
+    /// A computed channel applied to the log (`index` is past the log's own channels)
+    computed: bool,
+}
+
+/// The list, grouped and already cut down to the search.
+#[derive(Default)]
+struct ChannelRows {
+    favourites: Vec<ChannelRow>,
+    /// The computed channels applied to the log, marked ƒ
+    computed: Vec<ChannelRow>,
+    with_data: Vec<ChannelRow>,
+    empty: Vec<ChannelRow>,
+    searching: bool,
+}
+
+impl ChannelRows {
+    fn is_empty(&self) -> bool {
+        self.favourites.is_empty()
+            && self.computed.is_empty()
+            && self.with_data.is_empty()
+            && self.empty.is_empty()
+    }
+
+    /// The first channel in list order that is not on the chart: what Enter adds.
+    fn first_unselected(&self, tab: &crate::state::Tab, file_index: usize) -> Option<usize> {
+        // The log's own channels before the computed ones: Enter on "rpm" adds RPM, as it
+        // did before the list had computed channels
+        self.favourites
+            .iter()
+            .chain(&self.with_data)
+            .chain(&self.computed)
+            .chain(&self.empty)
+            .map(|row| row.index)
+            .find(|&index| {
+                !tab.selected_channels
+                    .iter()
+                    .any(|c| c.file_index == file_index && c.channel_index == index)
+            })
+    }
+}
+
+/// What a click in the list asks for; applied after the list is drawn.
+enum ListAction {
+    /// Add this channel of the listed file
+    Add(usize),
+    /// Remove this selected channel
+    Remove(usize),
+    /// A channel (file, index) dropped on a plot
+    Drop(usize, usize, usize),
+    DeletePlot(usize),
+    Activate(usize),
+    Favourite(String),
+    /// Open the Channel names form on this log name
+    Rename(String),
+}
+
 impl UltraLogApp {
     /// Render the tool properties panel content (called from side_panel.rs)
     /// Routes to the appropriate sub-panel based on active_tool
@@ -34,166 +102,10 @@ impl UltraLogApp {
 
     /// Render Log Viewer properties (channel selection)
     fn render_log_viewer_properties(&mut self, ui: &mut egui::Ui) {
-        // Pre-compute scaled font sizes
-
-        // Get active tab info including stacked mode
-        let tab_info = self.active_tab.and_then(|tab_idx| {
-            let tab = &self.tabs[tab_idx];
-            if tab.file_index < self.files.len() {
-                Some((
-                    tab.file_index,
-                    tab.channel_search.clone(),
-                    tab.selected_channels.len(),
-                    tab.stacked_mode,
-                ))
-            } else {
-                None
-            }
-        });
-
-        if let Some((tab_file, current_search, _, stacked_mode)) = tab_info {
-            let Some(tab_idx) = self.active_tab else {
-                return;
-            };
-
-            // Stacked Mode Toggle Section - Pill Style
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Plot mode").heading().strong());
-                });
-                ui.add_space(4.0);
-
-                let mut stacked = stacked_mode;
-                if components::segmented(
-                    ui,
-                    &mut stacked,
-                    &[(false, "Single plot"), (true, "Stacked plots")],
-                ) {
-                    self.toggle_stacked_mode();
-                }
-                // Stacked plots have the switch in each plot's header
-                if !stacked_mode {
-                    ui.add_space(4.0);
-                    let mut same = self.tabs[tab_idx].single_same_scale;
-                    if components::checkbox(ui, &mut same, t!("chart.same_scale"))
-                        .on_hover_text(t!("chart.same_scale_tooltip"))
-                        .changed()
-                    {
-                        self.tabs[tab_idx].single_same_scale = same;
-                    }
-                }
-            });
-
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(8.0);
-
-            self.render_starter_views_section(ui);
-
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(8.0);
-
-            self.render_find(ui, tab_idx);
-
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(8.0);
-
-            self.render_markers(ui, tab_idx);
-
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(8.0);
-
-            self.render_plot_layouts(ui, tab_idx);
-
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(8.0);
-
-            self.render_compare_row(ui, tab_idx);
-
-            // The list shows log A's channels, or a compared log's with the A | B | C switch.
-            let file_index = match self.tabs[tab_idx].list_file {
-                Some(f) if self.tabs[tab_idx].other(f).is_some() && f < self.files.len() => f,
-                _ => tab_file,
-            };
-            let channel_count = self.files[file_index].log.channels.len();
-            let selected_count = self.tabs[tab_idx].total_channel_units();
-
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(8.0);
-
-            // Computed Channels button
-            if components::button(
-                ui,
-                Kind::Secondary,
-                Some("\u{0192}"),
-                t!("channels.computed_channels"),
-            )
-            .on_hover_text(t!("channels.computed_channels_tooltip"))
-            .clicked()
-            {
-                self.show_computed_channels_manager = true;
-            }
-
-            ui.add_space(8.0);
-
-            // Search box
-            let mut search_text = current_search;
-            let mut search_changed = false;
-            egui::Frame::NONE
-                .fill(self.tokens.bg_raised)
-                .corner_radius(4)
-                .inner_margin(egui::vec2(8.0, 6.0))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new(icon::MAGNIFYING_GLASS)
-                                .text_style(egui::TextStyle::Body)
-                                .color(self.tokens.ink_subtle),
-                        );
-                        let response = ui.add(
-                            egui::TextEdit::singleline(&mut search_text)
-                                .hint_text(t!("channels.search_hint"))
-                                .desired_width(f32::INFINITY)
-                                .frame(egui::Frame::NONE),
-                        );
-                        search_changed = response.changed();
-                    });
-                });
-
-            if search_changed {
-                self.set_channel_search(search_text.clone());
-            }
-
-            ui.add_space(4.0);
-
-            // Channel count
-            ui.label(
-                egui::RichText::new(t!(
-                    "channels.selected_count",
-                    selected = selected_count,
-                    max = MAX_CHANNELS,
-                    total = channel_count
-                ))
-                .small()
-                .color(self.tokens.ink_subtle),
-            );
-
-            ui.add_space(4.0);
-            ui.separator();
-            ui.add_space(4.0);
-
-            // Render appropriate view based on mode
-            if stacked_mode {
-                self.render_stacked_plot_list(ui, file_index, &search_text);
-            } else {
-                self.render_channel_list_compact(ui, file_index, &search_text);
-            }
-        } else {
+        let Some(tab_idx) = self
+            .active_tab
+            .filter(|&i| self.tabs[i].file_index < self.files.len())
+        else {
             // No file selected
             ui.add_space(40.0);
             ui.vertical_centered(|ui| {
@@ -217,6 +129,808 @@ impl UltraLogApp {
                         .color(self.tokens.ink_subtle),
                 );
             });
+            return;
+        };
+        let tab_file = self.tabs[tab_idx].file_index;
+        // The list shows log A's channels, or a compared log's with the A | B | C switch.
+        let file_index = match self.tabs[tab_idx].list_file {
+            Some(f) if self.tabs[tab_idx].other(f).is_some() && f < self.files.len() => f,
+            _ => tab_file,
+        };
+
+        // Search: the first thing in the panel, because the list is what the panel is for
+        let mut search = self.tabs[tab_idx].channel_search.clone();
+        let mut changed = false;
+        let mut add_first = false;
+        egui::Frame::NONE
+            .fill(self.tokens.bg_raised)
+            .corner_radius(4)
+            .inner_margin(egui::vec2(8.0, 6.0))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(icon::MAGNIFYING_GLASS)
+                            .text_style(egui::TextStyle::Body)
+                            .color(self.tokens.ink_subtle),
+                    );
+                    let clear_width = if search.is_empty() { 0.0 } else { 28.0 };
+                    let response = ui.add(
+                        egui::TextEdit::singleline(&mut search)
+                            .hint_text(t!("channels.search_hint"))
+                            .desired_width(ui.available_width() - clear_width)
+                            .frame(egui::Frame::NONE),
+                    );
+                    changed = response.changed();
+                    // Enter adds the first channel found and keeps the field for the next
+                    if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        add_first = !search.trim().is_empty();
+                        response.request_focus();
+                    }
+                    if !search.is_empty()
+                        && components::icon_button(ui, icon::X, t!("channels.clear_search"))
+                            .clicked()
+                    {
+                        search.clear();
+                        changed = true;
+                    }
+                });
+            });
+        if changed {
+            self.set_channel_search(search.clone());
+        }
+        // While comparing: which log's channels the list shows. Here, above the list, and
+        // not in the Compare section, which may be closed.
+        let mut logs: Vec<(usize, crate::state::LogRole)> = self.tabs[tab_idx]
+            .others
+            .iter()
+            .map(|o| (o.file_index, o.role))
+            .collect();
+        if !logs.is_empty() {
+            logs.sort_by_key(|l| l.1);
+            ui.add_space(4.0);
+            let mut list = self.tabs[tab_idx].list_file;
+            // Letters only, so A reads like B and C
+            let mut options: Vec<(Option<usize>, &str)> = vec![(None, "A")];
+            for (file, role) in &logs {
+                options.push((Some(*file), role.letter()));
+            }
+            if components::segmented(ui, &mut list, &options) {
+                self.tabs[tab_idx].list_file = list;
+            }
+        }
+        let rows = self.channel_rows(file_index, &search);
+        if add_first && let Some(row) = rows.first_unselected(&self.tabs[tab_idx], file_index) {
+            self.add_listed_channel(file_index, row);
+        }
+
+        ui.add_space(4.0);
+        ui.label(
+            egui::RichText::new(t!(
+                "channels.selected_count",
+                selected = self.tabs[tab_idx].total_channel_units(),
+                max = MAX_CHANNELS,
+                total = self.files[file_index].log.channels.len()
+            ))
+            .small()
+            .color(self.tokens.ink_subtle),
+        );
+        ui.add_space(4.0);
+
+        // The list takes the height the sections leave. Their height is last frame's
+        // (one frame late when a section opens), and never more than 60 % of the panel.
+        let total = ui.available_height();
+        let height_id = egui::Id::unique("log_viewer_sections_height");
+        let wanted = ui
+            .data(|d| d.get_temp::<f32>(height_id))
+            .unwrap_or(7.0 * 30.0);
+        let sections = wanted.min(total * 0.6);
+        let list = (total - sections - 12.0).max(120.0).min(total);
+        self.render_channel_rows(ui, tab_idx, file_index, &rows, list);
+
+        ui.separator();
+        let out = egui::ScrollArea::vertical()
+            .id_salt("log_viewer_sections")
+            .max_height((total - list - 12.0).max(0.0))
+            .auto_shrink([false, true])
+            .show(ui, |ui| self.render_log_viewer_sections(ui, tab_idx));
+        ui.data_mut(|d| d.insert_temp(height_id, out.content_size.y + 4.0));
+    }
+
+    /// The parts of the Channels panel under the list. Each closes to its title and one
+    /// line of state (Shell Contract, sections); the ids are saved, so they never change.
+    fn render_log_viewer_sections(&mut self, ui: &mut egui::Ui, tab_idx: usize) {
+        use components::Section;
+        let tab = &self.tabs[tab_idx];
+        let file_index = tab.file_index;
+
+        // Plots
+        let summary = if tab.stacked_mode {
+            let plots = t!("channels.plots_stacked", count = tab.plot_areas.len()).to_string();
+            let on = tab.plot_areas.iter().filter(|p| p.same_scale).count();
+            if on > 0 {
+                format!("{plots} \u{00B7} {}", t!("channels.same_scale_on"))
+            } else {
+                plots
+            }
+        } else if tab.single_same_scale {
+            format!(
+                "{} \u{00B7} {}",
+                t!("channels.single_plot"),
+                t!("channels.same_scale_on")
+            )
+        } else {
+            t!("channels.single_plot").to_string()
+        };
+        Section::new("log.plots", t!("channels.plots"))
+            .summary(summary)
+            .show(ui, |ui| self.render_plots_section(ui, tab_idx));
+
+        Section::new("log.starter_views", t!("views.title"))
+            .show(ui, |ui| self.render_starter_views_section(ui));
+
+        // Find
+        let formula = self.tabs[tab_idx].find.formula.trim().to_string();
+        let places = self.tabs[tab_idx].find.places().len();
+        let summary = match (formula.is_empty(), places) {
+            (true, _) => String::new(),
+            (false, 0) => formula,
+            (false, n) => format!("{formula} \u{00B7} {n}"),
+        };
+        Section::new("log.find", t!("find.title"))
+            .summary(summary)
+            .show(ui, |ui| self.render_find(ui, tab_idx));
+
+        // Markers: open while a note is being typed, or the field has nowhere to draw
+        let markers = self.markers(file_index).len();
+        Section::new("log.markers", t!("markers.title"))
+            .summary(if markers > 0 {
+                markers.to_string()
+            } else {
+                String::new()
+            })
+            .force_open(self.marker_edit.is_some())
+            .show(ui, |ui| self.render_markers(ui, tab_idx));
+
+        let saved = self.plot_layouts.names().len();
+        Section::new("log.layouts", t!("layouts.title"))
+            .summary(if saved > 0 {
+                t!("channels.saved_count", count = saved).to_string()
+            } else {
+                String::new()
+            })
+            .show(ui, |ui| self.render_plot_layouts(ui, tab_idx));
+
+        // Compare: open while an Align at cursor pick waits for its click
+        let tab = &self.tabs[tab_idx];
+        let mut others: Vec<(crate::state::LogRole, usize)> =
+            tab.others.iter().map(|o| (o.role, o.file_index)).collect();
+        others.sort_by_key(|o| o.0);
+        let summary = others
+            .iter()
+            .filter_map(|(role, file)| {
+                Some(format!(
+                    "{}: {}",
+                    role.letter(),
+                    self.files.get(*file)?.name
+                ))
+            })
+            .collect::<Vec<_>>()
+            .join(" \u{00B7} ");
+        Section::new("log.compare", t!("compare.title"))
+            .summary(summary)
+            .force_open(tab.align.is_some())
+            .show(ui, |ui| self.render_compare_row(ui, tab_idx));
+
+        let computed = self
+            .file_computed_channels
+            .get(&file_index)
+            .map_or(0, Vec::len);
+        Section::new("log.computed", t!("channels.computed_channels"))
+            .summary(if computed > 0 {
+                t!("channels.computed_count", count = computed).to_string()
+            } else {
+                String::new()
+            })
+            .show(ui, |ui| {
+                ui.label(
+                    egui::RichText::new(t!("channels.computed_channels_tooltip"))
+                        .small()
+                        .color(self.tokens.ink_subtle),
+                );
+                ui.add_space(4.0);
+                if components::button(
+                    ui,
+                    Kind::Secondary,
+                    Some("\u{0192}"),
+                    t!("channels.computed_open"),
+                )
+                .clicked()
+                {
+                    self.show_computed_channels_manager = true;
+                }
+            });
+    }
+
+    /// Plots section: the plot mode, and what belongs to the mode.
+    fn render_plots_section(&mut self, ui: &mut egui::Ui, tab_idx: usize) {
+        let stacked_mode = self.tabs[tab_idx].stacked_mode;
+        let mut stacked = stacked_mode;
+        let (single, many) = (t!("channels.single_plot"), t!("channels.stacked_plots"));
+        if components::segmented(ui, &mut stacked, &[(false, &single), (true, &many)]) {
+            self.toggle_stacked_mode();
+        }
+        ui.add_space(4.0);
+        if stacked_mode {
+            if components::button_sm(
+                ui,
+                Kind::Secondary,
+                Some(icon::PLUS),
+                t!("channels.new_plot"),
+            )
+            .clicked()
+            {
+                let next_id = self.tabs[tab_idx].next_plot_area_id;
+                self.create_plot_area(crate::state::PlotArea::default_name(next_id + 1));
+            }
+            // Stacked plots share one time range unless the user wants each on its own
+            let mut independent = self.tabs[tab_idx].independent_time;
+            if components::checkbox(ui, &mut independent, t!("channels.independent_time"))
+                .on_hover_text(t!("channels.independent_time_tip"))
+                .changed()
+            {
+                self.tabs[tab_idx].independent_time = independent;
+            }
+        } else {
+            // Stacked plots have the switch in each plot's header
+            let mut same = self.tabs[tab_idx].single_same_scale;
+            if components::checkbox(ui, &mut same, t!("chart.same_scale"))
+                .on_hover_text(t!("chart.same_scale_tooltip"))
+                .changed()
+            {
+                self.tabs[tab_idx].single_same_scale = same;
+            }
+            let all: Vec<usize> = (0..self.tabs[tab_idx].selected_channels.len()).collect();
+            if !same && self.shares_a_unit(&all) {
+                ui.label(
+                    egui::RichText::new(t!("chart.own_scale"))
+                        .small()
+                        .color(self.tokens.ink_subtle),
+                );
+            }
+        }
+    }
+
+    /// The channels of `file_index` for the list: favourites, with data, empty, each in the
+    /// usual order and cut down to the search.
+    fn channel_rows(&self, file_index: usize, search: &str) -> ChannelRows {
+        let file = &self.files[file_index];
+        let needle = search.trim().to_lowercase();
+        let sorted = sort_channels_by_priority(
+            file.log.channels.len(),
+            |idx| file.log.channels[idx].name(),
+            self.field_normalization,
+            Some(&self.custom_normalizations),
+        );
+        let mut rows = ChannelRows::default();
+        for (index, name, _) in sorted {
+            let raw = file.log.channels[index].name();
+            if !needle.is_empty()
+                && !raw.to_lowercase().contains(&needle)
+                && !name.to_lowercase().contains(&needle)
+            {
+                continue;
+            }
+            let unit = file.log.channels[index].unit();
+            let row = ChannelRow {
+                index,
+                unit: self.unit_preferences.convert_value(0.0, unit).1.to_string(),
+                empty: !file.channels_with_data[index],
+                favourite: self.favourite_channels.contains(&raw),
+                computed: false,
+                name,
+                raw,
+            };
+            if row.favourite {
+                rows.favourites.push(row);
+            } else if row.empty {
+                rows.empty.push(row);
+            } else {
+                rows.with_data.push(row);
+            }
+        }
+        // The log's computed channels, on the tab's own log only: a compared log's cannot
+        // be put on this chart
+        let own_log = self
+            .active_tab
+            .is_some_and(|i| self.tabs[i].file_index == file_index);
+        if own_log && let Some(computed) = self.file_computed_channels.get(&file_index) {
+            let base = file.log.channels.len();
+            for (i, channel) in computed.iter().enumerate() {
+                let name = channel.name().to_string();
+                if !needle.is_empty() && !name.to_lowercase().contains(&needle) {
+                    continue;
+                }
+                rows.computed.push(ChannelRow {
+                    index: base + i,
+                    unit: self
+                        .unit_preferences
+                        .convert_value(0.0, channel.unit())
+                        .1
+                        .to_string(),
+                    empty: false,
+                    favourite: false,
+                    computed: true,
+                    raw: name.clone(),
+                    name,
+                });
+            }
+        }
+        rows.searching = !needle.is_empty();
+        rows
+    }
+
+    /// Add a channel of the list to the chart: a log channel, or a computed one (its index
+    /// is past the log's own channels).
+    fn add_listed_channel(&mut self, file_index: usize, index: usize) {
+        let log_channels = self
+            .files
+            .get(file_index)
+            .map_or(0, |f| f.log.channels.len());
+        let Some(computed) = index.checked_sub(log_channels) else {
+            self.add_channel_from_list(file_index, index);
+            return;
+        };
+        // As for a log channel: into the plot the user works in
+        let active = self.active_tab.and_then(|i| {
+            self.tabs[i]
+                .active_plot
+                .filter(|_| self.tabs[i].stacked_mode)
+        });
+        let name = self
+            .file_computed_channels
+            .get(&file_index)
+            .and_then(|list| list.get(computed))
+            .map(|c| c.name().to_string())
+            .unwrap_or_default();
+        match self.add_computed_to_plot(file_index, computed, active) {
+            Ok(()) => self.show_toast_success(&t!("toast.added_to_chart", name = name)),
+            Err(reason) => self.show_chart_full(&reason),
+        }
+    }
+
+    /// The channel list: in stacked mode the plots first, then the channel groups. One list
+    /// for both modes (until 4.2.0 stacked mode had its own, drag only, without units).
+    fn render_channel_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        tab_idx: usize,
+        file_index: usize,
+        rows: &ChannelRows,
+        height: f32,
+    ) {
+        let stacked = self.tabs[tab_idx].stacked_mode;
+        let mut actions: Vec<ListAction> = Vec::new();
+        egui::ScrollArea::vertical()
+            .id_salt("log_viewer_channels")
+            .max_height(height)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                if stacked {
+                    self.render_plot_blocks(ui, tab_idx, &mut actions);
+                    ui.add_space(4.0);
+                }
+                let groups = [
+                    ("favourites", "channels.favourites", &rows.favourites, true),
+                    ("computed", "channels.computed_list", &rows.computed, true),
+                    ("with_data", "channels.with_data", &rows.with_data, true),
+                    ("empty", "channels.empty", &rows.empty, false),
+                ];
+                for (salt, key, group, open) in groups {
+                    if group.is_empty() {
+                        continue;
+                    }
+                    egui::CollapsingHeader::new(
+                        egui::RichText::new(t!(key, count = group.len()).to_uppercase())
+                            .text_style(fonts::text_style(style::OVERLINE))
+                            .extra_letter_spacing(0.9)
+                            .color(self.tokens.ink_muted),
+                    )
+                    .id_salt(("channel_group", salt))
+                    .default_open(open)
+                    // A search shows what it found, also in a group the user closed
+                    .open(rows.searching.then_some(true))
+                    .show(ui, |ui| {
+                        for row in group {
+                            self.channel_row(ui, tab_idx, file_index, row, &mut actions);
+                        }
+                    });
+                }
+                if rows.is_empty() {
+                    ui.label(
+                        egui::RichText::new(t!("channels.none_found"))
+                            .small()
+                            .color(self.tokens.ink_subtle),
+                    );
+                }
+            });
+        for action in actions {
+            match action {
+                ListAction::Add(channel) => self.add_listed_channel(file_index, channel),
+                ListAction::Remove(selected) => self.remove_channel(selected),
+                ListAction::Drop(file, channel, plot) => {
+                    self.add_channel_to_plot(file, channel, plot)
+                }
+                ListAction::DeletePlot(plot) => self.delete_plot_area(plot),
+                ListAction::Activate(plot) => self.tabs[tab_idx].active_plot = Some(plot),
+                ListAction::Rename(raw) => self.open_channel_names_for(&raw),
+                ListAction::Favourite(raw) => {
+                    if !self.favourite_channels.remove(&raw) {
+                        self.favourite_channels.insert(raw);
+                    }
+                }
+            }
+        }
+    }
+
+    /// One channel of the list: a tick, the name, the unit, the series swatch when it is on
+    /// the chart, and a star. A click adds or removes it; in stacked mode it can also be
+    /// dragged onto a plot.
+    fn channel_row(
+        &self,
+        ui: &mut egui::Ui,
+        tab_idx: usize,
+        file_index: usize,
+        row: &ChannelRow,
+        actions: &mut Vec<ListAction>,
+    ) {
+        let tab = &self.tabs[tab_idx];
+        let selected_idx = tab
+            .selected_channels
+            .iter()
+            .position(|c| c.file_index == file_index && c.channel_index == row.index);
+        let t = self.tokens;
+        let text_color = if row.empty { t.ink_disabled } else { t.ink };
+        let sense = if tab.stacked_mode {
+            egui::Sense::click_and_drag()
+        } else {
+            egui::Sense::click()
+        };
+        let (rect, response) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), sense);
+        // A computed channel is added with a click: a drop takes a log channel only
+        if tab.stacked_mode && selected_idx.is_none() && !row.computed {
+            response.dnd_set_drag_payload((file_index, row.index));
+        }
+        let painter = ui.painter();
+        let corner = egui::CornerRadius::same(radius::RADIUS_MD);
+        if selected_idx.is_some() {
+            painter.rect_filled(rect, corner, t.bg_active);
+        } else if response.hovered() {
+            painter.rect_filled(rect, corner, t.bg_hover);
+        }
+
+        // Checkbox (same look as components::checkbox)
+        let boxr = egui::Rect::from_center_size(
+            egui::pos2(rect.left() + space::SPACE_2 + 8.0, rect.center().y),
+            egui::vec2(16.0, 16.0),
+        );
+        let box_corner = egui::CornerRadius::same(radius::RADIUS_XS + 1);
+        if selected_idx.is_some() {
+            painter.rect_filled(boxr, box_corner, t.cyan);
+            painter.text(
+                boxr.center(),
+                egui::Align2::CENTER_CENTER,
+                icon::CHECK,
+                egui::FontId::proportional(12.0),
+                t.on_cyan,
+            );
+        } else {
+            painter.rect(
+                boxr,
+                box_corner,
+                t.bg_field,
+                egui::Stroke::new(stroke::STROKE_HAIRLINE, t.line_control),
+                egui::StrokeKind::Inside,
+            );
+        }
+
+        // Right side, from the edge: star, unit in mono, series swatch
+        let star = egui::Rect::from_center_size(
+            egui::pos2(rect.right() - space::SPACE_2 - 8.0, rect.center().y),
+            egui::vec2(20.0, 20.0),
+        );
+        // A favourite is a log channel's own name, so a computed channel has no star
+        let star_sense = if row.computed {
+            egui::Sense::hover()
+        } else {
+            egui::Sense::click()
+        };
+        let star_response = ui.interact(star, response.id.with("star"), star_sense);
+        let star_response = if row.computed {
+            star_response
+        } else {
+            star_response.on_hover_text(if row.favourite {
+                t!("channels.favourite_remove")
+            } else {
+                t!("channels.favourite_add")
+            })
+        };
+        let painter = ui.painter();
+        if !row.computed && (row.favourite || response.hovered() || star_response.hovered()) {
+            let family = if row.favourite {
+                egui::FontFamily::Name(fonts::PHOSPHOR_FILL.into())
+            } else {
+                egui::FontFamily::Proportional
+            };
+            painter.text(
+                star.center(),
+                egui::Align2::CENTER_CENTER,
+                icon::STAR,
+                egui::FontId::new(14.0, family),
+                if row.favourite {
+                    t.warning
+                } else {
+                    t.ink_subtle
+                },
+            );
+        }
+        let mut right = star.left() - space::SPACE_1;
+        if !row.unit.is_empty() {
+            let galley = painter.layout_no_wrap(
+                row.unit.clone(),
+                fonts::text_style(style::DATA_SM).resolve(ui.style()),
+                t.ink_subtle,
+            );
+            right -= galley.size().x;
+            painter.galley(
+                egui::pos2(right, rect.center().y - galley.size().y / 2.0),
+                galley,
+                t.ink_subtle,
+            );
+            right -= space::SPACE_2;
+        }
+        if let Some(idx) = selected_idx {
+            let (color, kind) = self.channel_style(&tab.selected_channels[idx]);
+            right -= 14.0;
+            plot_style::swatch(
+                painter,
+                egui::pos2(right, rect.center().y),
+                14.0,
+                color,
+                kind,
+            );
+            right -= space::SPACE_2;
+        }
+
+        // The name, cut where the right side starts
+        let left = boxr.right() + space::SPACE_3;
+        let body = egui::TextStyle::Body.resolve(ui.style());
+        let shown = if row.computed {
+            format!("\u{0192} {}", row.name)
+        } else {
+            row.name.clone()
+        };
+        let galley = painter.layout_no_wrap(shown, body, text_color);
+        painter
+            .with_clip_rect(egui::Rect::from_min_max(
+                egui::pos2(left, rect.top()),
+                egui::pos2(right.max(left), rect.bottom()),
+            ))
+            .galley(
+                egui::pos2(left, rect.center().y - galley.size().y / 2.0),
+                galley,
+                text_color,
+            );
+
+        if star_response.clicked() {
+            actions.push(ListAction::Favourite(row.raw.clone()));
+        } else if response.clicked() {
+            actions.push(match selected_idx {
+                Some(idx) => ListAction::Remove(idx),
+                None => ListAction::Add(row.index),
+            });
+        }
+        if !row.computed {
+            response.context_menu(|ui| {
+                let on_chart = selected_idx.is_some();
+                let toggle = if on_chart {
+                    t!("channels.remove")
+                } else {
+                    t!("channels.add_to_chart")
+                };
+                if ui.button(toggle).clicked() {
+                    actions.push(match selected_idx {
+                        Some(idx) => ListAction::Remove(idx),
+                        None => ListAction::Add(row.index),
+                    });
+                    ui.close();
+                }
+                if ui.button(t!("channels.rename")).clicked() {
+                    actions.push(ListAction::Rename(row.raw.clone()));
+                    ui.close();
+                }
+            });
+        }
+        // The log's own name, when normalization shows another
+        let response = if row.raw != row.name {
+            response.on_hover_text(&row.raw)
+        } else {
+            response
+        };
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+    }
+
+    /// Stacked mode: each plot with its channels. A click on a plot's name makes it the
+    /// active plot, where a clicked channel goes; a channel can also be dropped on a plot.
+    fn render_plot_blocks(&self, ui: &mut egui::Ui, tab_idx: usize, actions: &mut Vec<ListAction>) {
+        let tab = &self.tabs[tab_idx];
+        let t = self.tokens;
+        for plot_area in &tab.plot_areas {
+            let plot_id = plot_area.id;
+            let active = tab.active_plot == Some(plot_id);
+            // A compare pair counts as one channel (R2).
+            let units = tab.channel_units(&plot_area.channel_indices);
+            let open_id = egui::Id::unique(("plot_block_open", tab.id, plot_id));
+            let mut open = ui.data(|d| d.get_temp::<bool>(open_id).unwrap_or(true));
+
+            let header = ui
+                .horizontal(|ui| {
+                    let caret = if open {
+                        icon::CARET_DOWN
+                    } else {
+                        icon::CARET_RIGHT
+                    };
+                    if ui
+                        .add(
+                            egui::Button::new(egui::RichText::new(caret).color(t.ink_muted))
+                                .frame(false),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        open = !open;
+                        ui.data_mut(|d| d.insert_temp(open_id, open));
+                    }
+                    let title = ui
+                        .add(
+                            egui::Label::new(
+                                egui::RichText::new(&plot_area.name)
+                                    .strong()
+                                    .color(if active { t.cyan } else { t.ink }),
+                            )
+                            .truncate()
+                            .sense(egui::Sense::click()),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(if active {
+                            t!("chart.plot_active")
+                        } else {
+                            t!("chart.plot_make_active")
+                        });
+                    if title.clicked() {
+                        actions.push(ListAction::Activate(plot_id));
+                    }
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{units}/{}",
+                            crate::state::MAX_CHANNELS_PER_PLOT
+                        ))
+                        .text_style(fonts::text_style(style::DATA_SM))
+                        .color(t.ink_subtle),
+                    );
+                    if tab.plot_areas.len() > 1 {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if components::icon_button(ui, icon::TRASH, t!("channels.delete_plot"))
+                                .clicked()
+                            {
+                                actions.push(ListAction::DeletePlot(plot_id));
+                            }
+                        });
+                    }
+                })
+                .response;
+
+            // The whole block takes a dropped channel; a full plot answers with its reason
+            let body = ui
+                .scope(|ui| {
+                    if !open {
+                        return;
+                    }
+                    ui.indent(("plot_block", plot_id), |ui| {
+                        if plot_area.channel_indices.is_empty() {
+                            ui.label(
+                                egui::RichText::new(t!("channels.plot_empty"))
+                                    .small()
+                                    .color(t.ink_subtle),
+                            );
+                        }
+                        for &idx in &plot_area.channel_indices {
+                            let Some(channel) = tab.selected_channels.get(idx) else {
+                                continue;
+                            };
+                            // "A · " / "B · " while comparing: both halves of a pair have
+                            // the same name.
+                            let name = match self.log_tag(channel) {
+                                Some(tag) => format!("{tag} \u{00B7} {}", channel.channel.name()),
+                                None => channel.channel.name(),
+                            };
+                            let (rect, response) = ui.allocate_exact_size(
+                                egui::vec2(ui.available_width(), 24.0),
+                                egui::Sense::click(),
+                            );
+                            let response = response.on_hover_text(t!("channels.click_to_remove"));
+                            let painter = ui.painter();
+                            if response.hovered() {
+                                painter.rect_filled(
+                                    rect,
+                                    egui::CornerRadius::same(radius::RADIUS_MD),
+                                    t.bg_hover,
+                                );
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            let (color, kind) = self.channel_style(channel);
+                            plot_style::swatch(
+                                painter,
+                                egui::pos2(rect.left() + space::SPACE_1, rect.center().y),
+                                14.0,
+                                color,
+                                kind,
+                            );
+                            let left = rect.left() + space::SPACE_1 + 14.0 + space::SPACE_2;
+                            let galley = painter.layout_no_wrap(
+                                name,
+                                egui::TextStyle::Body.resolve(ui.style()),
+                                t.ink,
+                            );
+                            painter
+                                .with_clip_rect(egui::Rect::from_min_max(
+                                    egui::pos2(left, rect.top()),
+                                    rect.right_bottom(),
+                                ))
+                                .galley(
+                                    egui::pos2(left, rect.center().y - galley.size().y / 2.0),
+                                    galley,
+                                    t.ink,
+                                );
+                            if response.clicked() {
+                                actions.push(ListAction::Remove(idx));
+                            }
+                        }
+                    });
+                })
+                .response;
+            let block = header.rect.union(body.rect);
+            let drop = ui.interact(
+                block,
+                egui::Id::unique(("plot_block_drop", tab.id, plot_id)),
+                egui::Sense::hover(),
+            );
+            if let Some(payload) = drop.dnd_release_payload::<(usize, usize)>() {
+                actions.push(ListAction::Drop(payload.0, payload.1, plot_id));
+            }
+            if drop.dnd_hover_payload::<(usize, usize)>().is_some() || active {
+                // The active plot has a quiet bar at its left edge; a drop target a ring
+                if active && drop.dnd_hover_payload::<(usize, usize)>().is_none() {
+                    ui.painter().rect_filled(
+                        egui::Rect::from_min_max(
+                            block.left_top(),
+                            egui::pos2(block.left() + 2.0, block.bottom()),
+                        ),
+                        0,
+                        t.cyan,
+                    );
+                } else {
+                    ui.painter().rect_stroke(
+                        block,
+                        egui::CornerRadius::same(radius::RADIUS_MD),
+                        egui::Stroke::new(stroke::STROKE_INDICATOR, t.cyan),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+            }
+            ui.add_space(4.0);
         }
     }
 
@@ -260,6 +974,12 @@ impl UltraLogApp {
             self.selected_histogram_template = None;
         }
         let names = self.histogram_templates.names();
+        ui.label(
+            egui::RichText::new(t!("histogram_templates.title"))
+                .heading()
+                .strong(),
+        );
+        ui.add_space(4.0);
         let action = saved_library_section(
             ui,
             self.tokens.ink_subtle,
@@ -298,9 +1018,6 @@ impl UltraLogApp {
             .filter(|(i, _)| *i != tab_file && tab.other(*i).is_none())
             .map(|(i, f)| (i, f.name.clone()))
             .collect();
-
-        ui.label(egui::RichText::new(t!("compare.title")).heading().strong());
-        ui.add_space(4.0);
 
         let mut remove = None;
         for &(file, role) in &logs {
@@ -354,15 +1071,6 @@ impl UltraLogApp {
 
         if !logs.is_empty() {
             ui.add_space(4.0);
-            let mut list = self.tabs[tab_idx].list_file;
-            // Letters only, so A reads like B and C
-            let mut options: Vec<(Option<usize>, &str)> = vec![(None, "A")];
-            for (file, role) in &logs {
-                options.push((Some(*file), role.letter()));
-            }
-            if components::segmented(ui, &mut list, &options) {
-                self.tabs[tab_idx].list_file = list;
-            }
             ui.label(
                 egui::RichText::new(t!("compare.hint"))
                     .small()
@@ -472,601 +1180,10 @@ impl UltraLogApp {
     /// The native file dialog for "Open file…" in the Compare row.
     pub fn pick_compare_file(&mut self, tab_idx: usize) {
         if let Some(path) = rfd::FileDialog::new()
-            .add_filter("Log Files", crate::state::SUPPORTED_EXTENSIONS)
+            .add_filter(t!("files.filter_logs"), crate::state::SUPPORTED_EXTENSIONS)
             .pick_file()
         {
             self.open_compare_file(tab_idx, path);
-        }
-    }
-
-    /// Render the channel list in compact form
-    fn render_channel_list_compact(&mut self, ui: &mut egui::Ui, file_index: usize, search: &str) {
-        let search_lower = search.to_lowercase();
-
-        let mut channel_to_add: Option<(usize, usize)> = None;
-        let mut channel_to_remove: Option<usize> = None;
-
-        let file = &self.files[file_index];
-        let sorted_channels = sort_channels_by_priority(
-            file.log.channels.len(),
-            |idx| file.log.channels[idx].name(),
-            self.field_normalization,
-            Some(&self.custom_normalizations),
-        );
-
-        let channel_names: Vec<String> = (0..file.log.channels.len())
-            .map(|idx| file.log.channels[idx].name())
-            .collect();
-
-        let channels_with_data = &file.channels_with_data;
-        let (channels_with, channels_without): (Vec<_>, Vec<_>) = sorted_channels
-            .into_iter()
-            .partition(|(idx, _, _)| channels_with_data[*idx]);
-
-        let selected_channels = self.get_selected_channels().to_vec();
-
-        let render_channel = |ui: &mut egui::Ui,
-                              channel_index: usize,
-                              display_name: &str,
-                              is_empty: bool,
-                              channel_to_add: &mut Option<(usize, usize)>,
-                              channel_to_remove: &mut Option<usize>| {
-            let original_name = &channel_names[channel_index];
-
-            if !search_lower.is_empty()
-                && !original_name.to_lowercase().contains(&search_lower)
-                && !display_name.to_lowercase().contains(&search_lower)
-            {
-                return;
-            }
-
-            let selected_idx = selected_channels
-                .iter()
-                .position(|c| c.file_index == file_index && c.channel_index == channel_index);
-            let is_selected = selected_idx.is_some();
-
-            let t = self.tokens;
-            let text_color = if is_empty { t.ink_disabled } else { t.ink };
-            let row_height = 28.0;
-            let (rect, response) = ui.allocate_exact_size(
-                egui::vec2(ui.available_width(), row_height),
-                egui::Sense::click(),
-            );
-            let painter = ui.painter();
-            let corner = egui::CornerRadius::same(radius::RADIUS_MD);
-            if is_selected {
-                painter.rect_filled(rect, corner, t.bg_active);
-            } else if response.hovered() {
-                painter.rect_filled(rect, corner, t.bg_hover);
-            }
-
-            // Checkbox (same look as components::checkbox)
-            let boxr = egui::Rect::from_center_size(
-                egui::pos2(rect.left() + space::SPACE_2 + 8.0, rect.center().y),
-                egui::vec2(16.0, 16.0),
-            );
-            let box_corner = egui::CornerRadius::same(radius::RADIUS_XS + 1);
-            if is_selected {
-                painter.rect_filled(boxr, box_corner, t.cyan);
-                painter.text(
-                    boxr.center(),
-                    egui::Align2::CENTER_CENTER,
-                    icon::CHECK,
-                    egui::FontId::proportional(12.0),
-                    t.on_cyan,
-                );
-            } else {
-                painter.rect(
-                    boxr,
-                    box_corner,
-                    t.bg_field,
-                    egui::Stroke::new(stroke::STROKE_HAIRLINE, t.line_control),
-                    egui::StrokeKind::Inside,
-                );
-            }
-
-            let body = egui::TextStyle::Body.resolve(ui.style());
-            painter.text(
-                egui::pos2(boxr.right() + space::SPACE_3, rect.center().y),
-                egui::Align2::LEFT_CENTER,
-                display_name,
-                body,
-                text_color,
-            );
-
-            // Right side: unit in mono, and the series swatch when the channel is on the chart
-            let unit = file.log.channels[channel_index].unit();
-            let display_unit = self.unit_preferences.convert_value(0.0, unit).1;
-            let mut right = rect.right() - space::SPACE_2;
-            if !display_unit.is_empty() {
-                let galley = painter.layout_no_wrap(
-                    display_unit.to_string(),
-                    fonts::text_style(style::DATA_SM).resolve(ui.style()),
-                    t.ink_subtle,
-                );
-                right -= galley.size().x;
-                painter.galley(
-                    egui::pos2(right, rect.center().y - galley.size().y / 2.0),
-                    galley,
-                    t.ink_subtle,
-                );
-                right -= space::SPACE_2;
-            }
-            if let Some(idx) = selected_idx {
-                let (color, kind) = self.channel_style(&selected_channels[idx]);
-                plot_style::swatch(
-                    painter,
-                    egui::pos2(right - 14.0, rect.center().y),
-                    14.0,
-                    color,
-                    kind,
-                );
-            }
-
-            if response.clicked() {
-                if let Some(idx) = selected_idx {
-                    *channel_to_remove = Some(idx);
-                } else {
-                    *channel_to_add = Some((file_index, channel_index));
-                }
-            }
-
-            if response.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-        };
-
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                // Channels with data
-                if !channels_with.is_empty() {
-                    egui::CollapsingHeader::new(
-                        egui::RichText::new(
-                            t!("channels.with_data", count = channels_with.len()).to_uppercase(),
-                        )
-                        .text_style(fonts::text_style(style::OVERLINE))
-                        .extra_letter_spacing(0.9)
-                        .color(self.tokens.ink_muted),
-                    )
-                    .default_open(true)
-                    .show(ui, |ui| {
-                        for (channel_index, display_name, _) in &channels_with {
-                            render_channel(
-                                ui,
-                                *channel_index,
-                                display_name,
-                                false,
-                                &mut channel_to_add,
-                                &mut channel_to_remove,
-                            );
-                        }
-                    });
-                }
-
-                ui.add_space(4.0);
-
-                // Empty channels
-                if !channels_without.is_empty() {
-                    egui::CollapsingHeader::new(
-                        egui::RichText::new(
-                            t!("channels.empty", count = channels_without.len()).to_uppercase(),
-                        )
-                        .text_style(fonts::text_style(style::OVERLINE))
-                        .extra_letter_spacing(0.9)
-                        .color(self.tokens.ink_subtle),
-                    )
-                    .default_open(false)
-                    .show(ui, |ui| {
-                        for (channel_index, display_name, _) in &channels_without {
-                            render_channel(
-                                ui,
-                                *channel_index,
-                                display_name,
-                                true,
-                                &mut channel_to_add,
-                                &mut channel_to_remove,
-                            );
-                        }
-                    });
-                }
-            });
-
-        if let Some(idx) = channel_to_remove {
-            self.remove_channel(idx);
-        }
-
-        if let Some((file_idx, channel_idx)) = channel_to_add {
-            self.add_channel(file_idx, channel_idx);
-        }
-    }
-
-    /// Render stacked plot list with channels organized by plot
-    fn render_stacked_plot_list(&mut self, ui: &mut egui::Ui, file_index: usize, search: &str) {
-        let search_lower = search.to_lowercase();
-
-        let Some(tab_idx) = self.active_tab else {
-            return;
-        };
-
-        let plot_areas = self.tabs[tab_idx].plot_areas.clone();
-        let selected_channels = self.tabs[tab_idx].selected_channels.clone();
-
-        // Clone needed data to avoid borrow checker issues
-        let channel_count = self.files[file_index].log.channels.len();
-        let channel_names: Vec<String> = (0..channel_count)
-            .map(|idx| self.files[file_index].log.channels[idx].name())
-            .collect();
-        let channels_with_data = self.files[file_index].channels_with_data.clone();
-
-        let mut channel_to_add: Option<(usize, usize, usize)> = None; // (file_idx, channel_idx, plot_id)
-        let mut channel_to_remove: Option<usize> = None;
-        let mut plot_to_delete: Option<usize> = None;
-
-        // "+ New Plot" button
-        if components::button(ui, Kind::Secondary, Some(icon::PLUS), "New plot")
-            .on_hover_text("Create a new plot area")
-            .clicked()
-        {
-            let next_id = self.tabs[tab_idx].next_plot_area_id;
-            let name = format!("Plot {}", next_id + 1);
-            self.create_plot_area(name);
-        }
-
-        ui.add_space(8.0);
-
-        // Render each plot area with its channels
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                for plot_area in &plot_areas {
-                    let plot_channels: Vec<(usize, String)> = plot_area
-                        .channel_indices
-                        .iter()
-                        .filter_map(|&idx| {
-                            selected_channels.get(idx).map(|ch| {
-                                // "A · " / "B · " while comparing: both halves of a pair
-                                // have the same name.
-                                let name = match self.log_tag(ch) {
-                                    Some(tag) => format!("{tag} \u{00B7} {}", ch.channel.name()),
-                                    None => ch.channel.name(),
-                                };
-                                (idx, name)
-                            })
-                        })
-                        .collect();
-
-                    let plot_id = plot_area.id;
-                    let has_capacity = self.tabs[tab_idx].plot_has_capacity(plot_id);
-                    // A compare pair counts as one channel (R2).
-                    let plot_units = self.tabs[tab_idx].channel_units(&plot_area.channel_indices);
-
-                    ui.push_id(format!("plot_{}", plot_id), |ui| {
-                        // Custom header with delete button
-                        let header_response = ui
-                            .horizontal(|ui| {
-                                let header_text = format!("{} ({plot_units}/10)", plot_area.name);
-
-                                // Collapsing state
-                                let id = ui.scope_id().with(plot_id);
-                                let mut open = ui.data(|d| d.get_temp::<bool>(id).unwrap_or(true));
-
-                                // Arrow icon (custom drawn triangle)
-                                let (rect, response) = ui.allocate_exact_size(
-                                    egui::vec2(16.0, 16.0),
-                                    egui::Sense::click(),
-                                );
-                                let center = rect.center();
-                                let color = if response.hovered() {
-                                    self.tokens.ink
-                                } else {
-                                    self.tokens.ink_muted
-                                };
-
-                                ui.painter().text(
-                                    center,
-                                    egui::Align2::CENTER_CENTER,
-                                    if open {
-                                        icon::CARET_DOWN
-                                    } else {
-                                        icon::CARET_RIGHT
-                                    },
-                                    egui::FontId::proportional(14.0),
-                                    color,
-                                );
-
-                                if response.clicked() {
-                                    open = !open;
-                                    ui.data_mut(|d| d.insert_temp(id, open));
-                                }
-                                if response.hovered() {
-                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                                }
-
-                                // Header label
-                                ui.label(
-                                    egui::RichText::new(&header_text)
-                                        .heading()
-                                        .strong()
-                                        .color(self.tokens.ink),
-                                );
-
-                                // Right-aligned delete button (only if not last plot)
-                                if plot_areas.len() > 1 {
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            let delete_btn = ui.small_button("🗑");
-                                            if delete_btn.clicked() {
-                                                plot_to_delete = Some(plot_id);
-                                            }
-                                            if delete_btn.hovered() {
-                                                ui.ctx().set_cursor_icon(
-                                                    egui::CursorIcon::PointingHand,
-                                                );
-                                            }
-                                            delete_btn.on_hover_text("Delete this plot");
-                                        },
-                                    );
-                                }
-
-                                open
-                            })
-                            .inner;
-
-                        // Body content (if open)
-                        if header_response {
-                            ui.indent(format!("plot_body_{}", plot_id), |ui| {
-                                // Allocate full width for drop zone
-                                let available_width = ui.available_width();
-                                let desired_height = if plot_channels.is_empty() {
-                                    80.0
-                                } else {
-                                    (plot_channels.len() as f32 * 30.0) + 20.0
-                                };
-
-                                let (rect, response) = ui.allocate_exact_size(
-                                    egui::vec2(available_width, desired_height),
-                                    egui::Sense::hover(),
-                                );
-
-                                // Check for dropped channel
-                                if let Some(payload) =
-                                    response.dnd_release_payload::<(usize, usize)>()
-                                    && has_capacity
-                                {
-                                    let (dropped_file_idx, dropped_channel_idx) = *payload;
-                                    channel_to_add =
-                                        Some((dropped_file_idx, dropped_channel_idx, plot_id));
-                                }
-
-                                // Highlight as drop zone when hovering with drag payload
-                                if response.dnd_hover_payload::<(usize, usize)>().is_some()
-                                    && has_capacity
-                                {
-                                    ui.painter().rect_stroke(
-                                        rect,
-                                        egui::CornerRadius::same(4),
-                                        egui::Stroke::new(2.0, self.tokens.cyan),
-                                        egui::StrokeKind::Inside,
-                                    );
-                                }
-
-                                // Draw content on top of the drop zone
-                                let mut child_ui =
-                                    ui.new_child(egui::UiBuilder::new().max_rect(rect));
-
-                                if plot_channels.is_empty() {
-                                    child_ui.vertical_centered(|ui| {
-                                        ui.add_space(30.0);
-                                        ui.label(
-                                            egui::RichText::new("Drag channels here")
-                                                .text_style(egui::TextStyle::Body)
-                                                .color(self.tokens.ink_subtle)
-                                                .italics(),
-                                        );
-                                    });
-                                } else {
-                                    child_ui.add_space(10.0);
-                                    for (channel_idx, channel_name) in &plot_channels {
-                                        let frame = egui::Frame::NONE
-                                            .fill(self.tokens.bg_active)
-                                            .corner_radius(3)
-                                            .inner_margin(egui::Margin::symmetric(6, 3));
-
-                                        let response = frame
-                                            .show(&mut child_ui, |ui| {
-                                                ui.horizontal(|ui| {
-                                                    ui.label(
-                                                        egui::RichText::new(icon::CHECK)
-                                                            .text_style(egui::TextStyle::Body)
-                                                            .color(self.tokens.ink),
-                                                    );
-                                                    ui.label(
-                                                        egui::RichText::new(channel_name)
-                                                            .text_style(egui::TextStyle::Body)
-                                                            .color(self.tokens.ink),
-                                                    );
-                                                });
-                                            })
-                                            .response
-                                            .interact(egui::Sense::click())
-                                            .on_hover_text("Click to remove channel");
-
-                                        if response.clicked() {
-                                            channel_to_remove = Some(*channel_idx);
-                                        }
-
-                                        if response.hovered() {
-                                            child_ui
-                                                .ctx()
-                                                .set_cursor_icon(egui::CursorIcon::PointingHand);
-                                        }
-                                    }
-                                }
-                            });
-                        }
-                    });
-
-                    ui.add_space(6.0);
-                }
-
-                ui.add_space(8.0);
-                ui.separator();
-                ui.add_space(8.0);
-
-                // Available channels section
-                ui.label(egui::RichText::new("Available Channels").heading().strong());
-                ui.add_space(4.0);
-
-                // Get all available channels not yet selected
-                let sorted_channels = sort_channels_by_priority(
-                    channel_count,
-                    |idx| channel_names[idx].clone(),
-                    self.field_normalization,
-                    Some(&self.custom_normalizations),
-                );
-
-                // Partition into channels with and without data
-                let (channels_with, channels_without): (Vec<_>, Vec<_>) = sorted_channels
-                    .into_iter()
-                    .filter(|(idx, _, _)| {
-                        // Filter out already selected channels
-                        !selected_channels
-                            .iter()
-                            .any(|c| c.file_index == file_index && c.channel_index == *idx)
-                    })
-                    .partition(|(idx, _, _)| channels_with_data[*idx]);
-
-                // Render function for draggable channels
-                let render_draggable_channel =
-                    |ui: &mut egui::Ui,
-                     channel_index: usize,
-                     display_name: &str,
-                     is_empty: bool| {
-                        let original_name = &channel_names[channel_index];
-
-                        // Skip if doesn't match search
-                        if !search_lower.is_empty()
-                            && !original_name.to_lowercase().contains(&search_lower)
-                            && !display_name.to_lowercase().contains(&search_lower)
-                        {
-                            return;
-                        }
-
-                        let text_color = if is_empty {
-                            self.tokens.ink_disabled
-                        } else {
-                            self.tokens.ink_muted
-                        };
-
-                        // Make channel draggable
-                        let id = egui::Id::unique(format!(
-                            "drag_channel_{}_{}",
-                            file_index, channel_index
-                        ));
-                        let response = ui
-                            .scope(|ui| {
-                                ui.dnd_drag_source(id, (file_index, channel_index), |ui| {
-                                    // Sense hover to change background
-                                    let is_hovered = ui.ui_contains_pointer();
-
-                                    let fill_color = if is_hovered {
-                                        self.tokens.bg_hover
-                                    } else {
-                                        self.tokens.bg_raised
-                                    };
-
-                                    let frame = egui::Frame::NONE
-                                        .fill(fill_color)
-                                        .corner_radius(4)
-                                        .inner_margin(egui::Margin::symmetric(10, 8));
-
-                                    frame.show(ui, |ui| {
-                                        ui.horizontal(|ui| {
-                                            // Larger, more prominent grab handle icon
-                                            ui.label(
-                                                egui::RichText::new("☰")
-                                                    .text_style(egui::TextStyle::Body)
-                                                    .color(if is_hovered {
-                                                        self.tokens.ink
-                                                    } else {
-                                                        text_color
-                                                    }),
-                                            );
-                                            ui.add_space(4.0);
-                                            ui.label(
-                                                egui::RichText::new(display_name)
-                                                    .text_style(egui::TextStyle::Body)
-                                                    .color(if is_hovered {
-                                                        self.tokens.ink
-                                                    } else {
-                                                        text_color
-                                                    }),
-                                            );
-                                        });
-                                    });
-                                });
-                            })
-                            .response;
-
-                        if response.hovered() {
-                            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
-                        }
-                    };
-
-                // Channels with data
-                if !channels_with.is_empty() {
-                    egui::CollapsingHeader::new(
-                        egui::RichText::new(format!(
-                            "{} Channels with data ({})",
-                            icon::WAVEFORM,
-                            channels_with.len()
-                        ))
-                        .heading()
-                        .strong(),
-                    )
-                    .default_open(true)
-                    .show(ui, |ui| {
-                        for (channel_index, display_name, _) in &channels_with {
-                            render_draggable_channel(ui, *channel_index, display_name, false);
-                        }
-                    });
-                }
-
-                ui.add_space(4.0);
-
-                // Empty channels
-                if !channels_without.is_empty() {
-                    egui::CollapsingHeader::new(
-                        egui::RichText::new(format!(
-                            "{} Empty channels ({})",
-                            icon::TRAY,
-                            channels_without.len()
-                        ))
-                        .text_style(egui::TextStyle::Body)
-                        .color(self.tokens.ink_subtle),
-                    )
-                    .default_open(false)
-                    .show(ui, |ui| {
-                        for (channel_index, display_name, _) in &channels_without {
-                            render_draggable_channel(ui, *channel_index, display_name, true);
-                        }
-                    });
-                }
-            });
-
-        // Apply deferred actions
-        if let Some(idx) = channel_to_remove {
-            self.remove_channel(idx);
-        }
-
-        if let Some((file_idx, channel_idx, plot_id)) = channel_to_add {
-            self.add_channel_to_plot(file_idx, channel_idx, plot_id);
-        }
-
-        if let Some(plot_id) = plot_to_delete {
-            self.delete_plot_area(plot_id);
         }
     }
 
@@ -1116,9 +1233,6 @@ fn saved_library_section(
         let full = format!("{key}.{k}");
         t!(&full).to_string()
     };
-    ui.label(egui::RichText::new(text("title")).heading().strong());
-    ui.add_space(4.0);
-
     let mut apply: Option<String> = None;
     let mut delete: Option<String> = None;
     if names.is_empty() {
@@ -1147,6 +1261,7 @@ fn saved_library_section(
             ui.add_enabled_ui(picked.is_some(), |ui| {
                 if components::button_sm(ui, Kind::Secondary, None, text("apply"))
                     .on_hover_text(text("apply_hint"))
+                    .on_disabled_hover_text(text("needs_pick"))
                     .clicked()
                 {
                     apply = picked.clone();
@@ -1197,6 +1312,7 @@ fn saved_library_section(
         let button = ui.add_enabled_ui(has_name, |ui| {
             components::button_sm(ui, Kind::Secondary, Some(icon::FLOPPY_DISK), text("save"))
                 .on_hover_text(text("save_hint"))
+                .on_disabled_hover_text(text("save_needs_name"))
         });
         ui.ctx()
             .data_mut(|d| d.insert_temp(button_w_id, button.inner.rect.width()));
@@ -1215,4 +1331,133 @@ fn saved_library_section(
         return Some(LibraryAction::Delete(name));
     }
     save.then(|| LibraryAction::Save(name_field.clone()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HALTECH: &str = "exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv";
+
+    #[test]
+    fn an_applied_computed_channel_is_in_the_list_and_a_click_plots_it() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        let log_channels = app.files[0].log.channels.len();
+        assert!(app.channel_rows(0, "").computed.is_empty());
+
+        let template = crate::computed::ComputedChannelTemplate::new(
+            "Twice Two".into(),
+            "2 * 2".into(),
+            "x".into(),
+            String::new(),
+        );
+        app.apply_computed_channel_template(&template);
+        let rows = app.channel_rows(0, "");
+        assert_eq!(rows.computed.len(), 1);
+        let row = &rows.computed[0];
+        assert!(row.computed && !row.favourite);
+        assert_eq!((row.index, row.name.as_str()), (log_channels, "Twice Two"));
+        // A search finds it by name, and another search leaves it out
+        assert_eq!(app.channel_rows(0, "twice").computed.len(), 1);
+        assert!(app.channel_rows(0, "no such name").computed.is_empty());
+
+        // A click (and Enter on a search) adds it through the computed path
+        let before = app.tabs[0].selected_channels.len();
+        app.add_listed_channel(0, row.index);
+        let tab = &app.tabs[0];
+        assert_eq!(tab.selected_channels.len(), before + 1);
+        let added = tab.selected_channels.last().unwrap();
+        assert_eq!(added.channel_index, log_channels);
+        assert!(added.channel.is_computed());
+        // On the chart it is no longer "the first not selected"
+        let rows = app.channel_rows(0, "twice");
+        assert_eq!(rows.first_unselected(&app.tabs[0], 0), None);
+    }
+
+    #[test]
+    fn the_list_puts_favourites_first_and_a_search_cuts_it() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        let all = app.files[0].log.channels.len();
+        let rows = app.channel_rows(0, "");
+        assert!(rows.favourites.is_empty() && !rows.searching);
+        assert_eq!(rows.with_data.len() + rows.empty.len(), all);
+
+        // A favourite is kept by the log's own name and leaves its group
+        let raw = rows.with_data[3].raw.clone();
+        app.favourite_channels.insert(raw.clone());
+        let rows = app.channel_rows(0, "");
+        assert_eq!(rows.favourites.len(), 1);
+        assert_eq!(rows.favourites[0].raw, raw);
+        assert!(rows.with_data.iter().all(|r| r.raw != raw));
+        assert_eq!(
+            rows.favourites.len() + rows.with_data.len() + rows.empty.len(),
+            all
+        );
+
+        // Enter adds the first channel in list order that is not on the chart
+        let first = rows.first_unselected(&app.tabs[0], 0).unwrap();
+        assert_eq!(first, rows.favourites[0].index);
+        app.add_channel_from_list(0, first);
+        let next = rows.first_unselected(&app.tabs[0], 0).unwrap();
+        assert_eq!(next, rows.with_data[0].index);
+
+        // A search matches the shown name or the log's own, in any case
+        let rows = app.channel_rows(0, "  RPM ");
+        assert!(rows.searching && !rows.is_empty());
+        for row in rows.with_data.iter().chain(&rows.empty) {
+            assert!(
+                row.raw.to_lowercase().contains("rpm") || row.name.to_lowercase().contains("rpm"),
+                "{} / {}",
+                row.raw,
+                row.name
+            );
+        }
+        assert!(app.channel_rows(0, "no such channel").is_empty());
+    }
+
+    /// The panel draws in both plot modes with every section open, and the sections' saved
+    /// ids are the ones documented (a renamed id forgets the user's choice).
+    #[test]
+    fn the_panel_draws_with_every_section_open() {
+        for stacked in [false, true] {
+            let mut app = UltraLogApp::with_logs(&[HALTECH, HALTECH]);
+            app.active_tab = Some(0);
+            app.add_channel(0, 0);
+            app.add_channel(0, 1);
+            if stacked {
+                app.toggle_stacked_mode();
+                app.create_plot_area("Plot 2".to_string());
+            }
+            app.set_compare_file(0, Some(1));
+            let ctx = egui::Context::default();
+            app.sync_theme(&ctx);
+            app.sync_fonts(&ctx);
+            for id in [
+                "log.plots",
+                "log.starter_views",
+                "log.find",
+                "log.markers",
+                "log.layouts",
+                "log.compare",
+                "log.computed",
+            ] {
+                components::section::open(&ctx, id);
+            }
+            for _ in 0..3 {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(300.0, 900.0),
+                    )),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| {
+                    app.render_tool_properties_panel_content(ui);
+                });
+                out.textures_delta.clear();
+            }
+            let saved = components::section::take_changed(&ctx).expect("opened");
+            assert_eq!(saved.len(), 7);
+        }
+    }
 }

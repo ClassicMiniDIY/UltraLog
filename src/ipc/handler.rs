@@ -410,7 +410,8 @@ impl UltraLogApp {
 
         // Start loading - this is async, so we need to return immediately
         // The file will be available on the next GetState call
-        self.start_loading_file(path_buf);
+        // Not a file the user opened: it does not go in the recent list
+        self.start_loading_file_unlisted(path_buf);
 
         IpcResponse::ok_with_data(ResponseData::Ack)
     }
@@ -782,8 +783,20 @@ impl UltraLogApp {
                 {
                     // The active tab is this file's (above). A computed channel is not in
                     // `log.channels`, so it goes through its own path
-                    self.add_computed_channel_to_chart(comp_idx);
-                    IpcResponse::ok()
+                    // A channel already on the chart is selected: that is not an error.
+                    // A full chart is, with the reason
+                    let index = self.files[file_idx].log.channels.len() + comp_idx;
+                    let selected = self.active_tab.is_some_and(|t| {
+                        self.tabs[t]
+                            .selected_channels
+                            .iter()
+                            .any(|c| c.file_index == file_idx && c.channel_index == index)
+                    });
+                    match self.add_computed_to_chart_in(file_idx, comp_idx, crate::i18n::MCP_LOCALE)
+                    {
+                        Err(reason) if !selected => IpcResponse::error(reason),
+                        _ => IpcResponse::ok(),
+                    }
                 } else {
                     IpcResponse::error(format!("Channel not found: {}", channel_name))
                 }
@@ -917,22 +930,15 @@ impl UltraLogApp {
                 })
             });
             if lap {
-                self.set_lap_channels(file_idx, false);
-            } else if let Some(computed) = self.file_computed_channels.get_mut(&file_idx)
-                && let Some(pos) = computed
-                    .iter()
-                    .position(|c| c.name().eq_ignore_ascii_case(name))
+                // Taking the channels away cannot be refused
+                let _ = self.set_lap_channels(file_idx, false);
+            } else if let Some(pos) = self
+                .file_computed_channels
+                .get(&file_idx)
+                .and_then(|c| c.iter().position(|c| c.name().eq_ignore_ascii_case(name)))
             {
-                computed.remove(pos);
-                self.remap_selections_after_computed_removed(file_idx, pos);
-                // Later computed channels shift down one index, so cached
-                // downsampled points, min/max and scatter grids no longer line up.
-                self.downsample_cache.clear();
-                self.spectrum.clear();
-                self.range_stats_cache.clear();
-                self.minmax_cache.clear();
-                self.scatter_histogram_cache.clear();
-                self.histogram_grid_cache.clear();
+                // The GUI's own removal: every tab's selection, the other views and the caches
+                self.remove_file_computed_channel(file_idx, pos);
             }
         }
 
@@ -2016,6 +2022,8 @@ mod tests {
         app.active_tab = Some(0);
         app.choose_compare_file(0, Some(1));
         app.add_channel(0, 0);
+        // Single mode: the channels are in no plot area until the tab goes to stacked plots
+        app.tabs[0].place_unplaced_channels();
         assert_eq!(app.tabs[0].plot_areas[0].channel_indices, vec![0, 1]);
 
         app.handle_deselect_all_channels();
@@ -2259,6 +2267,87 @@ mod tests {
         assert_eq!(config.x_channel, Some(0));
         assert_eq!(config.y_channel, Some(1));
         assert_eq!(config.z_channel, None);
+    }
+
+    /// An app with RPM and two computed channels ("first", "second"), both on the chart.
+    fn app_with_two_computed_on_chart() -> UltraLogApp {
+        let mut app = UltraLogApp::default();
+        app.computed_library = crate::computed::ComputedChannelLibrary::default();
+        app.files.push(file_with_channels("a.csv", &["RPM"]));
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        app.active_tab = Some(0);
+        for (i, name) in ["first", "second"].into_iter().enumerate() {
+            let mut c = ComputedChannel::from_template(ComputedChannelTemplate::new(
+                name.into(),
+                "RPM".into(),
+                String::new(),
+                String::new(),
+            ));
+            c.cached_data = Some(vec![0.0]);
+            app.add_computed_channel(c);
+            app.add_computed_to_chart(0, i).unwrap();
+        }
+        app
+    }
+
+    /// The names and channel indices on the chart of tab 0.
+    fn on_chart(app: &UltraLogApp) -> Vec<(String, usize)> {
+        app.tabs[0]
+            .selected_channels
+            .iter()
+            .map(|c| (c.channel.name(), c.channel_index))
+            .collect()
+    }
+
+    /// Removing a computed channel takes it off the chart and moves the later one down one
+    /// index. Until 4.2.0 both paths left the selection alone: the first card then drew the
+    /// second channel's data under its own name, and the second card pointed past the end.
+    #[test]
+    fn removing_a_computed_channel_fixes_the_chart_selection() {
+        let mut app = app_with_two_computed_on_chart();
+        assert_eq!(
+            on_chart(&app),
+            [("first".to_string(), 1), ("second".to_string(), 2)]
+        );
+        assert!(matches!(
+            app.handle_delete_computed_channel("first"),
+            IpcResponse::Ok(_)
+        ));
+        assert_eq!(on_chart(&app), [("second".to_string(), 1)]);
+
+        let mut app = app_with_two_computed_on_chart();
+        app.remove_computed_channel(0);
+        assert_eq!(on_chart(&app), [("second".to_string(), 1)]);
+    }
+
+    /// The reason a chart is full can be asked for in English whatever the UI language is:
+    /// MCP `select_channel` and `show_lap_delta` pass `MCP_LOCALE`.
+    #[test]
+    fn a_full_chart_reason_follows_the_language_asked_for() {
+        let mut app = UltraLogApp::default();
+        app.computed_library = crate::computed::ComputedChannelLibrary::default();
+        app.files.push(file_with_channels("a.csv", &["RPM"]));
+        app.tabs.push(Tab::new(0, "a.csv".to_string()));
+        app.active_tab = Some(0);
+        for i in 0..=crate::state::MAX_CHANNELS {
+            let mut c = ComputedChannel::from_template(ComputedChannelTemplate::new(
+                format!("C{i}"),
+                "RPM".into(),
+                String::new(),
+                String::new(),
+            ));
+            c.cached_data = Some(vec![0.0]);
+            app.add_computed_channel(c);
+            if i < crate::state::MAX_CHANNELS {
+                app.add_computed_to_chart(0, i).unwrap();
+            }
+        }
+        let english = app
+            .add_computed_to_chart_in(0, crate::state::MAX_CHANNELS, crate::i18n::MCP_LOCALE)
+            .unwrap_err();
+        assert_eq!(english, UltraLogApp::plot_full_text_in("en"));
+        let german = app.computed_chart_place_in(0, "de").unwrap_err();
+        assert_ne!(english, german);
     }
 
     #[test]

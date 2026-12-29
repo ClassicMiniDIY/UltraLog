@@ -32,6 +32,39 @@ const SCATTER_BINS: usize = 96;
 
 pub(crate) type ExportResult<T> = Result<T, Box<dyn std::error::Error>>;
 
+/// Why the active tool has nothing to export now. One rule for the File menu, the Analyze
+/// panel and Cmd+E ([`UltraLogApp::export_availability`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ExportBlock {
+    /// No log is open in the active tab.
+    NoFile,
+    /// Log Viewer without a selected channel.
+    NoChannels,
+    /// Histogram or Scatter Plot without an X and a Y channel.
+    NoAxes,
+    /// A table tool before its first run.
+    NoTable,
+    /// Pulls with no pull ticked.
+    NoPull,
+    /// Health has no sheet: its report is copied as text from the tool.
+    HealthIsText,
+}
+
+impl ExportBlock {
+    /// The reason as the user reads it (tooltip, help line, toast).
+    pub(crate) fn text(self) -> String {
+        match self {
+            Self::NoFile => t!("export.block_no_file"),
+            Self::NoChannels => t!("export.block_no_channels"),
+            Self::NoAxes => t!("export.block_no_axes"),
+            Self::NoTable => t!("export.block_no_table"),
+            Self::NoPull => t!("export.block_no_pull"),
+            Self::HealthIsText => t!("export.block_health"),
+        }
+        .to_string()
+    }
+}
+
 /// What the CSV export writes: log A's times, the rows in range, and one column per channel.
 struct CsvPlan<'a> {
     times: &'a [f64],
@@ -164,6 +197,73 @@ impl UltraLogApp {
         }
     }
 
+    /// Whether the active tool can export now, and why not. The File menu, the Analyze panel
+    /// and Cmd+E all ask this, so none of them opens a dialog that can only fail.
+    pub(crate) fn export_availability(&self) -> Result<(), ExportBlock> {
+        let tool = self.active_tool;
+        // Tables and pulls are built from several logs and outlive the tab they came from
+        if let Some(kind) = tool.generator_kind() {
+            return match self.table_generator.table(kind) {
+                Some(_) => Ok(()),
+                None => Err(ExportBlock::NoTable),
+            };
+        }
+        if tool == ActiveTool::Pulls {
+            return if self.has_pulls_chart() {
+                Ok(())
+            } else {
+                Err(ExportBlock::NoPull)
+            };
+        }
+        if tool == ActiveTool::Health {
+            return Err(ExportBlock::HealthIsText);
+        }
+        let tab = self
+            .active_tab
+            .and_then(|i| self.tabs.get(i))
+            .filter(|tab| tab.file_index < self.files.len())
+            .ok_or(ExportBlock::NoFile)?;
+        let ready = match tool {
+            ActiveTool::LogViewer => {
+                if tab.selected_channels.is_empty() {
+                    return Err(ExportBlock::NoChannels);
+                }
+                true
+            }
+            ActiveTool::Histogram => {
+                let config = &tab.histogram_state.config;
+                config.x_channel.is_some() && config.y_channel.is_some()
+            }
+            ActiveTool::ScatterPlot => {
+                let state = &tab.scatter_plot_state;
+                [&state.left, &state.right]
+                    .into_iter()
+                    .any(|c| c.x_channel.is_some() && c.y_channel.is_some())
+            }
+            _ => true,
+        };
+        if ready {
+            Ok(())
+        } else {
+            Err(ExportBlock::NoAxes)
+        }
+    }
+
+    /// Open the ExportDialog when the active tool can export; else say why. Returns whether
+    /// it opened.
+    pub(crate) fn request_export(&mut self) -> bool {
+        match self.export_availability() {
+            Ok(()) => {
+                self.show_export_dialog = true;
+                true
+            }
+            Err(block) => {
+                self.show_toast_warning(&block.text());
+                false
+            }
+        }
+    }
+
     /// Build the ExportSheet for the active tool.
     pub fn export_sheet(&self) -> ExportResult<Sheet> {
         match self.active_tool {
@@ -175,7 +275,7 @@ impl UltraLogApp {
                 let kind = self
                     .active_tool
                     .generator_kind()
-                    .ok_or("Nothing to export")?;
+                    .ok_or_else(|| t!("export.err.nothing").to_string())?;
                 let acc = self
                     .table_generator
                     .table(kind)
@@ -184,7 +284,7 @@ impl UltraLogApp {
                     acc,
                     self.table_generator.measure_index(kind),
                     &self.table_generator.export,
-                    self.active_tool.name(),
+                    &self.active_tool.label(),
                 )
             }
         }
@@ -202,8 +302,8 @@ impl UltraLogApp {
         let slug = self.export_slug();
         let ext = format.extension();
         let filter = match format {
-            ExportFormat::Pdf => "PDF Document",
-            ExportFormat::Png => "PNG Image",
+            ExportFormat::Pdf => t!("export.filter_pdf"),
+            ExportFormat::Png => t!("export.filter_png"),
         };
         let success = match (self.active_tool, format) {
             (ActiveTool::LogViewer | ActiveTool::Pulls, ExportFormat::Pdf) => {
@@ -262,15 +362,18 @@ impl UltraLogApp {
         }
     }
 
-    /// The chart's visible time range on the tab axis: the first plot's last x bounds cut to
+    /// The chart's visible time range on the tab axis: `Tab::x_bounds` (until 4.2.0 plot 0's
+    /// bounds, kept for the app, which were stale after plot 0 was deleted or the tab changed) cut to
     /// the tab range (log A joined with the shifted log B), or the whole tab range before the
     /// chart has drawn. The PDF/PNG chart and the CSV "Visible range" both use it.
     fn chart_visible_range(&self) -> ExportResult<(f64, f64)> {
-        let (full0, full1) = self.get_time_range().ok_or("No time range available")?;
+        let (full0, full1) = self
+            .get_time_range()
+            .ok_or_else(|| t!("export.err.no_time_range").to_string())?;
         Ok(self
-            .chart_last_x_bounds
-            .get(&0)
-            .map(|&(a, b)| (a.max(full0), b.min(full1)))
+            .active_tab
+            .and_then(|i| self.tabs[i].x_bounds)
+            .map(|(a, b)| (a.max(full0), b.min(full1)))
             .filter(|(a, b)| b > a)
             .unwrap_or((full0, full1)))
     }
@@ -345,12 +448,15 @@ impl UltraLogApp {
         let tab = self
             .active_tab
             .and_then(|i| self.tabs.get(i))
-            .ok_or("No log open")?;
+            .ok_or_else(|| t!("export.err.no_log").to_string())?;
         let selected = self.get_selected_channels();
         if selected.is_empty() {
-            return Err("No channels selected".into());
+            return Err(t!("export.err.no_channels").to_string().into());
         }
-        let file_a = self.files.get(tab.file_index).ok_or("Invalid file index")?;
+        let file_a = self
+            .files
+            .get(tab.file_index)
+            .ok_or_else(|| t!("export.err.invalid_file").to_string())?;
         let times_a = file_a.log.get_times_as_f64();
         let rows = match range {
             CsvRange::Full => 0..times_a.len(),
@@ -360,7 +466,7 @@ impl UltraLogApp {
             }
         };
         if rows.is_empty() {
-            return Err("The range holds no records of this tab's log".into());
+            return Err(t!("export.err.empty_range").to_string().into());
         }
 
         let prefs = &self.unit_preferences;
@@ -402,7 +508,7 @@ impl UltraLogApp {
             });
         }
         if columns.is_empty() {
-            return Err("No channel data available".into());
+            return Err(t!("export.err.no_channel_data").to_string().into());
         }
         Ok(CsvPlan {
             times: times_a,
@@ -499,12 +605,12 @@ impl UltraLogApp {
     fn chart_sheet(&self) -> ExportResult<Sheet> {
         let channels = self.get_selected_channels();
         if channels.is_empty() {
-            return Err("No channels selected".into());
+            return Err(t!("export.err.no_channels").to_string().into());
         }
         let tab = self.active_tab.map(|i| &self.tabs[i]);
         let (t0, t1) = self.chart_visible_range()?;
         if t1 <= t0 {
-            return Err("Invalid time range".into());
+            return Err(t!("export.err.invalid_range").to_string().into());
         }
 
         let scales = self.export_scales(channels);
@@ -553,25 +659,26 @@ impl UltraLogApp {
             });
         }
         if series.is_empty() {
-            return Err("No data available".into());
+            return Err(t!("export.err.no_data").to_string().into());
         }
 
         let file = self
             .active_file_index()
             .or(channels.first().map(|c| c.file_index))
             .and_then(|i| self.files.get(i))
-            .ok_or("No file loaded")?;
+            .ok_or_else(|| t!("export.err.no_file").to_string())?;
         let mut meta = vec![
             format!(
                 "{} \u{2013} {}",
                 Self::format_time(t0),
                 Self::format_time(t1)
             ),
-            format!(
-                "{} records \u{00B7} {} ch",
-                group_thousands(file.log.times.len()),
-                file.log.channels.len()
-            ),
+            t!(
+                "export.meta.records_channels",
+                records = group_thousands(file.log.times.len()),
+                channels = file.log.channels.len()
+            )
+            .to_string(),
         ];
         // Every file and offset, one line per log, so the sheet says what is compared with
         // what (long file names would not fit on one line).
@@ -579,12 +686,15 @@ impl UltraLogApp {
             meta.push(format!("A {}", file.name));
             for o in &tab.others {
                 if let Some(f) = self.files.get(o.file_index) {
-                    meta.push(format!(
-                        "{} {} \u{00B7} offset {:+.2} s",
-                        o.role.letter(),
-                        f.name,
-                        o.offset_s
-                    ));
+                    meta.push(
+                        t!(
+                            "export.meta.offset",
+                            role = o.role.letter(),
+                            file = f.name,
+                            offset = format!("{:+.2}", o.offset_s)
+                        )
+                        .to_string(),
+                    );
                 }
             }
         }
@@ -649,13 +759,21 @@ impl UltraLogApp {
 
     /// The histogram as the Histogram tool shows it (custom ranges, sample filters, min hits).
     fn histogram_sheet(&self) -> ExportResult<Sheet> {
-        let tab_idx = self.active_tab.ok_or("No active tab")?;
+        let tab_idx = self
+            .active_tab
+            .ok_or_else(|| t!("toast.no_active_tab").to_string())?;
         let config = &self.tabs[tab_idx].histogram_state.config;
-        let file_idx = self.active_file_index().ok_or("Invalid file index")?;
+        let file_idx = self
+            .active_file_index()
+            .ok_or_else(|| t!("export.err.invalid_file").to_string())?;
         let mode = config.mode;
 
-        let x_idx = config.x_channel.ok_or("X axis not selected")?;
-        let y_idx = config.y_channel.ok_or("Y axis not selected")?;
+        let x_idx = config
+            .x_channel
+            .ok_or_else(|| t!("export.err.no_x").to_string())?;
+        let y_idx = config
+            .y_channel
+            .ok_or_else(|| t!("export.err.no_y").to_string())?;
         let z_idx = match mode {
             HistogramMode::AverageZ => config.z_channel,
             HistogramMode::HitCount => None,
@@ -748,15 +866,18 @@ impl UltraLogApp {
         let file = &self.files[file_idx];
         let mut meta = vec![
             format!("{cols} \u{00D7} {rows}"),
-            format!("{} samples", group_thousands(samples)),
+            t!("export.meta.samples", count = group_thousands(samples)).to_string(),
         ];
         // The expression filter changes which samples are counted, so the sheet names it, on
         // the same condition the bins applied it (an invalid one filters nothing).
         if self.histogram_filter_mask(tab_idx).is_some() {
-            meta.push(format!(
-                "filter: {}",
-                config.expression_filter.formula.trim()
-            ));
+            meta.push(
+                t!(
+                    "export.meta.filter",
+                    formula = config.expression_filter.formula.trim()
+                )
+                .to_string(),
+            );
         }
         Ok(Sheet {
             title: file.name.clone(),
@@ -782,7 +903,9 @@ impl UltraLogApp {
 
     /// Both scatter plots as density maps, side by side.
     fn scatter_sheet(&self) -> ExportResult<Sheet> {
-        let tab_idx = self.active_tab.ok_or("No active tab")?;
+        let tab_idx = self
+            .active_tab
+            .ok_or_else(|| t!("toast.no_active_tab").to_string())?;
         let state = &self.tabs[tab_idx].scatter_plot_state;
         let fallback = self.tabs[tab_idx].file_index;
         let grids: Vec<GridModel> = [&state.left, &state.right]
@@ -790,15 +913,21 @@ impl UltraLogApp {
             .filter_map(|config| self.scatter_grid(config, fallback))
             .collect();
         if grids.is_empty() {
-            return Err("Select X and Y channels to export a scatter plot".into());
+            return Err(t!("export.err.scatter_axes").to_string().into());
         }
         let file = self
             .files
             .get(state.left.file_index.unwrap_or(fallback))
-            .ok_or("Invalid file index")?;
+            .ok_or_else(|| t!("export.err.invalid_file").to_string())?;
         Ok(Sheet {
             title: file.name.clone(),
-            meta: vec![format!("{} records", group_thousands(file.log.times.len()))],
+            meta: vec![
+                t!(
+                    "export.meta.records",
+                    count = group_thousands(file.log.times.len())
+                )
+                .to_string(),
+            ],
             body: Body::Grids(grids),
         })
     }
@@ -861,9 +990,10 @@ impl UltraLogApp {
         let x_title = self.export_channel_name(file_idx, x_idx);
         let y_title = self.export_channel_name(file_idx, y_idx);
         let caption = match config.z {
-            ScatterZ::Hits => format!("{y_title} vs {x_title}"),
+            ScatterZ::Hits => t!("export.meta.vs", y = y_title, x = x_title).to_string(),
             ScatterZ::Channel { .. } => format!(
-                "{y_title} vs {x_title} \u{00B7} {}",
+                "{} \u{00B7} {}",
+                t!("export.meta.vs", y = y_title, x = x_title),
                 self.scatter_z_label(config, file_idx)
             ),
         };
@@ -890,6 +1020,62 @@ impl UltraLogApp {
 mod tests {
     use super::*;
     use crate::state::LogRole;
+
+    const HALTECH: &str = "exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv";
+
+    /// D7: the menu, the panel and Cmd+E ask one rule, and it names the reason.
+    #[test]
+    fn export_availability_is_one_rule_per_tool() {
+        let app = UltraLogApp::default();
+        assert_eq!(app.export_availability(), Err(ExportBlock::NoFile));
+
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        assert_eq!(app.export_availability(), Err(ExportBlock::NoChannels));
+        app.add_channel(0, 0);
+        assert_eq!(app.export_availability(), Ok(()));
+
+        app.active_tool = ActiveTool::Histogram;
+        assert_eq!(app.export_availability(), Err(ExportBlock::NoAxes));
+        app.tabs[0].histogram_state.config.x_channel = Some(0);
+        assert_eq!(app.export_availability(), Err(ExportBlock::NoAxes));
+        app.tabs[0].histogram_state.config.y_channel = Some(1);
+        assert_eq!(app.export_availability(), Ok(()));
+
+        app.active_tool = ActiveTool::ScatterPlot;
+        assert_eq!(app.export_availability(), Err(ExportBlock::NoAxes));
+        app.tabs[0].scatter_plot_state.right.x_channel = Some(0);
+        app.tabs[0].scatter_plot_state.right.y_channel = Some(1);
+        assert_eq!(app.export_availability(), Ok(()));
+
+        // Selected Log Viewer channels do not make these tools exportable
+        app.active_tool = ActiveTool::Health;
+        assert_eq!(app.export_availability(), Err(ExportBlock::HealthIsText));
+        app.active_tool = ActiveTool::FuelCorrection;
+        assert_eq!(app.export_availability(), Err(ExportBlock::NoTable));
+        app.active_tool = ActiveTool::Pulls;
+        assert_eq!(app.export_availability(), Err(ExportBlock::NoPull));
+    }
+
+    /// D7: a tool that cannot export says why and opens no dialog; the rule and the sheet
+    /// builder agree.
+    #[test]
+    fn export_request_opens_only_what_can_export() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        app.add_channel(0, 0);
+        app.active_tool = ActiveTool::Health;
+        assert!(!app.request_export());
+        assert!(!app.show_export_dialog);
+        let (text, kind) = app.last_toast().expect("a reason is shown");
+        let text = text.to_string();
+        assert_eq!(text, ExportBlock::HealthIsText.text());
+        assert_eq!(kind, crate::state::ToastType::Warning);
+        assert!(app.export_sheet().is_err());
+
+        app.active_tool = ActiveTool::LogViewer;
+        assert!(app.request_export());
+        assert!(app.show_export_dialog);
+        assert!(app.export_sheet().is_ok());
+    }
 
     #[test]
     fn thousands_use_thin_spaces() {
@@ -1156,14 +1342,14 @@ mod tests {
     #[test]
     fn csv_visible_range_matches_the_chart() {
         let mut app = csv_app();
-        app.chart_last_x_bounds.insert(0, (2.0, 3.0));
+        app.tabs[0].x_bounds = Some((2.0, 3.0));
         let lines = csv_text(&app, CsvRange::Visible);
         // 2.0..=3.0 s at 10 Hz: 11 records (float times, so compare the ends loosely).
         assert_eq!(lines.len(), 1 + 11);
         assert!(lines[1].starts_with("2,2,"), "{}", lines[1]);
         assert!(lines[11].starts_with("3,3,"), "{}", lines[11]);
         // Before the chart has drawn, the visible range is the whole log.
-        app.chart_last_x_bounds.clear();
+        app.tabs[0].x_bounds = None;
         assert_eq!(csv_text(&app, CsvRange::Visible).len(), 1 + 101);
     }
 
@@ -1200,7 +1386,7 @@ mod tests {
         app.files.push(file("b.csv", 30, |t| t));
         app.choose_compare_file(0, Some(1));
         // Zoomed into the part only log B covers (A ends at 10 s).
-        app.chart_last_x_bounds.insert(0, (15.0, 20.0));
+        app.tabs[0].x_bounds = Some((15.0, 20.0));
         assert!(
             app.write_channels_csv(&mut Vec::new(), CsvRange::Visible)
                 .is_err()

@@ -96,6 +96,11 @@ fn create_event(event_name: &str) -> AnalyticsEvent {
 
 /// Capture an event (fire and forget - errors are silently ignored)
 fn capture_event(event: AnalyticsEvent) {
+    // A unit test drives the real app paths (loads, channel picks, update checks): none of
+    // that is a user's action, so nothing is sent
+    if cfg!(test) {
+        return;
+    }
     // Send event to background thread for processing
     if let Some(sender) = EVENT_SENDER.get() {
         let _ = sender.send(event);

@@ -9,6 +9,8 @@ use eframe::egui::{
     self, Align2, CornerRadius, FontId, Rect, Sense, Stroke, StrokeKind, pos2, vec2,
 };
 
+use rust_i18n::t;
+
 use crate::app::UltraLogApp;
 use crate::ui::components::icon;
 use crate::ui::fonts::{self, style};
@@ -24,7 +26,8 @@ const CLOSE_SIZE: f32 = 18.0;
 impl UltraLogApp {
     /// Render the tab bar for switching between log files
     pub fn render_tab_bar(&mut self, ui: &mut egui::Ui) {
-        if self.tabs.is_empty() {
+        let loading = self.load_progress();
+        if self.tabs.is_empty() && loading.is_none() {
             return;
         }
         let t = self.tokens;
@@ -147,7 +150,7 @@ impl UltraLogApp {
                         );
                         let close_response = ui
                             .interact(close, ui.scope_id().with(("tab_close", i)), Sense::click())
-                            .on_hover_text("Close");
+                            .on_hover_text(t!("tabs.close"));
                         let painter = ui.painter();
                         if close_response.hovered() {
                             painter.rect_filled(
@@ -177,6 +180,29 @@ impl UltraLogApp {
                             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                         }
                         response.on_hover_text(name.as_str());
+                    }
+                    // The load in progress as a tab of its own (A5)
+                    if let Some((name, at, total)) = &loading {
+                        let text = if *total > 1 {
+                            t!("files.loading_of", name = name, at = at, total = total)
+                        } else {
+                            t!("files.loading", filename = name)
+                        };
+                        egui::Frame::NONE
+                            .fill(t.bg_panel)
+                            .stroke(Stroke::new(stroke::STROKE_HAIRLINE, t.line))
+                            .corner_radius(CornerRadius {
+                                nw: radius::RADIUS_SM,
+                                ne: radius::RADIUS_SM,
+                                sw: 0,
+                                se: 0,
+                            })
+                            .inner_margin(egui::Margin::symmetric(space::SPACE_3 as i8, 0))
+                            .show(ui, |ui| {
+                                ui.set_height(TAB_HEIGHT);
+                                ui.add(egui::Spinner::new().size(14.0));
+                                ui.label(egui::RichText::new(text).color(t.ink_muted));
+                            });
                     }
                 });
             });

@@ -126,15 +126,18 @@ impl UltraLogApp {
         let mut new_pick = pick;
         ui.horizontal(|ui| {
             ui.label(t!("spectrum.channel"));
-            egui::ComboBox::from_id_salt("spectrum_channel")
-                .selected_text(name_of(pick))
-                .truncate()
-                .width(280.0)
-                .show_ui(ui, |ui| {
-                    for (p, name) in &choices {
-                        ui.selectable_value(&mut new_pick, *p, name);
-                    }
-                });
+            let options: Vec<components::ChannelOption> = choices
+                .iter()
+                .map(|(_, name)| components::ChannelOption::new(name.clone()))
+                .collect();
+            let current = choices.iter().position(|c| c.0 == pick);
+            if let Some(components::Picked::Channel(i)) =
+                components::ChannelPicker::new("spectrum_channel", &options, current)
+                    .width(280.0)
+                    .show(ui)
+            {
+                new_pick = choices[i].0;
+            }
             ui.label(
                 egui::RichText::new(format!(
                     "{} – {}",
@@ -279,7 +282,7 @@ impl UltraLogApp {
                 })
         });
 
-        let mut copied = false;
+        let mut copied: Option<String> = None;
         ui.horizontal(|ui| {
             match shown.inner.filter(|f| *f >= 0.0) {
                 Some(f) => {
@@ -313,13 +316,12 @@ impl UltraLogApp {
                     for p in spec.bins() {
                         out.push_str(&format!("{}\t{}\n", p[0], p[1]));
                     }
-                    ui.ctx().copy_text(out);
-                    copied = true;
+                    copied = Some(out);
                 }
             });
         });
-        if copied {
-            self.show_toast_success(&t!("spectrum.copied"));
+        if let Some(text) = copied {
+            self.copy_text_noting(text, &t!("spectrum.copied"));
         }
     }
 

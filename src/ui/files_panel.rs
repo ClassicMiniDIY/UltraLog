@@ -9,8 +9,8 @@ use eframe::egui::{self, Align2, CornerRadius, FontId, Rect, RichText, Stroke, S
 use rust_i18n::t;
 
 use crate::app::UltraLogApp;
-use crate::state::{LoadingState, SUPPORTED_EXTENSIONS, TimeUnit};
-use crate::ui::components::{self, Kind, icon};
+use crate::state::{FailedLoad, LoadingState, SUPPORTED_EXTENSIONS, TimeUnit};
+use crate::ui::components::{self, Kind, Status, icon};
 use crate::ui::fonts::{self, style};
 use crate::ui::theme::{
     paint,
@@ -31,6 +31,8 @@ impl UltraLogApp {
             ui.add_space(8.0);
         }
 
+        self.render_failed_loads(ui);
+
         let is_loading = matches!(self.loading_state, LoadingState::Loading(_));
 
         // File list (if any files loaded)
@@ -43,8 +45,74 @@ impl UltraLogApp {
             ui.add_enabled_ui(!is_loading, |ui| {
                 self.render_add_file_button(ui);
             });
+        } else if self.shows_no_file() {
+            // The central panel shows the drop target; a second one here would only repeat it
+            ui.label(RichText::new(t!("files.none_open")).color(self.tokens.ink_muted));
         } else if !is_loading {
             self.render_drop_zone_card(ui);
+        }
+    }
+
+    /// One card per file that did not load (E2): the name, the loader's reason and what to
+    /// do next. A card stays until it is dismissed or the file is tried again.
+    fn render_failed_loads(&mut self, ui: &mut egui::Ui) {
+        enum Act {
+            Retry,
+            Copy,
+            Report,
+            Dismiss,
+        }
+        let mut act = None;
+        for (index, failed) in self.failed_loads.iter().enumerate() {
+            let lead = t!("files.failed.title", name = failed.name.as_str());
+            ui.push_id(("failed_load", index), |ui| {
+                components::notice_inline(ui, Status::Danger, &lead, &failed.reason, |ui| {
+                    let sm = |ui: &mut egui::Ui, kind, glyph, key: &str| {
+                        components::button_sm(ui, kind, Some(glyph), t!(key)).clicked()
+                    };
+                    if sm(
+                        ui,
+                        Kind::Secondary,
+                        icon::ARROW_CLOCKWISE,
+                        "files.failed.retry",
+                    ) {
+                        act = Some((index, Act::Retry));
+                    }
+                    if sm(ui, Kind::Ghost, icon::COPY, "files.failed.copy") {
+                        act = Some((index, Act::Copy));
+                    }
+                    if components::button_sm(
+                        ui,
+                        Kind::Ghost,
+                        Some(icon::ARROW_SQUARE_OUT),
+                        t!("files.failed.report"),
+                    )
+                    .on_hover_text(t!("files.failed.report_hint"))
+                    .clicked()
+                    {
+                        act = Some((index, Act::Report));
+                    }
+                    if sm(ui, Kind::Ghost, icon::X, "files.failed.dismiss") {
+                        act = Some((index, Act::Dismiss));
+                    }
+                });
+            });
+            ui.add_space(space::SPACE_2);
+        }
+        match act {
+            Some((index, Act::Retry)) => self.retry_failed_load(index),
+            Some((index, Act::Copy)) => {
+                let details = self.failed_loads[index].details();
+                self.copy_text_noting(details, &t!("files.failed.copied"));
+            }
+            Some((_, Act::Report)) => {
+                let _ = open::that(FailedLoad::REPORT_URL);
+            }
+            Some((index, Act::Dismiss)) => {
+                let path = self.failed_loads[index].path.clone();
+                self.drop_failed_load(&path);
+            }
+            None => {}
         }
     }
 
@@ -79,6 +147,11 @@ impl UltraLogApp {
             .map(|f| f.health.as_ref().map(crate::ui::health::card_line))
             .collect();
         let mut health_to_open: Option<usize> = None;
+        // Laps (D-6): what is already worked out, never worked out for the card
+        let laps_lines: Vec<Option<String>> = (0..self.files.len())
+            .map(|i| self.laps_line(i).map(|line| line.text()))
+            .collect();
+        let mut laps_to_open: Option<usize> = None;
         let tune_lines: Vec<Option<(String, String, bool)>> = self
             .files
             .iter()
@@ -130,7 +203,7 @@ impl UltraLogApp {
                         }
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if components::icon_button(ui, icon::X, "Remove log").clicked() {
+                            if components::icon_button(ui, icon::X, t!("files.unload")).clicked() {
                                 file_to_remove = Some(i);
                             }
                         });
@@ -166,6 +239,24 @@ impl UltraLogApp {
                             .on_hover_text(t!("health.open"));
                         if response.clicked() {
                             health_to_open = Some(i);
+                        }
+                    }
+
+                    // Laps of a log with GPS: a door to the Laps window
+                    if let Some(text) = &laps_lines[i] {
+                        let line = RichText::new(format!("{} {text}", icon::FLAG_CHECKERED))
+                            .text_style(fonts::text_style(style::DATA_SM))
+                            .color(t.ink_subtle);
+                        let response = ui
+                            .add(
+                                egui::Label::new(line)
+                                    .truncate()
+                                    .sense(egui::Sense::click()),
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(t!("laps.open_hint"));
+                        if response.clicked() {
+                            laps_to_open = Some(i);
                         }
                     }
 
@@ -235,6 +326,9 @@ impl UltraLogApp {
         if let Some(index) = tune_to_detach {
             self.files[index].opened_tune = None;
         }
+        if let Some(index) = laps_to_open {
+            self.open_laps(index);
+        }
         if let Some(index) = health_to_open {
             self.open_health(index);
         }
@@ -253,7 +347,7 @@ impl UltraLogApp {
     fn render_add_file_button(&mut self, ui: &mut egui::Ui) {
         if components::button(ui, Kind::Secondary, Some(icon::PLUS), t!("files.add_file")).clicked()
             && let Some(path) = rfd::FileDialog::new()
-                .add_filter("Log Files", crate::state::SUPPORTED_EXTENSIONS)
+                .add_filter(t!("files.filter_logs"), crate::state::SUPPORTED_EXTENSIONS)
                 .pick_file()
         {
             self.start_loading_file(path);
@@ -261,7 +355,7 @@ impl UltraLogApp {
     }
 
     /// Render the drop zone card for when no files are loaded
-    fn render_drop_zone_card(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn render_drop_zone_card(&mut self, ui: &mut egui::Ui) {
         let t = self.tokens;
         let dragging = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
 
@@ -311,7 +405,7 @@ impl UltraLogApp {
                     )
                     .clicked()
                         && let Some(path) = rfd::FileDialog::new()
-                            .add_filter("Log Files", crate::state::SUPPORTED_EXTENSIONS)
+                            .add_filter(t!("files.filter_logs"), crate::state::SUPPORTED_EXTENSIONS)
                             .pick_file()
                     {
                         self.start_loading_file(path);
