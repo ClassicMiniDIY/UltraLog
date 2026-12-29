@@ -19,6 +19,8 @@ const PLOT_CHROME_PX: f32 = 45.0;
 pub struct StarterViewsState {
     /// The views of each open log, by `load_id`, worked out when first needed (V6).
     views: HashMap<u64, Vec<StarterView>>,
+    /// The channels of the Histogram and Scatter Plot starter buttons, kept the same way.
+    pub(crate) roles: HashMap<u64, crate::ui::tool_starters::ToolRoles>,
     /// Height of the chart area at the last frame, so the plots of a view can share it.
     pub(crate) chart_height: f32,
 }
@@ -27,6 +29,7 @@ impl StarterViewsState {
     /// Drop a log's views: it closed, or its picks, field names or times changed.
     pub(crate) fn forget(&mut self, load_id: u64) {
         self.views.remove(&load_id);
+        self.roles.remove(&load_id);
     }
 }
 

@@ -1,0 +1,532 @@
+//! First steps and cell links for the Histogram and the Scatter Plot (4.2.0, PR F).
+//!
+//! - **Starter buttons (A2):** with no axes picked, the view offers ready-made setups from the
+//!   log's channel roles. A button is shown only when its channels resolve.
+//! - **Show in log (G4):** a selected cell becomes a Find condition in the Log Viewer.
+
+use std::collections::HashMap;
+
+use eframe::egui;
+use rust_i18n::t;
+
+use crate::analysis::tables::ChannelRole;
+use crate::app::UltraLogApp;
+use crate::state::{ActiveTool, HistogramMode, ToastType};
+use crate::ui::components::{self, Kind};
+use crate::ui::undo::UndoSnapshot;
+
+/// The channels the starter buttons use, by index in the log.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ToolRoles {
+    pub rpm: Option<usize>,
+    pub map: Option<usize>,
+    pub lambda: Option<usize>,
+    pub ignition: Option<usize>,
+}
+
+/// A ready-made Histogram setup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HistogramStarter {
+    /// Mean lambda per cell of RPM × MAP.
+    Lambda,
+    /// Samples per cell of RPM × MAP: where the engine spent its time.
+    Time,
+    /// Mean ignition timing per cell of RPM × MAP.
+    Ignition,
+}
+
+impl HistogramStarter {
+    const ALL: [Self; 3] = [Self::Lambda, Self::Time, Self::Ignition];
+
+    fn label(self) -> String {
+        match self {
+            Self::Lambda => t!("starters.histogram_lambda"),
+            Self::Time => t!("starters.histogram_time"),
+            Self::Ignition => t!("starters.histogram_ignition"),
+        }
+        .to_string()
+    }
+
+    /// X, Y and Z, or `None` when the log lacks one of them.
+    fn channels(self, roles: &ToolRoles) -> Option<(usize, usize, Option<usize>)> {
+        let (x, y) = (roles.rpm?, roles.map?);
+        Some(match self {
+            Self::Lambda => (x, y, Some(roles.lambda?)),
+            Self::Time => (x, y, None),
+            Self::Ignition => (x, y, Some(roles.ignition?)),
+        })
+    }
+}
+
+/// A ready-made Scatter Plot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ScatterStarter {
+    LambdaRpm,
+    MapRpm,
+}
+
+impl ScatterStarter {
+    const ALL: [Self; 2] = [Self::LambdaRpm, Self::MapRpm];
+
+    fn label(self) -> String {
+        match self {
+            Self::LambdaRpm => t!("starters.scatter_lambda"),
+            Self::MapRpm => t!("starters.scatter_map"),
+        }
+        .to_string()
+    }
+
+    /// X and Y, or `None` when the log lacks one of them.
+    fn channels(self, roles: &ToolRoles) -> Option<(usize, usize)> {
+        Some(match self {
+            Self::LambdaRpm => (roles.rpm?, roles.lambda?),
+            Self::MapRpm => (roles.rpm?, roles.map?),
+        })
+    }
+}
+
+/// One side of a cell: a channel and the part of its range the cell holds. An open end
+/// (`None`) is the outer cell of a pasted table's axis, which takes everything beyond it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CellSide {
+    pub channel: usize,
+    pub lo: Option<f64>,
+    pub hi: Option<f64>,
+    /// The last cell of a uniform axis holds its upper edge too.
+    pub hi_inclusive: bool,
+}
+
+/// A number as a formula holds it: the shortest text that reads back as the same value. A
+/// rounded edge left the samples at a channel's minimum or maximum out of the outer cells.
+fn number(v: f64) -> String {
+    if v == 0.0 {
+        "0".to_string()
+    } else {
+        format!("{v}")
+    }
+}
+
+impl UltraLogApp {
+    /// The channels of the starter buttons, found as the starter views find theirs and kept
+    /// with them (dropped by `StarterViewsState::forget`).
+    pub(crate) fn tool_roles(&mut self, file_index: usize) -> ToolRoles {
+        let Some(file) = self.files.get(file_index) else {
+            return ToolRoles::default();
+        };
+        let load_id = file.load_id;
+        if let Some(roles) = self.starter.roles.get(&load_id) {
+            return *roles;
+        }
+        let picks = self.health_setup(file_index).channels;
+        let file = &self.files[file_index];
+        let wanted = [
+            ChannelRole::Rpm,
+            ChannelRole::Map,
+            ChannelRole::Lambda,
+            ChannelRole::IgnitionTiming,
+        ];
+        let found: HashMap<ChannelRole, usize> = crate::starter_views::find_roles(
+            &file.log,
+            &self.custom_normalizations,
+            &picks,
+            &wanted,
+        );
+        let roles = ToolRoles {
+            rpm: found.get(&ChannelRole::Rpm).copied(),
+            map: found.get(&ChannelRole::Map).copied(),
+            lambda: found.get(&ChannelRole::Lambda).copied(),
+            ignition: found.get(&ChannelRole::IgnitionTiming).copied(),
+        };
+        self.starter.roles.insert(load_id, roles);
+        roles
+    }
+
+    /// Set the Histogram of a tab up from a starter. `false` when the log lacks a channel.
+    pub(crate) fn apply_histogram_starter(
+        &mut self,
+        tab_idx: usize,
+        starter: HistogramStarter,
+    ) -> bool {
+        let file_index = self.tabs[tab_idx].file_index;
+        let roles = self.tool_roles(file_index);
+        let Some((x, y, z)) = starter.channels(&roles) else {
+            return false;
+        };
+        let config = &mut self.tabs[tab_idx].histogram_state.config;
+        config.x_channel = Some(x);
+        config.y_channel = Some(y);
+        match z {
+            Some(z) => {
+                config.z_channel = Some(z);
+                config.mode = HistogramMode::AverageZ;
+            }
+            None => config.mode = HistogramMode::HitCount,
+        }
+        config.selected_cell = None;
+        // A new Y channel can need another unit map for a pasted table's load axis
+        if config.pasted_table.is_some() {
+            self.resuggest_y_unit_map(tab_idx);
+        }
+        true
+    }
+
+    /// Set one of a tab's scatter plots up from a starter. `false` when the log lacks a
+    /// channel.
+    pub(crate) fn apply_scatter_starter(
+        &mut self,
+        tab_idx: usize,
+        is_left: bool,
+        starter: ScatterStarter,
+    ) -> bool {
+        let file_index = self.tabs[tab_idx].file_index;
+        let roles = self.tool_roles(file_index);
+        let Some((x, y)) = starter.channels(&roles) else {
+            return false;
+        };
+        let state = &mut self.tabs[tab_idx].scatter_plot_state;
+        let config = if is_left {
+            &mut state.left
+        } else {
+            &mut state.right
+        };
+        config.x_channel = Some(x);
+        config.y_channel = Some(y);
+        config.selected_point = None;
+        true
+    }
+
+    /// The Histogram with no axes picked: the starters the log has channels for.
+    pub(crate) fn render_histogram_start(&mut self, ui: &mut egui::Ui, tab_idx: usize) {
+        let roles = self.tool_roles(self.tabs[tab_idx].file_index);
+        let starters: Vec<HistogramStarter> = HistogramStarter::ALL
+            .into_iter()
+            .filter(|s| s.channels(&roles).is_some())
+            .collect();
+        let mut picked = None;
+        ui.vertical_centered(|ui| {
+            ui.add_space(40.0);
+            ui.label(
+                egui::RichText::new(t!("starters.histogram_title"))
+                    .heading()
+                    .color(self.tokens.ink_subtle),
+            );
+            ui.add_space(8.0);
+            if !starters.is_empty() {
+                ui.label(
+                    egui::RichText::new(t!("starters.or_start"))
+                        .small()
+                        .color(self.tokens.ink_subtle),
+                );
+                ui.add_space(4.0);
+            }
+            for starter in &starters {
+                if components::button(ui, Kind::Secondary, None, starter.label()).clicked() {
+                    picked = Some(*starter);
+                }
+            }
+            ui.add_space(8.0);
+            self.open_setup_button(ui);
+        });
+        if let Some(starter) = picked {
+            self.apply_histogram_starter(tab_idx, starter);
+        }
+    }
+
+    /// A scatter plot with no axes picked: the starters the log has channels for.
+    pub(crate) fn render_scatter_start(
+        &mut self,
+        ui: &mut egui::Ui,
+        tab_idx: usize,
+        is_left: bool,
+    ) {
+        let roles = self.tool_roles(self.tabs[tab_idx].file_index);
+        let starters: Vec<ScatterStarter> = ScatterStarter::ALL
+            .into_iter()
+            .filter(|s| s.channels(&roles).is_some())
+            .collect();
+        let mut picked = None;
+        ui.vertical_centered(|ui| {
+            ui.add_space(40.0);
+            ui.label(
+                egui::RichText::new(t!("scatter.select_axes"))
+                    .heading()
+                    .color(self.tokens.ink_subtle),
+            );
+            ui.add_space(8.0);
+            ui.push_id(("scatter_start", is_left), |ui| {
+                for starter in &starters {
+                    if components::button(ui, Kind::Secondary, None, starter.label()).clicked() {
+                        picked = Some(*starter);
+                    }
+                }
+            });
+        });
+        if let Some(starter) = picked {
+            self.apply_scatter_starter(tab_idx, is_left, starter);
+        }
+    }
+
+    /// A cell's side as text: `RPM 2000 – 2500`, `MAP ≥ 180 kPa`.
+    pub(crate) fn cell_side_text(&self, file_index: usize, side: &CellSide) -> String {
+        let name = self.export_channel_name(file_index, side.channel);
+        let unit = self.channel_unit(file_index, side.channel);
+        let unit = if unit.is_empty() {
+            String::new()
+        } else {
+            format!(" {unit}")
+        };
+        let places = crate::units::precision_for(
+            unit.trim(),
+            match (side.lo, side.hi) {
+                (Some(lo), Some(hi)) => Some((hi - lo).abs() * 20.0),
+                _ => None,
+            },
+        );
+        let n = |v: f64| format!("{v:.places$}");
+        match (side.lo, side.hi) {
+            (Some(lo), Some(hi)) => format!("{name} {} \u{2013} {}{unit}", n(lo), n(hi)),
+            (Some(lo), None) => format!("{name} \u{2265} {}{unit}", n(lo)),
+            (None, Some(hi)) => format!("{name} < {}{unit}", n(hi)),
+            (None, None) => name,
+        }
+    }
+
+    /// The Find condition that is true for the records of a cell, or why there is none: a
+    /// Find formula sees only the log's own channels.
+    pub(crate) fn cell_condition(
+        &self,
+        file_index: usize,
+        sides: &[CellSide],
+    ) -> Result<String, String> {
+        let file = self.files.get(file_index).ok_or_else(String::new)?;
+        let mut parts = Vec::new();
+        for side in sides {
+            let Some(channel) = file.log.channels.get(side.channel) else {
+                return Err(t!("cells.computed").to_string());
+            };
+            let Some(name) = crate::expression::filter::channel_ref(&channel.name()) else {
+                return Err(t!("cells.unnamed", channel = channel.name()).to_string());
+            };
+            if let Some(lo) = side.lo {
+                parts.push(format!("{name} >= {}", number(lo)));
+            }
+            if let Some(hi) = side.hi {
+                let op = if side.hi_inclusive { "<=" } else { "<" };
+                parts.push(format!("{name} {op} {}", number(hi)));
+            }
+        }
+        if parts.is_empty() {
+            return Err(t!("cells.no_range").to_string());
+        }
+        Ok(parts.join(" && "))
+    }
+
+    /// Put `formula` in the tab's Find box, go to the Log Viewer and to the first place. The
+    /// formula it replaces goes to the undo slot.
+    pub(crate) fn show_cell_in_log(
+        &mut self,
+        ctx: &egui::Context,
+        tab_idx: usize,
+        formula: String,
+    ) {
+        let Some(tab) = self.tabs.get_mut(tab_idx) else {
+            return;
+        };
+        let before = UndoSnapshot::FindFormula {
+            tab_id: tab.id,
+            formula: std::mem::take(&mut tab.find.formula),
+        };
+        tab.find.formula = formula;
+        tab.find.result = None;
+        self.active_tab = Some(tab_idx);
+        self.set_active_tool(ActiveTool::LogViewer);
+        crate::ui::components::section::open(ctx, "log.find");
+        self.find_step(true);
+        let places = self.tabs[tab_idx].find.places().len();
+        let message = t!("cells.shown", count = places);
+        match before {
+            UndoSnapshot::FindFormula { ref formula, .. } if formula.trim().is_empty() => {
+                self.show_toast_with_type(&message, ToastType::Success)
+            }
+            before => self.toast_with_undo(&message, ToastType::Success, before),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HALTECH: &str = "exampleLogs/haltech/2025-07-18_0221pm_Log1120.csv";
+
+    #[test]
+    fn numbers_keep_their_digits_and_lose_their_zeros() {
+        assert_eq!(number(2000.0), "2000");
+        assert_eq!(number(0.85), "0.85");
+        assert_eq!(number(-0.0), "0");
+        assert_eq!(number(-12.5), "-12.5");
+        let third = 1.0_f64 / 3.0;
+        assert_eq!(number(third).parse::<f64>().unwrap(), third);
+    }
+
+    #[test]
+    fn a_cell_is_a_find_condition_on_the_logs_own_channels() {
+        let app = UltraLogApp::with_logs(&[HALTECH]);
+        let n = app.files[0].log.channels.len();
+        let name = |i: usize| {
+            crate::expression::filter::channel_ref(&app.files[0].log.channels[i].name()).unwrap()
+        };
+        let inner = CellSide {
+            channel: 0,
+            lo: Some(1000.0),
+            hi: Some(1500.0),
+            hi_inclusive: false,
+        };
+        let last = CellSide {
+            channel: 1,
+            lo: Some(80.0),
+            hi: Some(100.0),
+            hi_inclusive: true,
+        };
+        assert_eq!(
+            app.cell_condition(0, &[inner, last]).unwrap(),
+            format!(
+                "{0} >= 1000 && {0} < 1500 && {1} >= 80 && {1} <= 100",
+                name(0),
+                name(1)
+            )
+        );
+        // The outer cell of a pasted axis has one side only
+        let open = CellSide {
+            channel: 0,
+            lo: Some(7000.0),
+            hi: None,
+            hi_inclusive: false,
+        };
+        assert_eq!(
+            app.cell_condition(0, &[open]).unwrap(),
+            format!("{} >= 7000", name(0))
+        );
+        // A computed channel is not visible to a Find formula
+        let computed = CellSide {
+            channel: n,
+            ..inner
+        };
+        assert!(app.cell_condition(0, &[inner, computed]).is_err());
+    }
+
+    #[test]
+    fn show_in_log_sets_find_and_undo_brings_the_old_formula_back() {
+        let ctx = egui::Context::default();
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        app.active_tab = Some(0);
+        app.active_tool = ActiveTool::Histogram;
+        let (lo, hi) = app.get_channel_min_max(0, 0).unwrap();
+        let side = CellSide {
+            channel: 0,
+            lo: Some(lo),
+            hi: Some(hi),
+            hi_inclusive: true,
+        };
+        let formula = app.cell_condition(0, &[side]).unwrap();
+
+        // No formula before: nothing to undo
+        app.show_cell_in_log(&ctx, 0, formula.clone());
+        assert_eq!(app.active_tool, ActiveTool::LogViewer);
+        assert_eq!(app.tabs[0].find.formula, formula);
+        assert!(!app.tabs[0].find.places().is_empty());
+        assert!(!app.can_undo());
+
+        // The user's own formula is replaced, and Undo brings it back
+        app.tabs[0].find.formula = "1 > 2".to_string();
+        app.tabs[0].find.result = None;
+        app.show_cell_in_log(&ctx, 0, formula.clone());
+        assert!(app.can_undo());
+        app.undo_last();
+        assert_eq!(app.tabs[0].find.formula, "1 > 2");
+        assert!(app.tabs[0].find.result.is_none());
+
+        // A later edit of the formula drops the slot
+        app.show_cell_in_log(&ctx, 0, formula);
+        app.tabs[0].find.formula.push_str(" && 1");
+        app.settle_undo();
+        assert!(!app.can_undo());
+    }
+
+    /// A2, G4: the empty Histogram and Scatter Plot draw their starters, and a started
+    /// Histogram draws a selected cell with its ranges.
+    #[test]
+    fn the_starters_and_a_selected_cell_draw() {
+        let ctx = egui::Context::default();
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        crate::ui::fonts::install(&ctx, crate::i18n::Language::English);
+        crate::ui::theme::install(&ctx, &app.tokens, 1.0);
+        app.active_tab = Some(0);
+        app.selected_file = Some(0);
+        let frame = |app: &mut UltraLogApp| {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                app.render_histogram_start(ui, 0);
+                app.render_scatter_start(ui, 0, true);
+                app.render_histogram_view(ui);
+                app.render_histogram_controls(ui);
+            });
+            out.textures_delta.clear();
+        };
+        frame(&mut app);
+        assert!(app.apply_histogram_starter(0, HistogramStarter::Time));
+        frame(&mut app);
+        let config = &mut app.tabs[0].histogram_state.config;
+        config.selected_cell = Some(crate::state::SelectedHistogramCell {
+            x_bin: 0,
+            y_bin: 0,
+            x_range: (0.0, 500.0),
+            y_range: (-100.0, -80.0),
+            hit_count: 3,
+            cell_weight: 0.0,
+            variance: 0.0,
+            std_dev: 0.0,
+            minimum: 0.0,
+            mean: 0.0,
+            maximum: 0.0,
+        });
+        frame(&mut app);
+        // A sample filter starts from its channel's range, and a change clears the cell
+        let x = app.tabs[0].histogram_state.config.x_channel.unwrap();
+        let name = app.get_channel_name(0, x);
+        app.tabs[0]
+            .histogram_state
+            .config
+            .sample_filters
+            .push(crate::state::SampleFilter::new(x, name));
+        frame(&mut app);
+    }
+
+    #[test]
+    fn a_starter_is_offered_only_when_its_channels_resolve() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        app.active_tab = Some(0);
+        let roles = app.tool_roles(0);
+        assert!(roles.rpm.is_some());
+        let none = ToolRoles::default();
+        for starter in HistogramStarter::ALL {
+            assert!(starter.channels(&none).is_none());
+            assert_eq!(
+                app.apply_histogram_starter(0, starter),
+                starter.channels(&roles).is_some()
+            );
+        }
+        for starter in ScatterStarter::ALL {
+            assert!(starter.channels(&none).is_none());
+            assert_eq!(
+                app.apply_scatter_starter(0, true, starter),
+                starter.channels(&roles).is_some()
+            );
+        }
+        if let Some((x, y, _)) = HistogramStarter::Time.channels(&roles) {
+            app.apply_histogram_starter(0, HistogramStarter::Time);
+            let config = &app.tabs[0].histogram_state.config;
+            assert_eq!((config.x_channel, config.y_channel), (Some(x), Some(y)));
+            assert_eq!(config.mode, HistogramMode::HitCount);
+        }
+    }
+}

@@ -77,6 +77,7 @@ pub mod table_generator;
 pub mod theme;
 pub mod timeline;
 pub mod toast;
+pub mod tool_starters;
 pub mod tool_switcher;
 pub mod tune;
 pub mod undo;

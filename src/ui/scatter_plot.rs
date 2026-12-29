@@ -281,11 +281,7 @@ impl UltraLogApp {
         let (x_idx, y_idx) = match (config.x_channel, config.y_channel) {
             (Some(x), Some(y)) => (x, y),
             _ => {
-                placeholder(
-                    ui,
-                    t!("scatter.select_axes").to_string(),
-                    self.tokens.ink_subtle,
-                );
+                self.render_scatter_start(ui, tab_idx, is_left);
                 return;
             }
         };
@@ -473,7 +469,24 @@ impl UltraLogApp {
             let (x_bin, y_bin) = grid.cell_of(x_val, y_val);
             let idx = grid.index(x_bin, y_bin);
             let z = z_stat.and_then(|stat| grid.z_value(idx, stat));
-            Some((pos, x_val, y_val, grid.hits[idx], z))
+            // The cell's own ranges, for the legend and *Show in log*
+            let (w, h) = (
+                grid.x_range() / grid.bins as f64,
+                grid.y_range() / grid.bins as f64,
+            );
+            let cell = (
+                (
+                    grid.x_min + x_bin as f64 * w,
+                    grid.x_min + (x_bin + 1) as f64 * w,
+                ),
+                (
+                    grid.y_min + y_bin as f64 * h,
+                    grid.y_min + (y_bin + 1) as f64 * h,
+                ),
+                (x_bin + 1 == grid.bins, y_bin + 1 == grid.bins),
+                (x_bin == 0, y_bin == 0),
+            );
+            Some((pos, x_val, y_val, grid.hits[idx], z, cell))
         });
 
         // Selected point crosshairs (persistent)
@@ -506,7 +519,7 @@ impl UltraLogApp {
         }
 
         // Hover crosshairs, read-out and click-to-select (only within the plot area)
-        if let Some((pos, x_val, y_val, hits, z)) = hover {
+        if let Some((pos, x_val, y_val, hits, z, cell)) = hover {
             painter.line_segment(
                 [
                     egui::pos2(pos.x, plot_rect.top()),
@@ -551,6 +564,10 @@ impl UltraLogApp {
                         y_value: y_val,
                         hits,
                         z,
+                        x_cell: cell.0,
+                        y_cell: cell.1,
+                        last_cell: cell.2,
+                        first_cell: cell.3,
                     });
             }
         }
@@ -591,8 +608,33 @@ impl UltraLogApp {
         };
 
         let mut should_clear = false;
+        // The selected cell as ranges and as a Find condition (G4)
+        let cell = selected_point.as_ref().and_then(|sel| {
+            let (x, y) = (config.x_channel?, config.y_channel?);
+            // The outer edge of an outer cell is the channel's own minimum or maximum: it
+            // is left open, so no sample at it is lost to a bound written as text
+            let side = |channel: usize, range: (f64, f64), first: bool, last: bool| {
+                crate::ui::tool_starters::CellSide {
+                    channel,
+                    lo: (!first).then_some(range.0),
+                    hi: (!last).then_some(range.1),
+                    hi_inclusive: false,
+                }
+            };
+            let sides = [
+                side(x, sel.x_cell, sel.first_cell.0, sel.last_cell.0),
+                side(y, sel.y_cell, sel.first_cell.1, sel.last_cell.1),
+            ];
+            let text = format!(
+                "{}  \u{00B7}  {}",
+                self.cell_side_text(file_idx, &sides[0]),
+                self.cell_side_text(file_idx, &sides[1])
+            );
+            Some((text, self.cell_condition(file_idx, &sides)))
+        });
+        let mut show = false;
 
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.add_space(4.0);
 
             // Color scale legend
@@ -639,21 +681,52 @@ impl UltraLogApp {
 
                             ui.add_space(4.0);
 
-                            let mut text = format!(
-                                "{}: {:.1}  |  {}: {:.1}  |  {}: {}",
-                                x_name,
-                                selected.x_value,
-                                y_name,
-                                selected.y_value,
-                                t!("scatter.hits"),
-                                selected.hits
-                            );
+                            let mut text = match &cell {
+                                Some((ranges, _)) => {
+                                    format!(
+                                        "{ranges}  |  {}: {}",
+                                        t!("scatter.hits"),
+                                        selected.hits
+                                    )
+                                }
+                                None => format!(
+                                    "{}: {:.1}  |  {}: {:.1}  |  {}: {}",
+                                    x_name,
+                                    selected.x_value,
+                                    y_name,
+                                    selected.y_value,
+                                    t!("scatter.hits"),
+                                    selected.hits
+                                ),
+                            };
                             if let Some((v, n)) = selected.z {
                                 text.push_str(&format!("  |  {z_label}: {v:.z_decimals$} (n={n})"));
                             }
                             ui.label(egui::RichText::new(text).small().color(self.tokens.ink));
 
                             ui.add_space(8.0);
+
+                            if let Some((_, condition)) = &cell {
+                                let reason = condition.as_ref().err().cloned().unwrap_or_default();
+                                if components::disabled_reason(
+                                    ui,
+                                    condition.is_ok(),
+                                    reason,
+                                    |ui| {
+                                        components::button_sm(
+                                            ui,
+                                            components::Kind::Secondary,
+                                            None,
+                                            t!("cells.show_in_log"),
+                                        )
+                                    },
+                                )
+                                .on_hover_text(t!("cells.show_in_log_tip"))
+                                .clicked()
+                                {
+                                    show = true;
+                                }
+                            }
 
                             if components::icon_button(
                                 ui,
@@ -671,6 +744,9 @@ impl UltraLogApp {
 
         if should_clear {
             self.scatter_config_mut(tab_idx, is_left).selected_point = None;
+        }
+        if show && let Some((_, Ok(formula))) = cell {
+            self.show_cell_in_log(ui.ctx(), tab_idx, formula);
         }
     }
 
