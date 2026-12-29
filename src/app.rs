@@ -2172,8 +2172,14 @@ impl UltraLogApp {
 
     /// E6: what a full single plot says, with the next step in it.
     pub(crate) fn plot_full_text() -> String {
+        Self::plot_full_text_in(&rust_i18n::locale())
+    }
+
+    /// [`Self::plot_full_text`] in a given language (MCP answers are English).
+    pub(crate) fn plot_full_text_in(locale: &str) -> String {
         t!(
             "toast.plot_full",
+            locale = locale,
             max = MAX_CHANNELS,
             total = MAX_TOTAL_CHANNELS
         )
@@ -2206,20 +2212,42 @@ impl UltraLogApp {
     /// plot choice and caps as a log channel (`add_channel`); a computed channel is never
     /// part of a compare group, so it always costs one unit.
     pub(crate) fn computed_chart_place(&self, tab_idx: usize) -> Result<Option<usize>, String> {
+        self.computed_chart_place_in(tab_idx, &rust_i18n::locale())
+    }
+
+    /// [`Self::computed_chart_place`] with the reason in a given language: an MCP handler
+    /// passes `i18n::MCP_LOCALE`, because MCP text is English whatever the UI language is.
+    pub(crate) fn computed_chart_place_in(
+        &self,
+        tab_idx: usize,
+        locale: &str,
+    ) -> Result<Option<usize>, String> {
         let tab = &self.tabs[tab_idx];
         if tab.stacked_mode {
             if tab.total_cap_units() >= MAX_TOTAL_CHANNELS {
-                return Err(t!("toast.total_full", max = MAX_TOTAL_CHANNELS).to_string());
+                return Err(t!(
+                    "toast.total_full",
+                    locale = locale,
+                    max = MAX_TOTAL_CHANNELS
+                )
+                .to_string());
             }
             return tab
                 .plot_areas
                 .iter()
                 .position(|p| tab.plot_has_capacity(p.id))
                 .map(Some)
-                .ok_or_else(|| t!("toast.plots_full", max = MAX_CHANNELS_PER_PLOT).to_string());
+                .ok_or_else(|| {
+                    t!(
+                        "toast.plots_full",
+                        locale = locale,
+                        max = MAX_CHANNELS_PER_PLOT
+                    )
+                    .to_string()
+                });
         }
         if tab.total_channel_units() >= MAX_CHANNELS {
-            return Err(Self::plot_full_text());
+            return Err(Self::plot_full_text_in(locale));
         }
         Ok(None)
     }
@@ -2236,6 +2264,16 @@ impl UltraLogApp {
         self.add_computed_to_plot(file_idx, computed_idx, None)
     }
 
+    /// [`Self::add_computed_to_chart`] with a refusal in a given language (MCP: English).
+    pub(crate) fn add_computed_to_chart_in(
+        &mut self,
+        file_idx: usize,
+        computed_idx: usize,
+        locale: &str,
+    ) -> Result<(), String> {
+        self.add_computed_to_plot_in(file_idx, computed_idx, None, locale)
+    }
+
     /// [`Self::add_computed_to_chart`] with the plot the user works in (`prefer`, a plot
     /// area id): the Channels list sends a clicked channel to the active plot. The plot is
     /// used when the tab is stacked and it has room; else the usual first plot with room.
@@ -2245,11 +2283,21 @@ impl UltraLogApp {
         computed_idx: usize,
         prefer: Option<usize>,
     ) -> Result<(), String> {
+        self.add_computed_to_plot_in(file_idx, computed_idx, prefer, &rust_i18n::locale())
+    }
+
+    fn add_computed_to_plot_in(
+        &mut self,
+        file_idx: usize,
+        computed_idx: usize,
+        prefer: Option<usize>,
+        locale: &str,
+    ) -> Result<(), String> {
         let tab_idx = self
             .active_tab
-            .ok_or_else(|| t!("toast.no_active_tab").to_string())?;
+            .ok_or_else(|| t!("toast.no_active_tab", locale = locale).to_string())?;
         if self.tabs[tab_idx].file_index != file_idx {
-            return Err(t!("toast.channel_from_active_tab").to_string());
+            return Err(t!("toast.channel_from_active_tab", locale = locale).to_string());
         }
         let computed = self
             .file_computed_channels
@@ -2269,9 +2317,9 @@ impl UltraLogApp {
             .iter()
             .any(|c| c.file_index == file_idx && c.channel_index == channel_index)
         {
-            return Err(t!("toast.channel_already_on_chart").to_string());
+            return Err(t!("toast.channel_already_on_chart", locale = locale).to_string());
         }
-        let mut plot = self.computed_chart_place(tab_idx)?;
+        let mut plot = self.computed_chart_place_in(tab_idx, locale)?;
         let tab = &self.tabs[tab_idx];
         if let Some(id) = prefer.filter(|&id| tab.stacked_mode && tab.plot_has_capacity(id))
             && let Some(at) = tab.plot_areas.iter().position(|p| p.id == id)
@@ -3667,20 +3715,9 @@ impl UltraLogApp {
                 let _ = self.set_lap_channels(file_idx, false);
                 return;
             }
-            if let Some(channels) = self.file_computed_channels.get_mut(&file_idx)
-                && index < channels.len()
-            {
-                channels.remove(index);
-                self.remap_selections_after_computed_removed(file_idx, index);
-                // Later computed channels shift down one index, so cached
-                // downsampled points, min/max and scatter grids no longer line up.
-                self.downsample_cache.clear();
-                self.spectrum.clear();
-                self.range_stats_cache.clear();
-                self.minmax_cache.clear();
-                self.scatter_histogram_cache.clear();
-                self.histogram_grid_cache.clear();
-            }
+            // One core for every removal: it also takes the channel off every tab's chart
+            // and shifts the later computed channels' selections down one
+            self.remove_file_computed_channel(file_idx, index);
         }
     }
 

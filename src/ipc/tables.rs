@@ -655,8 +655,6 @@ impl UltraLogApp {
         Ok(info)
     }
 
-    /// A Lambda Delay table from the same files, on the first file's default axes
-    /// (`delay_table: run`).
     /// The basis of a file's axes under `mapping`, or `None` when RPM or the load is not
     /// mapped: an empty unit would read as "another unit", and the generator's own refusal
     /// ("Missing required channel") is the answer the caller can act on.

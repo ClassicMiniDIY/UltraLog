@@ -607,12 +607,23 @@ mod tests {
     #[test]
     fn find_counts_the_records_a_histogram_cell_counted() {
         const BLUEDRIVER: &str = "exampleLogs/bluedriver";
-        let path = std::fs::read_dir(BLUEDRIVER)
+        // The first log, by name, with a missing reading. The folder's own order differs per
+        // file system, and not every BlueDriver fixture has a blank field
+        let mut paths: Vec<_> = std::fs::read_dir(BLUEDRIVER)
             .unwrap()
             .map(|e| e.unwrap().path())
-            .find(|p| p.extension().is_some_and(|x| x == "csv"))
-            .expect("a BlueDriver log");
-        let mut app = UltraLogApp::with_logs(&[path.to_str().unwrap()]);
+            .filter(|p| p.extension().is_some_and(|x| x == "csv"))
+            .collect();
+        paths.sort();
+        let mut app = paths
+            .iter()
+            .map(|p| UltraLogApp::with_logs(&[p.to_str().unwrap()]))
+            .find(|app| {
+                let log = &app.files[0].log;
+                (0..log.channels.len())
+                    .any(|i| log.channel(i).unwrap().iter().any(|v| !v.is_finite()))
+            })
+            .expect("a BlueDriver log with a missing reading");
         app.active_tab = Some(0);
         let log = &app.files[0].log;
         // Z: the channel with the most missing readings; X and Y: two others with a range

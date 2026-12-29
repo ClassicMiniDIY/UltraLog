@@ -227,8 +227,6 @@ fn absolute_kpa(values: &[f64], unit: &str) -> Option<Vec<f64>> {
 /// A plot's title id and the channels found for its roles.
 type PlotRoles = (&'static str, Vec<Option<usize>>);
 
-/// The views `log` has channels for, in [`ViewKind::ALL`] order. `picks` are the user's
-/// channel picks from the health report (C6): an empty name means none.
 /// The channel of each role in `roles`, found as the starter views find theirs (C2: the best
 /// name only, a Health pick first). For the starter buttons of the Histogram and the Scatter
 /// Plot.
@@ -250,6 +248,8 @@ pub fn find_roles(
         .collect()
 }
 
+/// The views `log` has channels for, in [`ViewKind::ALL`] order. `picks` are the user's
+/// channel picks from the health report (C6): an empty name means none.
 pub fn find_views(
     log: &Log,
     custom: &HashMap<String, String>,
