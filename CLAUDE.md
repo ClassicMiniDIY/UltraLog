@@ -538,8 +538,12 @@ low cells are never interpolated and export blank.
   `StartNew { reason, drops }`. The Run button's label and the line under it come from it, and
   `run_table_generator` replaces the accumulator only on `First` / `StartNew`. In the GUI a log is
   never binned on axes in another unit, and a button that replaces a table says so and names the
-  logs that leave it. (MCP `run_table_generator` bins every file it is given on the first file's
-  axes with no basis check; `show` puts that table in the GUI.) The basis is the Y axis the
+  logs that leave it. MCP `run_table_generator` builds one table per call on the first file's
+  axes: a later file whose basis differs is left out with `error` starting
+  `axes_basis_differs` (`basis_refusal` in `src/ipc/tables.rs`, 4.2.0; until then it was binned
+  into the wrong cells). `delay_table: "run"` leaves the same files out of its Lambda Delay
+  table and names them in the `delay_run_skipped` warning. A file with no RPM or load
+  channel mapped has no basis (`file_basis`), so the generator's own refusal answers. `show` puts that table in the GUI. The basis is the Y axis the
   generator gives the log (`default_axes`: Accel Enrichment's is `TPS rate` or `MAP rate`, not
   the load), so it is made per generator. It costs a column copy and a sort: it is kept in
   `MappingState::basis` with its inputs (`ensure_table_basis`) and never made per frame.
@@ -1323,15 +1327,27 @@ How the Log Viewer decides the time range a plot shows. Plan:
   letters in a `label(..)`, `button(..)`, `RichText::new(..)`, `on_hover_text(..)` and the
   like in `src/ui/` and `src/app.rs` outside its allow-list, one fails on an emoji in `src/`
   or `i18n/`. It does not see text passed through a variable or an `Err("..")`.
-- **Still English on screen (known gaps, not rules):** analyzer names and descriptions
-  (`Analyzer::name()` / `description()`), `ChannelRole::label()` / `hint()` and
-  `RejectReason::label()` in the table tools, Health and Pulls, the default plot name
-  (`Plot 1`, stored in layouts) and the reasons a log does not load (shared with MCP). To
-  translate one, translate at the draw site and keep the `label()` English for MCP.
-- **Export sheets:** the text a sheet adds (`export.meta.*`, the footer) uses
-  `i18n::sheet_locale()`: English for ar, ur, hi and bn, because the sheet's text layout
-  has no shaping, else the UI language. A new sheet text passes `locale =
-  &sheet_locale()` too. CI has the emoji
+- **Labels from outside `src/ui/` are translated at the draw site** (4.2.0), and the
+  English function stays as it is for MCP, analytics and data files: `role_label` /
+  `role_hint` (`src/ui/channel_list.rs`, keys `role.<id>.*`), `analyzer_name` /
+  `analyzer_description`, and in `src/ui/table_generator.rs` `generator_name`,
+  `measure_label`, `param_label` / `param_tip`, `reject_label`, `confidence_label`,
+  `delay_unit_label`; `table_block::unit_map_label`. Each has a test that the `en` text
+  equals the function for every variant, so a new variant fails until its key exists.
+  Never draw `x.label()` of an analysis type directly. A new plot is named
+  `PlotArea::default_name(n)` (`chart.plot_name`) in the UI language when it is made;
+  the name is then stored and not renamed by a change of language.
+- **Still English on screen (known gaps, not rules):** the reasons a log does not load,
+  the refusals of a table run or analysis (`AnalysisError`), the choice values of a table
+  parameter (they are the stored config strings), the notes and warnings of a table run (`RunReport::warnings` / `attention`,
+  `TableEvent::note`; built in `src/analysis/tables`, shared with MCP), the word "as" in a
+  tune table's label, and the name of an analysis result (`AnalysisResult::name`, such as
+  `RPM (MA5)`: it becomes a computed channel's name, which layouts and MCP find by name).
+- **Export sheets are in the UI language**, all of them (Cole's decision, 2026-12-28): the
+  text a sheet adds (`export.meta.*`, the footer) is translated like the rest. The sheet's
+  text layout has no shaping (Export Contract), so Arabic and Urdu letters print unjoined and
+  Hindi and Bengali conjuncts unformed; the release notes say so. Do not add an English
+  fallback for those four again without asking. CI has the emoji
   grep too (*Emoji gate*, beside the colour gate). An allow-list entry needs its reason.
 - **Not translated, on purpose:** MCP and IPC text (English, `i18n::MCP_LOCALE`), the fixed
   names of lap channels, proper nouns (ECU names, map providers), analytics names, log
@@ -1916,7 +1932,17 @@ into ECU software, so it is parsed strictly. Design: `docs/plans/2026-12-12-fuel
   tab's Find, switches to the Log Viewer and steps to the first place. A Find formula sees
   only the log's own channels, so the button is disabled with the reason for a computed
   channel. The formula it replaces goes to the undo slot (`UndoSnapshot::FindFormula`,
-  marked by the tab's formula text).
+  marked by the tab's formula text). A Histogram cell's formula also holds the enabled
+  sample filters (`histogram_filter_conditions`, inclusive limits as `bin_histogram` tests
+  them; a filter on a computed channel disables the button with the reason) and the formula
+  filter in brackets when it is on and valid (`histogram_cell_formula`, made on the click
+  because it evaluates the filter). In Average Z mode a record with no Z is in no cell, so
+  `Z == Z` joins the condition; a computed Z with a non-finite value (a lap channel)
+  disables the button. `find_counts_the_records_a_histogram_cell_counted` compares the
+  Find count with every cell's hit count. A new input of `bin_histogram` that drops records
+  must join it, or *Show in log* shows places the cell did not count. One known difference:
+  a formula filter whose value is infinite (`1 / RPM` at 0 RPM) drops the record in the
+  view and keeps it in Find.
 - **Starter buttons (4.2.0).** With no axes picked the Histogram and the Scatter Plot offer
   setups from `tool_roles` (RPM, MAP, lambda, ignition, found by `starter_views::find_roles`
   and kept in `StarterViewsState::roles`, dropped by `forget`). A button is drawn only when
@@ -2102,7 +2128,15 @@ A TunerStudio tune gives the table tools their table without a paste. Design:
   `pending_tunes` (one entry per log and tune pair) for that log's path only (attached at once
   when that log is already open), and is attached after the load toast so its own toast is seen.
   A tune dropped by itself while a log loads waits for the newest log dropped, not the tab in
-  front. Of several tunes in one drop only the first is used. A dropped log is never thrown
+  front. Several tunes in one drop (4.2.0): a tune goes to the log with the same file stem
+  (case ignored, one tune per log per drop), looked for among the drop's logs (the tune's
+  own folder first), then the logs that load or wait, then the open ones. Exactly one tune
+  with no such log follows the old rule (the first log of the drop without a tune; alone,
+  the loading log or the tab in front). Two or more are never guessed: they are named in a
+  warning toast (`toast.tunes_not_attached`), shown at the end of the load batch
+  (`report_tunes_not_attached`, beside `report_overview_batch`) so the load toasts do not
+  push it out. A wrong tune is not a visible fault, so the attach toast names the tune
+  file. A dropped log is never thrown
   away: until 4.2.0 a drop during a load, or within a short time of the last one, was ignored
   with no message. Files go into the load queue, and `start_loading_file`
   skips only a path that is loading now. `load_file_sync` and `identify_non_log` still refuse it as a log.

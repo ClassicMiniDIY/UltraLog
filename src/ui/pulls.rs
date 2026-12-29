@@ -2864,8 +2864,10 @@ impl UltraLogApp {
             .force_open(missing)
             .show(ui, |ui| {
                 for role in ROLES {
-                    ui.label(egui::RichText::new(role.label()).small())
-                        .on_hover_text(role.hint());
+                    ui.label(
+                        egui::RichText::new(crate::ui::channel_list::role_label(role)).small(),
+                    )
+                    .on_hover_text(crate::ui::channel_list::role_hint(role));
                     let mut chosen = mapping.get(role).map(str::to_string);
                     let before = chosen.clone();
                     channel_picker(ui, role.label(), &options, &mut chosen, || {

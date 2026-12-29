@@ -198,8 +198,12 @@ impl UltraLogApp {
                         self.render_drop_zone_card(ui);
                         ui.add_space(space::SPACE_3);
                         ui.label(
-                            RichText::new(format!("{} · {}", tool.name(), t!(tool_line_key(tool))))
-                                .color(t.ink_muted),
+                            RichText::new(format!(
+                                "{} · {}",
+                                tool.label(),
+                                t!(tool_line_key(tool))
+                            ))
+                            .color(t.ink_muted),
                         );
                         if !self.recent_files.is_empty() {
                             ui.add_space(space::SPACE_4);

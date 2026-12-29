@@ -345,6 +345,7 @@ update:
 
 # Toast messages (src/app.rs)
 toast:
+  tunes_not_attached: "Not attached: %{names}. A tune goes to the log with the same file name. Drop each of these alone on its log's tab, or with its log."
   error: "Error: %{error}"
   plot_areas_max: "Maximum 10 plot areas allowed"
   plot_area_created: "Plot area created"
@@ -819,6 +820,7 @@ spectrum:
   refuse_constant: "This channel does not change in the range."
 
 chart:
+  plot_name: "Plot %{number}"
   select_channels: "Select channels to display chart"
   same_scale: "Same scale"
   drop_here: "Drop channel here"
@@ -967,6 +969,37 @@ analysis:
     volumetric_efficiency: "Estimate volumetric efficiency from RPM, MAP and intake temperature."
     injector_duty_cycle: "Injector duty cycle from pulse width and RPM."
     lambda_calculator: "Convert an AFR channel to lambda for your fuel."
+  # Analyzer names and descriptions: the same text as Analyzer::name() / description()
+  name:
+    moving_average: "Moving Average"
+    exponential_moving_average: "Exponential Moving Average"
+    median_filter: "Median Filter"
+    butterworth_lowpass: "Butterworth Lowpass"
+    butterworth_highpass: "Butterworth Highpass"
+    descriptive_stats: "Descriptive Statistics"
+    correlation: "Channel Correlation"
+    rate_of_change: "Rate of Change"
+    fuel_trim_drift: "Fuel Trim Drift Detection"
+    rich_lean_zone: "Rich/Lean Zone Detection"
+    afr_deviation: "AFR/Lambda Deviation %"
+    volumetric_efficiency: "Volumetric Efficiency"
+    injector_duty_cycle: "Injector Duty Cycle"
+    lambda_calculator: "Lambda Calculator"
+  desc:
+    moving_average: "Simple moving average filter for smoothing noisy signals. Averages the last N samples to reduce high-frequency noise."
+    exponential_moving_average: "Exponentially weighted moving average filter. More recent samples have higher weight. Alpha parameter controls smoothing (0.1=heavy, 0.5=light)."
+    median_filter: "Median filter for removing impulse noise (spikes). Replaces each value with the median of neighboring samples. Preserves edges better than averaging."
+    butterworth_lowpass: "Butterworth lowpass filter with maximally flat passband response. Uses zero-phase filtering (filtfilt) to eliminate phase distortion. Cutoff is normalized (0-0.5, where 0.5 = Nyquist frequency)."
+    butterworth_highpass: "Butterworth highpass filter for removing low-frequency drift and DC offset. Uses zero-phase filtering (filtfilt) to eliminate phase distortion."
+    descriptive_stats: "Computes basic statistics: mean, median, standard deviation, min, max, range, and coefficient of variation for a channel."
+    correlation: "Computes Pearson correlation coefficient between two channels. Values near ±1 indicate strong linear relationship."
+    rate_of_change: "Computes the derivative (rate of change) of a channel. Time-based mode gives units per second; sample-based gives units per sample."
+    fuel_trim_drift: "CUSUM algorithm detecting gradual long-term fuel trim drift indicating injector degradation, air leaks, or sensor aging. Returns drift indicator: +1 = rich drift, -1 = lean drift, 0 = normal."
+    rich_lean_zone: "Classifies AFR/Lambda readings into rich (-1), stoichiometric (0), and lean (+1) zones based on deviation from target. Automatically detects AFR vs Lambda units."
+    afr_deviation: "Computes percentage deviation from target AFR/Lambda. Positive = lean, negative = rich. Automatically detects AFR vs Lambda units. Useful for fuel table corrections."
+    volumetric_efficiency: "Estimates Volumetric Efficiency (VE) from MAP, RPM, and IAT using the speed-density equation. VE = (MAP × 2) / (ρ_ref × Displacement × RPM × 60). Requires engine displacement to be configured."
+    injector_duty_cycle: "Calculates injector duty cycle (%) from pulse width and RPM. Formula: IDC = (PW_ms × RPM) / 1200 for 4-stroke engines. Warning issued above 80% (traditional) or 95% (high-performance)."
+    lambda_calculator: "Converts AFR to Lambda (λ = AFR / Stoich). Lambda of 1.0 = stoichiometric. Useful for comparing fueling across different fuel types."
   param:
     moving_average:
       channel:
@@ -1249,6 +1282,203 @@ table_gen:
     too_short: "The visit to the cell was too short to measure. Hold steady in each cell for longer."
     filtered: "Your formula filter was false for these samples."
     not_running: "The engine was starting or about to stop."
+  # The English of the labels below is what the functions in src/analysis/tables return
+  # (MCP and CSV read those); a test compares the two.
+  name:
+    lambda_delay: "Lambda Delay Table"
+    accel_enrich: "Acceleration Enrichment Table"
+    fuel_correction: "Fuel Correction Table"
+    knock_map: "Knock Map"
+  desc:
+    lambda_delay: "Measures the time between injector pulse-width steps and the wideband response, binned by RPM and load, for closed-loop O2 control delay tables."
+    accel_enrich: "Detects tip-in events, measures the lean/rich excursion against target after the lambda delay, and suggests a starting enrichment correction binned by RPM and throttle rate."
+    fuel_correction: "Suggests the fuel change per cell that would have put measured lambda on target, from steady-state samples only, with the ECU's own trims folded in."
+    knock_map: "Where the engine knocked: the knocks the ECU counted and the most timing it took out, per RPM and load cell."
+  measure:
+    lambda_delay:
+      dead_time_ms: "Dead time"
+      t63_ms: "Rise time (t63)"
+      response_magnitude: "Response magnitude"
+      step_pct: "PW step"
+    accel_enrich:
+      correction_pct: "Suggested correction"
+      depth_lambda: "Excursion depth"
+      duration_ms: "Excursion duration"
+      area_pct: "Area-based correction"
+      area_lambda_s: "Excursion area"
+      delay_used_ms: "Delay compensation"
+    fuel_correction:
+      correction_pct: "Suggested correction"
+      lambda_error: "Lambda error"
+      measured_lambda: "Measured lambda"
+      target_lambda: "Target lambda"
+      trim_pct: "ECU trim"
+      dwell_s: "Dwell"
+      delay_used_ms: "Delay compensation"
+      duty_max_pct: "Injector duty (max)"
+      fuel_pressure_deficit_pct: "Fuel pressure below expected"
+    knock_map:
+      knocks: "Knocks"
+      worst_retard: "Worst retard"
+  reject:
+    unsteady: "unsteady"
+    overlap: "overlap"
+    no_response: "no response"
+    wrong_direction: "wrong direction"
+    fuel_cut: "fuel cut"
+    low_pw: "low pulse width"
+    closed_loop_active: "closed loop active"
+    cold_engine: "cold engine"
+    clutch: "clutch"
+    invalid_samples: "invalid samples"
+    out_of_axis: "out of axis"
+    gear_shift: "gear shift"
+    ae_kind_mismatch: "AE kind mismatch"
+    sensor_not_ready: "sensor not ready"
+    cut_active: "cut active"
+    ae_active: "AE active"
+    too_short: "too short"
+    filtered: "filtered out"
+    not_running: "engine not running"
+  confidence:
+    empty: "empty"
+    low: "low"
+    medium: "medium"
+    high: "high"
+  delay_unit:
+    engine_cycles: "engine cycles"
+    ignition_events: "ignition events"
+  param:
+    lambda_delay:
+      profile:
+        label: "Gating profile"
+        tip: "Strict for trim-bump logs (RPM ±200, 600 ms spacing); relaxed for driving logs (RPM ±400, 400 ms)."
+      min_step_pct:
+        label: "Min PW step (%)"
+        tip: "Minimum pulse-width change relative to the pre-step median."
+      step_window_ms:
+        label: "Step window (ms)"
+        tip: "The step must complete within this time."
+      min_event_spacing_ms:
+        label: "Event spacing (ms)"
+        tip: "Steps closer together than this are rejected as overlapping."
+      response_k:
+        label: "Response k (× noise σ)"
+        tip: "Response threshold as a multiple of the sensor noise."
+      min_response_delta:
+        label: "Min response (λ)"
+        tip: "Floor for the response threshold in lambda units (scaled ×14.7 for AFR channels)."
+      response_timeout_ms:
+        label: "Response timeout (ms)"
+        tip: "Reject the event if the sensor has not responded within this time."
+      pw_floor:
+        label: "PW floor"
+        tip: "Pulse width below this (channel units) is treated as fuel cut."
+      injector_deadtime_ms:
+        label: "Injector dead time (ms)"
+        tip: "Subtracted before the relative step test when the PW channel includes dead time."
+      steady_rpm_band:
+        label: "Steady RPM ±"
+        tip: "RPM half-band the event window must stay within."
+      steady_map_band:
+        label: "Steady MAP ± (kPa)"
+        tip: "MAP half-band the event window must stay within."
+      steady_tps_band:
+        label: "Steady TPS ± (%)"
+        tip: "TPS half-band the event window must stay within."
+      closed_loop_band:
+        label: "Closed-loop movement"
+        tip: "Correction-channel movement around the step that rejects the event."
+      min_coolant_temp:
+        label: "Min coolant temp"
+        tip: "Events below this coolant temperature are rejected (channel units)."
+    accel_enrich:
+      tps_rate_threshold:
+        label: "TPS rate trigger (%/s)"
+        tip: "Throttle rate that starts a tip-in event."
+      map_rate_threshold:
+        label: "MAP rate trigger (kPa/s)"
+        tip: "Fallback trigger when no throttle channel is mapped."
+      assumed_delay_ms:
+        label: "Assumed lambda delay (ms)"
+        tip: "Used when no lambda-delay table covers the cell."
+      lean_band:
+        label: "Lean band (λ)"
+        tip: "Relative deviation counted as an excursion for the duration measure."
+      recovery_band:
+        label: "Recovery band (λ)"
+        tip: "Deviation inside which the event is considered recovered."
+      max_event_ms:
+        label: "Window (ms)"
+        tip: "AFR window length after the delay-shifted tip-in."
+      max_rpm_change_pct:
+        label: "Gear-shift RPM change (%)"
+        tip: "RPM drop over the window that rejects the event as a gear shift."
+      correction_clamp_pct:
+        label: "Correction clamp (%)"
+        tip: "Suggestions are clamped to ± this value."
+      area_over_ms:
+        label: "Area spread over (ms)"
+        tip: "Accel time the area-based suggestion is spread over (ECU accel time)."
+      tps_rate_scale:
+        label: "Native rate scale (0 = auto)"
+        tip: "Multiplier for a native throttle-rate channel; 0 detects it (Haltech logs ×10)."
+      merge_gap_ms:
+        label: "Merge gap (ms)"
+        tip: "Tip-ins closer than this merge into one event."
+      min_coolant_temp:
+        label: "Min coolant temp"
+        tip: "Events below this coolant temperature are rejected (channel units)."
+    fuel_correction:
+      trim_scale:
+        label: "Trim scale"
+        tip: "How the trim channels encode their correction. Auto reads the unit and range, and does not fold a trim it cannot decide."
+      trim_sign:
+        label: "Trim sign"
+        tip: "Which trim sign adds fuel. Auto keeps the sign that gives the tighter cells."
+      display_stoich:
+        label: "Wideband display stoich"
+        tip: "The AFR the wideband shows at lambda 1 (14.7 for gasoline display, whatever the fuel)."
+      max_tps_rate:
+        label: "Max throttle rate (%/s)"
+        tip: "Samples with faster throttle movement, and 0.3 s after, are rejected."
+      max_map_rate_frac:
+        label: "Max MAP rate (× abs MAP / s)"
+        tip: "Samples with faster MAP change, as a fraction of absolute MAP per second, are rejected."
+      shift_drop_rpm:
+        label: "Shift: RPM drop in 0.2 s"
+        tip: "An RPM drop this large marks a gear change."
+      max_rpm_rise_rate:
+        label: "Max RPM rise (rpm/s)"
+        tip: "A faster rise marks a shift or wheelspin. A steady pull passes."
+      settle_s:
+        label: "Settle after transient (s)"
+        tip: "Hold-off after a rate or shift gate fails."
+      warmup_s:
+        label: "Engine running before use (s)"
+        tip: "Wideband and engine warm-up after a start."
+      min_coolant_temp:
+        label: "Min coolant (°C)"
+        tip: "Colder samples are rejected (warm-up enrichment is not in the table)."
+      min_visit_s:
+        label: "Shortest visit (s)"
+        tip: "A stay in one cell shorter than this does not count."
+      delay_k_ms_rpm:
+        label: "Delay k (ms × rpm)"
+        tip: "Delay without a Lambda Delay table: k / RPM."
+      delay_min_ms:
+        label: "Delay min (ms)"
+        tip: "Lower clamp of the RPM-scaled delay."
+      delay_max_ms:
+        label: "Delay max (ms)"
+        tip: "Upper clamp of the RPM-scaled delay."
+    knock_map:
+      threshold_deg:
+        label: "Retard threshold (°)"
+        tip: "Without a knock counter, a run of retard above this is one knock event."
+      retard_window_s:
+        label: "Retard window (s)"
+        tip: "With a knock counter, the worst retard is read over this long from each event."
 
 # Health: the log health report (src/ui/health.rs)
 health:
@@ -1497,6 +1727,7 @@ tune:
   opened: "Tune: %{tune}"
   detach: "Detach"
   attached: "Tune attached to %{log}"
+  attached_file: "Tune %{tune} attached to %{log}"
   open_log_first: "Open a log first, then its tune"
   open_failed: "Could not read the tune"
   file_filter: "TunerStudio tune"
@@ -1617,6 +1848,12 @@ table_block:
   histogram_empty: "No table: paste one from the ECU software, or take one from the tune, to compare the log with it."
   ignition_title: "Ignition table"
   ignition_empty: "Take the ignition table from the tune to map knock on its breakpoints."
+  unit_map:
+    same: "Same unit as the log"
+    kpa_abs_to_gauge: "kPa absolute → log kPa gauge"
+    kpa_gauge_to_abs: "kPa gauge → log kPa absolute"
+    psi_to_kpa: "psi → log kPa"
+    bar_to_kpa: "bar → log kPa"
 
 # Empty states, recent files, drop overlay (src/ui/empty_state.rs)
 empty:
@@ -1643,7 +1880,9 @@ recent:
 # Show in log: a Histogram or Scatter Plot cell as a Find condition (src/ui/tool_starters.rs)
 cells:
   show_in_log: "Show in log"
-  show_in_log_tip: "Finds the records in this cell's X and Y ranges in the Log Viewer. The Histogram's filters are not applied. It replaces the Find condition."
+  show_in_log_tip: "Finds the records of this cell in the Log Viewer: its X and Y ranges and the filters that are on. It replaces the Find condition."
+  z_computed: "In Average Z mode a record with no Z value is in no cell, and a Find condition cannot read this computed Z channel."
+  filter_computed: "A Find condition reads only the log's own channels, and the filter on %{channel} is on a computed channel."
   shown: "Find is set to this cell: %{count} places"
   computed: "A Find condition reads only the log's own channels, and this cell has a computed channel."
   unnamed: "A formula cannot name the channel %{channel}."
@@ -1689,3 +1928,114 @@ what_moved:
   recent_text: "File → Open recent and the start screen list the last ten logs you opened."
   reopen: "Help → What moved in 4.2 opens this again."
   close: "Got it"
+
+# Channel roles (table tools, Health, Pulls): the same text as ChannelRole::label() / hint()
+role:
+  rpm:
+    label: "Engine speed"
+    hint: "Engine RPM."
+  map:
+    label: "Manifold pressure"
+    hint: "Manifold absolute pressure in kPa."
+  tps:
+    label: "Throttle position"
+    hint: "Throttle position in percent."
+  pulse_width:
+    label: "Injector pulse width"
+    hint: "Injector on-time (ms or us) or duty cycle (%). Only relative steps are used."
+  lambda:
+    label: "Lambda / AFR"
+    hint: "Wideband lambda (~1.0) or AFR (~14.7). Prefer a single sensor over an averaged channel."
+  lambda_target:
+    label: "Lambda / AFR target"
+    hint: "Commanded lambda or AFR. Optional: excursions are measured against it instead of the pre-event baseline."
+  tps_rate:
+    label: "Throttle rate"
+    hint: "Native throttle derivative in %/s if the ECU logs one. Optional: computed from throttle position otherwise."
+  fuel_cut:
+    label: "Fuel cut flag"
+    hint: "Deceleration fuel cut / DFCO flag. Optional: events during fuel cut are rejected."
+  closed_loop_state:
+    label: "Closed-loop correction"
+    hint: "Short-term trim, EGO correction or O2 control state. Optional: events where it moves are rejected."
+  coolant_temp:
+    label: "Coolant temperature"
+    hint: "Coolant temperature. Optional: cold-engine events are rejected."
+  clutch:
+    label: "Clutch state"
+    hint: "Clutch switch. Optional: events with the clutch in are rejected."
+  ae_active:
+    label: "ECU accel enrichment"
+    hint: "ECU accel-enrichment activity. Optional: suggestions become 'additional to' the ECU's current value."
+  long_term_trim:
+    label: "Long-term fuel trim"
+    hint: "Long-term fuel trim. Optional: folded into the correction with the short-term trim."
+  cut_active:
+    label: "Limiter / launch cut"
+    hint: "Cut from a rev limiter, launch, flat shift or traction control. Optional: samples during a cut are rejected."
+  injector_duty:
+    label: "Injector duty"
+    hint: "Highest injector duty cycle (%). Optional: cells above 85 % are flagged, not copied."
+  fuel_pressure:
+    label: "Fuel pressure"
+    hint: "Measured fuel pressure. Optional: with the expected pressure, cells with low fuel pressure are flagged."
+  fuel_pressure_expected:
+    label: "Expected fuel pressure"
+    hint: "The ECU's expected fuel pressure. Optional: compared with the measured fuel pressure."
+  accelerator_pedal:
+    label: "Accelerator pedal"
+    hint: "Accelerator pedal position. Used before the throttle plate, which the ECU can close while the pedal is down."
+  vehicle_speed:
+    label: "Vehicle speed"
+    hint: "Road speed. A driven wheel is best: it turns with the engine."
+  gear:
+    label: "Gear"
+    hint: "The log's own gear channel. Shown only."
+  barometer:
+    label: "Air pressure"
+    hint: "Outside air pressure."
+  battery:
+    label: "Battery voltage"
+    hint: "Battery or ECU supply voltage."
+  knock_count:
+    label: "Knock count"
+    hint: "The ECU's counter of knock events. Not the noise level."
+  knock_retard:
+    label: "Knock retard"
+    hint: "Timing the ECU takes out because of knock, in degrees."
+  trigger_errors:
+    label: "Trigger errors"
+    hint: "Counter of trigger or sync errors."
+  warning_lamp:
+    label: "Warning lamp"
+    hint: "Check-engine lamp or engine-protection severity."
+  ignition_timing:
+    label: "Ignition timing"
+    hint: "Ignition advance in degrees."
+  intake_air_temp:
+    label: "Intake air temperature"
+    hint: "Air temperature in the intake or manifold."
+  boost_target:
+    label: "Boost target"
+    hint: "The boost pressure the ECU aims for."
+  boost_output:
+    label: "Boost control output"
+    hint: "Boost control solenoid or wastegate output."
+  oil_pressure:
+    label: "Oil pressure"
+    hint: "Engine oil pressure."
+  oil_temp:
+    label: "Oil temperature"
+    hint: "Engine oil temperature."
+  lateral_g:
+    label: "Lateral acceleration"
+    hint: "Sideways acceleration."
+  longitudinal_g:
+    label: "Longitudinal acceleration"
+    hint: "Acceleration and braking along the car."
+  brake:
+    label: "Brake"
+    hint: "Brake pressure or brake pedal switch."
+  short_term_trim:
+    label: "Short-term fuel trim"
+    hint: "Short-term fuel trim."

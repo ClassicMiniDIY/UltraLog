@@ -1226,6 +1226,13 @@ pub struct PlotArea {
 }
 
 impl PlotArea {
+    /// The name a plot gets when the user gives none: "Plot 1" in the UI language at the
+    /// time it is made. The name is then stored (also in a saved layout) and is the user's
+    /// to change, so a later change of language does not rename a plot.
+    pub fn default_name(number: usize) -> String {
+        rust_i18n::t!("chart.plot_name", number = number).to_string()
+    }
+
     /// Create a new plot area with default settings
     pub fn new(id: usize, name: String) -> Self {
         Self {
@@ -1575,7 +1582,7 @@ impl Tab {
         scatter_plot_state.right.file_index = Some(file_index);
 
         // Initialize with a single default plot area
-        let default_plot = PlotArea::new(0, "Plot 1".to_string());
+        let default_plot = PlotArea::new(0, PlotArea::default_name(1));
 
         Self {
             id: NEXT_TAB_ID.fetch_add(1, Ordering::Relaxed),
@@ -1783,7 +1790,8 @@ impl Tab {
     /// plots, where a channel in no area would have a card and no line.
     pub fn place_unplaced_channels(&mut self) {
         if self.plot_areas.is_empty() {
-            self.plot_areas.push(PlotArea::new(0, "Plot 1".to_string()));
+            self.plot_areas
+                .push(PlotArea::new(0, PlotArea::default_name(1)));
             self.next_plot_area_id = self.next_plot_area_id.max(1);
         }
         for idx in 0..self.selected_channels.len() {
@@ -1810,7 +1818,7 @@ impl Tab {
                     let id = self.next_plot_area_id;
                     self.next_plot_area_id += 1;
                     self.plot_areas
-                        .push(PlotArea::new(id, format!("Plot {}", id + 1)));
+                        .push(PlotArea::new(id, PlotArea::default_name(id + 1)));
                     self.plot_areas.len() - 1
                 }
                 // Every plot is full and there is no room for another: over the cap in the

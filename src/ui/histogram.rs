@@ -2200,7 +2200,12 @@ impl UltraLogApp {
                 self.cell_side_text(file_idx, &sides[0]),
                 self.cell_side_text(file_idx, &sides[1])
             );
-            (text, self.cell_condition(file_idx, &sides))
+            // The filters' reason shows on the disabled button; the formula filter is
+            // added on the click, because it is evaluated then
+            let condition = self
+                .cell_condition(file_idx, &sides)
+                .and_then(|cell| self.histogram_filter_conditions(tab_idx).map(|_| cell));
+            (text, condition)
         });
         let show = self.render_histogram_legend(
             ui,
@@ -2210,7 +2215,10 @@ impl UltraLogApp {
             selected_cell,
             cell.as_ref(),
         );
-        if show && let Some((_, Ok(formula))) = cell {
+        if show
+            && let Some((_, Ok(cell))) = cell
+            && let Ok(formula) = self.histogram_cell_formula(tab_idx, &cell)
+        {
             self.show_cell_in_log(ui.ctx(), tab_idx, formula);
         }
     }
@@ -2677,7 +2685,13 @@ impl UltraLogApp {
         } else {
             t!("histogram.paste_pick_axes").to_string()
         };
-        let warning = map.map(|m| t!("histogram.paste_map", map = m.label()).to_string());
+        let warning = map.map(|m| {
+            t!(
+                "histogram.paste_map",
+                map = crate::ui::table_block::unit_map_label(m)
+            )
+            .to_string()
+        });
         PasteNotice::pasted(lead, warning, next)
     }
 

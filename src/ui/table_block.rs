@@ -97,10 +97,10 @@ pub(crate) fn layout(
     ui.horizontal(|ui| {
         ui.label(t!("table_block.load_unit"));
         egui::ComboBox::from_id_salt((id_salt, "load_unit_map"))
-            .selected_text(load_map.label())
+            .selected_text(unit_map_label(*load_map))
             .show_ui(ui, |ui| {
                 for map in AxisUnitMap::ALL {
-                    ui.selectable_value(load_map, map, map.label());
+                    ui.selectable_value(load_map, map, unit_map_label(map));
                 }
             });
     });
@@ -116,9 +116,32 @@ fn hover_if(response: egui::Response, hint: &str) -> egui::Response {
     }
 }
 
+/// The locale key of a load unit map's name.
+fn unit_map_key(map: AxisUnitMap) -> &'static str {
+    match map {
+        AxisUnitMap::Same => "table_block.unit_map.same",
+        AxisUnitMap::KpaAbsToGauge => "table_block.unit_map.kpa_abs_to_gauge",
+        AxisUnitMap::KpaGaugeToAbs => "table_block.unit_map.kpa_gauge_to_abs",
+        AxisUnitMap::PsiToKpa => "table_block.unit_map.psi_to_kpa",
+        AxisUnitMap::BarToKpa => "table_block.unit_map.bar_to_kpa",
+    }
+}
+
+/// A load unit map's name as the screen shows it. `AxisUnitMap::label` stays English.
+pub(crate) fn unit_map_label(map: AxisUnitMap) -> String {
+    crate::ui::channel_list::shown_or(unit_map_key(map), map.label())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_unit_map_has_its_name_in_the_locale_file() {
+        for map in AxisUnitMap::ALL {
+            assert_eq!(t!(unit_map_key(map), locale = "en"), map.label());
+        }
+    }
 
     #[test]
     fn the_source_line_names_the_tune_table_or_the_size() {

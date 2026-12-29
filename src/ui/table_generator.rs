@@ -29,14 +29,16 @@ use crate::analysis::tables::paste::{AxisUnitMap, PastedGrid, parse_table};
 use crate::analysis::tables::{
     AxisBasis, AxisSpec, BasisDifference, ChannelMapping, ChannelRole, GeneratorContext,
     GeneratorKind, LoadKind, MeasureSpec, RejectReason, RoleSpec, RunReport, TableAccumulator,
-    TableAnalyzer, TableEvent, TableParamKind, mapped_column, suggest_mapping,
+    TableAnalyzer, TableEvent, TableParam, TableParamKind, mapped_column, suggest_mapping,
 };
 use crate::analytics;
 use crate::app::UltraLogApp;
 use crate::state::PasteNotice;
+use crate::ui::channel_list::{role_hint, role_label, shown_or};
 use crate::ui::components::{self, Kind, Status, icon};
 use crate::ui::fonts::{self, style};
 use crate::ui::heatmap::{self, BadgeStyle, MapKind};
+use crate::ui::table_block::unit_map_label;
 use crate::ui::theme::tokens::space;
 
 /// Per-generator setup that is re-derived per log.
@@ -300,6 +302,93 @@ fn reject_tip(reason: RejectReason) -> String {
     t!(format!("table_gen.reject_tip.{}", reason.id())).to_string()
 }
 
+// The names below are drawn in the user's language. The functions they fall back to
+// (`name()`, `label()`, `MeasureSpec::label`) stay English: MCP, CSV and the tests read them
+// (Language Contract).
+
+fn generator_name_key(kind: GeneratorKind) -> String {
+    format!("table_gen.name.{}", kind.id())
+}
+
+fn generator_description_key(kind: GeneratorKind) -> String {
+    format!("table_gen.desc.{}", kind.id())
+}
+
+/// A table generator's name as the screen shows it; `english` is its `name()`.
+pub(crate) fn generator_name(kind: GeneratorKind, english: &str) -> String {
+    shown_or(&generator_name_key(kind), english)
+}
+
+/// A table generator's description as the screen shows it; `english` is its `description()`.
+fn generator_description(kind: GeneratorKind, english: &str) -> String {
+    shown_or(&generator_description_key(kind), english)
+}
+
+fn measure_key(kind: GeneratorKind, measure: &MeasureSpec) -> String {
+    format!("table_gen.measure.{}.{}", kind.id(), measure.key)
+}
+
+/// A measure's name as the screen and the export sheet show it.
+pub(crate) fn measure_label(kind: GeneratorKind, measure: &MeasureSpec) -> String {
+    shown_or(&measure_key(kind, measure), measure.label)
+}
+
+fn param_key(kind: GeneratorKind, param: &TableParam, part: &str) -> String {
+    format!("table_gen.param.{}.{}.{part}", kind.id(), param.key)
+}
+
+/// A parameter's name in the Parameters section. The values of a choice are not translated:
+/// they are the stored setting.
+fn param_label(kind: GeneratorKind, param: &TableParam) -> String {
+    shown_or(&param_key(kind, param, "label"), param.label)
+}
+
+/// A parameter's help text.
+fn param_tip(kind: GeneratorKind, param: &TableParam) -> String {
+    shown_or(&param_key(kind, param, "tip"), param.tooltip)
+}
+
+fn reject_key(reason: RejectReason) -> String {
+    format!("table_gen.reject.{}", reason.id())
+}
+
+/// A reject reason's name as the screen shows it.
+fn reject_label(reason: RejectReason) -> String {
+    shown_or(&reject_key(reason), reason.label())
+}
+
+fn confidence_key(confidence: Confidence) -> &'static str {
+    match confidence {
+        Confidence::Empty => "table_gen.confidence.empty",
+        Confidence::Low => "table_gen.confidence.low",
+        Confidence::Medium => "table_gen.confidence.medium",
+        Confidence::High => "table_gen.confidence.high",
+    }
+}
+
+/// A confidence tier's name as the screen shows it.
+fn confidence_label(confidence: Confidence) -> String {
+    shown_or(confidence_key(confidence), confidence.label())
+}
+
+/// The locale key of a delay unit's name. `None`: the name is a unit symbol (ms), which is
+/// the same in every language.
+fn delay_unit_key(unit: DelayUnit) -> Option<&'static str> {
+    match unit {
+        DelayUnit::Milliseconds => None,
+        DelayUnit::EngineCycles => Some("table_gen.delay_unit.engine_cycles"),
+        DelayUnit::IgnitionEvents => Some("table_gen.delay_unit.ignition_events"),
+    }
+}
+
+/// A delay unit's name as the screen and the export sheet show it.
+pub(crate) fn delay_unit_label(unit: DelayUnit) -> String {
+    match delay_unit_key(unit) {
+        Some(key) => shown_or(key, unit.label()),
+        None => unit.label().to_string(),
+    }
+}
+
 fn fmt_value(v: f64, decimals: usize) -> String {
     if v.is_finite() {
         format!("{v:.decimals$}")
@@ -333,9 +422,12 @@ impl UltraLogApp {
                     );
                 } else {
                     ui.label(
-                        egui::RichText::new(self.table_generator.generator(kind).description())
-                            .color(self.tokens.ink_subtle)
-                            .text_style(egui::TextStyle::Body),
+                        egui::RichText::new(generator_description(
+                            kind,
+                            self.table_generator.generator(kind).description(),
+                        ))
+                        .color(self.tokens.ink_subtle)
+                        .text_style(egui::TextStyle::Body),
                     );
                     ui.add_space(8.0);
                     if let Some(fi) = file_index {
@@ -391,14 +483,20 @@ impl UltraLogApp {
         };
 
         ui.label(
-            egui::RichText::new(self.table_generator.generator(kind).name())
-                .heading()
-                .strong(),
+            egui::RichText::new(generator_name(
+                kind,
+                self.table_generator.generator(kind).name(),
+            ))
+            .heading()
+            .strong(),
         );
         ui.label(
-            egui::RichText::new(self.table_generator.generator(kind).description())
-                .small()
-                .color(self.tokens.ink_subtle),
+            egui::RichText::new(generator_description(
+                kind,
+                self.table_generator.generator(kind).description(),
+            ))
+            .small()
+            .color(self.tokens.ink_subtle),
         );
         ui.add_space(8.0);
 
@@ -437,16 +535,16 @@ impl UltraLogApp {
         let roles = self.table_generator.generators[&kind].roles();
         let missing = state.mapping.missing_required(&roles);
         if !missing.is_empty() {
-            let names: Vec<&str> = missing.iter().map(|r| r.label()).collect();
+            let names: Vec<String> = missing.iter().map(|r| role_label(*r)).collect();
             return Some(t!("table_gen.missing_roles", roles = names.join(", ")).to_string());
         }
         for group in role_groups(kind, state.mapping.load_kind) {
             if group.iter().any(|r| state.mapping.is_mapped(*r)) {
                 continue;
             }
-            let names: Vec<&str> = group.iter().map(|r| r.label()).collect();
+            let names: Vec<String> = group.iter().map(|r| role_label(*r)).collect();
             return Some(if names.len() == 1 {
-                t!("table_gen.need_load", role = names[0]).to_string()
+                t!("table_gen.need_load", role = names[0].as_str()).to_string()
             } else {
                 t!("table_gen.need_one_of", roles = names.join(", ")).to_string()
             });
@@ -531,7 +629,7 @@ impl UltraLogApp {
     ) {
         self.ensure_table_mapping(kind, file_index);
         let roles = self.table_generator.generators[&kind].roles();
-        let missing: Vec<&str> = self
+        let missing: Vec<String> = self
             .table_generator
             .mappings
             .get(&kind)
@@ -539,7 +637,7 @@ impl UltraLogApp {
                 roles
                     .iter()
                     .filter(|spec| !state.mapping.is_mapped(spec.role))
-                    .map(|spec| spec.role.label())
+                    .map(|spec| role_label(spec.role))
                     .collect()
             })
             .unwrap_or_default();
@@ -889,7 +987,7 @@ impl UltraLogApp {
                 "fuel.pasted_with_map",
                 cols = cols,
                 rows = rows,
-                map = map.label()
+                map = unit_map_label(*map)
             ),
             None => t!("fuel.pasted", cols = cols, rows = rows),
         };
@@ -929,7 +1027,7 @@ impl UltraLogApp {
         let taken = t!("tune.taken", table = label);
         self.table_generator.fuel.notice = Some(PasteNotice::pasted(
             taken,
-            suggestion.map(|map| map.label().to_string()),
+            suggestion.map(unit_map_label),
             String::new(),
         ));
     }
@@ -1003,11 +1101,11 @@ impl UltraLogApp {
         let mut role_row = |ui: &mut egui::Ui, spec: &RoleSpec| {
             {
                 let label = if spec.required {
-                    format!("{} *", spec.role.label())
+                    format!("{} *", role_label(spec.role))
                 } else {
-                    spec.role.label().to_string()
+                    role_label(spec.role)
                 };
-                ui.label(label).on_hover_text(spec.role.hint());
+                ui.label(label).on_hover_text(role_hint(spec.role));
                 let current = state.mapping.get(spec.role).map(str::to_string);
                 let mut changed: Option<Option<String>> = None;
                 let mut chosen = current.clone();
@@ -1306,7 +1404,8 @@ impl UltraLogApp {
                     .spacing([8.0, 4.0])
                     .show(ui, |ui| {
                         for p in generator.params() {
-                            ui.label(p.label).on_hover_text(p.tooltip);
+                            ui.label(param_label(kind, &p))
+                                .on_hover_text(param_tip(kind, &p));
                             match p.kind {
                                 TableParamKind::Float { min, max, speed } => {
                                     let mut v: f64 = config
@@ -1813,12 +1912,16 @@ impl UltraLogApp {
             egui::ComboBox::from_id_salt(format!("table_gen_measure_{}", kind.id()))
                 .selected_text(format!(
                     "{} ({})",
-                    measures[measure_idx].label, measures[measure_idx].unit
+                    measure_label(kind, &measures[measure_idx]),
+                    measures[measure_idx].unit
                 ))
                 .show_ui(ui, |ui| {
                     for (i, m) in measures.iter().enumerate() {
                         if ui
-                            .selectable_label(i == measure_idx, format!("{} ({})", m.label, m.unit))
+                            .selectable_label(
+                                i == measure_idx,
+                                format!("{} ({})", measure_label(kind, m), m.unit),
+                            )
                             .on_hover_text(measure_tip(kind, m))
                             .clicked()
                         {
@@ -1900,13 +2003,13 @@ impl UltraLogApp {
             });
             if kind == GeneratorKind::LambdaDelay {
                 egui::ComboBox::from_id_salt("table_gen_delay_unit")
-                    .selected_text(self.table_generator.export.delay_unit.label())
+                    .selected_text(delay_unit_label(self.table_generator.export.delay_unit))
                     .show_ui(ui, |ui| {
                         for u in DelayUnit::ALL {
                             ui.selectable_value(
                                 &mut self.table_generator.export.delay_unit,
                                 u,
-                                u.label(),
+                                delay_unit_label(u),
                             );
                         }
                     });
@@ -2002,7 +2105,7 @@ impl UltraLogApp {
             ui.label(
                 egui::RichText::new(t!(
                     "table_gen.most_rejected",
-                    reason = reason.label(),
+                    reason = reject_label(*reason),
                     tip = reject_tip(*reason)
                 ))
                 .small()
@@ -2105,7 +2208,7 @@ impl UltraLogApp {
                         parts.sort_by_key(|p| std::cmp::Reverse(p.0));
                         for (n, reason) in parts {
                             ui.label(
-                                egui::RichText::new(format!("{n} {}", reason.label()))
+                                egui::RichText::new(format!("{n} {}", reject_label(reason)))
                                     .small()
                                     .underline()
                                     .color(self.tokens.ink_muted),
@@ -2136,7 +2239,7 @@ impl UltraLogApp {
                                     egui::RichText::new(format!(
                                         "{:.0} % {}",
                                         pct(n),
-                                        reason.label()
+                                        reject_label(reason)
                                     ))
                                     .small()
                                     .underline()
@@ -2172,7 +2275,8 @@ impl UltraLogApp {
             );
         } else {
             let measure = measures[measure_idx];
-            self.render_table_heatmap(ui, &grid, &measure, flags.as_deref());
+            let title = measure_label(kind, &measure);
+            self.render_table_heatmap(ui, &grid, &measure, &title, flags.as_deref());
         }
 
         // --- Inspector ------------------------------------------------------
@@ -2198,7 +2302,7 @@ impl UltraLogApp {
                     x = x,
                     y = y,
                     n = cell.count,
-                    measure = measures[measure_idx].label,
+                    measure = measure_label(kind, &measures[measure_idx]),
                     value = fmt_value(cell.median, decimals)
                 )
             } else {
@@ -2209,7 +2313,7 @@ impl UltraLogApp {
                     n = cell.count,
                     median = fmt_value(cell.median, decimals),
                     mad = fmt_value(cell.mad, decimals.max(1)),
-                    confidence = cell.confidence.label()
+                    confidence = confidence_label(cell.confidence)
                 )
             };
             ui.label(egui::RichText::new(title).strong());
@@ -2252,7 +2356,7 @@ impl UltraLogApp {
                                     .strong(),
                             );
                             ui.label(
-                                egui::RichText::new(measures[measure_idx].label)
+                                egui::RichText::new(measure_label(kind, &measures[measure_idx]))
                                     .small()
                                     .strong(),
                             );
@@ -2381,10 +2485,10 @@ impl UltraLogApp {
         ui: &mut egui::Ui,
         grid: &crate::analysis::tables::TableGrid,
         measure: &MeasureSpec,
+        title: &str,
         flags: Option<&[Vec<CellFlags>]>,
     ) {
         let decimals = measure.decimals;
-        let title = measure.label;
         let rich_lean = measure.lean_is_positive();
         // A sum or maximum per cell (Knock Map): no median, spread or confidence tiers
         let by_events = measure.aggregate() != Aggregate::Median;
@@ -2598,7 +2702,7 @@ impl UltraLogApp {
                         median = fmt_value(cell.median, decimals),
                         mad = fmt_value(cell.mad, decimals.max(1)),
                         n = cell.count,
-                        confidence = cell.confidence.label()
+                        confidence = confidence_label(cell.confidence)
                     )
                     .to_string()
                 };
@@ -2700,6 +2804,49 @@ mod tests {
         assert_eq!(RejectReason::AeKindMismatch.id(), "ae_kind_mismatch");
     }
 
+    /// English users see what the English functions return, and every generator, measure,
+    /// reject reason, confidence tier and delay unit has its text in the locale file.
+    #[test]
+    fn every_table_label_is_in_the_locale_file() {
+        let en = |key: &str| t!(key, locale = "en").to_string();
+        for kind in GeneratorKind::ALL {
+            let generator = kind.create();
+            assert_eq!(en(&generator_name_key(kind)), generator.name());
+            assert_eq!(
+                en(&generator_description_key(kind)),
+                generator.description()
+            );
+            for measure in generator.measures() {
+                let key = measure_key(kind, &measure);
+                assert_eq!(en(&key), measure.label, "{key}");
+            }
+            for param in generator.params() {
+                let key = param_key(kind, &param, "label");
+                assert_eq!(en(&key), param.label, "{key}");
+                let key = param_key(kind, &param, "tip");
+                assert_eq!(en(&key), param.tooltip, "{key}");
+            }
+        }
+        for reason in RejectReason::ALL {
+            let key = reject_key(reason);
+            assert_eq!(en(&key), reason.label(), "{key}");
+        }
+        for confidence in [
+            Confidence::Empty,
+            Confidence::Low,
+            Confidence::Medium,
+            Confidence::High,
+        ] {
+            assert_eq!(en(confidence_key(confidence)), confidence.label());
+        }
+        for unit in DelayUnit::ALL {
+            match delay_unit_key(unit) {
+                Some(key) => assert_eq!(en(key), unit.label()),
+                None => assert_eq!(delay_unit_label(unit), "ms"),
+            }
+        }
+    }
+
     /// H1: a run that the generator would refuse is stopped before it, with the reason.
     #[test]
     fn a_run_without_a_needed_channel_is_blocked_with_the_reason() {
@@ -2718,7 +2865,7 @@ mod tests {
                 assert!(block.is_some(), "{kind:?} ran without {group:?}");
                 let block = block.unwrap();
                 assert!(
-                    group.iter().any(|r| block.contains(r.label())),
+                    group.iter().any(|r| block.contains(&role_label(*r))),
                     "{kind:?}: {block}"
                 );
                 // One of the group is enough
@@ -2726,7 +2873,7 @@ mod tests {
                 state.mapping.set(group[0], Some("anything".to_string()));
                 let after = app.table_run_block(kind);
                 assert!(
-                    after.is_none_or(|b| !group.iter().any(|r| b.contains(r.label()))),
+                    after.is_none_or(|b| !group.iter().any(|r| b.contains(&role_label(*r)))),
                     "{kind:?} {group:?}"
                 );
                 app.table_generator.mappings.get_mut(&kind).unwrap().mapping = saved;
@@ -2738,8 +2885,14 @@ mod tests {
         state.mapping.set(ChannelRole::KnockCount, None);
         state.mapping.set(ChannelRole::KnockRetard, None);
         let block = app.table_run_block(kind).unwrap();
-        assert!(block.contains(ChannelRole::KnockCount.label()), "{block}");
-        assert!(block.contains(ChannelRole::KnockRetard.label()), "{block}");
+        assert!(
+            block.contains(&role_label(ChannelRole::KnockCount)),
+            "{block}"
+        );
+        assert!(
+            block.contains(&role_label(ChannelRole::KnockRetard)),
+            "{block}"
+        );
     }
 
     /// E4: a setup that is not the one a log was run with is reported, and a re-run clears it.

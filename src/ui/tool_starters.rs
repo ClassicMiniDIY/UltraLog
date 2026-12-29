@@ -321,6 +321,90 @@ impl UltraLogApp {
         Ok(parts.join(" && "))
     }
 
+    /// The Histogram's enabled sample filters as Find conditions, so *Show in log* finds the
+    /// records the cell counted and no others. `Err` is the reason there is none: a filter on
+    /// a computed channel, which a Find formula cannot read. Read on every frame a cell is selected: it scans
+    /// one column at most (a computed Z), and evaluates nothing.
+    pub(crate) fn histogram_filter_conditions(
+        &self,
+        tab_idx: usize,
+    ) -> Result<Vec<String>, String> {
+        let Some(tab) = self.tabs.get(tab_idx) else {
+            return Ok(Vec::new());
+        };
+        let file = self.files.get(tab.file_index).ok_or_else(String::new)?;
+        let mut parts = Vec::new();
+        for filter in &tab.histogram_state.config.sample_filters {
+            if !filter.enabled {
+                continue;
+            }
+            let Some(channel) = file.log.channels.get(filter.channel_idx) else {
+                return Err(t!(
+                    "cells.filter_computed",
+                    channel = filter.channel_name.as_str()
+                )
+                .to_string());
+            };
+            let Some(name) = crate::expression::filter::channel_ref(&channel.name()) else {
+                return Err(t!("cells.unnamed", channel = channel.name()).to_string());
+            };
+            if let Some(min) = filter.min_value {
+                parts.push(format!("{name} >= {}", number(min)));
+            }
+            if let Some(max) = filter.max_value {
+                parts.push(format!("{name} <= {}", number(max)));
+            }
+            // A filter with no limit still drops a record with no reading of its channel
+            if filter.min_value.is_none() && filter.max_value.is_none() {
+                parts.push(format!("{name} == {name}"));
+            }
+        }
+        // In Average Z mode a record with no Z reading is in no cell
+        let config = &tab.histogram_state.config;
+        if config.mode == crate::state::HistogramMode::AverageZ
+            && let Some(z) = config.z_channel
+        {
+            match file.log.channels.get(z) {
+                Some(channel) => {
+                    let Some(name) = crate::expression::filter::channel_ref(&channel.name()) else {
+                        return Err(t!("cells.unnamed", channel = channel.name()).to_string());
+                    };
+                    parts.push(format!("{name} == {name}"));
+                }
+                // A computed Z cannot be named in the condition. It is no fault while every
+                // record has a value (a formula's result always has; a lap channel has not)
+                None => {
+                    let values = self.get_channel_data_ref(tab.file_index, z);
+                    if values.iter().any(|v| !v.is_finite()) {
+                        return Err(t!("cells.z_computed").to_string());
+                    }
+                }
+            }
+        }
+        Ok(parts)
+    }
+
+    /// The whole Find condition of a Histogram cell: the cell's ranges, the sample filters
+    /// and the formula filter when it is on and valid (an invalid one filters nothing in the
+    /// view either). It evaluates the formula filter once, so call it on the click only.
+    pub(crate) fn histogram_cell_formula(
+        &self,
+        tab_idx: usize,
+        cell: &str,
+    ) -> Result<String, String> {
+        let mut parts = vec![cell.to_string()];
+        parts.extend(self.histogram_filter_conditions(tab_idx)?);
+        if self.histogram_filter_mask(tab_idx).is_some() {
+            let formula = &self.tabs[tab_idx]
+                .histogram_state
+                .config
+                .expression_filter
+                .formula;
+            parts.push(format!("({})", formula.trim()));
+        }
+        Ok(parts.join(" && "))
+    }
+
     /// Put `formula` in the tab's Find box, go to the Log Viewer and to the first place. The
     /// formula it replaces goes to the undo slot.
     pub(crate) fn show_cell_in_log(
@@ -451,6 +535,148 @@ mod tests {
         app.tabs[0].find.formula.push_str(" && 1");
         app.settle_undo();
         assert!(!app.can_undo());
+    }
+
+    /// *Show in log* finds the records the cell counted: the sample filters and the formula
+    /// filter are part of the condition. Until 4.2.0 it used the X and Y ranges only.
+    #[test]
+    fn a_histogram_cell_condition_holds_the_filters() {
+        let mut app = UltraLogApp::with_logs(&[HALTECH]);
+        app.active_tab = Some(0);
+        let name = |i: usize| {
+            crate::expression::filter::channel_ref(&app.files[0].log.channels[i].name()).unwrap()
+        };
+        let (x, f, z) = (name(0), name(1), name(2));
+        let (lo, hi) = app.get_channel_min_max(0, 1).unwrap();
+        let mid = (lo + hi) / 2.0;
+        let expression = format!("{x} == {x}");
+        let config = &mut app.tabs[0].histogram_state.config;
+        let mut filter = crate::state::SampleFilter::new(1, "Filter".to_string());
+        filter.min_value = Some(mid);
+        config.sample_filters.push(filter);
+        // A filter that is off adds nothing
+        let mut off = crate::state::SampleFilter::new(0, "Off".to_string());
+        off.enabled = false;
+        config.sample_filters.push(off);
+        config.expression_filter = crate::expression::filter::ExpressionFilter::new(&expression);
+
+        let cell = format!("{x} >= 0");
+        let formula = app.histogram_cell_formula(0, &cell).unwrap();
+        assert_eq!(
+            formula,
+            format!("{cell} && {f} >= {} && ({expression})", number(mid))
+        );
+        // The same records as a count by hand
+        let log = &app.files[0].log;
+        let kept = crate::expression::filter::evaluate_filter(&formula, log).unwrap();
+        let (c0, c1) = (log.channel(0).unwrap(), log.channel(1).unwrap());
+        let by_hand = (0..log.record_count())
+            .filter(|&i| c0[i] >= 0.0 && c1[i] >= mid)
+            .count();
+        assert!(by_hand > 0 && by_hand < log.record_count());
+        assert_eq!(kept.iter().filter(|&&k| k).count(), by_hand);
+
+        // An invalid formula filter filters nothing in the view, so it is left out
+        app.tabs[0].histogram_state.config.expression_filter.formula = "((".to_string();
+        let formula = app.histogram_cell_formula(0, &cell).unwrap();
+        assert_eq!(formula, format!("{cell} && {f} >= {}", number(mid)));
+
+        // Average Z: a record with no Z reading is in no cell, so Z joins the condition
+        let config = &mut app.tabs[0].histogram_state.config;
+        config.mode = crate::state::HistogramMode::AverageZ;
+        config.z_channel = Some(2);
+        let formula = app.histogram_cell_formula(0, &cell).unwrap();
+        assert!(formula.ends_with(&format!(" && {z} == {z}")), "{formula}");
+        app.tabs[0].histogram_state.config.mode = crate::state::HistogramMode::HitCount;
+
+        // A filter on a computed channel cannot be a Find condition: the reason is given
+        let n = app.files[0].log.channels.len();
+        let computed = crate::state::SampleFilter::new(n, "Computed".to_string());
+        app.tabs[0]
+            .histogram_state
+            .config
+            .sample_filters
+            .push(computed);
+        assert!(app.histogram_filter_conditions(0).is_err());
+        assert!(app.histogram_cell_formula(0, &cell).is_err());
+    }
+
+    /// The condition against the bins themselves: for every non-empty cell the Find count
+    /// is the cell's hit count, in Average Z mode on a Z channel with missing readings
+    /// (BlueDriver writes NaN for a blank field) and with a sample filter on.
+    #[test]
+    fn find_counts_the_records_a_histogram_cell_counted() {
+        const BLUEDRIVER: &str = "exampleLogs/bluedriver";
+        let path = std::fs::read_dir(BLUEDRIVER)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| p.extension().is_some_and(|x| x == "csv"))
+            .expect("a BlueDriver log");
+        let mut app = UltraLogApp::with_logs(&[path.to_str().unwrap()]);
+        app.active_tab = Some(0);
+        let log = &app.files[0].log;
+        // Z: the channel with the most missing readings; X and Y: two others with a range
+        let missing = |i: usize| {
+            log.channel(i)
+                .unwrap()
+                .iter()
+                .filter(|v| !v.is_finite())
+                .count()
+        };
+        let n = log.channels.len();
+        let z = (0..n).max_by_key(|&i| missing(i)).unwrap();
+        assert!(missing(z) > 0, "the fixture has no missing reading");
+        let ranged: Vec<usize> = (0..n)
+            .filter(|&i| i != z)
+            .filter(|&i| {
+                app.get_channel_min_max(0, i)
+                    .is_some_and(|(lo, hi)| hi > lo)
+            })
+            .take(3)
+            .collect();
+        let (x, y, f) = (ranged[0], ranged[1], ranged[2]);
+        let (lo, hi) = app.get_channel_min_max(0, f).unwrap();
+        let config = &mut app.tabs[0].histogram_state.config;
+        config.x_channel = Some(x);
+        config.y_channel = Some(y);
+        config.z_channel = Some(z);
+        config.mode = crate::state::HistogramMode::AverageZ;
+        let mut filter = crate::state::SampleFilter::new(f, "Filter".to_string());
+        filter.min_value = Some(lo + (hi - lo) * 0.1);
+        config.sample_filters.push(filter);
+
+        let bins = app.histogram_bins(0).expect("bins");
+        let (x_axis, y_axis) = (&bins.x_axis, &bins.y_axis);
+        let mut cells = 0;
+        for (row, hits) in bins.hit_counts.iter().enumerate() {
+            for (col, &count) in hits.iter().enumerate() {
+                if count == 0 {
+                    continue;
+                }
+                // An Auto range, as the view makes the sides: the outer cells are open
+                let side = |channel: usize, axis: &crate::ui::histogram::HistAxis, bin: usize| {
+                    let crate::ui::histogram::HistAxis::Uniform { min, range, n, .. } = axis else {
+                        panic!("an Auto range is a uniform axis");
+                    };
+                    let edge = |k: usize| min + range * k as f64 / *n as f64;
+                    CellSide {
+                        channel,
+                        lo: (bin != 0).then(|| edge(bin)),
+                        hi: (bin + 1 != *n).then(|| edge(bin + 1)),
+                        hi_inclusive: false,
+                    }
+                };
+                let sides = [side(x, x_axis, col), side(y, y_axis, row)];
+                let cell = app.cell_condition(0, &sides).unwrap();
+                let formula = app.histogram_cell_formula(0, &cell).unwrap();
+                let kept = crate::expression::filter::evaluate_filter(&formula, &app.files[0].log)
+                    .unwrap();
+                let found = kept.iter().filter(|&&k| k).count();
+                assert_eq!(found as u64, count as u64, "cell {col},{row}: {formula}");
+                cells += 1;
+            }
+        }
+        assert!(cells > 3, "only {cells} cells had data");
     }
 
     /// A2, G4: the empty Histogram and Scatter Plot draw their starters, and a started

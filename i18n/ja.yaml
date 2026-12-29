@@ -404,6 +404,7 @@ toast:
   total_full: "チャートは最大 %{max} チャンネルです。別のチャンネルを追加するには 1 つ削除してください。"
 
 # Common/shared strings
+  tunes_not_attached: "添付されていません: %{names}。チューンは同じファイル名のログに付きます。それぞれ単独でそのログのタブにドロップするか、対応するログと一緒にドロップしてください。"
 common:
   loading: "読み込み中..."
   error: "エラー"
@@ -851,6 +852,7 @@ chart:
   lean: "リーン"
 
 # Export dialog (src/ui/export_dialog.rs, src/ui/tools_panel.rs)
+  plot_name: "プロット %{number}"
 export:
   open: "エクスポート..."
   title_chart: "チャートをエクスポート"
@@ -1090,6 +1092,36 @@ analysis:
         tip: "使用燃料の理論空燃比。ガソリン: 14.7, E85: 9.8, E10: 14.1, メタノール: 6.4"
 
 # Fuel Correction tool (src/ui/table_generator.rs)
+  name:
+    moving_average: "移動平均"
+    exponential_moving_average: "指数移動平均"
+    median_filter: "メディアンフィルター"
+    butterworth_lowpass: "バターワース ローパス"
+    butterworth_highpass: "バターワース ハイパス"
+    descriptive_stats: "記述統計"
+    correlation: "チャンネル相関"
+    rate_of_change: "変化率"
+    fuel_trim_drift: "燃料トリム ドリフト検出"
+    rich_lean_zone: "リッチ/リーン領域の検出"
+    afr_deviation: "AFR/Lambda 偏差 %"
+    volumetric_efficiency: "体積効率"
+    injector_duty_cycle: "インジェクター デューティ比"
+    lambda_calculator: "Lambda 換算"
+  desc:
+    moving_average: "ノイズの多い信号を平滑化する単純移動平均フィルター。直近 N サンプルの平均を取り、高周波ノイズを減らします。"
+    exponential_moving_average: "指数移動平均フィルター。新しいサンプルほど重みが大きくなります。アルファ値で平滑化の強さを調整します（0.1 = 強い、0.5 = 弱い）。"
+    median_filter: "スパイク状のノイズを除去するメディアンフィルター。各値を近傍サンプルの中央値に置き換えます。平均化よりもエッジをよく保持します。"
+    butterworth_lowpass: "マキシマリーフラットな通過帯域特性を持つバターワース ローパスフィルター。位相歪みをなくすゼロ位相フィルタリング（filtfilt）を使用します。カットオフは正規化されています（0〜0.5、0.5 = ナイキスト周波数）。"
+    butterworth_highpass: "低周波のドリフトと DC オフセットを除去するバターワース ハイパスフィルター。位相歪みをなくすゼロ位相フィルタリング（filtfilt）を使用します。"
+    descriptive_stats: "チャンネルの基本統計量を計算します：平均、中央値、標準偏差、最小値、最大値、範囲、変動係数。"
+    correlation: "2 つのチャンネル間の Pearson 相関係数を計算します。±1 に近い値は強い線形関係を示します。"
+    rate_of_change: "チャンネルの微分（変化率）を計算します。時間ベースモードは単位/秒、サンプルベースモードは単位/サンプルを出力します。"
+    fuel_trim_drift: "CUSUM アルゴリズムは、燃料トリムの長期的な緩やかなドリフトを検出します。インジェクターの劣化、空気漏れ、センサーの経年劣化を示す場合があります。指標：+1 = リッチ側へのドリフト、-1 = リーン側へのドリフト、0 = 正常。"
+    rich_lean_zone: "AFR/Lambda の値を、目標からの偏差に基づいてリッチ（-1）、理論空燃比（0）、リーン（+1）の領域に分類します。AFR と Lambda の単位を自動で判別します。"
+    afr_deviation: "目標 AFR/Lambda からの偏差（%）を計算します。正 = リーン、負 = リッチ。AFR と Lambda の単位を自動で判別します。燃料テーブルの補正に便利です。"
+    volumetric_efficiency: "MAP、RPM、IAT から速度密度式で体積効率（VE）を推定します。VE = (MAP × 2) / (ρ_ref × 排気量 × RPM × 60)。エンジンの排気量の設定が必要です。"
+    injector_duty_cycle: "パルス幅と回転数から インジェクターのデューティ比（%）を計算します。式：IDC = (PW_ms × RPM) / 1200（4 ストローク）。80%（従来型）または 95%（高性能）を超えると警告します。"
+    lambda_calculator: "AFR を Lambda に換算します（λ = AFR / 理論空燃比）。Lambda 1.0 = 理論空燃比。異なる燃料間で燃料供給を比較するのに便利です。"
 fuel:
   table: "燃料テーブル"
   paste: "燃料テーブルを貼り付け"
@@ -1249,6 +1281,201 @@ table_gen:
     not_running: "エンジンが始動中か、停止直前でした。"
 
 # Health: the log health report (src/ui/health.rs)
+  name:
+    lambda_delay: "ラムダ遅れテーブル"
+    accel_enrich: "加速増量テーブル"
+    fuel_correction: "燃料補正テーブル"
+    knock_map: "ノッキングマップ"
+  desc:
+    lambda_delay: "インジェクターの噴射時間の変化からワイドバンドラムダの応答までの時間を、回転数と負荷ごとに測定します。クローズドループ O2 制御の遅れテーブル用です。"
+    accel_enrich: "急開のイベントを検出し、ラムダ遅れの後の目標からのリーン/リッチ側の振れを測定し、回転数とスロットル変化率で区分した初期の増量補正を提案します。"
+    fuel_correction: "定常状態のサンプルのみから、測定ラムダを目標に合わせるための各セルの燃料変更量を提案します。ECU 自身のトリムも組み込みます。"
+    knock_map: "エンジンがノッキングした場所：ECU が数えたノッキング回数と、取り除かれた点火時期の最大値を、回転数と負荷のセルごとに示します。"
+  measure:
+    lambda_delay:
+      dead_time_ms: "無駄時間"
+      t63_ms: "立ち上がり時間（t63）"
+      response_magnitude: "応答の大きさ"
+      step_pct: "PW ステップ"
+    accel_enrich:
+      correction_pct: "提案補正"
+      depth_lambda: "振れの深さ"
+      duration_ms: "振れの持続時間"
+      area_pct: "面積ベースの補正"
+      area_lambda_s: "振れの面積"
+      delay_used_ms: "遅れの補償"
+    fuel_correction:
+      correction_pct: "提案補正"
+      lambda_error: "ラムダ誤差"
+      measured_lambda: "実測ラムダ"
+      target_lambda: "目標ラムダ"
+      trim_pct: "ECU トリム"
+      dwell_s: "滞在時間"
+      delay_used_ms: "遅れの補償"
+      duty_max_pct: "インジェクター デューティ比（最大）"
+      fuel_pressure_deficit_pct: "期待値より低い燃料圧"
+    knock_map:
+      knocks: "ノッキング"
+      worst_retard: "最大の遅角"
+  reject:
+    unsteady: "不安定"
+    overlap: "重なり"
+    no_response: "応答なし"
+    wrong_direction: "方向が違う"
+    fuel_cut: "燃料カット"
+    low_pw: "噴射時間が短い"
+    closed_loop_active: "クローズドループ作動中"
+    cold_engine: "エンジン冷機"
+    clutch: "クラッチ"
+    invalid_samples: "無効なサンプル"
+    out_of_axis: "軸の範囲外"
+    gear_shift: "変速"
+    ae_kind_mismatch: "AE の種類が不一致"
+    sensor_not_ready: "センサー未準備"
+    cut_active: "カット作動中"
+    ae_active: "AE 作動中"
+    too_short: "短すぎる"
+    filtered: "フィルターで除外"
+    not_running: "エンジン停止中"
+  confidence:
+    empty: "空"
+    low: "低"
+    medium: "中"
+    high: "高"
+  delay_unit:
+    engine_cycles: "エンジンサイクル"
+    ignition_events: "点火イベント"
+  param:
+    lambda_delay:
+      profile:
+        label: "ゲートの設定"
+        tip: "トリムを振る記録は厳しく（RPM ±200、間隔 600 ms）、走行記録は緩く（RPM ±400、400 ms）。"
+      min_step_pct:
+        label: "最小 PW ステップ (%)"
+        tip: "ステップ前の中央値に対する最小の噴射時間変化。"
+      step_window_ms:
+        label: "ステップの窓 (ms)"
+        tip: "このステップはこの時間内に完了する必要があります。"
+      min_event_spacing_ms:
+        label: "イベントの間隔 (ms)"
+        tip: "これより近いステップは重なりとして除外します。"
+      response_k:
+        label: "応答 k (× ノイズ σ)"
+        tip: "センサーノイズの倍数としての応答しきい値。"
+      min_response_delta:
+        label: "最小応答 (λ)"
+        tip: "ラムダ単位での応答しきい値の下限（AFR チャンネルでは ×14.7）。"
+      response_timeout_ms:
+        label: "応答のタイムアウト (ms)"
+        tip: "この時間内にセンサーが応答しない場合、イベントを除外します。"
+      pw_floor:
+        label: "PW の下限"
+        tip: "この値（チャンネルの単位）より短い噴射時間は燃料カットとして扱います。"
+      injector_deadtime_ms:
+        label: "インジェクターの無駄時間 (ms)"
+        tip: "PW チャンネルが無駄時間を含む場合、相対ステップの判定の前に差し引きます。"
+      steady_rpm_band:
+        label: "安定時の RPM ±"
+        tip: "イベントのウィンドウが収まるべき回転数の半幅。"
+      steady_map_band:
+        label: "安定時の MAP ± (kPa)"
+        tip: "イベントのウィンドウが収まるべき MAP の半幅。"
+      steady_tps_band:
+        label: "安定時の TPS ± (%)"
+        tip: "イベントのウィンドウが収まるべきスロットル開度の半幅。"
+      closed_loop_band:
+        label: "クローズドループの変動"
+        tip: "イベントを除外するステップの周りでの補正チャンネルの変動。"
+      min_coolant_temp:
+        label: "最低冷却水温"
+        tip: "この冷却水温より低いイベントは除外します（チャンネルの単位）。"
+    accel_enrich:
+      tps_rate_threshold:
+        label: "スロットル変化率のトリガー (%/s)"
+        tip: "急開のイベントを開始するスロットル変化率。"
+      map_rate_threshold:
+        label: "MAP 変化率のトリガー (kPa/s)"
+        tip: "スロットルのチャンネルが割り当てられていないときの代替トリガー。"
+      assumed_delay_ms:
+        label: "想定するラムダ遅れ (ms)"
+        tip: "ラムダ遅れテーブルがセルを含まない場合に使います。"
+      lean_band:
+        label: "リーン帯 (λ)"
+        tip: "持続時間の測定で振れとして数える相対偏差。"
+      recovery_band:
+        label: "回復帯 (λ)"
+        tip: "この範囲内に戻ったら、イベントは回復したとみなします。"
+      max_event_ms:
+        label: "ウィンドウ (ms)"
+        tip: "遅れ分だけずらした急開の後の AFR ウィンドウの長さ。"
+      max_rpm_change_pct:
+        label: "変速時の回転数変化 (%)"
+        tip: "ウィンドウ内でこの量を超えて回転数が下がると、変速として除外します。"
+      correction_clamp_pct:
+        label: "補正の上限 (%)"
+        tip: "提案はこの値の ± に制限されます。"
+      area_over_ms:
+        label: "面積の拡散期間 (ms)"
+        tip: "面積ベースの提案を分散させる加速時間（ECU の加速時間）。"
+      tps_rate_scale:
+        label: "ネイティブのスロットル変化率スケール（0 = 自動）"
+        tip: "Multiplicador para um canal nativo de taxa da borboleta; 0 detecta (Haltech registra ×10)."
+      merge_gap_ms:
+        label: "統合の間隔 (ms)"
+        tip: "これより近い急開は 1 つのイベントにまとめます。"
+      min_coolant_temp:
+        label: "最低冷却水温"
+        tip: "この冷却水温より低いイベントは除外します（チャンネルの単位）。"
+    fuel_correction:
+      trim_scale:
+        label: "トリムのスケール"
+        tip: "トリムチャンネルが補正をどう符号化するか。自動は単位と範囲を読み取り、判断できないトリムは組み込みません。"
+      trim_sign:
+        label: "トリムの符号"
+        tip: "どの符号のトリムが燃料を増やすか。自動は、より締まったセルになる符号を選びます。"
+      display_stoich:
+        label: "ワイドバンド表示の理論空燃比"
+        tip: "ラムダ 1 のときワイドバンドが示す AFR（燃料によらず、ガソリン表示では 14.7）。"
+      max_tps_rate:
+        label: "最大スロットル変化率 (%/s)"
+        tip: "これより速いスロットル操作のサンプルと、その後 0.3 秒のサンプルは除外します。"
+      max_map_rate_frac:
+        label: "最大 MAP 変化率（× 絶対 MAP / s）"
+        tip: "絶対 MAP の割合（毎秒）より速く MAP が変化するサンプルは除外します。"
+      shift_drop_rpm:
+        label: "変速：0.2 秒での回転数低下"
+        tip: "この大きさの回転低下は変速を示します。"
+      max_rpm_rise_rate:
+        label: "最大回転上昇 (rpm/s)"
+        tip: "これより速い上昇は変速またはホイールスピンを示します。一定の加速は通します。"
+      settle_s:
+        label: "過渡状態後の安定待ち (s)"
+        tip: "変化率または変速のゲートが不合格になった後の待ち時間。"
+      warmup_s:
+        label: "使用前のエンジン運転時間 (s)"
+        tip: "始動後のワイドバンドとエンジンの暖機。"
+      min_coolant_temp:
+        label: "最低冷却水温 (°C)"
+        tip: "これより低いサンプルは除外します（暖機増量はテーブルに含みません）。"
+      min_visit_s:
+        label: "最短の滞在 (s)"
+        tip: "1 つのセルでの滞在がこれより短い場合は数えません。"
+      delay_k_ms_rpm:
+        label: "遅れ k (ms × rpm)"
+        tip: "ラムダ遅れテーブルがない場合の遅れ：k / RPM。"
+      delay_min_ms:
+        label: "最小遅れ (ms)"
+        tip: "回転数に比例した遅れの下限。"
+      delay_max_ms:
+        label: "最大遅れ (ms)"
+        tip: "回転数に比例した遅れの上限。"
+    knock_map:
+      threshold_deg:
+        label: "遅角のしきい値 (°)"
+        tip: "ノッキングカウンターがない場合、この値を超える連続した遅角を 1 回のノッキングイベントとします。"
+      retard_window_s:
+        label: "遅角の窓 (s)"
+        tip: "Com contador de detonação, o pior retardo é lido por este tempo a partir de cada evento."
 health:
   name: "ヘルス"
   description: "ログを開くたびにチェックし、見ておく価値のある箇所を一覧にします。"
@@ -1498,6 +1725,7 @@ tune:
   open_failed: "チューンを読み込めませんでした"
   file_filter: "TunerStudio チューン"
   bad_axes: "チューンテーブルの軸は使用できません。"
+  attached_file: "チューン %{tune} を %{log} に添付しました"
 laps:
   title: "ラップ"
   open: "ラップ…"
@@ -1616,6 +1844,12 @@ table_block:
   ignition_empty: "チューンから点火テーブルを取得し、ブレークポイント上でノッキングを対応付けてください。"
 
 # Empty states, recent files, drop overlay (src/ui/empty_state.rs)
+  unit_map:
+    same: "ログと同じ単位"
+    kpa_abs_to_gauge: "kPa 絶対圧 → ログの kPa ゲージ圧"
+    kpa_gauge_to_abs: "kPa ゲージ圧 → ログの kPa 絶対圧"
+    psi_to_kpa: "psi → ログの kPa"
+    bar_to_kpa: "bar → ログの kPa"
 empty:
   drop_to_open: "ドロップして開く"
   reads: "読み込み可能なログ:"
@@ -1640,7 +1874,7 @@ recent:
 # Show in log: a Histogram or Scatter Plot cell as a Find condition (src/ui/tool_starters.rs)
 cells:
   show_in_log: "ログで表示"
-  show_in_log_tip: "このセルの X と Y の範囲にある記録をログビューアで探します。ヒストグラムのフィルターは適用されません。検索条件の代わりになります。"
+  show_in_log_tip: "このセルの記録をログビューアで探します。X と Y の範囲と有効なフィルターを使います。検索条件を置き換えます。"
   shown: "検索をこのセルに設定中: %{count} 箇所"
   computed: "検索条件はログ自身のチャンネルだけを読みます。このセルには計算チャンネルがあります。"
   unnamed: "数式ではチャンネル %{channel} を指定できません。"
@@ -1648,6 +1882,8 @@ cells:
   click_hint: "セルをクリックすると数値が表示されます"
 
 # Starter buttons of the Histogram and the Scatter Plot (src/ui/tool_starters.rs)
+  z_computed: "平均 Z モードでは Z 値のない記録はどのセルにも入らず、検索条件はこの計算 Z チャンネルを読めません。"
+  filter_computed: "検索条件はログ自身のチャンネルだけを読み、%{channel} のフィルターは計算チャンネルにかかっています。"
 starters:
   histogram_title: "セットアップで X と Y を選んでください"
   or_start: "または次のいずれかから始めます:"
@@ -1685,3 +1921,112 @@ what_moved:
   recent_text: "ファイル → 最近使ったファイルを開く と開始画面に、最後に開いた 10 件のログが表示されます。"
   reopen: "ヘルプ → 4.2 の変更点 で再び開けます。"
   close: "わかった"
+role:
+  rpm:
+    label: "エンジン回転数"
+    hint: "エンジンの回転数（RPM）。"
+  map:
+    label: "吸気管圧力"
+    hint: "吸気管の絶対圧（kPa）。"
+  tps:
+    label: "スロットル開度"
+    hint: "スロットル開度（%）。"
+  pulse_width:
+    label: "インジェクター噴射時間"
+    hint: "インジェクターの開弁時間（ms または us）またはデューティ比（%）。相対的な変化のみ使用します。"
+  lambda:
+    label: "ラムダ / AFR"
+    hint: "ワイドバンドのラムダ（~1.0）または AFR（~14.7）。平均化されたチャンネルより単一センサーを優先してください。"
+  lambda_target:
+    label: "ラムダ / AFR 目標"
+    hint: "ECU が指令するラムダまたは AFR。任意：逸脱はイベント前の基準値ではなく、この値を基準に測ります。"
+  tps_rate:
+    label: "スロットル変化率"
+    hint: "ECU が記録している場合の、スロットルの微分値（%/s）。任意：記録がない場合はスロットル開度から計算します。"
+  fuel_cut:
+    label: "燃料カットフラグ"
+    hint: "減速燃料カット（DFCO）のフラグ。任意：燃料カット中のイベントは除外されます。"
+  closed_loop_state:
+    label: "クローズドループ補正"
+    hint: "短期トリム、EGO 補正、または O2 制御状態。任意：この値が動いたイベントは除外されます。"
+  coolant_temp:
+    label: "冷却水温度"
+    hint: "冷却水温度。任意：エンジンが冷えているときのイベントは除外されます。"
+  clutch:
+    label: "クラッチ状態"
+    hint: "クラッチスイッチ。任意：クラッチを切っている間のイベントは除外されます。"
+  ae_active:
+    label: "ECU の加速増量"
+    hint: "ECU の加速増量の作動。任意：提案は ECU の現在値への「加算」になります。"
+  long_term_trim:
+    label: "長期燃料トリム"
+    hint: "長期燃料トリム。任意：短期トリムと合わせて補正に組み込まれます。"
+  cut_active:
+    label: "リミッター / ローンチカット"
+    hint: "レブリミッター、ローンチ、フラットシフト、トラクションコントロールによるカット。任意：カット中のサンプルは除外されます。"
+  injector_duty:
+    label: "インジェクター デューティ比"
+    hint: "インジェクターのデューティ比の最大値（%）。任意：85 % を超えるセルはフラグが立ち、コピーされません。"
+  fuel_pressure:
+    label: "燃料圧力"
+    hint: "実測の燃料圧力。任意：期待値と比べ、燃料圧が低いセルにフラグを立てます。"
+  fuel_pressure_expected:
+    label: "期待される燃料圧力"
+    hint: "ECU が想定する燃料圧力。任意：実測の燃料圧力と比べます。"
+  accelerator_pedal:
+    label: "アクセルペダル"
+    hint: "アクセルペダルの位置。ペダルを踏んでいても ECU がスロットルを閉じることがあるため、スロットルより前に使います。"
+  vehicle_speed:
+    label: "車速"
+    hint: "road 上の速度。駆動輪が最適です。エンジンと連動して回るためです。"
+  gear:
+    label: "ギア"
+    hint: "ログ自身のギアチャンネル。表示のみです。"
+  barometer:
+    label: "気圧"
+    hint: "外気の圧力。"
+  battery:
+    label: "バッテリー電圧"
+    hint: "バッテリーまたは ECU 電源の電圧。"
+  knock_count:
+    label: "ノッキング回数"
+    hint: "ECU のノッキング発生回数のカウンター。騒音レベルではありません。"
+  knock_retard:
+    label: "ノッキングによる点火遅角"
+    hint: "ノッキングのために ECU が取り除く点火時期（度）。"
+  trigger_errors:
+    label: "トリガーエラー"
+    hint: "トリガーまたは同期エラーのカウンター。"
+  warning_lamp:
+    label: "警告灯"
+    hint: "チェックエンジンランプまたはエンジン保護の重大度。"
+  ignition_timing:
+    label: "点火時期"
+    hint: "点火進角（度）。"
+  intake_air_temp:
+    label: "吸気温度"
+    hint: "吸気系またはマニホールド内の空気温度。"
+  boost_target:
+    label: "ブースト目標"
+    hint: "ECU が目指すブースト圧。"
+  boost_output:
+    label: "ブースト制御出力"
+    hint: "ブースト制御ソレノイドまたはウエストゲートの出力。"
+  oil_pressure:
+    label: "油圧"
+    hint: "エンジンオイルの圧力。"
+  oil_temp:
+    label: "油温"
+    hint: "エンジンオイルの温度。"
+  lateral_g:
+    label: "横方向加速度"
+    hint: "車体の横方向の加速度。"
+  longitudinal_g:
+    label: "前後方向加速度"
+    hint: "車体の前後方向の加速と減速。"
+  brake:
+    label: "ブレーキ"
+    hint: "ブレーキ圧またはブレーキペダルスイッチ。"
+  short_term_trim:
+    label: "短期燃料トリム"
+    hint: "短期燃料トリム。"

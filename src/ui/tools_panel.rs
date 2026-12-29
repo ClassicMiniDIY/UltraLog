@@ -134,7 +134,7 @@ impl UltraLogApp {
 
             let has_file = self.selected_file.is_some() && !self.files.is_empty();
             for kind in GeneratorKind::ALL {
-                let name = kind.create().name();
+                let name = crate::ui::table_generator::generator_name(kind, kind.create().name());
                 let status = self.table_generator.status(kind);
                 let enabled = has_file || status.is_some();
                 ui.horizontal(|ui| {

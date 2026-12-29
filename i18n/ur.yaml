@@ -404,6 +404,7 @@ toast:
   total_full: "چارٹ میں زیادہ سے زیادہ %{max} چینلز آتے ہیں۔ دوسرا شامل کرنے کے لیے ایک ہٹائیں۔"
 
 # Common/shared strings
+  tunes_not_attached: "منسلک نہیں: %{names}۔ ٹیون اسی فائل نام والے لاگ میں جاتا ہے۔ ان میں سے ہر ایک کو اکیلے اس کے لاگ کے ٹیب پر، یا اس کے لاگ کے ساتھ ڈراپ کریں۔"
 common:
   loading: "لوڈ ہو رہا ہے..."
   error: "خامی"
@@ -851,6 +852,7 @@ chart:
   lean: "لین"
 
 # Export dialog (src/ui/export_dialog.rs, src/ui/tools_panel.rs)
+  plot_name: "پلاٹ %{number}"
 export:
   open: "برآمد..."
   title_chart: "چارٹ برآمد کریں"
@@ -1090,6 +1092,36 @@ analysis:
         tip: "آپ کے ایندھن کا سٹوچیومیٹرک AFR۔ پٹرول: 14.7، E85: 9.8، E10: 14.1، میتھینول: 6.4"
 
 # Fuel Correction tool (src/ui/table_generator.rs)
+  name:
+    moving_average: "موونگ ایوریج"
+    exponential_moving_average: "ایکسپونینشل موونگ ایوریج"
+    median_filter: "میڈین فلٹر"
+    butterworth_lowpass: "Butterworth لو پاس"
+    butterworth_highpass: "Butterworth ہائی پاس"
+    descriptive_stats: "وضاحتی شماریات"
+    correlation: "چینل correlation"
+    rate_of_change: "تبدیلی کی شرح"
+    fuel_trim_drift: "ایندھن ٹرم ڈرفٹ کی شناخت"
+    rich_lean_zone: "رچ/لین زون کی شناخت"
+    afr_deviation: "AFR/Lambda انحراف %"
+    volumetric_efficiency: "Volumetric Efficiency"
+    injector_duty_cycle: "انجیکٹر ڈیوٹی سائیکل"
+    lambda_calculator: "Lambda کیلکولیٹر"
+  desc:
+    moving_average: "شور والے سگنلز کو ہموار کرنے کے لیے سادہ موونگ ایوریج فلٹر۔ زیادہ تعدد کا شور کم کرنے کے لیے آخری N نمونوں کا اوسط لیتا ہے۔"
+    exponential_moving_average: "ایکسپونینشل موونگ ایوریج فلٹر۔ نئے نمونوں کا وزن زیادہ ہوتا ہے۔ Alpha پیرامیٹر ہمواری طے کرتا ہے (0.1 = زیادہ ہموار، 0.5 = کم ہموار)۔"
+    median_filter: "impulse noise (اسپائکس) ہٹانے کے لیے میڈین فلٹر۔ ہر قدر کو اس کے پڑوسی نمونوں کی میڈین سے بدلتا ہے۔ اوسط کے مقابلے میں کناروں کو بہتر محفوظ رکھتا ہے۔"
+    butterworth_lowpass: "زیادہ سے زیادہ ہموار پاس بینڈ رسپانس والا Butterworth لو پاس فلٹر۔ فیز کی خرابی ختم کرنے کے لیے زیرو فیز فلٹرنگ (filtfilt) استعمال کرتا ہے۔ کٹ آف معمول پر لایا گیا ہے (0-0.5، جہاں 0.5 = Nyquist تعدد)۔"
+    butterworth_highpass: "کم تعدد کے ڈرفٹ اور DC آفسیٹ ہٹانے کے لیے Butterworth ہائی پاس فلٹر۔ فیز کی خرابی ختم کرنے کے لیے زیرو فیز فلٹرنگ (filtfilt) استعمال کرتا ہے۔"
+    descriptive_stats: "کسی چینل کے بنیادی اعداد و شمار کا حساب لگاتا ہے: اوسط، میڈین، معیاری انحراف، کم از کم، زیادہ سے زیادہ، رینج اور variation coefficient۔"
+    correlation: "دو چینلز کے درمیان Pearson correlation coefficient کا حساب لگاتا ہے۔ ±1 کے قریب قدریں مضبوط خطی تعلق ظاہر کرتی ہیں۔"
+    rate_of_change: "کسی چینل کا derivative (تبدیلی کی شرح) نکالتا ہے۔ وقت پر مبنی موڈ فی سیکنڈ اکائیاں دیتا ہے؛ نمونے پر مبنی موڈ فی نمونہ اکائیاں۔"
+    fuel_trim_drift: "CUSUM الگورتھم طویل مدتی ایندھن ٹرم کے آہستہ ڈرفٹ کا پتہ لگاتا ہے، جو انجیکٹر کی خرابی، ہوا کے رساؤ یا سینسر کی عمر کا اشارہ ہو سکتا ہے۔ اشارہ: +1 = رچ ڈرفٹ، -1 = لین ڈرفٹ، 0 = عام۔"
+    rich_lean_zone: "AFR/Lambda ریڈنگز کو ہدف سے انحراف کی بنیاد پر رچ (-1)، اسٹوکیومیٹرک (0) اور لین (+1) زونز میں درجہ بند کرتا ہے۔ AFR اور Lambda اکائیاں خودکار طور پر پہچانتا ہے۔"
+    afr_deviation: "ہدف AFR/Lambda سے فیصد انحراف کا حساب لگاتا ہے۔ مثبت = لین، منفی = رچ۔ AFR اور Lambda اکائیاں خودکار طور پر پہچانتا ہے۔ ایندھن کے جدول کی اصلاح کے لیے مفید۔"
+    volumetric_efficiency: "MAP، RPM اور IAT سے speed-density مساوات کے ذریعے volumetric efficiency (VE) کا اندازہ لگاتا ہے۔ VE = (MAP × 2) / (ρ_ref × displacement × RPM × 60)۔ انجن کا displacement مرتب ہونا ضروری ہے۔"
+    injector_duty_cycle: "پلس چوڑائی اور RPM سے انجیکٹر ڈیوٹی سائیکل (%) کا حساب لگاتا ہے۔ فارمولا: IDC = (PW_ms × RPM) / 1200 چار اسٹروک انجن کے لیے۔ 80% (روایتی) یا 95% (ہائی پرفارمنس) سے اوپر انتباہ۔"
+    lambda_calculator: "AFR کو Lambda میں تبدیل کرتا ہے (λ = AFR / Stoich)۔ Lambda 1.0 = stoichiometric۔ مختلف ایندھن کی فیولنگ کا موازنہ کرنے کے لیے مفید۔"
 fuel:
   table: "ایندھن کا ٹیبل"
   paste: "ایندھن کا ٹیبل پیسٹ کریں"
@@ -1249,6 +1281,201 @@ table_gen:
     not_running: "انجن چالو ہو رہا تھا یا بند ہونے والا تھا۔"
 
 # Health: the log health report (src/ui/health.rs)
+  name:
+    lambda_delay: "لیمڈا ڈیلے جدول"
+    accel_enrich: "ایکسلریشن اینرچمنٹ جدول"
+    fuel_correction: "ایندھن اصلاح جدول"
+    knock_map: "نوک میپ"
+  desc:
+    lambda_delay: "انجیکٹر پلس چوڑائی کے اقدامات اور وائیڈ بینڈ لیمڈا ردعمل کے درمیان وقت ناپتا ہے، RPM اور لوڈ کے مطابق، closed-loop O2 کنٹرول ڈیلے جدولوں کے لیے۔"
+    accel_enrich: "tip-in واقعات کا پتہ لگاتا ہے، لیمڈا ڈیلے کے بعد ہدف سے لین/رچ انحراف ناپتا ہے، اور RPM اور تھروٹل کی شرح کے مطابق ایک ابتدائی اینرچمنٹ اصلاح تجویز کرتا ہے۔"
+    fuel_correction: "ہر خانے کے لیے ایندھن کی وہ تبدیلی تجویز کرتا ہے جو ناپے گئے لیمڈا کو ہدف پر لے آتی؛ صرف مستحکم حالت کے نمونوں سے، ECU کی اپنی ٹرمز شامل کر کے۔"
+    knock_map: "انجن کہاں نوک ہوا: ECU کی گنی ہوئی نوک اور سب سے زیادہ ہٹائی گئی ٹائمنگ، ہر RPM اور لوڈ خانے کے مطابق۔"
+  measure:
+    lambda_delay:
+      dead_time_ms: "ڈیڈ ٹائم"
+      t63_ms: "اٹھان کا وقت (t63)"
+      response_magnitude: "ردعمل کی شدت"
+      step_pct: "PW قدم"
+    accel_enrich:
+      correction_pct: "تجویز کردہ اصلاح"
+      depth_lambda: "انحراف کی گہرائی"
+      duration_ms: "انحراف کی مدت"
+      area_pct: "رقبے پر مبنی اصلاح"
+      area_lambda_s: "انحراف کا رقبہ"
+      delay_used_ms: "ڈیلے کی تلافی"
+    fuel_correction:
+      correction_pct: "تجویز کردہ اصلاح"
+      lambda_error: "لیمڈا خرابی"
+      measured_lambda: "ناپا گیا لیمڈا"
+      target_lambda: "ہدف لیمڈا"
+      trim_pct: "ECU ٹرم"
+      dwell_s: "قیام کا وقت"
+      delay_used_ms: "ڈیلے کی تلافی"
+      duty_max_pct: "انجیکٹر ڈیوٹی (زیادہ سے زیادہ)"
+      fuel_pressure_deficit_pct: "متوقع سے کم ایندھن دباؤ"
+    knock_map:
+      knocks: "نوک"
+      worst_retard: "بدترین ریٹارڈ"
+  reject:
+    unsteady: "غیر مستحکم"
+    overlap: "اوورلیپ"
+    no_response: "کوئی ردعمل نہیں"
+    wrong_direction: "غلط سمت"
+    fuel_cut: "فیول کٹ"
+    low_pw: "کم پلس چوڑائی"
+    closed_loop_active: "closed loop فعال"
+    cold_engine: "ٹھنڈا انجن"
+    clutch: "کلچ"
+    invalid_samples: "غلط نمونے"
+    out_of_axis: "محور سے باہر"
+    gear_shift: "گیئر شفٹ"
+    ae_kind_mismatch: "AE قسم میل نہیں کھاتی"
+    sensor_not_ready: "سینسر تیار نہیں"
+    cut_active: "کٹ فعال"
+    ae_active: "AE فعال"
+    too_short: "بہت مختصر"
+    filtered: "فلٹر سے نکالا گیا"
+    not_running: "انجن بند ہے"
+  confidence:
+    empty: "خالی"
+    low: "کم"
+    medium: "درمیانی"
+    high: "زیادہ"
+  delay_unit:
+    engine_cycles: "انجن سائیکل"
+    ignition_events: "اگنیشن واقعات"
+  param:
+    lambda_delay:
+      profile:
+        label: "گیٹنگ پروفائل"
+        tip: "ٹرم بمپ لاگز کے لیے سخت (RPM ±200، فاصلہ 600 ms)؛ ڈرائیونگ لاگز کے لیے نرم (RPM ±400، 400 ms)۔"
+      min_step_pct:
+        label: "کم از کم PW قدم (%)"
+        tip: "اقدام سے پہلے کی میڈین کے مقابلے میں کم از کم پلس چوڑائی تبدیلی۔"
+      step_window_ms:
+        label: "اقدام ونڈو (ms)"
+        tip: "یہ اقدام اس وقت میں مکمل ہونا چاہیے۔"
+      min_event_spacing_ms:
+        label: "واقعات کا فاصلہ (ms)"
+        tip: "اس سے قریب اقدامات بطور اوورلیپ رد ہوتے ہیں۔"
+      response_k:
+        label: "ردعمل k (× شور σ)"
+        tip: "سینسر شور کے ضرب کے طور پر ردعمل حد۔"
+      min_response_delta:
+        label: "کم از کم ردعمل (λ)"
+        tip: "لیمڈا اکائیوں میں ردعمل حد کی کم از کم قدر (AFR چینلز کے لیے ×14.7)۔"
+      response_timeout_ms:
+        label: "ردعمل ٹائم آؤٹ (ms)"
+        tip: "اگر سینسر اس وقت میں جواب نہ دے تو واقعہ رد ہوتا ہے۔"
+      pw_floor:
+        label: "PW کم از کم حد"
+        tip: "اس سے کم پلس چوڑائی (چینل کی اکائیاں) فیول کٹ سمجھی جاتی ہے۔"
+      injector_deadtime_ms:
+        label: "انجیکٹر ڈیڈ ٹائم (ms)"
+        tip: "جب PW چینل میں ڈیڈ ٹائم شامل ہو تو نسبتی اقدام کی جانچ سے پہلے منہا کیا جاتا ہے۔"
+      steady_rpm_band:
+        label: "مستحکم RPM ±"
+        tip: "RPM کا آدھا بینڈ جس کے اندر واقعے کی ونڈو رہنی چاہیے۔"
+      steady_map_band:
+        label: "مستحکم MAP ± (kPa)"
+        tip: "MAP کا آدھا بینڈ جس کے اندر واقعے کی ونڈو رہنی چاہیے۔"
+      steady_tps_band:
+        label: "مستحکم TPS ± (%)"
+        tip: "تھروٹل کا آدھا بینڈ جس کے اندر واقعے کی ونڈو رہنی چاہیے۔"
+      closed_loop_band:
+        label: "کلوزڈ لوپ حرکت"
+        tip: "اس اقدام کے گرد اصلاحی چینل کی حرکت جو واقعہ رد کرتی ہے۔"
+      min_coolant_temp:
+        label: "کم از کم کولنٹ درجہ حرارت"
+        tip: "اس کولنٹ درجہ حرارت سے کم واقعات رد کیے جاتے ہیں (چینل کی اکائیاں)۔"
+    accel_enrich:
+      tps_rate_threshold:
+        label: "تھروٹل شرح ٹرگر (%/s)"
+        tip: "وہ تھروٹل شرح جو tip-in واقعہ شروع کرتی ہے۔"
+      map_rate_threshold:
+        label: "MAP شرح ٹرگر (kPa/s)"
+        tip: "جب کوئی تھروٹل چینل میپ نہ ہو تو متبادل ٹرگر۔"
+      assumed_delay_ms:
+        label: "فرض کردہ لیمڈا ڈیلے (ms)"
+        tip: "جب کوئی لیمڈا ڈیلے جدول خانے کو کور نہ کرے تو استعمال ہوتا ہے۔"
+      lean_band:
+        label: "لین بینڈ (λ)"
+        tip: "وہ نسبتی انحراف جو مدت کے پیمانے کے لیے انحراف شمار ہوتا ہے۔"
+      recovery_band:
+        label: "بحالی بینڈ (λ)"
+        tip: "وہ انحراف جس کے اندر واقعہ بحال سمجھا جاتا ہے۔"
+      max_event_ms:
+        label: "ونڈو (ms)"
+        tip: "ڈیلے سے منتقل شدہ tip-in کے بعد AFR ونڈو کی لمبائی۔"
+      max_rpm_change_pct:
+        label: "گیئر شفٹ پر RPM تبدیلی (%)"
+        tip: "ونڈو میں RPM کی وہ کمی جو واقعے کو گیئر شفٹ کے طور پر رد کرتی ہے۔"
+      correction_clamp_pct:
+        label: "اصلاح کی حد (%)"
+        tip: "تجاویز ± اس قدر تک محدود ہوتی ہیں۔"
+      area_over_ms:
+        label: "رقبہ اس پر پھیلا (ms)"
+        tip: "وہ ایکسل وقت جس پر رقبے پر مبنی تجویز پھیلائی جاتی ہے (ECU کا ایکسل وقت)۔"
+      tps_rate_scale:
+        label: "مقامی تھروٹل شرح پیمانہ (0 = خودکار)"
+        tip: "مقامی تھروٹل-شرح چینل کا ضرب؛ 0 خود پہچانتا ہے (Haltech ×10 لاگ کرتا ہے)۔"
+      merge_gap_ms:
+        label: "ضم کا وقفہ (ms)"
+        tip: "اس سے قریب tip-ins ایک واقعے میں ضم ہو جاتے ہیں۔"
+      min_coolant_temp:
+        label: "کم از کم کولنٹ درجہ حرارت"
+        tip: "اس کولنٹ درجہ حرارت سے کم واقعات رد کیے جاتے ہیں (چینل کی اکائیاں)۔"
+    fuel_correction:
+      trim_scale:
+        label: "ٹرم پیمانہ"
+        tip: "ٹرم چینلز اپنی اصلاح کیسے کوڈ کرتے ہیں۔ خودکار اکائی اور رینج پڑھتا ہے، اور جس ٹرم کا فیصلہ نہ کر سکے اسے شامل نہیں کرتا۔"
+      trim_sign:
+        label: "ٹرم کا نشان"
+        tip: "کون سا ٹرم نشان ایندھن شامل کرتا ہے۔ خودکار وہ نشان رکھتا ہے جو زیادہ سخت خانے دیتا ہے۔"
+      display_stoich:
+        label: "وائیڈ بینڈ ڈسپلے stoich"
+        tip: "وائیڈ بینڈ جو AFR لیمڈا 1 پر دکھاتا ہے (پیٹرول ڈسپلے کے لیے 14.7، ایندھن کوئی بھی ہو)۔"
+      max_tps_rate:
+        label: "زیادہ سے زیادہ تھروٹل شرح (%/s)"
+        tip: "تیز تھروٹل حرکت والے نمونے، اور اس کے 0.3 s بعد کے، رد ہوتے ہیں۔"
+      max_map_rate_frac:
+        label: "زیادہ سے زیادہ MAP شرح (× مطلق MAP / s)"
+        tip: "جن نمونوں میں MAP فی سیکنڈ مطلق MAP کے حصے سے تیزی سے بدلتا ہے، وہ رد ہوتے ہیں۔"
+      shift_drop_rpm:
+        label: "شفٹ: 0.2 s میں RPM کمی"
+        tip: "RPM کی اتنی بڑی کمی گیئر تبدیلی کی نشانی ہے۔"
+      max_rpm_rise_rate:
+        label: "زیادہ سے زیادہ RPM اضافہ (rpm/s)"
+        tip: "اس سے تیز اضافہ شفٹ یا وہیل اسپن کی نشانی ہے۔ مستقل کھنچاؤ گزر جاتا ہے۔"
+      settle_s:
+        label: "عارضی حالت کے بعد سکون (s)"
+        tip: "شرح یا شفٹ گیٹ ناکام ہونے کے بعد انتظار۔"
+      warmup_s:
+        label: "استعمال سے پہلے انجن چلنے کا وقت (s)"
+        tip: "اسٹارٹ کے بعد وائیڈ بینڈ اور انجن کا وارم اپ۔"
+      min_coolant_temp:
+        label: "کم از کم کولنٹ (°C)"
+        tip: "اس سے ٹھنڈے نمونے رد ہوتے ہیں (وارم اپ اینرچمنٹ جدول میں نہیں ہے)۔"
+      min_visit_s:
+        label: "سب سے چھوٹی وزٹ (s)"
+        tip: "ایک خانے میں اس سے کم قیام شمار نہیں ہوتا۔"
+      delay_k_ms_rpm:
+        label: "ڈیلے k (ms × rpm)"
+        tip: "لیمڈا ڈیلے جدول کے بغیر ڈیلے: k / RPM۔"
+      delay_min_ms:
+        label: "کم از کم ڈیلے (ms)"
+        tip: "RPM کے حساب سے ڈیلے کی نچلی حد۔"
+      delay_max_ms:
+        label: "زیادہ سے زیادہ ڈیلے (ms)"
+        tip: "RPM کے حساب سے ڈیلے کی بالائی حد۔"
+    knock_map:
+      threshold_deg:
+        label: "ریٹارڈ حد (°)"
+        tip: "نوک کاؤنٹر کے بغیر اس سے زیادہ ریٹارڈ کا تسلسل ایک نوک واقعہ ہے۔"
+      retard_window_s:
+        label: "ریٹارڈ ونڈو (s)"
+        tip: "نوک کاؤنٹر ہونے پر ہر واقعے سے اتنی مدت تک کا بدترین ریٹارڈ پڑھا جاتا ہے۔"
 health:
   name: "صحت"
   description: "ہر لاگ کھلنے پر اسے جانچتا ہے اور دیکھنے کے قابل جگہوں کی فہرست دیتا ہے۔"
@@ -1498,6 +1725,7 @@ tune:
   open_failed: "ٹیون پڑھی نہیں جا سکی"
   file_filter: "TunerStudio ٹیون"
   bad_axes: "ٹیون ٹیبل کے محور استعمال نہیں ہو سکتے۔"
+  attached_file: "ٹیون %{tune} کو %{log} کے ساتھ منسلک کیا گیا"
 laps:
   title: "چکر"
   open: "چکر…"
@@ -1616,6 +1844,12 @@ table_block:
   ignition_empty: "ناک کو اس کے بریک پوائنٹس پر میپ کرنے کے لیے ٹیون سے اگنیشن ٹیبل لیں۔"
 
 # Empty states, recent files, drop overlay (src/ui/empty_state.rs)
+  unit_map:
+    same: "لاگ جیسی ہی اکائی"
+    kpa_abs_to_gauge: "kPa absolute → لاگ kPa gauge"
+    kpa_gauge_to_abs: "kPa gauge → لاگ kPa absolute"
+    psi_to_kpa: "psi → لاگ kPa"
+    bar_to_kpa: "bar → لاگ kPa"
 empty:
   drop_to_open: "کھولنے کے لیے چھوڑیں"
   reads: "لاگز پڑھتا ہے:"
@@ -1640,7 +1874,7 @@ recent:
 # Show in log: a Histogram or Scatter Plot cell as a Find condition (src/ui/tool_starters.rs)
 cells:
   show_in_log: "لاگ میں دکھائیں"
-  show_in_log_tip: "اس خانے کی X اور Y حدود کے ریکارڈ لاگ ویور میں ڈھونڈتا ہے۔ ہسٹوگرام کے فلٹر لاگو نہیں ہوتے۔ یہ تلاش کی شرط کی جگہ لیتا ہے۔"
+  show_in_log_tip: "اس خانے کے ریکارڈ لاگ ویور میں تلاش کرتا ہے: اس کی X اور Y رینج اور فعال فلٹر۔ یہ Find شرط کی جگہ لیتا ہے۔"
   shown: "تلاش اس خانے پر مقرر ہے: %{count} مقامات"
   computed: "تلاش کی شرط صرف لاگ کے اپنے چینلز پڑھتی ہے، اور اس خانے میں ایک حسابی چینل ہے۔"
   unnamed: "فارمولا چینل %{channel} کا نام نہیں لے سکتا۔"
@@ -1648,6 +1882,8 @@ cells:
   click_hint: "خانے پر کلک کریں تو اس کے اعداد دکھیں گے"
 
 # Starter buttons of the Histogram and the Scatter Plot (src/ui/tool_starters.rs)
+  z_computed: "Average Z موڈ میں جس ریکارڈ کی Z قدر نہ ہو وہ کسی خانے میں نہیں آتا، اور Find کی شرط یہ computed Z چینل نہیں پڑھ سکتی۔"
+  filter_computed: "Find کی شرط صرف لاگ کے اپنے چینلز پڑھتی ہے، اور %{channel} کا فلٹر ایک computed چینل پر ہے۔"
 starters:
   histogram_title: "سیٹ اپ میں X اور Y چنیں"
   or_start: "یا ان میں سے کسی ایک سے شروع کریں:"
@@ -1685,3 +1921,112 @@ what_moved:
   recent_text: "فائل → حال ہی میں کھولے گئے اور ابتدائی اسکرین پر آخری دس کھولے گئے لاگز دکھائی دیتے ہیں۔"
   reopen: "مدد → 4.2 میں کیا بدلا یہ ونڈو دوبارہ کھولتا ہے۔"
   close: "سمجھ گیا"
+role:
+  rpm:
+    label: "انجن کی رفتار"
+    hint: "انجن RPM۔"
+  map:
+    label: "مینی فولڈ پریشر"
+    hint: "مینی فولڈ کا مطلق دباؤ kPa میں۔"
+  tps:
+    label: "تھروٹل پوزیشن"
+    hint: "تھروٹل کی پوزیشن فیصد میں۔"
+  pulse_width:
+    label: "انجیکٹر پلس چوڑائی"
+    hint: "انجیکٹر آن ٹائم (ms یا us) یا ڈیوٹی سائیکل (%)۔ صرف نسبتی اقدامات استعمال ہوتے ہیں۔"
+  lambda:
+    label: "Lambda / AFR"
+    hint: "وائیڈ بینڈ Lambda (~1.0) یا AFR (~14.7)۔ اوسط چینل کے بجائے ایک سینسر کو ترجیح دیں۔"
+  lambda_target:
+    label: "Lambda / AFR ہدف"
+    hint: "ECU کا مقرر کردہ Lambda یا AFR۔ اختیاری: انحرافات واقعے سے پہلے کی بنیاد کے بجائے اس کے مقابلے میں ناپے جاتے ہیں۔"
+  tps_rate:
+    label: "تھروٹل کی شرح"
+    hint: "اگر ECU اسے لاگ کرتا ہے تو تھروٹل کا اصل derivative %/s میں۔ اختیاری: ورنہ تھروٹل پوزیشن سے حساب۔"
+  fuel_cut:
+    label: "فیول کٹ فلیگ"
+    hint: "ڈیسیلریشن فیول کٹ (DFCO) فلیگ۔ اختیاری: فیول کٹ کے دوران کے واقعات رد کیے جاتے ہیں۔"
+  closed_loop_state:
+    label: "کلوزڈ لوپ اصلاح"
+    hint: "قلیل مدتی ٹرم، EGO اصلاح یا O2 کنٹرول حالت۔ اختیاری: وہ واقعات جن میں یہ حرکت کرتی ہے، رد کیے جاتے ہیں۔"
+  coolant_temp:
+    label: "کولنٹ درجہ حرارت"
+    hint: "کولنٹ درجہ حرارت۔ اختیاری: ٹھنڈے انجن کے واقعات رد کیے جاتے ہیں۔"
+  clutch:
+    label: "کلچ حالت"
+    hint: "کلچ سوئچ۔ اختیاری: کلچ دبا ہونے والے واقعات رد کیے جاتے ہیں۔"
+  ae_active:
+    label: "ECU ایکسل اینرچمنٹ"
+    hint: "ECU کی ایکسل اینرچمنٹ سرگرمی۔ اختیاری: تجاویز ECU کی موجودہ قدر کے 'اضافی' بن جاتی ہیں۔"
+  long_term_trim:
+    label: "طویل مدتی ایندھن ٹرم"
+    hint: "طویل مدتی ایندھن ٹرم۔ اختیاری: قلیل مدتی ٹرم کے ساتھ اصلاح میں شامل ہوتی ہے۔"
+  cut_active:
+    label: "لمیٹر / لانچ کٹ"
+    hint: "ریو لمیٹر، لانچ، فلیٹ شفٹ یا ٹریکشن کنٹرول سے کٹ۔ اختیاری: کٹ کے دوران کے نمونے رد کیے جاتے ہیں۔"
+  injector_duty:
+    label: "انجیکٹر ڈیوٹی"
+    hint: "انجیکٹر کی سب سے زیادہ ڈیوٹی سائیکل (%)۔ اختیاری: 85 % سے اوپر کے خانے نشان زد ہوتے ہیں، کاپی نہیں ہوتے۔"
+  fuel_pressure:
+    label: "ایندھن کا دباؤ"
+    hint: "ناپا گیا ایندھن کا دباؤ۔ اختیاری: متوقع دباؤ کے ساتھ، کم ایندھن دباؤ والے خانے نشان زد ہوتے ہیں۔"
+  fuel_pressure_expected:
+    label: "متوقع ایندھن دباؤ"
+    hint: "ECU کا متوقع ایندھن دباؤ۔ اختیاری: ناپے گئے ایندھن دباؤ سے موازنہ کیا جاتا ہے۔"
+  accelerator_pedal:
+    label: "ایکسلریٹر پیڈل"
+    hint: "ایکسلریٹر پیڈل کی پوزیشن۔ تھروٹل پلیٹ سے پہلے استعمال ہوتی ہے، جسے ECU پیڈل دبے ہونے کے دوران بند کر سکتا ہے۔"
+  vehicle_speed:
+    label: "گاڑی کی رفتار"
+    hint: "سڑک کی رفتار۔ ڈرائیونگ وہیل بہترین ہے: یہ انجن کے ساتھ گھومتا ہے۔"
+  gear:
+    label: "گیئر"
+    hint: "لاگ کا اپنا گیئر چینل۔ صرف دکھایا جاتا ہے۔"
+  barometer:
+    label: "ہوا کا دباؤ"
+    hint: "باہر کی ہوا کا دباؤ۔"
+  battery:
+    label: "بیٹری وولٹیج"
+    hint: "بیٹری یا ECU سپلائی کی وولٹیج۔"
+  knock_count:
+    label: "نوک کاؤنٹ"
+    hint: "ECU کے نوک واقعات کا کاؤنٹر۔ شور کی سطح نہیں۔"
+  knock_retard:
+    label: "نوک ریٹارڈ"
+    hint: "نوک کی وجہ سے ECU جو اگنیشن ٹائمنگ ہٹاتا ہے، ڈگری میں۔"
+  trigger_errors:
+    label: "ٹریگر خرابیاں"
+    hint: "ٹریگر یا sync خرابیوں کا کاؤنٹر۔"
+  warning_lamp:
+    label: "وارننگ لیمپ"
+    hint: "چیک انجن لیمپ یا انجن تحفظ کی شدت۔"
+  ignition_timing:
+    label: "اگنیشن ٹائمنگ"
+    hint: "ڈگری میں اگنیشن ایڈوانس۔"
+  intake_air_temp:
+    label: "انٹیک ہوا کا درجہ حرارت"
+    hint: "انٹیک یا مینی فولڈ میں ہوا کا درجہ حرارت۔"
+  boost_target:
+    label: "بوسٹ ہدف"
+    hint: "وہ بوسٹ پریشر جس کا ECU ہدف رکھتا ہے۔"
+  boost_output:
+    label: "بوسٹ کنٹرول آؤٹ پٹ"
+    hint: "بوسٹ کنٹرول سولینائیڈ یا ویسٹ گیٹ آؤٹ پٹ۔"
+  oil_pressure:
+    label: "تیل کا دباؤ"
+    hint: "انجن کے تیل کا دباؤ۔"
+  oil_temp:
+    label: "تیل کا درجہ حرارت"
+    hint: "انجن کے تیل کا درجہ حرارت۔"
+  lateral_g:
+    label: "پہلو کی سمت کا ایکسلریشن"
+    hint: "گاڑی کی پہلو کی طرف ایکسلریشن۔"
+  longitudinal_g:
+    label: "طولی ایکسلریشن"
+    hint: "گاڑی کی لمبائی کے ساتھ ایکسلریشن اور بریکنگ۔"
+  brake:
+    label: "بریک"
+    hint: "بریک پریشر یا بریک پیڈل سوئچ۔"
+  short_term_trim:
+    label: "قلیل مدتی ایندھن ٹرم"
+    hint: "قلیل مدتی ایندھن ٹرم۔"

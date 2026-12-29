@@ -404,6 +404,7 @@ toast:
   total_full: "图表最多容纳 %{max} 个通道。请移除一个才能添加其他通道。"
 
 # Common/shared strings
+  tunes_not_attached: "未附加：%{names}。调校文件会附加到同名文件的日志上。请将每个文件单独拖到其日志的标签页上，或与其日志一起拖入。"
 common:
   loading: "加载中..."
   error: "错误"
@@ -851,6 +852,7 @@ chart:
   lean: "稀"
 
 # Export dialog (src/ui/export_dialog.rs, src/ui/tools_panel.rs)
+  plot_name: "图 %{number}"
 export:
   open: "导出..."
   title_chart: "导出图表"
@@ -1090,6 +1092,36 @@ analysis:
         tip: "所用燃油的理论空燃比。汽油：14.7，E85：9.8，E10：14.1，甲醇：6.4"
 
 # Fuel Correction tool (src/ui/table_generator.rs)
+  name:
+    moving_average: "移动平均"
+    exponential_moving_average: "指数移动平均"
+    median_filter: "中值滤波"
+    butterworth_lowpass: "Butterworth 低通"
+    butterworth_highpass: "Butterworth 高通"
+    descriptive_stats: "描述性统计"
+    correlation: "通道相关性"
+    rate_of_change: "变化率"
+    fuel_trim_drift: "燃油修正漂移检测"
+    rich_lean_zone: "浓/稀区域检测"
+    afr_deviation: "AFR/Lambda 偏差 %"
+    volumetric_efficiency: "容积效率"
+    injector_duty_cycle: "喷油器占空比"
+    lambda_calculator: "Lambda 换算"
+  desc:
+    moving_average: "用于平滑噪声信号的简单移动平均滤波器。对最近 N 个采样取平均，以降低高频噪声。"
+    exponential_moving_average: "指数加权移动平均滤波器。较新的采样权重更大。alpha 参数控制平滑程度（0.1 = 强，0.5 = 弱）。"
+    median_filter: "用于去除脉冲噪声（尖峰）的中值滤波器。用相邻采样的中位数替换每个值。比平均更好地保留边缘。"
+    butterworth_lowpass: "具有最大平坦通带响应的 Butterworth 低通滤波器。使用零相位滤波（filtfilt）消除相位失真。截止频率已归一化（0–0.5，其中 0.5 = 奈奎斯特频率）。"
+    butterworth_highpass: "用于去除低频漂移和直流偏移的 Butterworth 高通滤波器。使用零相位滤波（filtfilt）消除相位失真。"
+    descriptive_stats: "计算通道的基本统计量：均值、中位数、标准差、最小值、最大值、极差和变异系数。"
+    correlation: "计算两个通道之间的 Pearson 相关系数。接近 ±1 的值表示强线性关系。"
+    rate_of_change: "计算通道的导数（变化率）。按时间模式输出每秒单位数；按采样模式输出每个采样的单位数。"
+    fuel_trim_drift: "CUSUM 算法检测燃油修正的长期缓慢漂移，这可能表示喷油嘴老化、进气漏气或传感器老化。指示值：+1 = 浓漂移，-1 = 稀漂移，0 = 正常。"
+    rich_lean_zone: "根据与目标的偏差，将 AFR/Lambda 读数分为浓（-1）、理论值（0）和稀（+1）区域。自动识别 AFR 或 Lambda 单位。"
+    afr_deviation: "计算相对目标 AFR/Lambda 的百分比偏差。正值 = 稀，负值 = 浓。自动识别 AFR 或 Lambda 单位。适用于燃油表修正。"
+    volumetric_efficiency: "使用速度密度方程，由 MAP、RPM 和 IAT 估算容积效率（VE）。VE = (MAP × 2) / (ρ_ref × 排量 × RPM × 60)。需要先设置发动机排量。"
+    injector_duty_cycle: "根据脉宽和转速计算喷油器占空比（%）。公式：IDC = (PW_ms × RPM) / 1200，适用于四冲程发动机。超过 80%（传统）或 95%（高性能）时发出警告。"
+    lambda_calculator: "将 AFR 换算为 Lambda（λ = AFR / 理论值）。Lambda 1.0 = 理论空燃比。便于比较不同燃料的供油。"
 fuel:
   table: "燃油表"
   paste: "粘贴燃油表"
@@ -1249,6 +1281,201 @@ table_gen:
     not_running: "发动机正在启动或即将停止。"
 
 # Health: the log health report (src/ui/health.rs)
+  name:
+    lambda_delay: "Lambda 延迟表"
+    accel_enrich: "加速加浓表"
+    fuel_correction: "燃油修正表"
+    knock_map: "爆震图"
+  desc:
+    lambda_delay: "测量喷油脉宽阶跃与宽带 lambda 响应之间的时间，按转速和负荷分档，用于闭环 O2 控制延迟表。"
+    accel_enrich: "检测急开节气门事件，在 lambda 延迟之后测量相对目标的稀/浓偏移，并按转速和节气门变化率分档给出初始加浓修正建议。"
+    fuel_correction: "仅根据稳态采样，给出每个单元格应做的燃油调整，使实测 lambda 达到目标，并计入 ECU 自身的修正量。"
+    knock_map: "发动机在何处发生爆震：按转速和负荷单元格统计 ECU 计数的爆震次数以及撤回的最大点火角。"
+  measure:
+    lambda_delay:
+      dead_time_ms: "死区时间"
+      t63_ms: "上升时间（t63）"
+      response_magnitude: "响应幅度"
+      step_pct: "PW 阶跃"
+    accel_enrich:
+      correction_pct: "建议修正"
+      depth_lambda: "偏移深度"
+      duration_ms: "偏移持续时间"
+      area_pct: "基于面积的修正"
+      area_lambda_s: "偏移面积"
+      delay_used_ms: "延迟补偿"
+    fuel_correction:
+      correction_pct: "建议修正"
+      lambda_error: "Lambda 误差"
+      measured_lambda: "实测 Lambda"
+      target_lambda: "目标 Lambda"
+      trim_pct: "ECU 修正"
+      dwell_s: "停留时间"
+      delay_used_ms: "延迟补偿"
+      duty_max_pct: "喷油器占空比（最大）"
+      fuel_pressure_deficit_pct: "燃油压力低于预期"
+    knock_map:
+      knocks: "爆震"
+      worst_retard: "最大推迟角"
+  reject:
+    unsteady: "不稳定"
+    overlap: "重叠"
+    no_response: "无响应"
+    wrong_direction: "方向错误"
+    fuel_cut: "断油"
+    low_pw: "脉宽过低"
+    closed_loop_active: "闭环激活"
+    cold_engine: "发动机冷机"
+    clutch: "离合器"
+    invalid_samples: "无效采样"
+    out_of_axis: "超出轴范围"
+    gear_shift: "换挡"
+    ae_kind_mismatch: "AE 类型不符"
+    sensor_not_ready: "传感器未就绪"
+    cut_active: "断油激活"
+    ae_active: "AE 激活"
+    too_short: "时间太短"
+    filtered: "已筛除"
+    not_running: "发动机未运行"
+  confidence:
+    empty: "空"
+    low: "低"
+    medium: "中"
+    high: "高"
+  delay_unit:
+    engine_cycles: "发动机循环"
+    ignition_events: "点火事件"
+  param:
+    lambda_delay:
+      profile:
+        label: "筛选配置"
+        tip: "用于修正扰动日志的严格配置（转速 ±200，间隔 600 ms）；用于行驶日志的宽松配置（转速 ±400，400 ms）。"
+      min_step_pct:
+        label: "最小 PW 阶跃 (%)"
+        tip: "阶跃前中位数的最小脉宽变化。"
+      step_window_ms:
+        label: "阶跃窗口 (ms)"
+        tip: "阶跃必须在此时间内完成。"
+      min_event_spacing_ms:
+        label: "事件间隔 (ms)"
+        tip: "间隔短于此值的阶跃因重叠而被拒绝。"
+      response_k:
+        label: "响应 k（× 噪声 σ）"
+        tip: "以传感器噪声倍数表示的响应阈值。"
+      min_response_delta:
+        label: "最小响应 (λ)"
+        tip: "以 lambda 单位表示的响应阈值下限（AFR 通道乘 ×14.7）。"
+      response_timeout_ms:
+        label: "响应超时 (ms)"
+        tip: "若传感器在此时间内未响应，则拒绝该事件。"
+      pw_floor:
+        label: "PW 下限"
+        tip: "低于此值（通道单位）的脉宽视为断油。"
+      injector_deadtime_ms:
+        label: "喷油器死区时间 (ms)"
+        tip: "当 PW 通道包含死区时间时，在相对阶跃检测前扣除。"
+      steady_rpm_band:
+        label: "稳定转速 ±"
+        tip: "事件窗口必须保持在其内的转速半带宽。"
+      steady_map_band:
+        label: "稳定 MAP ± (kPa)"
+        tip: "事件窗口必须保持在其内的 MAP 半带宽。"
+      steady_tps_band:
+        label: "稳定 TPS ± (%)"
+        tip: "事件窗口必须保持在其内的节气门半带宽。"
+      closed_loop_band:
+        label: "闭环变动"
+        tip: "使事件被拒绝的阶跃周围修正通道的变动。"
+      min_coolant_temp:
+        label: "最低冷却液温度"
+        tip: "低于此冷却液温度的事件会被拒绝（通道单位）。"
+    accel_enrich:
+      tps_rate_threshold:
+        label: "节气门变化率触发值 (%/s)"
+        tip: "开始一次急开事件的节气门变化率。"
+      map_rate_threshold:
+        label: "MAP 变化率触发值 (kPa/s)"
+        tip: "未映射节气门通道时的备用触发值。"
+      assumed_delay_ms:
+        label: "假定的 Lambda 延迟 (ms)"
+        tip: "当没有 Lambda 延迟表覆盖该单元格时使用。"
+      lean_band:
+        label: "稀区间 (λ)"
+        tip: "用于持续时间测量、计作偏移的相对偏差。"
+      recovery_band:
+        label: "恢复区间 (λ)"
+        tip: "事件被视为恢复的偏差范围。"
+      max_event_ms:
+        label: "窗口 (ms)"
+        tip: "延迟平移后的急开之后 AFR 窗口的长度。"
+      max_rpm_change_pct:
+        label: "换挡时的转速变化 (%)"
+        tip: "窗口内转速下降超过该值则判为换挡并拒绝该事件。"
+      correction_clamp_pct:
+        label: "修正限幅 (%)"
+        tip: "建议值限制在 ± 此值之内。"
+      area_over_ms:
+        label: "面积分布时长 (ms)"
+        tip: "基于面积的建议所分布到的加速时间（ECU 加速时间）。"
+      tps_rate_scale:
+        label: "原生节气门变化率比例（0 = 自动）"
+        tip: "原生节气门变化率通道的倍数；0 为自动检测（Haltech 记录为 ×10）。"
+      merge_gap_ms:
+        label: "合并间隔 (ms)"
+        tip: "间隔短于此值的急开会合并为一个事件。"
+      min_coolant_temp:
+        label: "最低冷却液温度"
+        tip: "低于此冷却液温度的事件会被拒绝（通道单位）。"
+    fuel_correction:
+      trim_scale:
+        label: "修正比例"
+        tip: "修正通道如何编码其修正量。自动模式读取单位和范围，对无法判定的修正不做合并。"
+      trim_sign:
+        label: "修正符号"
+        tip: "哪个修正符号增加燃油。自动模式保留使单元格更集中的符号。"
+      display_stoich:
+        label: "宽带显示理论空燃比"
+        tip: "宽带在 lambda 1 时显示的 AFR（汽油显示为 14.7，与燃料无关）。"
+      max_tps_rate:
+        label: "最大节气门变化率 (%/s)"
+        tip: "节气门移动更快的采样及其后 0.3 s 内的采样会被拒绝。"
+      max_map_rate_frac:
+        label: "最大 MAP 变化率（× 绝对 MAP / s）"
+        tip: "MAP 变化速度超过绝对 MAP 每秒此比例的采样会被拒绝。"
+      shift_drop_rpm:
+        label: "换挡：0.2 s 内的转速下降"
+        tip: "转速下降达到此幅度即视为换挡。"
+      max_rpm_rise_rate:
+        label: "最大转速上升 (rpm/s)"
+        tip: "更快的上升表示换挡或打滑；稳定的加速会通过。"
+      settle_s:
+        label: "瞬态后的稳定时间 (s)"
+        tip: "变化率或换挡门限未通过后的等待时间。"
+      warmup_s:
+        label: "使用前发动机运行时间 (s)"
+        tip: "启动后宽带和发动机的预热。"
+      min_coolant_temp:
+        label: "最低冷却液温度 (°C)"
+        tip: "低于此温度的采样会被拒绝（暖机加浓不在表中）。"
+      min_visit_s:
+        label: "最短停留 (s)"
+        tip: "在单个单元格内停留短于此值不计入。"
+      delay_k_ms_rpm:
+        label: "延迟 k (ms × rpm)"
+        tip: "无 Lambda 延迟表时的延迟：k / RPM。"
+      delay_min_ms:
+        label: "最小延迟 (ms)"
+        tip: "按转速缩放的延迟下限。"
+      delay_max_ms:
+        label: "最大延迟 (ms)"
+        tip: "按转速缩放的延迟上限。"
+    knock_map:
+      threshold_deg:
+        label: "推迟阈值 (°)"
+        tip: "没有爆震计数器时，超过此值的一段连续推迟角计为一次爆震事件。"
+      retard_window_s:
+        label: "推迟窗口 (s)"
+        tip: "有爆震计数器时，从每个事件起读取此时长内的最大推迟角。"
 health:
   name: "健康"
   description: "在每个日志打开时检查，并列出值得一看的地方。"
@@ -1498,6 +1725,7 @@ tune:
   open_failed: "无法读取调校文件"
   file_filter: "TunerStudio 调校"
   bad_axes: "无法使用调校表格的轴。"
+  attached_file: "调校 %{tune} 已附加到 %{log}"
 laps:
   title: "圈速"
   open: "圈速…"
@@ -1616,6 +1844,12 @@ table_block:
   ignition_empty: "从调校文件中获取点火表，以便在其断点上映射爆震。"
 
 # Empty states, recent files, drop overlay (src/ui/empty_state.rs)
+  unit_map:
+    same: "与日志相同的单位"
+    kpa_abs_to_gauge: "kPa 绝对 → 日志 kPa 表压"
+    kpa_gauge_to_abs: "kPa 表压 → 日志 kPa 绝对"
+    psi_to_kpa: "psi → 日志 kPa"
+    bar_to_kpa: "bar → 日志 kPa"
 empty:
   drop_to_open: "松开以打开"
   reads: "可读取以下来源的日志："
@@ -1640,7 +1874,7 @@ recent:
 # Show in log: a Histogram or Scatter Plot cell as a Find condition (src/ui/tool_starters.rs)
 cells:
   show_in_log: "在日志中显示"
-  show_in_log_tip: "在日志查看器中查找此单元格 X 和 Y 范围内的记录。不应用直方图的筛选器。它会替代查找条件。"
+  show_in_log_tip: "在日志查看器中查找此单元格的记录：其 X、Y 范围以及已开启的筛选器。它会替换查找条件。"
   shown: "查找已设置为此单元格：%{count} 处"
   computed: "查找条件只读取日志自身的通道，而此单元格包含计算通道。"
   unnamed: "公式无法指定通道 %{channel}。"
@@ -1648,6 +1882,8 @@ cells:
   click_hint: "点击单元格可查看其数值"
 
 # Starter buttons of the Histogram and the Scatter Plot (src/ui/tool_starters.rs)
+  z_computed: "在平均 Z 模式下，没有 Z 值的记录不属于任何单元格，查找条件也无法读取这个计算出的 Z 通道。"
+  filter_computed: "查找条件只读取日志自身的通道，而 %{channel} 上的筛选器位于计算通道上。"
 starters:
   histogram_title: "在配置中选择 X 和 Y"
   or_start: "或从以下之一开始："
@@ -1685,3 +1921,112 @@ what_moved:
   recent_text: "文件 → 最近打开 和起始屏幕会列出最近打开的十个日志。"
   reopen: "帮助 → 4.2 的变化 可再次打开此窗口。"
   close: "知道了"
+role:
+  rpm:
+    label: "发动机转速"
+    hint: "发动机转速（RPM）。"
+  map:
+    label: "歧管压力"
+    hint: "歧管绝对压力，单位 kPa。"
+  tps:
+    label: "节气门位置"
+    hint: "节气门位置（百分比）。"
+  pulse_width:
+    label: "喷油脉宽"
+    hint: "喷油器开启时间（ms 或 us）或占空比（%）。仅使用相对变化。"
+  lambda:
+    label: "Lambda / AFR"
+    hint: "宽带 Lambda（~1.0）或 AFR（~14.7）。优先使用单个传感器，而非平均通道。"
+  lambda_target:
+    label: "Lambda / AFR 目标"
+    hint: "ECU 指定的 Lambda 或 AFR。可选：偏差相对于此值而非事件前的基线测量。"
+  tps_rate:
+    label: "节气门变化率"
+    hint: "若 ECU 记录了节气门原生导数，则以 %/s 为单位。可选：否则由节气门位置计算。"
+  fuel_cut:
+    label: "断油标志"
+    hint: "减速断油（DFCO）标志。可选：断油期间的事件会被拒绝。"
+  closed_loop_state:
+    label: "闭环修正"
+    hint: "短期修正、EGO 修正或 O2 控制状态。可选：其数值发生变化的事件会被拒绝。"
+  coolant_temp:
+    label: "冷却液温度"
+    hint: "冷却液温度。可选：发动机冷机时的事件会被拒绝。"
+  clutch:
+    label: "离合器状态"
+    hint: "离合器开关。可选：离合器踩下时的事件会被拒绝。"
+  ae_active:
+    label: "ECU 加速加浓"
+    hint: "ECU 加速加浓活动。可选：建议值变为 ECU 当前值的“附加值”。"
+  long_term_trim:
+    label: "长期燃油修正"
+    hint: "长期燃油修正。可选：与短期修正一起计入修正值。"
+  cut_active:
+    label: "限速 / 起步断油"
+    hint: "限速器、起步、平踩换挡或牵引力控制造成的断油。可选：断油期间的采样会被拒绝。"
+  injector_duty:
+    label: "喷油器占空比"
+    hint: "喷油器最高占空比（%）。可选：高于 85 % 的单元格会被标记且不复制。"
+  fuel_pressure:
+    label: "燃油压力"
+    hint: "实测燃油压力。可选：与预期压力比较，标出燃油压力偏低的单元格。"
+  fuel_pressure_expected:
+    label: "预期燃油压力"
+    hint: "ECU 的预期燃油压力。可选：与实测燃油压力比较。"
+  accelerator_pedal:
+    label: "油门踏板"
+    hint: "油门踏板位置。在节气门之前使用，因为 ECU 可能在踏板踩下时关闭节气门。"
+  vehicle_speed:
+    label: "车速"
+    hint: "道路车速。最好使用驱动轮：它与发动机同步转动。"
+  gear:
+    label: "挡位"
+    hint: "日志自身的挡位通道。仅显示。"
+  barometer:
+    label: "大气压力"
+    hint: "外部空气压力。"
+  battery:
+    label: "电池电压"
+    hint: "电池或 ECU 供电电压。"
+  knock_count:
+    label: "爆震计数"
+    hint: "ECU 的爆震事件计数器，而非噪声水平。"
+  knock_retard:
+    label: "爆震推迟角"
+    hint: "ECU 因爆震而撤回的点火时间，单位为度。"
+  trigger_errors:
+    label: "触发错误"
+    hint: "触发或同步错误的计数器。"
+  warning_lamp:
+    label: "警告灯"
+    hint: "发动机检查灯或发动机保护等级。"
+  ignition_timing:
+    label: "点火提前角"
+    hint: "点火提前角，单位为度。"
+  intake_air_temp:
+    label: "进气温度"
+    hint: "进气道或歧管中的空气温度。"
+  boost_target:
+    label: "增压目标"
+    hint: "ECU 所追求的增压压力。"
+  boost_output:
+    label: "增压控制输出"
+    hint: "增压控制电磁阀或废气门输出。"
+  oil_pressure:
+    label: "机油压力"
+    hint: "发动机机油压力。"
+  oil_temp:
+    label: "机油温度"
+    hint: "发动机机油温度。"
+  lateral_g:
+    label: "横向加速度"
+    hint: "车身横向的加速度。"
+  longitudinal_g:
+    label: "纵向加速度"
+    hint: "沿车身方向的加速与制动。"
+  brake:
+    label: "制动"
+    hint: "制动压力或制动踏板开关。"
+  short_term_trim:
+    label: "短期燃油修正"
+    hint: "短期燃油修正。"
