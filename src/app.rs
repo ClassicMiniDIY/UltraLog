@@ -59,6 +59,9 @@ pub struct UltraLogApp {
     /// Tunes dropped together with a log: (the log, the tune). Each is attached when its log
     /// has loaded, never to another one (tune T7).
     pending_tunes: Vec<(PathBuf, PathBuf)>,
+    /// File names of dropped tunes that went to no log, until the warning is shown
+    /// (`report_tunes_not_attached`).
+    tunes_not_attached: Vec<String>,
     /// Channel for receiving loaded files from background thread
     load_receiver: Option<Receiver<LoadResult>>,
     /// Files queued to load once the current background load finishes.
@@ -374,6 +377,7 @@ impl Default for UltraLogApp {
             undo: None,
             next_undo_id: 0,
             pending_tunes: Vec::new(),
+            tunes_not_attached: Vec::new(),
             load_receiver: None,
             pending_loads: Vec::new(),
             load_batch_done: 0,
@@ -1427,6 +1431,7 @@ impl UltraLogApp {
             if self.pending_loads.is_empty() {
                 self.load_batch_done = 0;
                 self.report_overview_batch();
+                self.report_tunes_not_attached();
             }
 
             // Start the next queued load, if any
@@ -3918,27 +3923,35 @@ impl UltraLogApp {
         // apart by its first bytes and attached to a log (tune design T7)
         let (tunes, logs): (Vec<PathBuf>, Vec<PathBuf>) =
             dropped_files.into_iter().partition(|p| is_tune_file(p));
-        // A tune with the file name of a log in the drop is that log's (`run1.msq` with
-        // `run1.mlg`); each log takes one
-        let stem = |p: &PathBuf| p.file_stem().map(|s| s.to_string_lossy().to_lowercase());
-        let mut taken: Vec<&PathBuf> = Vec::new();
+        // A tune with the file name of a log is that log's (`run1.msq` with `run1.mlg`).
+        // Logs of the drop come first (in the tune's own folder before another), then the
+        // logs that load or wait, then the open ones. Each log takes one tune per drop
+        let stem = |p: &std::path::Path| p.file_stem().map(|s| s.to_string_lossy().to_lowercase());
+        let mut known: Vec<PathBuf> = logs.clone();
+        known.extend(self.loading_path.iter().cloned());
+        known.extend(self.pending_loads.iter().cloned());
+        known.extend(self.files.iter().map(|f| f.path.clone()));
+        let mut taken: Vec<PathBuf> = Vec::new();
         let mut pairs: Vec<(PathBuf, PathBuf)> = Vec::new();
         let mut unpaired: Vec<PathBuf> = Vec::new();
         for tune in tunes {
-            let own = logs.iter().find(|log| {
+            let fits = |log: &&PathBuf| {
                 !taken.contains(log) && stem(log).is_some() && stem(log) == stem(&tune)
-            });
+            };
+            let own = known
+                .iter()
+                .find(|log| fits(log) && log.parent() == tune.parent())
+                .or_else(|| known.iter().find(fits))
+                .cloned();
             match own {
                 Some(log) => {
-                    taken.push(log);
-                    pairs.push((log.clone(), tune));
+                    taken.push(log.clone());
+                    pairs.push((log, tune));
                 }
                 None => unpaired.push(tune),
             }
         }
-        let mut unpaired = unpaired.into_iter();
-        let mut left: Vec<PathBuf> = Vec::new();
-        if let Some(tune) = unpaired.next() {
+        if unpaired.len() == 1 {
             // One tune without a log of its name goes to the first log of the drop that has
             // no tune. Dropped by itself while a log loads it is for that log (the newest
             // one dropped), not for the tab that happens to be in front
@@ -3950,26 +3963,21 @@ impl UltraLogApp {
                 .cloned();
             let free = logs.iter().find(|log| !taken.contains(log)).cloned();
             match free.or(if logs.is_empty() { loading } else { None }) {
-                Some(log) => pairs.push((log, tune)),
-                None if logs.is_empty() => self.open_tune_file(tune),
+                Some(log) => pairs.push((log, unpaired.remove(0))),
+                None if logs.is_empty() && pairs.is_empty() => {
+                    self.open_tune_file(unpaired.remove(0))
+                }
                 // Every log of the drop has its tune already
-                None => left.push(tune),
+                None => {}
             }
         }
-        left.extend(unpaired);
-        // Which log a second tune without a matching name is for cannot be known, and a
-        // wrong tune is not a visible fault: it is named, never guessed
-        let left: Vec<String> = left
-            .iter()
-            .map(|p| {
-                p.file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default()
-            })
-            .collect();
-        if !left.is_empty() {
-            self.show_toast_warning(&t!("toast.tunes_not_attached", names = left.join(", ")));
-        }
+        // Which log a tune is for cannot be known when two or more have no log of their
+        // name, and a wrong tune is not a visible fault: they are named, never guessed
+        self.tunes_not_attached.extend(unpaired.iter().map(|p| {
+            p.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        }));
         for (log, tune) in pairs {
             // The log is open already: attach now, it will not load again
             match self.files.iter().position(|f| f.path == log) {
@@ -3985,6 +3993,21 @@ impl UltraLogApp {
         for path in logs {
             self.start_loading_file(path);
         }
+        // With a load on its way the warning waits for the end of the batch, or the load
+        // and attach toasts push it out before it is read
+        if self.load_receiver.is_none() {
+            self.report_tunes_not_attached();
+        }
+    }
+
+    /// Name the dropped tunes that went to no log. Called after the toasts of the drop or
+    /// of its load batch, so it is the newest.
+    fn report_tunes_not_attached(&mut self) {
+        if self.tunes_not_attached.is_empty() {
+            return;
+        }
+        let names = std::mem::take(&mut self.tunes_not_attached).join(", ");
+        self.show_toast_warning(&t!("toast.tunes_not_attached", names = names));
     }
 
     /// Whether the timeline (transport and scrubber) is on screen: a log with a time range in
@@ -6734,7 +6757,7 @@ mod trust_fix_tests {
             tune2.clone(),
             other.clone(),
             tune1.clone(),
-            extra,
+            extra.clone(),
             run1.clone(),
             run2.clone(),
         ]);
@@ -6744,16 +6767,72 @@ mod trust_fix_tests {
                 .find(|(l, _)| l == log)
                 .map(|(_, t)| t.clone())
         };
-        assert_eq!(waiting(&app, &run1), Some(tune1));
-        assert_eq!(waiting(&app, &run2), Some(tune2));
-        // Both logs have their tune, so the two others are named, not attached
-        let toast = app.last_toast().expect("a warning").0.to_string();
+        assert_eq!(waiting(&app, &run1), Some(tune1.clone()));
+        assert_eq!(waiting(&app, &run2), Some(tune2.clone()));
+        // The two others are named, not attached: after the loads, so the load and attach
+        // toasts do not push the warning out before it is read
+        assert!(app.toasts.is_empty(), "the warning waits for the batch");
+        finish_loads(&mut app);
+        assert!(app.files.iter().all(|f| f.opened_tune.is_some()));
+        let named = |app: &UltraLogApp| {
+            let (toast, kind) = app.last_toast().expect("a warning");
+            assert!(kind == ToastType::Warning, "{toast}");
+            toast.to_string()
+        };
+        let toast = named(&app);
         assert!(
             toast.contains("other.msq") && toast.contains("extra.msq"),
             "{toast}"
         );
+
+        // Tunes only, both logs open and run2 in front: each tune still goes to the log of
+        // its name, and the attach toast names the tune
+        for file in &mut app.files {
+            file.opened_tune = None;
+        }
+        app.toasts.clear();
+        app.active_tab = app
+            .tabs
+            .iter()
+            .position(|t| app.files[t.file_index].path == run2);
+        app.accept_dropped_files(vec![tune1.clone(), tune2.clone(), other.clone()]);
+        let tune_of = |app: &UltraLogApp, log: &PathBuf| {
+            let file = app.files.iter().find(|f| &f.path == log).unwrap();
+            match &file.opened_tune.as_ref().expect("a tune").source {
+                crate::tune::TuneSource::File(path) => path.clone(),
+                _ => panic!("not an opened tune"),
+            }
+        };
+        assert_eq!(tune_of(&app, &run1), tune1);
+        assert_eq!(tune_of(&app, &run2), tune2);
+        // The third has no log of its name and is not put on the tab in front
+        assert!(named(&app).contains("other.msq"));
+        assert!(app.toasts.iter().any(|t| t.message.contains("run1.msq")));
+
+        // Two tunes with no log of their name and one log: neither is guessed
+        let mut app = UltraLogApp::default();
+        app.accept_dropped_files(vec![other.clone(), extra.clone(), run1.clone()]);
+        assert!(app.pending_tunes.is_empty());
         finish_loads(&mut app);
-        assert!(app.files.iter().all(|f| f.opened_tune.is_some()));
+        assert!(app.files[0].opened_tune.is_none());
+        assert!(named(&app).contains("extra.msq"));
+
+        // The same name in two folders: a tune goes to the log beside it
+        let sub = dir.join("b");
+        std::fs::create_dir_all(&sub).unwrap();
+        let run1_b = sub.join("run1.mlg");
+        std::fs::copy(&run2, &run1_b).unwrap();
+        let tune_b = sub.join("run1.msq");
+        std::fs::copy(TUNE, &tune_b).unwrap();
+        let mut app = UltraLogApp::default();
+        app.accept_dropped_files(vec![
+            run1.clone(),
+            run1_b.clone(),
+            tune_b.clone(),
+            tune1.clone(),
+        ]);
+        assert_eq!(waiting(&app, &run1_b), Some(tune_b));
+        assert_eq!(waiting(&app, &run1), Some(tune1.clone()));
 
         // One tune with another name and one log without a tune: as before, it is that log's
         let mut app = UltraLogApp::default();

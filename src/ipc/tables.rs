@@ -407,7 +407,20 @@ impl UltraLogApp {
                         (None, "none")
                     }
                 },
-                "run" => (Some(self.delay_run(&files)?), "run"),
+                "run" => {
+                    let (grid, skipped) = self.delay_run(&files)?;
+                    if !skipped.is_empty() {
+                        warnings.push(warn(
+                            "delay_run_skipped",
+                            format!(
+                                "Not in the Lambda Delay run, because their axes are on \
+                                 another basis than the first file's: {}",
+                                skipped.join(", ")
+                            ),
+                        ));
+                    }
+                    (Some(grid), "run")
+                }
                 "none" => (None, "none"),
                 other => return Err(format!("Unknown delay_table {other}: use gui, run or none")),
             }
@@ -421,11 +434,9 @@ impl UltraLogApp {
         // The basis of the table is the first file's (its axes are). A file on another basis
         // is left out with the reason, never binned on axes in another unit
         let basis_of = |app: &Self, k: usize| {
-            let log = &app.files[files[k]].log;
-            let mapping = &mappings[k].0.mapping;
-            AxisBasis::of(log, mapping, &generator.default_axes(log, mapping).1)
+            app.file_basis(generator.as_ref(), files[k], &mappings[k].0.mapping)
         };
-        let table_basis = (files.len() > 1).then(|| basis_of(self, 0));
+        let table_basis = (files.len() > 1).then(|| basis_of(self, 0)).flatten();
 
         // Run each file into one accumulator
         let mut acc = TableAccumulator::new(kind, run_axes.axes.clone(), generator.measures());
@@ -442,7 +453,7 @@ impl UltraLogApp {
             let refusal = table_basis
                 .as_ref()
                 .filter(|_| k > 0)
-                .and_then(|table| table.difference(&basis_of(self, k)));
+                .and_then(|table| table.difference(&basis_of(self, k)?));
             let result = match &refusal {
                 Some(difference) => Err(RunError::Analysis(basis_refusal(difference))),
                 None => self.run_generator(
@@ -646,14 +657,47 @@ impl UltraLogApp {
 
     /// A Lambda Delay table from the same files, on the first file's default axes
     /// (`delay_table: run`).
-    fn delay_run(&self, files: &[usize]) -> Result<TableGrid, String> {
+    /// The basis of a file's axes under `mapping`, or `None` when RPM or the load is not
+    /// mapped: an empty unit would read as "another unit", and the generator's own refusal
+    /// ("Missing required channel") is the answer the caller can act on.
+    fn file_basis(
+        &self,
+        generator: &dyn TableAnalyzer,
+        file: usize,
+        mapping: &ChannelMapping,
+    ) -> Option<AxisBasis> {
+        let mapped = |role| mapping.get(role).is_some();
+        if !mapped(ChannelRole::Rpm) || !mapped(mapping.load_kind.role()) {
+            return None;
+        }
+        let log = &self.files[file].log;
+        Some(AxisBasis::of(
+            log,
+            mapping,
+            &generator.default_axes(log, mapping).1,
+        ))
+    }
+
+    /// The Lambda Delay table of `files` on the first file's axes, and the names of the
+    /// files left out because their basis is another (the same rule as the main run).
+    fn delay_run(&self, files: &[usize]) -> Result<(TableGrid, Vec<String>), String> {
         let kind = GeneratorKind::LambdaDelay;
         let generator = self.generator_for(kind);
         let first = self.mapping_for(kind, files[0], None).mapping;
         let axes = generator.default_axes(&self.files[files[0]].log, &first);
+        let table_basis = self.file_basis(generator.as_ref(), files[0], &first);
         let mut acc = TableAccumulator::new(kind, axes.clone(), generator.measures());
+        let mut skipped = Vec::new();
         for &f in files {
             let mapping = self.mapping_for(kind, f, None).mapping;
+            let differs = table_basis.as_ref().is_some_and(|table| {
+                self.file_basis(generator.as_ref(), f, &mapping)
+                    .is_some_and(|own| table.difference(&own).is_some())
+            });
+            if differs {
+                skipped.push(self.files[f].name.clone());
+                continue;
+            }
             if let Ok((events, report)) = self.run_generator(
                 generator.as_ref(),
                 kind,
@@ -674,7 +718,7 @@ impl UltraLogApp {
                     .to_string(),
             );
         }
-        Ok(acc.grid(0))
+        Ok((acc.grid(0), skipped))
     }
 
     /// MCP `get_histogram` (R10): the GUI's binning, with an invalid formula an error.
@@ -932,30 +976,48 @@ mod tests {
     }
 
     /// A log on another basis than the table's is left out with the reason: until 4.2.0 it
-    /// was binned on the first file's axes, a gauge log on absolute edges.
+    /// was binned on the first file's axes. The MegaSquirt log gives a table when it runs
+    /// alone, so it is a log that used to land in the wrong cells.
     #[test]
     fn a_file_on_another_basis_is_not_binned() {
-        let mut app = app_with(&[SHORT, RUSEFI, SHORT]);
-        let info = app
-            .table_run_info(&params("lambda_delay", &["0", "1", "2"]))
+        const MEGASQUIRT: &str = "exampleLogs/megasquirt/10.92.csv";
+        const SPEEDUINO: &str = "exampleLogs/speeduino/speeduino.mlg";
+        let mut app = app_with(&[SHORT, MEGASQUIRT, SHORT, SPEEDUINO]);
+        let alone = app
+            .table_run_info(&params("fuel_correction", &["1"]))
             .unwrap();
-        let error = info.files[1]
-            .error
-            .as_deref()
-            .expect("the rusEFI log is refused");
+        assert!(
+            alone.files[0].accepted > 0,
+            "the MegaSquirt log gives a table"
+        );
+
+        let info = app
+            .table_run_info(&params("fuel_correction", &["0", "1", "2", "3"]))
+            .unwrap();
+        let error = info.files[1].error.as_deref().expect("it is refused");
         assert!(error.starts_with("axes_basis_differs"), "{error}");
-        assert_eq!(info.files[1].events_found, 0);
+        assert_eq!(info.files[1].accepted, 0);
         // The files on the table's basis are binned as before
         assert!(info.files[0].error.is_none() && info.files[2].error.is_none());
-        let alone = app.table_run_info(&params("lambda_delay", &["0"])).unwrap();
-        assert_eq!(info.files[0].accepted, alone.files[0].accepted);
-        // Alone, the refused log is its own table: whatever it answers, it is not this refusal
-        let own = app.table_run_info(&params("lambda_delay", &["1"]));
-        let text = match &own {
-            Ok(info) => info.files[0].error.clone().unwrap_or_default(),
-            Err(e) => e.clone(),
-        };
-        assert!(!text.contains("axes_basis_differs"), "{text}");
+        let first = app
+            .table_run_info(&params("fuel_correction", &["0"]))
+            .unwrap();
+        assert_eq!(info.files[0].accepted, first.files[0].accepted);
+        // A log with no RPM channel gets the generator's own refusal, which the caller can
+        // act on, not "another unit"
+        let error = info.files[3].error.as_deref().expect("it is refused");
+        assert!(!error.contains("axes_basis_differs"), "{error}");
+
+        // delay_table "run" leaves the same file out of the delay table, and says so
+        let mut run = params("fuel_correction", &["0", "1"]);
+        run.delay_table = Some("run".into());
+        let info = app.table_run_info(&run).unwrap();
+        let skipped = info
+            .warnings
+            .iter()
+            .find(|w| w.id == "delay_run_skipped")
+            .expect("the skipped file is named");
+        assert!(skipped.text.contains("10.92.csv"), "{}", skipped.text);
     }
 
     #[test]

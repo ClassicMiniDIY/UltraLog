@@ -345,7 +345,7 @@ update:
 
 # Toast messages (src/app.rs)
 toast:
-  tunes_not_attached: "Not attached: %{names}. A tune goes to the log with the same file name. Drop each of these with its log."
+  tunes_not_attached: "Not attached: %{names}. A tune goes to the log with the same file name. Drop each of these alone on its log's tab, or with its log."
   error: "Error: %{error}"
   plot_areas_max: "Maximum 10 plot areas allowed"
   plot_area_created: "Plot area created"
@@ -1727,6 +1727,7 @@ tune:
   opened: "Tune: %{tune}"
   detach: "Detach"
   attached: "Tune attached to %{log}"
+  attached_file: "Tune %{tune} attached to %{log}"
   open_log_first: "Open a log first, then its tune"
   open_failed: "Could not read the tune"
   file_filter: "TunerStudio tune"
@@ -1880,6 +1881,7 @@ recent:
 cells:
   show_in_log: "Show in log"
   show_in_log_tip: "Finds the records of this cell in the Log Viewer: its X and Y ranges and the filters that are on. It replaces the Find condition."
+  z_computed: "In Average Z mode a record with no Z value is in no cell, and a Find condition cannot read this computed Z channel."
   filter_computed: "A Find condition reads only the log's own channels, and the filter on %{channel} is on a computed channel."
   shown: "Find is set to this cell: %{count} places"
   computed: "A Find condition reads only the log's own channels, and this cell has a computed channel."
