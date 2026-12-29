@@ -187,11 +187,13 @@ pub struct Sheet {
 
 impl Sheet {
     fn footer_right() -> String {
-        format!(
-            "v{} \u{00B7} exported {}",
-            env!("CARGO_PKG_VERSION"),
-            chrono::Local::now().format("%Y-%m-%d")
+        t!(
+            "export.meta.footer",
+            locale = &crate::i18n::sheet_locale(),
+            version = env!("CARGO_PKG_VERSION"),
+            date = chrono::Local::now().format("%Y-%m-%d")
         )
+        .to_string()
     }
 }
 

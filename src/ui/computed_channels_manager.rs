@@ -154,7 +154,11 @@ impl UltraLogApp {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.computed_channels_search)
-                                .hint_text(t!("computed.search"))
+                                .hint_text(format!(
+                                    "{} {}",
+                                    icon::MAGNIFYING_GLASS,
+                                    t!("computed.search")
+                                ))
                                 .desired_width(120.0),
                         );
                     });

@@ -29,6 +29,7 @@ menu:
   check_for_updates: "Periksa Pembaruan"
   checking_for_updates: "Memeriksa Pembaruan..."
   about: "Tentang UltraLog"
+  what_moved: "Yang berubah di 4.2"
   version: "Versi %{version}"
 
 # Tab bar (src/ui/tab_bar.rs)
@@ -38,6 +39,7 @@ tabs:
 # Files panel (src/ui/files_panel.rs)
 files:
   unload: "Bongkar log"
+  filter_logs: "Berkas log"
   loading: "Memuat %{filename}..."
   loading_of: "Memuat %{name}... %{at} dari %{total}"
   none_open: "Tidak ada log yang terbuka. Letakkan berkas di jendela, atau gunakan Pilih berkas."
@@ -343,6 +345,11 @@ update:
 
 # Toast messages (src/app.rs)
 toast:
+  error: "Galat: %{error}"
+  plot_areas_max: "Maksimum 10 area plot diizinkan"
+  plot_area_created: "Area plot dibuat"
+  plot_area_last: "Tidak dapat menghapus area plot terakhir"
+  plot_area_not_found: "Area plot tidak ditemukan"
   file_already_loaded: "Berkas sudah dimuat"
   file_loaded: "Berkas berhasil dimuat"
   time_unit_assumed: "File dimuat. File tidak menyebutkan satuan waktu, jadi waktu dibaca sebagai %{unit}. Ubah di panel File jika durasi tampak salah."
@@ -436,7 +443,7 @@ computed:
   deviation_hint: "Buat: Persentase deviasi dari target"
   deviation_desc: "Persentase deviasi dari nilai target"
   your_library: "Pustaka Anda (%{count})"
-  search: "🔍 Cari..."
+  search: "Cari..."
   no_channels: "Belum ada kanal komputasi"
   get_started: "Gunakan Buat Cepat atau klik '+ Baru' untuk memulai"
   copy: "salin"
@@ -521,6 +528,8 @@ scatter:
   hits: "Hit"
   select_axes: "Pilih sumbu X dan Y"
   no_data: "Tidak ada data untuk ditampilkan"
+  title_no_data: "Tidak Ada Data"
+  title_vs: "%{y} terhadap %{x} terhadap %{z}"
   mixed_lengths: "Kanal-kanal ini memiliki panjang berbeda dan tidak dapat diplot bersama"
   select: "Pilih..."
   left_plot: "Plot kiri"
@@ -578,6 +587,26 @@ histogram:
   paste_pick_axes: "Pilih X dan Y untuk dibandingkan."
   paste_map: "Sumbu beban dan log tampaknya memakai acuan tekanan yang berbeda. Dipakai: %{map}. Periksa di bawah tabel yang ditempel."
   paste_example: "Tabel memerlukan sumbunya: baris pertama dan kolom pertama adalah breakpoint, dan sel sudut kosong."
+  axes: "Sumbu"
+  display: "Tampilan"
+  data_range: "Rentang data"
+  table_ops: "Operasi Tabel"
+  table_cells: "Sel mengikuti breakpoint tabel yang ditempel (%{cols} × %{rows})"
+  table_axes: "Bin pada breakpoint tabel"
+  table_axes_tip: "Satu sel per breakpoint, dipusatkan padanya, agar hasilnya sejajar dengan tabel. Mati: grid seragam tempat tabel di-resample."
+  table_axes_error: "Sumbu tabel"
+  axis_mismatch: "Sumbu tidak cocok"
+  axis_mismatch_text: "%{percent} % log berada di luar sumbu kolom tabel. Periksa kanal pada X dan pastikan sumbu disalin tanpa pemisah ribuan."
+  load_mismatch: "Sumbu beban tidak cocok"
+  load_mismatch_text: "%{percent} % log berada di luar sumbu beban tabel. Periksa satuan sumbu beban (gauge atau absolut) dan pastikan kanal yang benar ada pada Y."
+  select_z: "Pilih sumbu Z untuk mode Rata-rata"
+  cell_hits: "Jumlah:"
+  cell_mean: "Rata-rata:"
+  cell_avg: "Rata-rata:"
+  grid_cols: "Kolom (bin X)"
+  grid_rows: "Baris (bin Y)"
+  range_from_table: "Ditentukan oleh tabel yang ditempel: data di luar titik terluarnya dihitung ke sel terluar, karena pencarian ECU dibatasi di sana."
+  range_line: "%{name}: %{min} sampai %{max}"
 
 # Chart (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
@@ -617,6 +646,10 @@ markers:
   save_failed: "Penanda tidak tersimpan: %{details}"
   exported: "%{count} penanda diekspor"
   import_failed: "Penanda tidak dapat diimpor: %{details}"
+  import_too_large: "berkas terlalu besar untuk berkas penanda"
+  import_newer: "berkas berasal dari UltraLog yang lebih baru"
+  import_empty: "berkas tidak memiliki penanda"
+  file_filter: "Penanda UltraLog"
   imported: "%{count} penanda diimpor"
   imported_some: "%{count} penanda diimpor. %{skipped} berada di luar log ini."
   marked: "%{count} dari %{total} tempat ditandai"
@@ -788,6 +821,9 @@ spectrum:
 chart:
   select_channels: "Pilih kanal untuk menampilkan grafik"
   same_scale: "Skala sama"
+  drop_here: "Letakkan kanal di sini"
+  plot_no_channels: "Tidak ada kanal di plot ini"
+  delete_plot_area: "Hapus area plot"
   same_scale_tooltip: "Kanal dengan satuan yang sama berbagi satu rentang, sehingga nilai dan targetnya digambar dengan urutan yang benar. Lambda dan AFR dihitung sebagai satu satuan."
   cursor: "Kursor"
   plot_active: "Plot aktif: kanal yang Anda klik di panel Kanal akan masuk ke sini."
@@ -842,6 +878,36 @@ export:
   block_no_table: "Jalankan alat untuk mendapatkan tabel yang akan diekspor."
   block_no_pull: "Centang pull untuk mengekspor grafiknya."
   block_health: "Kesehatan tidak punya ekspor gambar. Gunakan Salin sebagai teks di alat ini."
+  filter_pdf: "Dokumen PDF"
+  filter_png: "Gambar PNG"
+  err:
+    nothing: "Tidak ada yang diekspor"
+    no_time_range: "Rentang waktu tidak tersedia"
+    no_log: "Tidak ada log yang terbuka"
+    no_channels: "Tidak ada kanal yang dipilih"
+    invalid_file: "Indeks berkas tidak valid"
+    empty_range: "Rentang ini tidak berisi rekaman dari log tab ini"
+    no_channel_data: "Data kanal tidak tersedia"
+    invalid_range: "Rentang waktu tidak valid"
+    no_data: "Data tidak tersedia"
+    no_file: "Tidak ada berkas yang dimuat"
+    no_x: "Sumbu X belum dipilih"
+    no_y: "Sumbu Y belum dipilih"
+    scatter_axes: "Pilih kanal X dan Y untuk mengekspor scatter plot"
+    no_measures: "Tabel tidak memiliki ukuran"
+    no_cells: "Tabel tidak memiliki sel"
+  meta:
+    records_channels: "%{records} rekaman · %{channels} kanal"
+    records: "%{count} rekaman"
+    samples: "%{count} sampel"
+    offset: "%{role} %{file} · offset %{offset} d"
+    filter: "filter: %{formula}"
+    filter_none: "tidak ada"
+    vs: "%{y} terhadap %{x}"
+    cells_events: "%{filled}/%{total} sel · %{events} kejadian"
+    cells_high: "%{filled}/%{total} sel · %{high} keyakinan tinggi"
+    low_blank: "keyakinan rendah dikosongkan"
+    footer: "v%{version} · diekspor %{date}"
 
 # About window (src/ui/about_window.rs)
 about:
@@ -879,6 +945,7 @@ analysis:
   switch_off: "nonaktif"
   needs_channel: "Pilih kanal untuk %{role}."
   channel_missing: "Log ini tidak punya kanal \"%{name}\". Pilih satu untuk %{role}."
+  result_stats: "Min: %{min}  Maks: %{max}  Rata-rata: %{mean}  (%{count} titik)"
   unit:
     samples: "sampel"
     of_sample_rate: "× laju sampel"
@@ -898,6 +965,129 @@ analysis:
     volumetric_efficiency: "Memperkirakan efisiensi volumetrik dari RPM, MAP, dan suhu intake."
     injector_duty_cycle: "Duty cycle injektor dari lebar pulsa dan RPM."
     lambda_calculator: "Mengubah kanal AFR menjadi lambda untuk bahan bakar Anda."
+  param:
+    moving_average:
+      channel:
+        label: "Kanal:"
+        tip: "Kanal numerik apa pun yang akan dihaluskan"
+      window_size:
+        label: "Jendela:"
+        tip: "Jumlah sampel yang dirata-ratakan (lebih besar = lebih halus)"
+    exponential_moving_average:
+      channel:
+        label: "Kanal:"
+        tip: "Kanal numerik apa pun yang akan dihaluskan"
+      alpha:
+        label: "Alfa:"
+        tip: "Faktor pemulusan: 0,1 = sangat halus, 0,5 = sedang, 0,9 = responsif"
+    median_filter:
+      channel:
+        label: "Kanal:"
+        tip: "Kanal dengan noise lonjakan yang akan dihapus"
+      window_size:
+        label: "Jendela:"
+        tip: "Harus bilangan ganjil. Lebih besar = menghapus lonjakan yang lebih lebar"
+    butterworth_lowpass:
+      channel:
+        label: "Kanal:"
+        tip: "Kanal yang akan difilter. Umum: RPM, MAP, TPS, AFR, Knock"
+      cutoff_normalized:
+        label: "Cutoff:"
+        tip: "Cutoff ternormalisasi (0-0,5). 0,1 = 10% dari sample rate. Lebih rendah = pemulusan lebih kuat"
+      order:
+        label: "Orde:"
+        tip: "Orde filter (1-8). Lebih tinggi = cutoff lebih tajam tetapi lebih banyak ringing. Disarankan 2-4"
+    butterworth_highpass:
+      channel:
+        label: "Kanal:"
+        tip: "Kanal yang komponen DC dan drift-nya akan dihapus. Umum: sensor knock, data getaran"
+      cutoff_normalized:
+        label: "Cutoff:"
+        tip: "Cutoff ternormalisasi (0-0,5). Frekuensi di bawahnya akan dihapus"
+      order:
+        label: "Orde:"
+        tip: "Orde filter (1-8). Lebih tinggi = cutoff lebih tajam. Disarankan 2-4"
+    descriptive_stats:
+      channel:
+        label: "Kanal:"
+        tip: "Kanal apa pun untuk menghitung statistik min/maks/rata-rata/standar deviasi"
+    correlation:
+      channel_x:
+        label: "Kanal X:"
+        tip: "Kanal pertama (mis. RPM, TPS, MAP)"
+      channel_y:
+        label: "Kanal Y:"
+        tip: "Kanal kedua yang dikorelasikan (mis. AFR, Fuel Trim)"
+    rate_of_change:
+      channel:
+        label: "Kanal:"
+        tip: "Kanal yang akan diturunkan. Umum: RPM (akselerasi), TPS (laju throttle)"
+      time_based:
+        label: "Per detik:"
+        tip: "Jika dicentang, laju dihitung per detik. Jika tidak, per sampel"
+    fuel_trim_drift:
+      channel:
+        label: "Fuel Trim:"
+        tip: "Kanal fuel trim. Nama umum: LTFT, STFT, Long Term FT, Short Term FT, Fuel Trim, FT Bank1"
+      k:
+        label: "Sensitivitas (k):"
+        tip: "Parameter slack CUSUM. Lebih rendah = lebih peka terhadap drift kecil. Default 2,5"
+      h:
+        label: "Ambang (h):"
+        tip: "Ambang deteksi. Lebih rendah = deteksi lebih cepat, alarm palsu lebih banyak. Default 20"
+      baseline_pct:
+        label: "Baseline:"
+        tip: "% data dari awal yang dipakai sebagai baseline. Default 10%"
+    rich_lean_zone:
+      channel:
+        label: "AFR/Lambda:"
+        tip: "Kanal AFR atau Lambda. Jenis satuan dideteksi otomatis. Umum: AFR, Lambda, Wideband O2, O2"
+      target:
+        label: "Target:"
+        tip: "Nilai target. Atur 0 untuk deteksi otomatis (AFR: 14,7, Lambda: 1,0). Atau atur secara manual."
+      rich_threshold:
+        label: "Ambang kaya:"
+        tip: "Atur 0 untuk deteksi otomatis (AFR: 0,5, Lambda: 0,03). Kaya = di bawah (target - ambang)"
+      lean_threshold:
+        label: "Ambang miskin:"
+        tip: "Atur 0 untuk deteksi otomatis (AFR: 0,5, Lambda: 0,03). Miskin = di atas (target + ambang)"
+    afr_deviation:
+      channel:
+        label: "AFR/Lambda:"
+        tip: "Kanal AFR atau Lambda. Jenis satuan dideteksi otomatis. Umum: AFR, Lambda, Wideband O2, O2"
+      target:
+        label: "Target:"
+        tip: "Nilai target. Atur 0 untuk deteksi otomatis (AFR: 14,7, Lambda: 1,0). Atau atur secara manual."
+    volumetric_efficiency:
+      rpm_channel:
+        label: "RPM:"
+        tip: "Kanal RPM mesin. Nama umum: RPM, Engine Speed, Engine RPM"
+      map_channel:
+        label: "MAP (kPa):"
+        tip: "Tekanan absolut manifold dalam kPa. Nama umum: MAP, Manifold Pressure, Boost"
+      iat_channel:
+        label: "IAT:"
+        tip: "Suhu udara masuk dalam °C. Nama umum: IAT, Intake Temp, Air Temp, ACT"
+      displacement_l:
+        label: "Kapasitas silinder:"
+        tip: "Kapasitas silinder mesin dalam liter. Contoh: 2,0, 3,5, 5,7"
+      is_iat_kelvin:
+        label: "IAT dalam Kelvin:"
+        tip: "Centang jika kanal IAT sudah dalam Kelvin (jarang). Biasanya °C."
+    injector_duty_cycle:
+      pulse_width_channel:
+        label: "Pulse width (ms):"
+        tip: "Pulse width injektor dalam milidetik. Nama umum: IPW, Inj PW, Pulse Width, Fuel PW, Inj DC"
+      rpm_channel:
+        label: "RPM:"
+        tip: "Kanal RPM mesin. Nama umum: RPM, Engine Speed, Engine RPM"
+    lambda_calculator:
+      afr_channel:
+        label: "Kanal AFR:"
+        tip: "Kanal rasio udara-bahan bakar. Nama umum: AFR, O2, Wideband, A/F Ratio"
+      stoich_afr:
+        label: "AFR stoikiometri:"
+        tip: "AFR stoikiometri untuk bahan bakar Anda. Bensin: 14,7, E85: 9,8, E10: 14,1, Metanol: 6,4"
 
 # Fuel Correction tool (src/ui/table_generator.rs)
 fuel:
@@ -1183,6 +1373,17 @@ tools:
   health: "Kesehatan"
   knock_map: "Peta Knock"
   needs_log: "Buka log terlebih dahulu."
+  analysis_help: "Jalankan pemrosesan sinyal dan analisis statistik pada data log."
+  analyzers_available: "%{count} analyzer tersedia"
+  open_analysis: "Buka panel analisis"
+  analysis_results: "%{count} hasil analisis untuk berkas saat ini"
+  analysis_needs_file: "Muat berkas untuk mengakses alat analisis"
+  templates_in_library: "%{count} templat di pustaka"
+  new: "Baru"
+  manage_library: "Kelola pustaka"
+  computed_on_file: "%{count} kanal hitungan di berkas saat ini"
+  quick_apply: "Terapkan Cepat:"
+  export_help: "Ekspor visualisasi sebagai gambar atau dokumen."
   # Groups of the tool row and the View menu (src/ui/tool_switcher.rs)
   group:
     view: "Lihat"
@@ -1295,6 +1496,7 @@ tune:
   attached: "Tune terpasang ke %{log}"
   open_log_first: "Buka log dulu, lalu tune-nya"
   open_failed: "Tune tidak bisa dibaca"
+  file_filter: "Tune TunerStudio"
   bad_axes: "Sumbu tabel tune tidak dapat digunakan."
 laps:
   title: "Lap"
@@ -1460,3 +1662,26 @@ review:
   of: "%{at} dari %{count}"
   back: "Kembali ke %{tool}"
   close: "Tutup bilah tinjauan"
+what_moved:
+  title: "Yang berubah di 4.2"
+  intro: "Tidak ada fungsi yang dihapus. Kontrol ini punya lokasi baru."
+  tools: "Baris alat"
+  tools_text: "Alat dibagi dalam tiga grup: Lihat, Periksa, dan Tune. Cmd/Ctrl+1 sampai 9 membuka alat yang sama seperti sebelumnya."
+  panels: "Nama panel"
+  panels_text: "Panel kedua bernama Kanal di Log Viewer dan Konfigurasi di alat lainnya. Panel Alat sekarang bernama Analisis."
+  channels: "Daftar kanal"
+  channels_text: "Daftar kanal ada di bagian atas panel Kanal. Plot, Tampilan awal, Cari, Penanda, Tata letak plot, Bandingkan, dan Kanal Komputasi adalah bagian di bawahnya. Bagian dapat ditutup hingga judulnya saja."
+  follow: "Ikuti"
+  follow_text: "Ikuti menggantikan pelacakan kursor. Tampilan mengikuti kursor. Menggeser akan menjedanya, dan tombol Ikuti di atas grafik membawa tampilan kembali. Anda bisa menggeser dan memperbesar saat Ikuti aktif."
+  overview: "Log dibuka di Ikhtisar"
+  overview_text: "Log yang Anda buka mulai di tampilan Ikhtisar. Pengaturan → Log mengembalikan grafik kosong."
+  cards: "Kartu kanal"
+  cards_text: "Kartu tampil satu baris masing-masing. Min, maks, dan lompatan ada di kartu saat kursor diarahkan dan di menu kartu. Pengaturan → Grafik mengembalikan kartu besar."
+  laps: "Lap"
+  laps_text: "Lap ada di menu Tampilan, di panel Analisis, dan di kartu berkas."
+  shortcuts: "Pintasan keyboard"
+  shortcuts_text: "Bantuan → Pintasan keyboard menampilkan semua tombol. Tombol ? juga membukanya."
+  recent: "Berkas terbaru"
+  recent_text: "Berkas → Terbuka baru-baru ini dan layar awal menampilkan sepuluh log terakhir yang Anda buka."
+  reopen: "Bantuan → Yang berubah di 4.2 membuka ini lagi."
+  close: "Mengerti"

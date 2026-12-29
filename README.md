@@ -6,7 +6,7 @@ A high-performance, cross-platform ECU log viewer written in Rust.
 
 ![CI](https://github.com/ClassicMiniDIY/UltraLog/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)
-![Version](https://img.shields.io/badge/version-4.1.0-green.svg)
+![Version](https://img.shields.io/badge/version-4.2.0-green.svg)
 
 ---
 
@@ -50,7 +50,10 @@ UltraLog is an **independent, open-source** desktop application designed for aut
 - **Markers and notes** - Press `M` to mark the cursor position or the selected range with a note; markers come back when you open the log again, show in PDF and PNG exports, and can be exported for someone else
 - **Range statistics** - `Shift`+drag on the chart (or **Range stats** beside the record counter) and the channel cards show Min, Mean, Max and Change for that range; zoom to it or copy the numbers as a table, `Shift`+click to clear
 - **Real-time cursor values** - Legend shows live values at cursor position with proper units
-- **Values at the pointer** - Move the mouse over the chart for a line and a box with every channel's value at that point, without clicking (turn it off in Settings → Display)
+- **Values at the pointer** - Move the mouse over the chart for a line and a box with every channel's value at that point, without clicking (turn it off in Settings → Chart)
+- **One channel list** - The Channels panel starts with one searchable list: your favourites (the star) first, then computed channels (marked ƒ), channels with data, and empty channels last. Enter adds the first match
+- **Compact channel cards** - One line per selected channel above the chart. Min, max and the jumps are in the hover card and the card menu, with **Colour**, **Move to plot** and **Remove from the chart**. Settings → Chart → **Compact channel cards** gives you the large cards back
+- **Chart toolbar** - **Select range** (no Shift needed), **Zoom out**, **Zoom in**, **Fit log** and **Follow** above the plots. Right-click a plot to add a marker, start or end a range, or open the Frequency view
 - **High-performance rendering** - LTTB (Largest Triangle Three Buckets) algorithm reduces millions of points to 2,000 while preserving visual fidelity
 - **Stacked plot areas** - Split the chart into up to 10 independent vertically-stacked panels, each with its own Y-axis and channel set — ideal for comparing channels with wildly different scales
 - **Plot layouts** - Save the plot mode, plot areas, their heights and channels under a name, then apply that layout to any log in one click. Channels match by name, so a layout made on one log works on the next
@@ -58,19 +61,23 @@ UltraLog is an **independent, open-source** desktop application designed for aut
 ### Timeline and Playback
 - **Interactive timeline** - Click anywhere on the chart or use the scrubber to navigate
 - **Playback controls** - Play, pause, stop with adjustable speed (0.25x, 0.5x, 1x, 2x, 4x, 8x)
-- **Cursor tracking mode** - Keep the cursor centered while scrubbing through data
+- **Follow** - The view goes with the cursor in playback, scrubbing, steps and jumps. A pan pauses it, and the **Follow** button above the chart brings the view back. You can pan and zoom while it is on
+- **Linked time** - Stacked plots share one time range; **Independent time** gives each plot its own
 - **Manual time input** - Type a specific time in seconds to jump directly to that position
 
 ### Multi-File Support
-- **Tab-based interface** - Open multiple log files with Chrome-style tabs
-- **Drag and drop** - Simply drop files onto the window to load them
+- **Tab-based interface** - Open multiple log files with Chrome-style tabs. The tabs are on screen in every tool
+- **Drag and drop** - Drop files onto the window to load them. A file dropped while another loads is queued
+- **Overview on open** - A log you open starts on the **Overview** view: engine speed, throttle, load and lambda, when the log has them. Settings → Logs → **Open a log with** gives you the empty chart back
+- **Recent files** - **File → Open recent** and the start screen list the last ten logs you opened
+- **Reopen closed tab** - **View → Reopen closed tab** (`Ctrl/Cmd + Shift + W`) brings back the last tab you closed, while its log is loaded
 - **Per-tab state** - Each tab maintains its own channel selections and view settings
 - **Duplicate detection** - Prevents loading the same file twice
 - **Frequency view** - Select a range and click **Frequency** to see the spectrum of a channel: boost hunting, idle oscillation or closed-loop cycling show as peaks with their frequency and period
 - **Log compare** - Overlay up to two more logs in the same tab: channels group by name, log B is dashed and log C dotted in the same colour on a shared scale, with a time offset and **Align at cursor** per log to line up the pulls
 
 ### Unit Conversion
-Configurable units for 8 measurement categories:
+Configurable units for 9 measurement categories:
 - **Temperature** - Kelvin, Celsius, Fahrenheit
 - **Pressure** - kPa, PSI, Bar
 - **Speed** - km/h, mph
@@ -104,14 +111,16 @@ Configurable units for 8 measurement categories:
 ### Additional Tools
 - **Scatter Plot** - XY scatter visualization for channel correlation analysis
 - **Histogram** - 2D heatmap visualization with configurable grid sizes for analyzing channel distributions, coloured with the theme's colour-blind safe maps
+- **Show in log** - Select a Histogram or Scatter Plot cell, then click **Show in log**: the Log Viewer steps through the places where the log was in that cell
 - **MCP Server** - Built-in Model Context Protocol server lets Claude Desktop (or any MCP client) read your logs and drive UltraLog — load files, select channels, run every analysis (table generators, histogram, spectrum, pulls, health, laps), set up cars, tracks and markers, and compare logs — via `http://localhost:52453/mcp`. Setup and the tool list: wiki *Claude and MCP*
-- **Table Generators** - Mine logged events into tuning tables. Each is a tool tab beside Histogram (⌘4 / ⌘5 / ⌘6), with setup in the Tool Properties panel and CSV, clipboard, PNG and PDF export:
+- **Table Generators** - Mine logged events into tuning tables. Each is a tool tab beside Histogram (⌘4 / ⌘5 / ⌘6), with setup in the **Setup** panel and CSV, clipboard, PNG and PDF export:
   - **Lambda Delay Table** - time from injector pulse-width steps to the wideband response, binned by RPM × load, for closed-loop O2 delay tables (ms, engine cycles or ignition events)
   - **Acceleration Enrichment Table** - tip-in lean/rich excursion depth, duration and a suggested starting correction, binned by RPM × throttle rate, with lambda-delay compensation from a table generated in the same session
   - **Fuel Correction Table** - the fuel change per cell that would have put measured lambda on target, from steady-state samples only, with the ECU's own fuel trims folded in. Paste your fuel table to bin on its own breakpoints and copy back a corrected table in the same layout; cells with a lean-out risk (large corrections, high injector duty, low fuel pressure) keep their value
   - Auto-suggested channel roles, per-cell sample counts and confidence, multi-log accumulation, event inspector with jump-to-time, CSV export and tab-separated clipboard copy
 - **Pulls (virtual dyno)** - Finds the full-throttle pulls in every open log and draws up to 8 of them over RPM, with any channel (boost, AFR, timing) below. Enter the car's weight for estimated wheel power and torque. Gears are measured from the log, or typed or worked out from the gearbox when the log has no speed. Cars are saved. Exports to PDF, PNG and CSV
 - **Health report** - Every log is checked when it opens: lean under load, injector duty, fuel pressure, knock, coolant, battery voltage, trigger errors, lost sensor readings and ECU warning lamps. The file card shows how many things to check, and the report steps through the places. It also lists the checks that could not run, and why
+- **Review bar** - After **Show in the Log Viewer** from Health or Pulls, a bar above the chart names the finding, counts the places ("3 of 31"), steps to the next and previous place and goes back to the tool
 - **Knock Map** - Knock events over RPM × load (⌘9): knocks counted and the worst timing taken out per cell. Reads a knock counter, a retard channel or both, and every cylinder of a per-cylinder set. Events while the engine starts or stops are left out
 - **Starter views** - The empty chart offers ready-made stacked plots for the channels a log has (Overview, Fuel, Boost, Ignition and knock, Temperatures and pressures, Track). **Same scale** puts a value and its target, such as lambda and its target, on one range
 - **Lap timing** - A start/finish line on the Track Map, lap and sector times, the best and theoretical best lap, the time gained or lost against a reference lap as a channel, and two laps overlaid over distance. Saved tracks keep the line and splits for the next session
@@ -121,8 +130,15 @@ Configurable units for 8 measurement categories:
   - **Statistics** - Min/max, percentiles, standard deviation calculations
   - **AFR Analysis** - Air-Fuel Ratio analysis with target comparison
   - **Derived Channels** - Calculated channels from existing data
-- **Normalization Editor** - Create custom field name mappings for cross-ECU comparison
-- **Field Normalization** - Maps ECU-specific channel names to standard names (e.g., "Act_AFR" → "AFR")
+- **Channel names** - **Use standard channel names** maps ECU-specific channel names to standard names (e.g., "Act_AFR" → "AFR") for cross-ECU comparison. Add names of your own in the **Channel names** window, or with **Rename channel…** on a channel's right-click menu and card menu
+
+### Getting Around
+- **Tool row in three groups** - **View** (Log Viewer, Scatter Plots, Histogram), **Check** (Health, Pulls) and **Tune** (Fuel Correction, Knock Map, Lambda Delay, Accel Enrichment). `Ctrl/Cmd + 1` to `9` open the same tools as before
+- **Side panels** - **Files**, **Channels** (in the Log Viewer) or **Setup** (in every other tool), **Analyze** and **Settings**. Panel sections close to a title and a one-line summary, and the app remembers which ones you keep open
+- **Undo** - `Ctrl/Cmd + Z`, or the **Undo** button on the message, for: delete a plot, apply a plot layout, apply a starter view, delete a computed channel template, reset channel names, and Show in log
+- **Keyboard shortcuts window** - **Help → Keyboard shortcuts** (or the `?` key) lists every key. Menus and tooltips show the keys of your platform
+- **What moved** - **Help → What moved in 4.2** lists the controls that have a new place. It opens once on the first launch after an update from an older version
+- **Messages** - Messages queue. An error stays until you close it. A disabled button says why
 
 ### Night Drive Look
 - **Ultra intensity** - one slider from **Stealth** (quiet greys, the default) through **Night Drive** and **Neon** to **Ultra** (glow, gradients and a grid floor under the chart), in the menu bar and in Settings. It never changes data colours or text contrast
@@ -355,10 +371,11 @@ cargo build --release
 1. **Launch UltraLog** - Double-click the application or run from terminal
 
 2. **Load a log file** - Either:
-   - Click the "Select a file" button in the left sidebar
+   - Use **File → Open Log File...** (`Ctrl/Cmd + O`), or click **Select a file** in the **Files** panel
    - Drag and drop a log file onto the window
+   - Pick a log from **Recent files** on the start screen, or from **File → Open recent**
 
-3. **Select channels** - Click channel names in the right panel to add them to the chart (up to 10)
+3. **Select channels** - The log opens on the **Overview** view. Click a channel in the list at the top of the **Channels** panel to add it to the chart (up to 10)
 
 4. **Navigate the data** -
    - Click anywhere on the chart to move the cursor
@@ -366,9 +383,9 @@ cargo build --release
    - Use playback controls to animate through the data
 
 5. **Customize your view** -
-   - Change units via the **Units** menu
-   - Enable **Cursor Tracking** to keep the cursor centered
-   - Set the look in **Settings → Display**: Ultra intensity, **Color blind mode**, **High contrast**
+   - Change units in **Settings → Units**
+   - Use **Follow** above the chart: the view goes with the cursor, and a pan pauses it
+   - Set the look in **Settings → Appearance** (**Ultra intensity**, **Font size**) and **Settings → Accessibility** (**Color blind mode**, **High contrast**)
 
 ---
 
@@ -376,13 +393,26 @@ cargo build --release
 
 ### Interface Overview
 
-UltraLog v2.0 features a VS Code-style interface with an activity bar on the far left:
+UltraLog has an activity bar on the far left. It switches the side panel:
 
 **Activity Bar Panels:**
-- **Files** (folder icon) - File list, drop zone, loaded files management
-- **Channels** (list icon) - Channel selection, search, selected channel cards
-- **Tools** (wrench icon) - Access to Scatter Plot, Histogram, and Analysis Tools
-- **Settings** (gear icon) - All application settings in one place (units, display options, accessibility)
+- **Files** - The loaded files, **Select a file**, and a card for each log that did not load
+- **Channels** / **Setup** - The second panel. In the Log Viewer it is **Channels**: the channel list, then the sections Plots, Starter views, Find, Markers, Plot layouts, Compare and Computed Channels. In every other tool it is **Setup**: the controls of that tool
+- **Analyze** - Analysis Tools, the table tools, Laps, Computed Channels and Export
+- **Settings** - Eight sections with a filter box: Units, Chart, Appearance, Accessibility, Channel names, Logs, Updates, Language
+
+**Tool row:**
+The tools are in three groups. `Ctrl/Cmd + 1` to `9` open the same tools as in older versions, whatever the order in the row.
+- **View** - Log Viewer, Scatter Plots, Histogram
+- **Check** - Health, Pulls
+- **Tune** - Fuel Correction, Knock Map, Lambda Delay, Accel Enrichment
+
+**Help:**
+- **Help → Keyboard shortcuts** (or the `?` key) lists every key
+- **Help → What moved in 4.2** lists the controls that have a new place since older versions
+
+**Undo:**
+`Ctrl/Cmd + Z` (or **Edit → Undo**, or the **Undo** button on the message) restores the state before these actions: delete a plot, apply a plot layout, apply a starter view, delete a computed channel template, reset channel names, and Show in log. The key does nothing while a text field has the focus.
 
 ### Loading Log Files
 
@@ -401,16 +431,37 @@ UltraLog automatically detects the ECU format based on file contents:
 **Loading multiple files:**
 - Each file opens in its own tab
 - Switch between tabs by clicking them
-- Close tabs with the × button
+- Close tabs with the × button. The log stays loaded
+- **View → Reopen closed tab** (`Ctrl/Cmd + Shift + W`) brings back the last tab you closed
 - The same file cannot be loaded twice
+
+**When a log opens:**
+- It starts on the **Overview** view: engine speed, throttle, load and lambda, when the log has them. A message offers **Undo**
+- To start on an empty chart, set Settings → Logs → **Open a log with** to **Empty chart**
+
+**Recent files:**
+- **File → Open recent** and the start screen list the last ten logs you opened
+- A file that is no longer in its folder is greyed, with **Remove**
+
+**When a log does not load:**
+- The **Files** panel shows a card with the reason, and the buttons **Retry**, **Copy details**, **Report issue** and **Dismiss**
 
 ### Visualizing Data
 
 **Selecting channels:**
-1. Use the search box to filter channels by name
+1. The channel list is at the top of the **Channels** panel. Use the search box to filter channels by name; Enter adds the first match
 2. Click a channel name to add it to the chart (turns blue when selected)
 3. Click again to remove it from the chart
 4. Up to 10 channels can be displayed simultaneously
+5. Click the star on a channel to add it to your favourites. Favourites are listed first in every log
+6. Computed channels applied to the log are in the same list, marked ƒ. Channels with no data are at the end
+7. In stacked mode, a channel you click goes to the active plot: the plot you last clicked
+
+**Channel cards:**
+- Each selected channel has a one-line card above the chart
+- Min, max and the jumps to them are in the hover card and in the card menu
+- The card menu also has **Colour**, **Move to plot**, **Rename channel…** and **Remove from the chart**
+- Settings → Chart → **Compact channel cards** switches between the one-line cards and the large cards
 
 **Understanding the chart:**
 - All channels are normalized to 0-1 range for easy comparison
@@ -420,17 +471,21 @@ UltraLog automatically detects the ECU format based on file contents:
   - Current value at cursor position with units
 
 **Zooming and panning:**
-- Scroll to zoom in/out on the time axis
+- The toolbar above the plots has **Select range**, **Zoom out**, **Zoom in**, **Fit log** and **Follow**
+- **Fit log** shows the whole log
 - Click and drag to pan the view
-- Double-click to reset zoom
+- The scroll wheel pans the view. With Settings → Chart → **Scroll to zoom** on, it zooms the time axis
+- **Select range**, then a drag on a plot, selects a range for the statistics. `Shift`+drag does the same
+- Right-click a plot for **Add marker here**, **Start range here**, **End range here**, Zoom to range, Frequency and **Fit log**
+- Stacked plots share one time range. **Independent time** in the Plots section gives each plot its own
 
 ### Comparing Logs
 
 Overlay one or two more logs on the current tab, for example the same pull before and after two tune changes:
 
 1. Load the logs and open the tab of the first one (log **A**)
-2. In the Channels panel, use **Add log to compare…** under **Compare** (or **File → Compare with…**). **Open file…** loads a log that is not open yet. The first log added is **B**, the second **C**; a log keeps its letter until you remove it
-3. Pick channels as usual. Each channel brings its match from every compared log along, grouped by name (with field normalization on, `Engine Speed` groups with `RPM`). Log B is drawn dashed and log C dotted in the same colour, and a group shares one scale so the higher peak looks higher
+2. In the Channels panel, use **Add log to compare…** in the **Compare** section (or **File → Compare with…**). **Open file…** loads a log that is not open yet. The first log added is **B**, the second **C**; a log keeps its letter until you remove it
+3. Pick channels as usual. Each channel brings its match from every compared log along, grouped by name (with **Use standard channel names** on, `Engine Speed` groups with `RPM`). Log B is drawn dashed and log C dotted in the same colour, and a group shares one scale so the higher peak looks higher
 4. Use the **Log A | B | C** switch to add a channel that only another log has. A card marked "not in B" or "not in B, C" has no match there
 5. Line each log up with its own offset (drag, type, or −1 / −0.1 / +0.1 / +1 s), or with **Align at cursor**: put the cursor on an event in log A, click that log's **Align at cursor**, then click the same event in that log. Esc cancels
 
@@ -445,8 +500,12 @@ The legend, the direct labels and the channel cards tag every series **A**, **B*
 - **Timeline scrubber** - Drag to seek through the data
 - **Time input** - Type a specific time in seconds
 
-**Cursor tracking:**
-When enabled (View menu → Cursor Tracking), the chart automatically scrolls to keep the cursor centered as you scrub through data.
+**Follow:**
+Follow replaces cursor tracking. Turn it on with the **Follow** button above the chart, or with Settings → Chart → **Follow the cursor**.
+- The view goes with the cursor in playback, scrubbing, steps and jumps
+- You can pan and zoom while it is on. A zoom changes the width that Follow keeps
+- A pan pauses it. The button then reads **Follow (paused)**; click it to go back to the cursor
+- **Window** under the setting is the width of the view a log opens at while Follow is on
 
 ### Unit Preferences
 
@@ -465,36 +524,46 @@ Access via **Settings** panel → **Units**. Changes apply immediately to all di
 
 **Note:** Unit conversion is applied at display time only - original data is never modified.
 
-### Field Normalization
+### Channel Names
 
-Field normalization maps ECU-specific channel names to standardized names, making it easier to compare data across different ECU systems.
+Standard channel names map ECU-specific channel names to standardized names, making it easier to compare data across different ECU systems. Older versions called this field normalization.
 
-**Enable/Disable:** Settings panel → Display → Field Normalization
+**Enable/Disable:** Settings panel → Channel names → **Use standard channel names**
 
 **Example mappings:**
 - "Act_AFR", "AFR1", "Aft" → "AFR"
 - "MAP", "Boost_Press" → "Manifold Pressure"
 - "RPM", "Engine_Speed" → "Engine RPM"
 
-**Custom mappings:**
-1. Open Settings panel → Display → Normalization Editor
-2. Add custom source → target mappings
-3. Changes apply immediately to channel names
+**Names of your own:**
+1. Open the **Channel names** window: Settings panel → Channel names → **Edit channel names…**. Or use **Rename channel…** on a channel's right-click menu in the channel list, or on its card menu; the window opens with that channel filled in
+2. In **Name in the log**, type the channel's name or pick it with **From this log…**
+3. In **Show as**, type the name to show or pick one with **Standard names…**
+4. Click **Add**. The change applies immediately to channel names
+5. **Remove all** removes all names of your own. **Undo** brings them back
+
+While **Use standard channel names** is off, the window says so and offers **Turn on**. Your names are kept, and show when it is on.
 
 ### Computed Channels
 
 Computed channels (also called virtual or math channels) allow you to create custom data channels from mathematical formulas. These formulas can reference existing log channels and use standard math functions.
 
 **Accessing the Manager:**
-- Settings panel → Computed Channels
+- **Analyze** panel → Computed Channels → **Manage library**
+- Or the **Computed Channels** section of the Channels panel in the Log Viewer
 
 **Creating a Computed Channel:**
-1. Click "+ New Channel" in the Computed Channels window
+1. Click **+ New** in the Computed Channels window (or **New** in the Analyze panel)
 2. Enter a **Name** for your channel (e.g., "Boost Delta")
-3. Enter a **Formula** using channel names and math operators
-4. Enter a **Unit** for display (e.g., "kPa", "psi", "%")
-5. Optionally add a **Description** for reference
-6. Click "Save" to add to your library
+3. Enter a **Formula** using channel names and math operators. The **Insert** buttons put their text at the caret; a function goes round a selection. **Channel…** inserts a channel of the open log
+4. Read the result under the formula. UltraLog checks the formula as you type; there is no Validate button. The preview covers the whole log: the record count, Min, Avg, Max and the first values
+5. Enter a **Unit** for display (e.g., "kPa", "psi", "%")
+6. Optionally add a **Description** for reference
+7. Click **Save and add to chart** to save the channel to the library, apply it to the open log and put it on the chart. Click **Save to library** to save it only
+
+A formula that names a channel the open log does not have can still be saved with **Save to library**. A formula error blocks both saves, and the reason is shown above the buttons.
+
+**Quick Create** in the Computed Channels window makes a formula from a pattern (Rate of Change, Moving Avg, % Deviation). It asks for the channel first.
 
 **Formula Syntax:**
 
@@ -557,10 +626,10 @@ Estimated wheel power; put in your own mass, drag and rolling resistance
 ```
 
 **Using Computed Channels:**
-1. Create and save a formula in the Computed Channels manager
-2. Click "Apply to File" to add it to the current log
-3. The computed channel appears in the channel list
-4. Select it like any other channel to add to the chart
+1. Create a formula and click **Save and add to chart**. The channel is applied to the open log and drawn
+2. For a template already in the library, click **Apply** in the Computed Channels window to add it to the current log
+3. The computed channel appears in the channel list of the Channels panel, marked ƒ
+4. Select it like any other channel to add to the chart, or click **+ Chart** in the Computed Channels window
 
 **Library Management:**
 - Templates are saved globally and persist between sessions
@@ -570,7 +639,7 @@ Estimated wheel power; put in your own mass, drag and rolling resistance
 
 ### Exporting
 
-1. Open the **Export** dialog: File → Export..., the **Export...** button in the Tools panel, or `Ctrl/Cmd + E`
+1. Open the **Export** dialog: File → Export..., the Export section of the **Analyze** panel, or `Ctrl/Cmd + E`
 2. Choose **PDF** or **PNG**
 3. Choose the sheet: **Paper** (light, prints cleanly) or **Graphite** (dark grey). UltraLog remembers the theme for each format
 4. Click **Export PDF** / **Export PNG** and choose where to save, or **Copy image** to put the chart or table on the clipboard
@@ -586,11 +655,15 @@ What each tool exports:
 The scatter plot tool visualizes the relationship between two channels.
 
 **To use:**
-1. Click the **Tools** icon in the activity bar
-2. Select "Scatter Plot" from the tools panel
-3. Select X-axis channel from the dropdown
-4. Select Y-axis channel from the dropdown
+1. Click **Scatter Plots** in the tool row (group **View**), or press `Ctrl/Cmd + 2`
+2. Open the **Setup** panel
+3. Select the X-axis channel with the channel picker: type to search, suggested channels are first
+4. Select the Y-axis channel
 5. Data points are plotted showing correlation between the two channels
+
+With no axes picked, the tool offers starter setups such as **Lambda against RPM** and **MAP against RPM** when the log has the channels.
+
+Click a cell for its numbers, then **Show in log**: the Log Viewer's Find is set to that cell's X and Y ranges and steps to the first place. It replaces the Find condition; **Undo** brings the old one back. The button is disabled, with the reason, for a cell with a computed channel.
 
 **Use cases:**
 - Correlate AFR vs. manifold pressure
@@ -602,33 +675,38 @@ The scatter plot tool visualizes the relationship between two channels.
 The histogram tool creates 2D heatmap visualizations for analyzing channel distributions.
 
 **To use:**
-1. Click the **Tools** icon in the activity bar
-2. Select "Histogram" from the tools panel
+1. Click **Histogram** in the tool row (group **View**), or press `Ctrl/Cmd + 3`
+2. Open the **Setup** panel
 3. Select X-axis channel
 4. Select Y-axis channel
 5. Optionally select Z-axis channel for color coding
-6. Choose grid size (10x10, 16x16, 20x20, or 25x25)
-7. Toggle between "Hit Count" and "Average Z-Value" modes
+6. Choose grid size (16x16, 32x32 or 64x64, or custom columns and rows)
+7. Toggle between **Hit Count** and **Average Z** modes
+
+With no axes picked, the tool offers starter setups such as **Lambda over RPM × MAP** when the log has the channels.
 
 **Features:**
 - Cells on the theme's sequential colour map (cividis in Color blind mode); empty cells are hatched
 - Cell statistics on hover/click
+- **Show in log** - select a cell, then click **Show in log**: the Log Viewer steps through the places where the log was in that cell's X and Y ranges. The Histogram's filters are not applied
 - Cursor position tracking during playback
 - Analyze data distributions and correlations
 - **Formula filter** - keep only samples where a formula is true, e.g. `abs(TPS - TPS@-0.2s) < 2` (steady throttle); combined with the range filters. Presets (steady throttle, not in fuel cut, engine warm, closed or open loop) appear when the log has the channels. An invalid formula filters nothing and shows its error. The Fuel Correction tool has the same filter, where an invalid formula stops the run.
-- **Histogram templates** - save the axes, cell mode, grid, Data Range, minimum hits and filters under a name in Tool Properties, then apply them to the next log in one click. Channels match by name, like plot layouts. A pasted table is not saved in a template
+- **Histogram templates** - save the axes, cell mode, grid, Data Range, minimum hits and filters under a name in the Setup panel, then apply them to the next log in one click. Channels match by name, like plot layouts. A pasted table is not saved in a template
 
 ### Analysis Tools
 
 The Analysis Tools panel provides built-in signal processing and statistical analysis.
 
 **To use:**
-1. Click the **Tools** icon in the activity bar
-2. Select "Analysis" from the tools panel
-3. Choose a category: Filters, Statistics, AFR, or Derived
-4. Select an analysis tool
-5. Configure parameters
-6. Run analysis and optionally save results as computed channels
+1. Click the **Analyze** icon in the activity bar
+2. Click **Open analysis panel**. The **Analysis Tools** window opens
+3. Choose a category: All, Filters, Statistics, AFR, or Derived
+4. Each tool is a card with its name and one line on what it is for. Click a card to open it. One card is open at a time
+5. Pick the channels on the open card. Its numbers are under **Advanced**, with their units
+6. Click **Run**, or **Run & Chart** to run the analysis and add the result to the chart. **+ Chart** adds a result to the chart later
+
+A card that cannot run says why: a channel is not picked, or the log does not have it.
 
 **Categories:**
 - **Filters** - Moving average, Kalman filter, signal smoothing
@@ -639,22 +717,22 @@ The Analysis Tools panel provides built-in signal processing and statistical ana
 ### Accessibility Features
 
 **Color blind mode:**
-- Enable via Settings panel → Display → **Color blind mode**
+- Enable via Settings panel → Accessibility → **Color blind mode**
 - Series use the 8 Okabe-Ito colours; heatmaps use cividis and a blue/orange diverging map
 - Lines past the palette repeat dashed, then dotted, and the chart labels each line at its end
 - The cursor turns white so it never matches a series
 
 **High contrast:**
-- Enable via Settings panel → Display → **High contrast**
+- Enable via Settings panel → Accessibility → **High contrast**
 - Black grounds, white text, outlined controls; turns off glow, gradients and the grid floor
 
 **Ultra intensity:**
-- The theme menu at the end of the menu bar (it shows the current level), or Settings panel → Display → **Ultra intensity**
+- The theme menu at the end of the menu bar (it shows the current level), or Settings panel → Appearance → **Ultra intensity**
 - 0-100 with stops at Stealth (default), Night Drive, Neon and Ultra
 - Changes only the chrome; data colours and text contrast stay the same
 
 **Font Scaling:**
-- Access via Settings panel → Display → Font Size
+- Access via Settings panel → Appearance → **Font size**
 - Four sizes available: S (Small), M (Medium - default), L (Large), XL (Extra Large)
 - Scales all UI text for improved readability
 - Settings persist across sessions
@@ -669,18 +747,37 @@ The Analysis Tools panel provides built-in signal processing and statistical ana
 
 ## Keyboard Shortcuts
 
+**Help → Keyboard shortcuts** (or the `?` key) shows this list in the app, with the keys of your platform. The keys do nothing while a text field has the focus.
+
 | Action     | Shortcut       |
 | ---------- | -------------- |
 | Open file  | `Ctrl/Cmd + O` |
-| Close tab  | `Ctrl/Cmd + W` |
+| Close tab (the log stays loaded) | `Ctrl/Cmd + W` |
+| Reopen the last closed tab | `Ctrl/Cmd + Shift + W` |
+| Undo | `Ctrl/Cmd + Z` |
 | Export     | `Ctrl/Cmd + E` |
 | Find by condition | `Ctrl/Cmd + F` |
 | Next / previous place | `Ctrl/Cmd + G` / `Ctrl/Cmd + Shift + G` |
-| Range statistics | `Shift` + drag on the chart |
-| Add a marker | `M` |
-| Switch tool | `Ctrl/Cmd + 1` to `Ctrl/Cmd + 8` |
+| Add a marker at the cursor or on the selected range | `M` |
+| Open the Settings panel | `Ctrl/Cmd + ,` |
+| Switch tool: Log Viewer, Scatter Plots, Histogram, Lambda Delay, Accel Enrichment, Fuel Correction, Pulls, Health, Knock Map | `Ctrl/Cmd + 1` to `Ctrl/Cmd + 9` |
+| Switch side panel: Files / Channels or Setup / Analyze | `Ctrl/Cmd + Shift + F` / `C` / `T` |
+| Step the cursor one record (10 records with `Shift`) | `Left` / `Right` |
+| Jump to the start / end of the log | `Home` / `End` |
 | Play/Pause | `Space`        |
-| Stop       | `Escape`       |
+| Stop playback | `Escape`       |
+| Keyboard shortcuts window | `?` |
+
+The digits follow the fixed tool order in the table, not the order of the grouped tool row. The playback and cursor keys act only in a tool that shows the timeline.
+
+**Mouse on the chart:**
+
+| Action     | Mouse          |
+| ---------- | -------------- |
+| Move the cursor | Click |
+| Select a range for statistics | `Shift` + drag, or **Select range**, then a drag |
+| Clear the range | `Shift` + click |
+| Plot menu | Right-click |
 
 ---
 
@@ -802,7 +899,7 @@ UltraLog/
 - Ensure you're running the release build, not debug
 
 ### "Channels show wrong units"
-- Check your Unit Preferences in the Units menu
+- Check your unit preferences in Settings → Units
 - Some ECU systems report data in specific units - UltraLog attempts to convert automatically but may need manual adjustment
 
 ### "My ECU format isn't supported"

@@ -353,7 +353,7 @@ impl UltraLogApp {
         library.items = self.markers(file_index).to_vec();
         markers::describe_log(&mut library, file);
         let Some(path) = rfd::FileDialog::new()
-            .add_filter("UltraLog markers", &["json"])
+            .add_filter(t!("markers.file_filter"), &["json"])
             .set_file_name(format!("{}.ultralog-markers.json", file.name))
             .save_file()
         else {
@@ -372,7 +372,7 @@ impl UltraLogApp {
         };
         let too_large = std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_IMPORT_BYTES);
         let text = if too_large {
-            Err("the file is too large for a marker file".to_string())
+            Err(t!("markers.import_too_large").to_string())
         } else {
             std::fs::read_to_string(path).map_err(|e| e.to_string())
         };
@@ -381,9 +381,9 @@ impl UltraLogApp {
             .and_then(|library| {
                 use crate::json_library::LibraryItem;
                 if library.version > Marker::CURRENT_VERSION {
-                    Err("the file is from a newer UltraLog".to_string())
+                    Err(t!("markers.import_newer").to_string())
                 } else if library.items.is_empty() {
-                    Err("the file has no markers".to_string())
+                    Err(t!("markers.import_empty").to_string())
                 } else {
                     Ok(library)
                 }
@@ -472,7 +472,7 @@ impl UltraLogApp {
             }
             if components::button_sm(ui, Kind::Ghost, None, t!("markers.import")).clicked()
                 && let Some(path) = rfd::FileDialog::new()
-                    .add_filter("UltraLog markers", &["json"])
+                    .add_filter(t!("markers.file_filter"), &["json"])
                     .pick_file()
             {
                 self.import_markers(file_index, &path);

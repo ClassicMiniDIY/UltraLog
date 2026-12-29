@@ -126,7 +126,7 @@ impl UltraLogApp {
     /// The *Open tune…* dialog.
     pub fn open_tune_dialog(&mut self) {
         if let Some(path) = rfd::FileDialog::new()
-            .add_filter("TunerStudio tune", &["msq"])
+            .add_filter(t!("tune.file_filter"), &["msq"])
             .pick_file()
         {
             self.open_tune_file(path);

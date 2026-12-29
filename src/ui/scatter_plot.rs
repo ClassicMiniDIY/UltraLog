@@ -224,16 +224,17 @@ impl UltraLogApp {
     /// Get the title for a heatmap based on selected axes
     fn get_scatter_plot_title(&self, config: &ScatterPlotConfig, file_idx: usize) -> String {
         if file_idx >= self.files.len() {
-            return "No Data".to_string();
+            return t!("scatter.title_no_data").to_string();
         }
         let x_name = self.scatter_channel_name(file_idx, config.x_channel);
         let y_name = self.scatter_channel_name(file_idx, config.y_channel);
-        format!(
-            "{} vs {} vs {}",
-            y_name,
-            x_name,
-            self.scatter_z_label(config, file_idx)
+        t!(
+            "scatter.title_vs",
+            y = y_name,
+            x = x_name,
+            z = self.scatter_z_label(config, file_idx)
         )
+        .to_string()
     }
 
     /// Bin a plot's channels. Shared by the screen (512 bins) and the export.

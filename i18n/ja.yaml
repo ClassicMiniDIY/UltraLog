@@ -29,6 +29,7 @@ menu:
   check_for_updates: "アップデートを確認"
   checking_for_updates: "アップデートを確認中..."
   about: "UltraLog について"
+  what_moved: "4.2 の変更点"
   version: "バージョン %{version}"
 
 # Tab bar (src/ui/tab_bar.rs)
@@ -38,6 +39,7 @@ tabs:
 # Files panel (src/ui/files_panel.rs)
 files:
   unload: "ログをアンロード"
+  filter_logs: "ログファイル"
   loading: "%{filename} を読み込み中..."
   loading_of: "%{name} を読み込み中... %{at} / %{total}"
   none_open: "ログが開かれていません。ウィンドウにファイルをドロップするか、「ファイルを選択」を使用してください。"
@@ -343,6 +345,11 @@ update:
 
 # Toast messages (src/app.rs)
 toast:
+  error: "エラー: %{error}"
+  plot_areas_max: "プロット領域は最大 10 個までです"
+  plot_area_created: "プロット領域を作成しました"
+  plot_area_last: "最後のプロット領域は削除できません"
+  plot_area_not_found: "プロット領域が見つかりません"
   file_already_loaded: "ファイルは既に読み込まれています"
   file_loaded: "ファイルの読み込みに成功しました"
   time_unit_assumed: "ファイルを読み込みました。時間の単位が指定されていないため、時間を%{unit}として読み取りました。長さがおかしい場合は、ファイルパネルで切り替えてください。"
@@ -521,6 +528,8 @@ scatter:
   hits: "ヒット数"
   select_axes: "X軸とY軸を選択してください"
   no_data: "表示するデータがありません"
+  title_no_data: "データなし"
+  title_vs: "%{x} と %{z} に対する %{y}"
   mixed_lengths: "これらのチャンネルは長さが異なるため、一緒にプロットできません"
   select: "選択..."
   left_plot: "左のプロット"
@@ -578,6 +587,26 @@ histogram:
   paste_pick_axes: "比較するため X と Y を選択してください。"
   paste_map: "負荷軸とログで圧力の基準が異なるようです。使用中: %{map}。貼り付けたテーブルの下で確認してください。"
   paste_example: "テーブルには軸が必要です。最初の行と最初の列はブレークポイントで、左上のセルは空にします。"
+  axes: "軸"
+  display: "表示"
+  data_range: "データ範囲"
+  table_ops: "テーブル演算"
+  table_cells: "セルは貼り付けたテーブルの転換点に従います (%{cols} × %{rows})"
+  table_axes: "テーブルの転換点で区分"
+  table_axes_tip: "転換点ごとに 1 セル、その点を中心にして、結果がテーブルと揃うようにします。オフ: テーブルを均等なグリッドに再サンプリングします。"
+  table_axes_error: "テーブルの軸"
+  axis_mismatch: "軸の不一致"
+  axis_mismatch_text: "ログの %{percent} % がテーブルの列軸の範囲外です。X のチャンネルと、軸が桁区切りなしでコピーされたかを確認してください。"
+  load_mismatch: "負荷軸の不一致"
+  load_mismatch_text: "ログの %{percent} % がテーブルの負荷軸の範囲外です。負荷軸の単位 (ゲージまたは絶対) と、Y に正しいチャンネルがあるかを確認してください。"
+  select_z: "平均モードの Z 軸を選択してください"
+  cell_hits: "ヒット数:"
+  cell_mean: "平均値:"
+  cell_avg: "平均:"
+  grid_cols: "列 (X の区間)"
+  grid_rows: "行 (Y の区間)"
+  range_from_table: "貼り付けたテーブルで設定: 外側の転換点より外のデータは、ECU の参照がそこで頭打ちになるため、外側のセルに含まれます。"
+  range_line: "%{name}: %{min} ～ %{max}"
 
 # Chart (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
@@ -617,6 +646,10 @@ markers:
   save_failed: "マーカーを保存できませんでした: %{details}"
   exported: "マーカーを%{count}個エクスポートしました"
   import_failed: "マーカーをインポートできませんでした: %{details}"
+  import_too_large: "ファイルがマーカーファイルとしては大きすぎます"
+  import_newer: "ファイルは新しい UltraLog で作成されました"
+  import_empty: "ファイルにマーカーがありません"
+  file_filter: "UltraLog マーカー"
   imported: "マーカーを%{count}個インポートしました"
   imported_some: "マーカーを%{count}個インポートしました。%{skipped}個はこのログの範囲外です。"
   marked: "%{total}か所中%{count}か所に印を付けました"
@@ -788,6 +821,9 @@ spectrum:
 chart:
   select_channels: "チャートを表示するにはチャンネルを選択してください"
   same_scale: "同じスケール"
+  drop_here: "ここにチャンネルをドロップ"
+  plot_no_channels: "このプロットにチャンネルはありません"
+  delete_plot_area: "プロット領域を削除"
   same_scale_tooltip: "同じ単位のチャンネルは一つの範囲を共有するため、値と目標値が正しい順序で描画されます。ラムダと AFR は一つの単位として扱います。"
   cursor: "カーソル"
   plot_active: "アクティブなプロット: チャンネル パネルでクリックしたチャンネルはここに追加されます。"
@@ -842,6 +878,36 @@ export:
   block_no_table: "エクスポートするテーブルを得るにはツールを実行してください。"
   block_no_pull: "そのプルのグラフをエクスポートするにはプルにチェックを入れてください。"
   block_health: "ヘルスは画像のエクスポートに対応していません。ツールのテキストとしてコピーを使用してください。"
+  filter_pdf: "PDF 文書"
+  filter_png: "PNG 画像"
+  err:
+    nothing: "書き出すものがありません"
+    no_time_range: "利用可能な時間範囲がありません"
+    no_log: "ログが開かれていません"
+    no_channels: "チャンネルが選択されていません"
+    invalid_file: "無効なファイル番号です"
+    empty_range: "範囲内に、このタブのログのレコードがありません"
+    no_channel_data: "チャンネルデータがありません"
+    invalid_range: "無効な時間範囲です"
+    no_data: "データがありません"
+    no_file: "ファイルが読み込まれていません"
+    no_x: "X 軸が選択されていません"
+    no_y: "Y 軸が選択されていません"
+    scatter_axes: "散布図を書き出すには X と Y のチャンネルを選択してください"
+    no_measures: "テーブルに測定項目がありません"
+    no_cells: "テーブルにセルがありません"
+  meta:
+    records_channels: "%{records} レコード · %{channels} チャンネル"
+    records: "%{count} レコード"
+    samples: "%{count} サンプル"
+    offset: "%{role} %{file} · オフセット %{offset} 秒"
+    filter: "フィルター: %{formula}"
+    filter_none: "なし"
+    vs: "%{x} に対する %{y}"
+    cells_events: "%{filled}/%{total} セル · %{events} イベント"
+    cells_high: "%{filled}/%{total} セル · %{high} 高信頼度"
+    low_blank: "低信頼度を空欄"
+    footer: "v%{version} · 書き出し日 %{date}"
 
 # About window (src/ui/about_window.rs)
 about:
@@ -879,6 +945,7 @@ analysis:
   switch_off: "オフ"
   needs_channel: "%{role} のチャンネルを選択してください。"
   channel_missing: "このログにはチャンネル \"%{name}\" がありません。%{role} 用に別のものを選択してください。"
+  result_stats: "最小: %{min}  最大: %{max}  平均: %{mean}  (%{count} 点)"
   unit:
     samples: "サンプル"
     of_sample_rate: "× サンプルレート"
@@ -898,6 +965,129 @@ analysis:
     volumetric_efficiency: "回転数、MAP、吸気温度から体積効率を推定します。"
     injector_duty_cycle: "パルス幅と回転数からインジェクターのデューティー比を求めます。"
     lambda_calculator: "AFR チャンネルを、使用燃料に合わせてラムダに変換します。"
+  param:
+    moving_average:
+      channel:
+        label: "チャンネル:"
+        tip: "平滑化する任意の数値チャンネル"
+      window_size:
+        label: "ウィンドウ:"
+        tip: "平均するサンプル数 (大きいほど滑らか)"
+    exponential_moving_average:
+      channel:
+        label: "チャンネル:"
+        tip: "平滑化する任意の数値チャンネル"
+      alpha:
+        label: "アルファ:"
+        tip: "平滑化係数: 0.1 = 非常に滑らか, 0.5 = 中程度, 0.9 = 応答が速い"
+    median_filter:
+      channel:
+        label: "チャンネル:"
+        tip: "スパイク状のノイズを除去するチャンネル"
+      window_size:
+        label: "ウィンドウ:"
+        tip: "奇数にしてください。大きいほど幅の広いスパイクを除去します"
+    butterworth_lowpass:
+      channel:
+        label: "チャンネル:"
+        tip: "フィルターをかけるチャンネル。一般的な例: RPM, MAP, TPS, AFR, Knock"
+      cutoff_normalized:
+        label: "カットオフ:"
+        tip: "正規化されたカットオフ (0-0.5)。0.1 = サンプルレートの 10 %。小さいほど強く平滑化します"
+      order:
+        label: "次数:"
+        tip: "フィルター次数 (1-8)。大きいほど急峻ですが、リンギングが増えます。2-4 を推奨"
+    butterworth_highpass:
+      channel:
+        label: "チャンネル:"
+        tip: "直流成分とドリフトを除去するチャンネル。一般的な例: ノックセンサー、振動データ"
+      cutoff_normalized:
+        label: "カットオフ:"
+        tip: "正規化されたカットオフ (0-0.5)。これより低い周波数は除去されます"
+      order:
+        label: "次数:"
+        tip: "フィルター次数 (1-8)。大きいほど急峻なカットオフになります。2-4 を推奨"
+    descriptive_stats:
+      channel:
+        label: "チャンネル:"
+        tip: "最小/最大/平均/標準偏差を計算するチャンネル"
+    correlation:
+      channel_x:
+        label: "チャンネル X:"
+        tip: "1 つ目のチャンネル (例: RPM, TPS, MAP)"
+      channel_y:
+        label: "チャンネル Y:"
+        tip: "相関を調べる 2 つ目のチャンネル (例: AFR, Fuel Trim)"
+    rate_of_change:
+      channel:
+        label: "チャンネル:"
+        tip: "微分するチャンネル。一般的な例: RPM (加速度), TPS (スロットルの変化速度)"
+      time_based:
+        label: "毎秒:"
+        tip: "チェックすると毎秒の変化率になります。オフの場合はサンプルごと"
+    fuel_trim_drift:
+      channel:
+        label: "Fuel Trim:"
+        tip: "燃料補正のチャンネル。一般的な名前: LTFT, STFT, Long Term FT, Short Term FT, Fuel Trim, FT Bank1"
+      k:
+        label: "感度 (k):"
+        tip: "CUSUM のスラック値。小さいほど小さなドリフトに敏感になります。既定は 2.5"
+      h:
+        label: "閾値 (h):"
+        tip: "検出閾値。小さいほど検出は早くなりますが、誤検出が増えます。既定は 20"
+      baseline_pct:
+        label: "基準:"
+        tip: "基準に使う、開始からのデータの割合。既定は 10 %"
+    rich_lean_zone:
+      channel:
+        label: "AFR/ラムダ:"
+        tip: "AFR または ラムダ のチャンネル。単位の種類は自動判別されます。一般的な名前: AFR, Lambda, Wideband O2, O2"
+      target:
+        label: "目標値:"
+        tip: "目標値。0 にすると自動判別します (AFR: 14.7, ラムダ: 1.0)。手動で設定することもできます。"
+      rich_threshold:
+        label: "リッチ閾値:"
+        tip: "0 にすると自動判別します (AFR: 0.5, ラムダ: 0.03)。リッチ = (目標値 - 閾値) より下"
+      lean_threshold:
+        label: "リーン閾値:"
+        tip: "0 にすると自動判別します (AFR: 0.5, ラムダ: 0.03)。リーン = (目標値 + 閾値) より上"
+    afr_deviation:
+      channel:
+        label: "AFR/ラムダ:"
+        tip: "AFR または ラムダ のチャンネル。単位の種類は自動判別されます。一般的な名前: AFR, Lambda, Wideband O2, O2"
+      target:
+        label: "目標値:"
+        tip: "目標値。0 にすると自動判別します (AFR: 14.7, ラムダ: 1.0)。手動で設定することもできます。"
+    volumetric_efficiency:
+      rpm_channel:
+        label: "RPM:"
+        tip: "エンジン回転数のチャンネル。一般的な名前: RPM, Engine Speed, Engine RPM"
+      map_channel:
+        label: "MAP (kPa):"
+        tip: "吸気マニホールド絶対圧 (kPa)。一般的な名前: MAP, Manifold Pressure, Boost"
+      iat_channel:
+        label: "IAT:"
+        tip: "吸気温度 (°C)。一般的な名前: IAT, Intake Temp, Air Temp, ACT"
+      displacement_l:
+        label: "排気量:"
+        tip: "エンジンの排気量 (リットル)。例: 2.0, 3.5, 5.7"
+      is_iat_kelvin:
+        label: "IAT がケルビン:"
+        tip: "IAT チャンネルが既にケルビンの場合にチェックします (まれ)。通常は °C です。"
+    injector_duty_cycle:
+      pulse_width_channel:
+        label: "パルス幅 (ms):"
+        tip: "インジェクターのパルス幅 (ミリ秒)。一般的な名前: IPW, Inj PW, Pulse Width, Fuel PW, Inj DC"
+      rpm_channel:
+        label: "RPM:"
+        tip: "エンジン回転数のチャンネル。一般的な名前: RPM, Engine Speed, Engine RPM"
+    lambda_calculator:
+      afr_channel:
+        label: "AFR チャンネル:"
+        tip: "空燃比のチャンネル。一般的な名前: AFR, O2, Wideband, A/F Ratio"
+      stoich_afr:
+        label: "理論空燃比:"
+        tip: "使用燃料の理論空燃比。ガソリン: 14.7, E85: 9.8, E10: 14.1, メタノール: 6.4"
 
 # Fuel Correction tool (src/ui/table_generator.rs)
 fuel:
@@ -1183,6 +1373,17 @@ tools:
   health: "ヘルス"
   knock_map: "ノックマップ"
   needs_log: "先にログを開いてください。"
+  analysis_help: "ログデータに信号処理と統計分析を実行します。"
+  analyzers_available: "利用可能なアナライザー %{count} 件"
+  open_analysis: "分析パネルを開く"
+  analysis_results: "現在のファイルの分析結果 %{count} 件"
+  analysis_needs_file: "分析ツールを使うにはファイルを読み込んでください"
+  templates_in_library: "ライブラリのテンプレート %{count} 件"
+  new: "新規"
+  manage_library: "ライブラリを管理"
+  computed_on_file: "現在のファイルの計算チャンネル %{count} 件"
+  quick_apply: "クイック適用:"
+  export_help: "可視化の結果を画像または文書として書き出します。"
   # Groups of the tool row and the View menu (src/ui/tool_switcher.rs)
   group:
     view: "表示"
@@ -1295,6 +1496,7 @@ tune:
   attached: "%{log}にチューンを関連付けました"
   open_log_first: "先にログを開いてから、そのチューンを開いてください"
   open_failed: "チューンを読み込めませんでした"
+  file_filter: "TunerStudio チューン"
   bad_axes: "チューンテーブルの軸は使用できません。"
 laps:
   title: "ラップ"
@@ -1460,3 +1662,26 @@ review:
   of: "%{at} / %{count}"
   back: "%{tool} に戻る"
   close: "レビューバーを閉じる"
+what_moved:
+  title: "4.2 の変更点"
+  intro: "削除された機能はありません。これらの操作部は新しい場所に移りました。"
+  tools: "ツール列"
+  tools_text: "ツールは 表示、確認、チューン の 3 グループに分かれています。Cmd/Ctrl+1 から 9 は以前と同じツールを開きます。"
+  panels: "パネル名"
+  panels_text: "2 番目のパネルは、ログビューアーでは チャンネル、それ以外のツールでは セットアップ と呼ばれます。ツールパネルは 分析 に変わりました。"
+  channels: "チャンネル一覧"
+  channels_text: "チャンネル一覧は チャンネル パネルの上部にあります。プロット、スタートビュー、検索、マーカー、プロットレイアウト、比較、計算チャンネル はその下のセクションです。セクションはタイトルだけに折りたためます。"
+  follow: "追従"
+  follow_text: "追従 は カーソル追従 に代わるものです。表示はカーソルに従います。ドラッグすると一時停止し、グラフ上の 追従 ボタンで表示を戻せます。追従 がオンのままでも、移動やズームはできます。"
+  overview: "ログは 概要 で開きます"
+  overview_text: "開いたログは 概要 ビューで始まります。設定 → ログ で空のグラフに戻せます。"
+  cards: "チャンネルカード"
+  cards_text: "カードは 1 行ずつ表示されます。最小、最大、変化量はホバーカードとカードのメニューにあります。設定 → グラフ で大きなカードに戻せます。"
+  laps: "ラップ"
+  laps_text: "ラップ は 表示 メニュー、分析 パネル、ファイルカードにあります。"
+  shortcuts: "キーボードショートカット"
+  shortcuts_text: "ヘルプ → キーボードショートカット に全キーが一覧表示されます。? キーでも開けます。"
+  recent: "最近使ったファイル"
+  recent_text: "ファイル → 最近使ったファイルを開く と開始画面に、最後に開いた 10 件のログが表示されます。"
+  reopen: "ヘルプ → 4.2 の変更点 で再び開けます。"
+  close: "わかった"

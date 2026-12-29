@@ -29,6 +29,7 @@ menu:
   check_for_updates: "检查更新"
   checking_for_updates: "正在检查更新..."
   about: "关于 UltraLog"
+  what_moved: "4.2 的变化"
   version: "版本 %{version}"
 
 # Tab bar (src/ui/tab_bar.rs)
@@ -38,6 +39,7 @@ tabs:
 # Files panel (src/ui/files_panel.rs)
 files:
   unload: "卸载日志"
+  filter_logs: "日志文件"
   loading: "正在加载 %{filename}..."
   loading_of: "正在加载 %{name}... %{at} / %{total}"
   none_open: "没有打开的日志。将文件拖入窗口，或使用“选择文件”。"
@@ -343,6 +345,11 @@ update:
 
 # Toast messages (src/app.rs)
 toast:
+  error: "错误：%{error}"
+  plot_areas_max: "最多允许 10 个绘图区域"
+  plot_area_created: "已创建绘图区域"
+  plot_area_last: "无法删除最后一个绘图区域"
+  plot_area_not_found: "未找到绘图区域"
   file_already_loaded: "文件已加载"
   file_loaded: "文件加载成功"
   time_unit_assumed: "文件已加载。文件未指定时间单位，因此时间按%{unit}读取。如果时长看起来不对，请在“文件”面板中切换。"
@@ -436,7 +443,7 @@ computed:
   deviation_hint: "创建: 相对于目标值的百分比偏差"
   deviation_desc: "相对于目标值的百分比偏差"
   your_library: "我的库 (%{count})"
-  search: "🔍 搜索..."
+  search: "搜索..."
   no_channels: "暂无计算通道"
   get_started: "使用快速创建或点击 '+ 新建' 开始"
   copy: "复制"
@@ -521,6 +528,8 @@ scatter:
   hits: "命中"
   select_axes: "请选择 X 轴和 Y 轴"
   no_data: "没有可绘制的数据"
+  title_no_data: "无数据"
+  title_vs: "%{y} 对 %{x} 对 %{z}"
   mixed_lengths: "这些通道长度不同，无法一起绘制"
   select: "选择..."
   left_plot: "左侧图表"
@@ -578,6 +587,26 @@ histogram:
   paste_pick_axes: "请选择 X 和 Y 进行比较。"
   paste_map: "其负载轴与日志似乎使用了不同的压力基准。当前使用：%{map}。请在粘贴的表格下方检查。"
   paste_example: "表格需要轴：第一行和第一列为断点，左上角单元格留空。"
+  axes: "轴"
+  display: "显示"
+  data_range: "数据范围"
+  table_ops: "表格运算"
+  table_cells: "单元格跟随粘贴表格的断点（%{cols} × %{rows}）"
+  table_axes: "按表格断点分档"
+  table_axes_tip: "每个断点一个单元格，并以断点为中心，使结果与表格对齐。关闭：将表格重采样到均匀网格上。"
+  table_axes_error: "表格轴"
+  axis_mismatch: "轴不匹配"
+  axis_mismatch_text: "日志中有 %{percent} % 超出表格列轴的范围。请检查 X 上的通道，并确认轴复制时没有带千位分隔符。"
+  load_mismatch: "负载轴不匹配"
+  load_mismatch_text: "日志中有 %{percent} % 超出表格负载轴的范围。请检查负载轴的单位（表压或绝对压）以及 Y 上是否为正确的通道。"
+  select_z: "请为平均模式选择 Z 轴"
+  cell_hits: "命中数："
+  cell_mean: "均值："
+  cell_avg: "平均："
+  grid_cols: "列数（X 分档）"
+  grid_rows: "行数（Y 分档）"
+  range_from_table: "由粘贴的表格设定：超出其最外侧断点的数据计入最外侧单元格，因为 ECU 的查表在那里截止。"
+  range_line: "%{name}：%{min} 至 %{max}"
 
 # Chart (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
@@ -617,6 +646,10 @@ markers:
   save_failed: "标记未保存:%{details}"
   exported: "已导出 %{count} 个标记"
   import_failed: "无法导入标记:%{details}"
+  import_too_large: "该文件对于标记文件而言太大"
+  import_newer: "该文件来自更新版本的 UltraLog"
+  import_empty: "该文件没有标记"
+  file_filter: "UltraLog 标记"
   imported: "已导入 %{count} 个标记"
   imported_some: "已导入 %{count} 个标记。%{skipped} 个不在此日志范围内。"
   marked: "已标记 %{total} 处中的 %{count} 处"
@@ -788,6 +821,9 @@ spectrum:
 chart:
   select_channels: "选择通道以显示图表"
   same_scale: "同一刻度"
+  drop_here: "将通道拖放到此处"
+  plot_no_channels: "此绘图中没有通道"
+  delete_plot_area: "删除绘图区域"
   same_scale_tooltip: "单位相同的通道共用一个范围，使数值和目标值按正确顺序绘制。Lambda 和 AFR 视为同一单位。"
   cursor: "光标"
   plot_active: "当前绘图：在通道面板中点击的通道将添加到此处。"
@@ -842,6 +878,36 @@ export:
   block_no_table: "请运行该工具以获得可导出的表格。"
   block_no_pull: "请勾选加速段以导出其图表。"
   block_health: "健康不提供图像导出。请在工具中使用复制为文本。"
+  filter_pdf: "PDF 文档"
+  filter_png: "PNG 图像"
+  err:
+    nothing: "没有可导出的内容"
+    no_time_range: "没有可用的时间范围"
+    no_log: "未打开日志"
+    no_channels: "未选择通道"
+    invalid_file: "无效的文件索引"
+    empty_range: "该范围内没有此标签页日志的记录"
+    no_channel_data: "没有可用的通道数据"
+    invalid_range: "无效的时间范围"
+    no_data: "没有可用数据"
+    no_file: "未加载文件"
+    no_x: "未选择 X 轴"
+    no_y: "未选择 Y 轴"
+    scatter_axes: "请选择 X 和 Y 通道以导出散点图"
+    no_measures: "表格没有测量项"
+    no_cells: "表格没有单元格"
+  meta:
+    records_channels: "%{records} 条记录 · %{channels} 个通道"
+    records: "%{count} 条记录"
+    samples: "%{count} 个采样点"
+    offset: "%{role} %{file} · 偏移 %{offset} 秒"
+    filter: "过滤器：%{formula}"
+    filter_none: "无"
+    vs: "%{y} 对 %{x}"
+    cells_events: "%{filled}/%{total} 个单元格 · %{events} 个事件"
+    cells_high: "%{filled}/%{total} 个单元格 · %{high} 个高置信度"
+    low_blank: "低置信度留空"
+    footer: "v%{version} · 导出于 %{date}"
 
 # About window (src/ui/about_window.rs)
 about:
@@ -879,6 +945,7 @@ analysis:
   switch_off: "关"
   needs_channel: "为 %{role} 选择一个通道。"
   channel_missing: "此日志没有通道 \"%{name}\"。请为 %{role} 选择一个。"
+  result_stats: "最小值: %{min}  最大值: %{max}  平均值: %{mean}  (%{count} 点)"
   unit:
     samples: "采样"
     of_sample_rate: "× 采样率"
@@ -898,6 +965,129 @@ analysis:
     volumetric_efficiency: "根据转速、MAP 和进气温度估算容积效率。"
     injector_duty_cycle: "根据喷油脉宽和转速得出喷油器占空比。"
     lambda_calculator: "将 AFR 通道按您的燃油换算为 λ。"
+  param:
+    moving_average:
+      channel:
+        label: "通道："
+        tip: "任意要平滑的数值通道"
+      window_size:
+        label: "窗口："
+        tip: "求平均的采样点数（越大越平滑）"
+    exponential_moving_average:
+      channel:
+        label: "通道："
+        tip: "任意要平滑的数值通道"
+      alpha:
+        label: "Alpha："
+        tip: "平滑系数：0.1 = 非常平滑，0.5 = 中等，0.9 = 响应快"
+    median_filter:
+      channel:
+        label: "通道："
+        tip: "需要去除尖峰噪声的通道"
+      window_size:
+        label: "窗口："
+        tip: "必须为奇数。越大可去除越宽的尖峰"
+    butterworth_lowpass:
+      channel:
+        label: "通道："
+        tip: "要滤波的通道。常见：RPM, MAP, TPS, AFR, Knock"
+      cutoff_normalized:
+        label: "截止频率："
+        tip: "归一化截止频率（0-0.5）。0.1 = 采样率的 10%。越低平滑越强"
+      order:
+        label: "阶数："
+        tip: "滤波器阶数（1-8）。越高截止越陡峭，但振铃越明显。推荐 2-4"
+    butterworth_highpass:
+      channel:
+        label: "通道："
+        tip: "要去除直流分量和漂移的通道。常见：爆震传感器、振动数据"
+      cutoff_normalized:
+        label: "截止频率："
+        tip: "归一化截止频率（0-0.5）。低于此频率的成分会被去除"
+      order:
+        label: "阶数："
+        tip: "滤波器阶数（1-8）。越高截止越陡峭。推荐 2-4"
+    descriptive_stats:
+      channel:
+        label: "通道："
+        tip: "任意通道，用于计算最小值/最大值/平均值/标准差"
+    correlation:
+      channel_x:
+        label: "通道 X："
+        tip: "第一个通道（例如 RPM, TPS, MAP）"
+      channel_y:
+        label: "通道 Y："
+        tip: "要做相关分析的第二个通道（例如 AFR, Fuel Trim）"
+    rate_of_change:
+      channel:
+        label: "通道："
+        tip: "要求导的通道。常见：RPM（加速度），TPS（节气门变化速率）"
+      time_based:
+        label: "每秒："
+        tip: "勾选后速率按每秒计算，否则按每个采样点计算"
+    fuel_trim_drift:
+      channel:
+        label: "Fuel Trim："
+        tip: "燃油修正通道。常见名称：LTFT, STFT, Long Term FT, Short Term FT, Fuel Trim, FT Bank1"
+      k:
+        label: "灵敏度 (k)："
+        tip: "CUSUM 松弛参数。越低对小漂移越敏感。默认 2.5"
+      h:
+        label: "阈值 (h)："
+        tip: "检测阈值。越低检测越快，但误报越多。默认 20"
+      baseline_pct:
+        label: "基线："
+        tip: "从开始处取多少比例的数据作为基线。默认 10%"
+    rich_lean_zone:
+      channel:
+        label: "AFR/Lambda："
+        tip: "AFR 或 Lambda 通道。自动识别单位类型。常见：AFR, Lambda, Wideband O2, O2"
+      target:
+        label: "目标值："
+        tip: "目标值。设为 0 时自动识别（AFR：14.7，Lambda：1.0）。也可手动设置。"
+      rich_threshold:
+        label: "浓阈值："
+        tip: "设为 0 时自动识别（AFR：0.5，Lambda：0.03）。浓 = 低于（目标值 - 阈值）"
+      lean_threshold:
+        label: "稀阈值："
+        tip: "设为 0 时自动识别（AFR：0.5，Lambda：0.03）。稀 = 高于（目标值 + 阈值）"
+    afr_deviation:
+      channel:
+        label: "AFR/Lambda："
+        tip: "AFR 或 Lambda 通道。自动识别单位类型。常见：AFR, Lambda, Wideband O2, O2"
+      target:
+        label: "目标值："
+        tip: "目标值。设为 0 时自动识别（AFR：14.7，Lambda：1.0）。也可手动设置。"
+    volumetric_efficiency:
+      rpm_channel:
+        label: "RPM："
+        tip: "发动机转速通道。常见名称：RPM, Engine Speed, Engine RPM"
+      map_channel:
+        label: "MAP (kPa)："
+        tip: "进气歧管绝对压力，单位 kPa。常见名称：MAP, Manifold Pressure, Boost"
+      iat_channel:
+        label: "IAT："
+        tip: "进气温度，单位 °C。常见名称：IAT, Intake Temp, Air Temp, ACT"
+      displacement_l:
+        label: "排量："
+        tip: "发动机排量，单位升。例如 2.0, 3.5, 5.7"
+      is_iat_kelvin:
+        label: "IAT 为开尔文："
+        tip: "如果 IAT 通道已是开尔文单位（少见）请勾选。通常为 °C。"
+    injector_duty_cycle:
+      pulse_width_channel:
+        label: "脉宽 (ms)："
+        tip: "喷油嘴脉宽，单位毫秒。常见名称：IPW, Inj PW, Pulse Width, Fuel PW, Inj DC"
+      rpm_channel:
+        label: "RPM："
+        tip: "发动机转速通道。常见名称：RPM, Engine Speed, Engine RPM"
+    lambda_calculator:
+      afr_channel:
+        label: "AFR 通道："
+        tip: "空燃比通道。常见名称：AFR, O2, Wideband, A/F Ratio"
+      stoich_afr:
+        label: "理论 AFR："
+        tip: "所用燃油的理论空燃比。汽油：14.7，E85：9.8，E10：14.1，甲醇：6.4"
 
 # Fuel Correction tool (src/ui/table_generator.rs)
 fuel:
@@ -1183,6 +1373,17 @@ tools:
   health: "健康"
   knock_map: "爆震图"
   needs_log: "请先打开一个日志。"
+  analysis_help: "对日志数据进行信号处理和统计分析。"
+  analyzers_available: "可用分析器 %{count} 个"
+  open_analysis: "打开分析面板"
+  analysis_results: "当前文件有 %{count} 个分析结果"
+  analysis_needs_file: "请加载文件以使用分析工具"
+  templates_in_library: "库中有 %{count} 个模板"
+  new: "新建"
+  manage_library: "管理库"
+  computed_on_file: "当前文件有 %{count} 个计算通道"
+  quick_apply: "快速应用："
+  export_help: "将可视化结果导出为图像或文档。"
   # Groups of the tool row and the View menu (src/ui/tool_switcher.rs)
   group:
     view: "查看"
@@ -1295,6 +1496,7 @@ tune:
   attached: "已将调校关联到 %{log}"
   open_log_first: "请先打开日志，再打开其调校"
   open_failed: "无法读取调校文件"
+  file_filter: "TunerStudio 调校"
   bad_axes: "无法使用调校表格的轴。"
 laps:
   title: "圈速"
@@ -1460,3 +1662,26 @@ review:
   of: "%{at} / %{count}"
   back: "返回 %{tool}"
   close: "关闭复查栏"
+what_moved:
+  title: "4.2 的变化"
+  intro: "没有删除任何功能。这些控件只是换了位置。"
+  tools: "工具栏"
+  tools_text: "工具分为三组：查看、检查和调校。Cmd/Ctrl+1 至 9 打开的工具与以前相同。"
+  panels: "面板名称"
+  panels_text: "在日志查看器中，第二个面板称为通道；在其他所有工具中称为配置。第三个面板（工具面板）现在称为分析。"
+  channels: "通道列表"
+  channels_text: "通道列表位于通道面板顶部。绘图、起始视图、查找、标记、绘图布局、对比和计算通道是其下方的分区。分区可收起，只留标题。"
+  follow: "跟随"
+  follow_text: "跟随 取代了光标跟踪。视图随光标移动。拖动会暂停跟随，图表上方的跟随按钮可将视图拉回。跟随 开启时仍可平移和缩放。"
+  overview: "日志以总览打开"
+  overview_text: "您打开的日志会以 总览 视图开始。设置 → 日志 可恢复空白图表。"
+  cards: "通道卡片"
+  cards_text: "每张卡片占一行。最小值、最大值和跳变值在悬停卡片和卡片菜单中。设置 → 图表 可恢复大卡片。"
+  laps: "圈速"
+  laps_text: "圈速 位于 视图 菜单、分析面板和文件卡片上。"
+  shortcuts: "键盘快捷键"
+  shortcuts_text: "帮助 → 键盘快捷键 列出所有按键。按 ? 键也可打开。"
+  recent: "最近的文件"
+  recent_text: "文件 → 最近打开 和起始屏幕会列出最近打开的十个日志。"
+  reopen: "帮助 → 4.2 的变化 可再次打开此窗口。"
+  close: "知道了"

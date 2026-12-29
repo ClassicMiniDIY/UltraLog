@@ -255,7 +255,13 @@ impl UltraLogApp {
                                     .small()
                                     .weak(),
                             );
-                            if ui.button(rust_i18n::t!("data_panel.hide")).clicked() {
+                            if ui
+                                .button(rust_i18n::t!(
+                                    "data_panel.hide",
+                                    name = panel_title(widget_meta)
+                                ))
+                                .clicked()
+                            {
                                 actions.collapse_panel = true;
                             }
                         });

@@ -29,6 +29,7 @@ menu:
   check_for_updates: "আপডেট চেক করুন"
   checking_for_updates: "আপডেট চেক করা হচ্ছে..."
   about: "UltraLog সম্পর্কে"
+  what_moved: "4.2-এ কী বদলেছে"
   version: "সংস্করণ %{version}"
 
 # Tab bar (src/ui/tab_bar.rs)
@@ -38,6 +39,7 @@ tabs:
 # Files panel (src/ui/files_panel.rs)
 files:
   unload: "লগ আনলোড করুন"
+  filter_logs: "লগ ফাইল"
   loading: "%{filename} লোড হচ্ছে..."
   loading_of: "%{name} লোড হচ্ছে... %{at} / %{total}"
   none_open: "কোনো লগ খোলা নেই। উইন্ডোতে একটি ফাইল ড্রপ করুন, অথবা “একটি ফাইল নির্বাচন করুন” ব্যবহার করুন।"
@@ -343,6 +345,11 @@ update:
 
 # Toast messages (src/app.rs)
 toast:
+  error: "ত্রুটি: %{error}"
+  plot_areas_max: "সর্বোচ্চ ১০টি প্লট এলাকা অনুমোদিত"
+  plot_area_created: "প্লট এলাকা তৈরি হয়েছে"
+  plot_area_last: "শেষ প্লট এলাকা মুছে ফেলা যাবে না"
+  plot_area_not_found: "প্লট এলাকা পাওয়া যায়নি"
   file_already_loaded: "ফাইল ইতিমধ্যে লোড করা হয়েছে"
   file_loaded: "ফাইল সফলভাবে লোড হয়েছে"
   time_unit_assumed: "ফাইল লোড হয়েছে। ফাইলে সময়ের একক উল্লেখ নেই, তাই সময় %{unit} হিসেবে পড়া হয়েছে। সময়কাল ভুল মনে হলে ফাইল প্যানেল থেকে বদলান।"
@@ -521,6 +528,8 @@ scatter:
   hits: "হিট"
   select_axes: "X এবং Y অক্ষ নির্বাচন করুন"
   no_data: "প্লট করার মতো কোনো ডেটা নেই"
+  title_no_data: "কোনো ডেটা নেই"
+  title_vs: "%{y} বনাম %{x} বনাম %{z}"
   mixed_lengths: "এই চ্যানেলগুলোর দৈর্ঘ্য ভিন্ন, তাই একসাথে প্লট করা যায় না"
   select: "নির্বাচন করুন..."
   left_plot: "বাম প্লট"
@@ -578,6 +587,26 @@ histogram:
   paste_pick_axes: "তুলনার জন্য X ও Y বেছে নিন।"
   paste_map: "এর লোড অক্ষ ও লগ ভিন্ন চাপের রেফারেন্স ব্যবহার করছে বলে মনে হচ্ছে। ব্যবহৃত: %{map}। পেস্ট করা টেবিলের নিচে এটি দেখুন।"
   paste_example: "একটি টেবিলের অক্ষ লাগে: প্রথম সারি ও প্রথম কলাম ব্রেকপয়েন্ট, এবং কোণের ঘরটি ফাঁকা।"
+  axes: "অক্ষ"
+  display: "প্রদর্শন"
+  data_range: "ডেটা পরিসর"
+  table_ops: "টেবিল অপারেশন"
+  table_cells: "সেলগুলো আটকানো টেবিলের ব্রেকপয়েন্ট অনুসরণ করে (%{cols} × %{rows})"
+  table_axes: "টেবিলের ব্রেকপয়েন্টে বিন করুন"
+  table_axes_tip: "প্রতি ব্রেকপয়েন্টে একটি সেল, তার উপর কেন্দ্রীভূত, যাতে ফলাফল টেবিলের সাথে মেলে। বন্ধ: একটি সমান গ্রিড, যার উপর টেবিল পুনঃনমুনা হয়।"
+  table_axes_error: "টেবিল অক্ষ"
+  axis_mismatch: "অক্ষ মেলেনি"
+  axis_mismatch_text: "লগের %{percent} % টেবিলের কলাম অক্ষের বাইরে। X-এর চ্যানেল দেখুন এবং অক্ষ হাজার-বিভাজক ছাড়া কপি হয়েছে কিনা দেখুন।"
+  load_mismatch: "লোড অক্ষ মেলেনি"
+  load_mismatch_text: "লগের %{percent} % টেবিলের লোড অক্ষের বাইরে। লোড অক্ষের ইউনিট (গেজ বা পরম) এবং Y-তে সঠিক চ্যানেল দেখুন।"
+  select_z: "গড় মোডের জন্য Z অক্ষ নির্বাচন করুন"
+  cell_hits: "হিট:"
+  cell_mean: "গড় মান:"
+  cell_avg: "গড়:"
+  grid_cols: "কলাম (X বিন)"
+  grid_rows: "সারি (Y বিন)"
+  range_from_table: "আটকানো টেবিল দ্বারা নির্ধারিত: বাইরের ব্রেকপয়েন্টের বাইরের ডেটা বাইরের সেলে গণ্য হয়, কারণ ECU-র লুকআপ সেখানে সীমাবদ্ধ।"
+  range_line: "%{name}: %{min} থেকে %{max}"
 
 # Chart (src/ui/chart.rs)
 # Find by condition (src/ui/find.rs)
@@ -617,6 +646,10 @@ markers:
   save_failed: "মার্কার সংরক্ষিত হয়নি: %{details}"
   exported: "%{count}টি মার্কার রপ্তানি হয়েছে"
   import_failed: "মার্কার আমদানি করা যায়নি: %{details}"
+  import_too_large: "ফাইলটি মার্কার ফাইলের জন্য খুব বড়"
+  import_newer: "ফাইলটি একটি নতুন UltraLog থেকে এসেছে"
+  import_empty: "ফাইলে কোনো মার্কার নেই"
+  file_filter: "UltraLog মার্কার"
   imported: "%{count}টি মার্কার আমদানি হয়েছে"
   imported_some: "%{count}টি মার্কার আমদানি হয়েছে। %{skipped}টি এই লগের বাইরে।"
   marked: "%{total}টির মধ্যে %{count}টি জায়গা চিহ্নিত হয়েছে"
@@ -788,6 +821,9 @@ spectrum:
 chart:
   select_channels: "চার্ট প্রদর্শন করতে চ্যানেল নির্বাচন করুন"
   same_scale: "একই স্কেল"
+  drop_here: "এখানে চ্যানেল ছাড়ুন"
+  plot_no_channels: "এই প্লটে কোনো চ্যানেল নেই"
+  delete_plot_area: "প্লট এলাকা মুছুন"
   same_scale_tooltip: "একই এককের চ্যানেল একটি পরিসর ভাগ করে, যাতে মান ও তার লক্ষ্যমাত্রা সঠিক ক্রমে আঁকা হয়। ল্যাম্বডা ও AFR একটি এককরূপে গণ্য।"
   cursor: "কার্সর"
   plot_active: "সক্রিয় প্লট: চ্যানেল প্যানেলে ক্লিক করা চ্যানেল এখানে যাবে।"
@@ -842,6 +878,36 @@ export:
   block_no_table: "রপ্তানি করার জন্য একটি টেবিল পেতে টুলটি চালান।"
   block_no_pull: "এর চার্ট রপ্তানি করতে একটি পুল টিক দিন।"
   block_health: "স্বাস্থ্য টুলে ছবি রপ্তানির সুবিধা নেই। টুলে টেক্সট হিসেবে কপি করুন ব্যবহার করুন।"
+  filter_pdf: "PDF নথি"
+  filter_png: "PNG ছবি"
+  err:
+    nothing: "রপ্তানি করার কিছু নেই"
+    no_time_range: "কোনো সময় পরিসর নেই"
+    no_log: "কোনো লগ খোলা নেই"
+    no_channels: "কোনো চ্যানেল নির্বাচিত নয়"
+    invalid_file: "অবৈধ ফাইল সূচক"
+    empty_range: "এই পরিসরে এই ট্যাবের লগের কোনো রেকর্ড নেই"
+    no_channel_data: "কোনো চ্যানেল ডেটা নেই"
+    invalid_range: "অবৈধ সময় পরিসর"
+    no_data: "কোনো ডেটা নেই"
+    no_file: "কোনো ফাইল লোড হয়নি"
+    no_x: "X অক্ষ নির্বাচিত নয়"
+    no_y: "Y অক্ষ নির্বাচিত নয়"
+    scatter_axes: "স্ক্যাটার প্লট রপ্তানি করতে X ও Y চ্যানেল নির্বাচন করুন"
+    no_measures: "টেবিলে কোনো পরিমাপ নেই"
+    no_cells: "টেবিলে কোনো সেল নেই"
+  meta:
+    records_channels: "%{records} রেকর্ড · %{channels} চ্যানেল"
+    records: "%{count} রেকর্ড"
+    samples: "%{count} স্যাম্পল"
+    offset: "%{role} %{file} · অফসেট %{offset} s"
+    filter: "ফিল্টার: %{formula}"
+    filter_none: "কোনোটি নয়"
+    vs: "%{x} বনাম %{y}"
+    cells_events: "%{filled}/%{total} সেল · %{events} ঘটনা"
+    cells_high: "%{filled}/%{total} সেল · %{high} উচ্চ আস্থা"
+    low_blank: "কম আস্থা ফাঁকা"
+    footer: "v%{version} · রপ্তানি %{date}"
 
 # About window (src/ui/about_window.rs)
 about:
@@ -879,6 +945,7 @@ analysis:
   switch_off: "বন্ধ"
   needs_channel: "%{role}-এর জন্য একটি চ্যানেল বাছুন।"
   channel_missing: "এই লগে \"%{name}\" চ্যানেল নেই। %{role}-এর জন্য একটি বাছুন।"
+  result_stats: "Min: %{min}  Max: %{max}  Mean: %{mean}  (%{count} বিন্দু)"
   unit:
     samples: "স্যাম্পল"
     of_sample_rate: "× স্যাম্পল রেট"
@@ -898,6 +965,129 @@ analysis:
     volumetric_efficiency: "RPM, MAP ও ইনটেক তাপমাত্রা থেকে ভলুমেট্রিক দক্ষতা অনুমান করে।"
     injector_duty_cycle: "পালস প্রস্থ ও RPM থেকে ইনজেক্টর ডিউটি সাইকেল।"
     lambda_calculator: "আপনার জ্বালানির জন্য একটি AFR চ্যানেলকে ল্যাম্বডায় রূপান্তর করে।"
+  param:
+    moving_average:
+      channel:
+        label: "চ্যানেল:"
+        tip: "মসৃণ করার জন্য যেকোনো সংখ্যাভিত্তিক চ্যানেল"
+      window_size:
+        label: "উইন্ডো:"
+        tip: "গড় করার স্যাম্পল সংখ্যা (বড় = বেশি মসৃণ)"
+    exponential_moving_average:
+      channel:
+        label: "চ্যানেল:"
+        tip: "মসৃণ করার জন্য যেকোনো সংখ্যাভিত্তিক চ্যানেল"
+      alpha:
+        label: "Alpha:"
+        tip: "মসৃণকরণ গুণক: 0.1 = খুব মসৃণ, 0.5 = মাঝারি, 0.9 = দ্রুত সাড়া"
+    median_filter:
+      channel:
+        label: "চ্যানেল:"
+        tip: "যে চ্যানেলে স্পাইক নয়েজ সরাতে হবে"
+      window_size:
+        label: "উইন্ডো:"
+        tip: "বিজোড় সংখ্যা হতে হবে। বড় হলে চওড়া স্পাইক সরে"
+    butterworth_lowpass:
+      channel:
+        label: "চ্যানেল:"
+        tip: "যে চ্যানেল ফিল্টার করতে হবে। সাধারণ: RPM, MAP, TPS, AFR, Knock"
+      cutoff_normalized:
+        label: "কাটঅফ:"
+        tip: "স্বাভাবিকীকৃত কাটঅফ (0-0.5)। 0.1 = স্যাম্পল রেটের 10%। কম = বেশি মসৃণ"
+      order:
+        label: "ক্রম:"
+        tip: "ফিল্টারের ক্রম (1-8)। বেশি = তীক্ষ্ণ কাটঅফ কিন্তু বেশি রিঙ্গিং। 2-4 সুপারিশ করা হয়"
+    butterworth_highpass:
+      channel:
+        label: "চ্যানেল:"
+        tip: "যে চ্যানেল থেকে DC ও ড্রিফট সরাতে হবে। সাধারণ: নক সেন্সর, ভাইব্রেশন ডেটা"
+      cutoff_normalized:
+        label: "কাটঅফ:"
+        tip: "স্বাভাবিকীকৃত কাটঅফ (0-0.5)। এর নিচের ফ্রিকোয়েন্সি সরানো হয়"
+      order:
+        label: "ক্রম:"
+        tip: "ফিল্টারের ক্রম (1-8)। বেশি = তীক্ষ্ণ কাটঅফ। 2-4 সুপারিশ করা হয়"
+    descriptive_stats:
+      channel:
+        label: "চ্যানেল:"
+        tip: "যেকোনো চ্যানেলের min/max/mean/stdev হিসাব করার জন্য"
+    correlation:
+      channel_x:
+        label: "চ্যানেল X:"
+        tip: "প্রথম চ্যানেল (যেমন RPM, TPS, MAP)"
+      channel_y:
+        label: "চ্যানেল Y:"
+        tip: "সম্পর্ক নির্ণয়ের জন্য দ্বিতীয় চ্যানেল (যেমন AFR, Fuel Trim)"
+    rate_of_change:
+      channel:
+        label: "চ্যানেল:"
+        tip: "যে চ্যানেলের অন্তরীকরণ করতে হবে। সাধারণ: RPM (ত্বরণ), TPS (থ্রটল গতি)"
+      time_based:
+        label: "প্রতি সেকেন্ডে:"
+        tip: "চিহ্নিত থাকলে হার প্রতি সেকেন্ডে। নাহলে প্রতি স্যাম্পলে"
+    fuel_trim_drift:
+      channel:
+        label: "Fuel Trim:"
+        tip: "ফুয়েল ট্রিম চ্যানেল। সাধারণ নাম: LTFT, STFT, Long Term FT, Short Term FT, Fuel Trim, FT Bank1"
+      k:
+        label: "সংবেদনশীলতা (k):"
+        tip: "CUSUM স্ল্যাক প্যারামিটার। কম = ছোট ড্রিফটে বেশি সংবেদনশীল। ডিফল্ট 2.5"
+      h:
+        label: "থ্রেশহোল্ড (h):"
+        tip: "শনাক্তকরণের থ্রেশহোল্ড। কম = দ্রুত শনাক্তকরণ, বেশি ভুল সতর্কতা। ডিফল্ট 20"
+      baseline_pct:
+        label: "বেসলাইন:"
+        tip: "শুরু থেকে কত % ডেটা বেসলাইন হিসেবে নেওয়া হবে। ডিফল্ট 10%"
+    rich_lean_zone:
+      channel:
+        label: "AFR/Lambda:"
+        tip: "AFR বা Lambda চ্যানেল। ইউনিটের ধরন স্বয়ংক্রিয়ভাবে শনাক্ত হয়। সাধারণ নাম: AFR, Lambda, Wideband O2, O2"
+      target:
+        label: "লক্ষ্য:"
+        tip: "লক্ষ্য মান। স্বয়ংক্রিয় শনাক্তকরণের জন্য 0 দিন (AFR: 14.7, Lambda: 1.0)। অথবা নিজে সেট করুন।"
+      rich_threshold:
+        label: "রিচ থ্রেশহোল্ড:"
+        tip: "স্বয়ংক্রিয় শনাক্তকরণের জন্য 0 দিন (AFR: 0.5, Lambda: 0.03)। রিচ = (লক্ষ্য - থ্রেশহোল্ড) এর নিচে"
+      lean_threshold:
+        label: "লিন থ্রেশহোল্ড:"
+        tip: "স্বয়ংক্রিয় শনাক্তকরণের জন্য 0 দিন (AFR: 0.5, Lambda: 0.03)। লিন = (লক্ষ্য + থ্রেশহোল্ড) এর উপরে"
+    afr_deviation:
+      channel:
+        label: "AFR/Lambda:"
+        tip: "AFR বা Lambda চ্যানেল। ইউনিটের ধরন স্বয়ংক্রিয়ভাবে শনাক্ত হয়। সাধারণ নাম: AFR, Lambda, Wideband O2, O2"
+      target:
+        label: "লক্ষ্য:"
+        tip: "লক্ষ্য মান। স্বয়ংক্রিয় শনাক্তকরণের জন্য 0 দিন (AFR: 14.7, Lambda: 1.0)। অথবা নিজে সেট করুন।"
+    volumetric_efficiency:
+      rpm_channel:
+        label: "RPM:"
+        tip: "ইঞ্জিনের RPM চ্যানেল। সাধারণ নাম: RPM, Engine Speed, Engine RPM"
+      map_channel:
+        label: "MAP (kPa):"
+        tip: "ম্যানিফোল্ড পরম চাপ kPa-তে। সাধারণ নাম: MAP, Manifold Pressure, Boost"
+      iat_channel:
+        label: "IAT:"
+        tip: "ইনটেক এয়ার তাপমাত্রা °C-এ। সাধারণ নাম: IAT, Intake Temp, Air Temp, ACT"
+      displacement_l:
+        label: "সিলিন্ডার আয়তন:"
+        tip: "ইঞ্জিনের আয়তন লিটারে। যেমন 2.0, 3.5, 5.7"
+      is_iat_kelvin:
+        label: "IAT কেলভিনে:"
+        tip: "IAT চ্যানেল আগে থেকেই কেলভিনে থাকলে চিহ্নিত করুন (বিরল)। সাধারণত °C।"
+    injector_duty_cycle:
+      pulse_width_channel:
+        label: "পালস প্রস্থ (ms):"
+        tip: "ইনজেক্টরের পালস প্রস্থ মিলিসেকেন্ডে। সাধারণ নাম: IPW, Inj PW, Pulse Width, Fuel PW, Inj DC"
+      rpm_channel:
+        label: "RPM:"
+        tip: "ইঞ্জিনের RPM চ্যানেল। সাধারণ নাম: RPM, Engine Speed, Engine RPM"
+    lambda_calculator:
+      afr_channel:
+        label: "AFR চ্যানেল:"
+        tip: "বায়ু-জ্বালানি অনুপাতের চ্যানেল। সাধারণ নাম: AFR, O2, Wideband, A/F Ratio"
+      stoich_afr:
+        label: "স্টোইক AFR:"
+        tip: "আপনার জ্বালানির স্টোইকিওমেট্রিক AFR। পেট্রল: 14.7, E85: 9.8, E10: 14.1, মিথানল: 6.4"
 
 # Fuel Correction tool (src/ui/table_generator.rs)
 fuel:
@@ -1183,6 +1373,17 @@ tools:
   health: "স্বাস্থ্য"
   knock_map: "নক ম্যাপ"
   needs_log: "আগে একটি লগ খুলুন।"
+  analysis_help: "লগ ডেটায় সিগন্যাল প্রসেসিং ও পরিসংখ্যানগত বিশ্লেষণ চালান।"
+  analyzers_available: "%{count} বিশ্লেষক উপলব্ধ"
+  open_analysis: "বিশ্লেষণ প্যানেল খুলুন"
+  analysis_results: "বর্তমান ফাইলের জন্য %{count} বিশ্লেষণ ফলাফল"
+  analysis_needs_file: "বিশ্লেষণ সরঞ্জাম ব্যবহার করতে একটি ফাইল লোড করুন"
+  templates_in_library: "লাইব্রেরিতে %{count} টেমপ্লেট"
+  new: "নতুন"
+  manage_library: "লাইব্রেরি পরিচালনা"
+  computed_on_file: "বর্তমান ফাইলে %{count} গণনাকৃত চ্যানেল"
+  quick_apply: "দ্রুত প্রয়োগ:"
+  export_help: "ভিজ্যুয়ালাইজেশন ছবি বা নথি হিসেবে রপ্তানি করুন।"
   # Groups of the tool row and the View menu (src/ui/tool_switcher.rs)
   group:
     view: "দেখা"
@@ -1295,6 +1496,7 @@ tune:
   attached: "%{log}-এ টিউন যুক্ত"
   open_log_first: "আগে একটি লগ খুলুন, তারপর তার টিউন"
   open_failed: "টিউন পড়া যায়নি"
+  file_filter: "TunerStudio টিউন"
   bad_axes: "টিউন টেবিলের অক্ষ ব্যবহার করা যাবে না।"
 laps:
   title: "ল্যাপ"
@@ -1460,3 +1662,26 @@ review:
   of: "%{at} / %{count}"
   back: "%{tool}-এ ফিরে যান"
   close: "পর্যালোচনা বার বন্ধ করুন"
+what_moved:
+  title: "4.2-এ কী বদলেছে"
+  intro: "কোনো ফাংশন সরানো হয়নি। এই নিয়ন্ত্রণগুলোর নতুন জায়গা হয়েছে।"
+  tools: "টুল সারি"
+  tools_text: "টুলগুলো তিনটি গ্রুপে আছে: দেখা, যাচাই ও টিউন। Cmd/Ctrl+1 থেকে 9 আগের মতোই একই টুল খোলে।"
+  panels: "প্যানেলের নাম"
+  panels_text: "লগ ভিউয়ারে দ্বিতীয় প্যানেল চ্যানেল, আর অন্য সব টুলে সেটআপ নামে পরিচিত। টুল প্যানেল এখন বিশ্লেষণ।"
+  channels: "চ্যানেল তালিকা"
+  channels_text: "চ্যানেল তালিকা চ্যানেল প্যানেলের উপরে। প্লট, শুরুর ভিউ, খুঁজুন, মার্কার, প্লট লেআউট, তুলনা ও গণনাকৃত চ্যানেল নিচের বিভাগ। একটি বিভাগ শিরোনাম পর্যন্ত গুটিয়ে রাখা যায়।"
+  follow: "অনুসরণ"
+  follow_text: "অনুসরণ কার্সর ট্র্যাকিং-এর জায়গা নিয়েছে। ভিউ কার্সরের সাথে চলে। টেনে সরালে তা থামে, এবং চার্টের উপরের অনুসরণ বোতাম ভিউ ফিরিয়ে আনে। অনুসরণ চালু থাকলেও সরানো ও জুম করা যায়।"
+  overview: "লগ সারসংক্ষেপে খোলে"
+  overview_text: "আপনার খোলা লগ সারসংক্ষেপ ভিউ দিয়ে শুরু হয়। সেটিংস → লগ খালি চার্ট ফিরিয়ে আনে।"
+  cards: "চ্যানেল কার্ড"
+  cards_text: "প্রতিটি কার্ড এক লাইনে। Min, max ও লাফগুলো হোভার কার্ডে ও কার্ড মেনুতে আছে। সেটিংস → চার্ট বড় কার্ড ফিরিয়ে আনে।"
+  laps: "ল্যাপ"
+  laps_text: "ল্যাপ আছে দেখা মেনুতে, বিশ্লেষণ প্যানেলে এবং ফাইল কার্ডে।"
+  shortcuts: "কীবোর্ড শর্টকাট"
+  shortcuts_text: "সাহায্য → কীবোর্ড শর্টকাট সব কী তালিকা করে। ? কী দিয়েও এটি খোলা যায়।"
+  recent: "সাম্প্রতিক ফাইল"
+  recent_text: "ফাইল → সম্প্রতি খোলা এবং শুরুর পর্দা সর্বশেষ দশটি খোলা লগের তালিকা দেখায়।"
+  reopen: "সাহায্য → 4.2-এ কী বদলেছে এই উইন্ডোটি আবার খোলে।"
+  close: "বুঝেছি"

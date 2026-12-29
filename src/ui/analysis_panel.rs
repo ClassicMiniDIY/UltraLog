@@ -608,12 +608,12 @@ impl UltraLogApp {
                                 result.values.iter().sum::<f64>() / result.values.len() as f64;
 
                             ui.label(
-                                egui::RichText::new(format!(
-                                    "Min: {:.2}  Max: {:.2}  Mean: {:.2}  ({} pts)",
-                                    min,
-                                    max,
-                                    mean,
-                                    result.values.len()
+                                egui::RichText::new(t!(
+                                    "analysis.result_stats",
+                                    min = format!("{min:.2}"),
+                                    max = format!("{max:.2}"),
+                                    mean = format!("{mean:.2}"),
+                                    count = result.values.len()
                                 ))
                                 .color(t.ink_subtle)
                                 .small(),
@@ -818,257 +818,188 @@ enum ResultAction {
     Remove,
 }
 
+/// One parameter of an analyzer. Its label and help text are
+/// `analysis.param.<analyzer id>.<key>.label` and `.tip`.
+fn param(analyzer_id: &str, key: &str, param_type: ParamType) -> ParamDef {
+    let label = format!("analysis.param.{analyzer_id}.{key}.label");
+    let tip = format!("analysis.param.{analyzer_id}.{key}.tip");
+    ParamDef {
+        key: key.to_string(),
+        label: t!(label.as_str()).to_string(),
+        param_type,
+        tooltip: Some(t!(tip.as_str()).to_string()),
+    }
+}
+
 /// Get parameter definitions for a specific analyzer
 fn get_analyzer_params(analyzer_id: &str) -> Vec<ParamDef> {
     match analyzer_id {
         // ============== Filters ==============
         "moving_average" => vec![
-            ParamDef {
-                key: "channel".to_string(),
-                label: "Channel:".to_string(),
-                param_type: ParamType::Channel,
-                tooltip: Some("Any numeric channel to smooth".to_string()),
-            },
-            ParamDef {
-                key: "window_size".to_string(),
-                label: "Window:".to_string(),
-                param_type: ParamType::Integer { min: 2, max: 100 },
-                tooltip: Some("Number of samples to average (larger = smoother)".to_string()),
-            },
+            param("moving_average", "channel", ParamType::Channel),
+            param(
+                "moving_average",
+                "window_size",
+                ParamType::Integer { min: 2, max: 100 },
+            ),
         ],
         "exponential_moving_average" => vec![
-            ParamDef {
-                key: "channel".to_string(),
-                label: "Channel:".to_string(),
-                param_type: ParamType::Channel,
-                tooltip: Some("Any numeric channel to smooth".to_string()),
-            },
-            ParamDef {
-                key: "alpha".to_string(),
-                label: "Alpha:".to_string(),
-                param_type: ParamType::Float { min: 0.01, max: 1.0 },
-                tooltip: Some("Smoothing factor: 0.1 = very smooth, 0.5 = moderate, 0.9 = responsive".to_string()),
-            },
+            param("exponential_moving_average", "channel", ParamType::Channel),
+            param(
+                "exponential_moving_average",
+                "alpha",
+                ParamType::Float {
+                    min: 0.01,
+                    max: 1.0,
+                },
+            ),
         ],
         "median_filter" => vec![
-            ParamDef {
-                key: "channel".to_string(),
-                label: "Channel:".to_string(),
-                param_type: ParamType::Channel,
-                tooltip: Some("Channel with spike noise to remove".to_string()),
-            },
-            ParamDef {
-                key: "window_size".to_string(),
-                label: "Window:".to_string(),
-                param_type: ParamType::Integer { min: 3, max: 51 },
-                tooltip: Some("Must be odd number. Larger = removes wider spikes".to_string()),
-            },
+            param("median_filter", "channel", ParamType::Channel),
+            param(
+                "median_filter",
+                "window_size",
+                ParamType::Integer { min: 3, max: 51 },
+            ),
         ],
         "butterworth_lowpass" => vec![
-            ParamDef {
-                key: "channel".to_string(),
-                label: "Channel:".to_string(),
-                param_type: ParamType::Channel,
-                tooltip: Some("Channel to filter. Common: RPM, MAP, TPS, AFR, Knock".to_string()),
-            },
-            ParamDef {
-                key: "cutoff_normalized".to_string(),
-                label: "Cutoff:".to_string(),
-                param_type: ParamType::Float { min: 0.01, max: 0.49 },
-                tooltip: Some("Normalized cutoff (0-0.5). 0.1 = 10% of sample rate. Lower = more smoothing".to_string()),
-            },
-            ParamDef {
-                key: "order".to_string(),
-                label: "Order:".to_string(),
-                param_type: ParamType::Integer { min: 1, max: 8 },
-                tooltip: Some("Filter order (1-8). Higher = sharper cutoff but more ringing. 2-4 recommended".to_string()),
-            },
+            param("butterworth_lowpass", "channel", ParamType::Channel),
+            param(
+                "butterworth_lowpass",
+                "cutoff_normalized",
+                ParamType::Float {
+                    min: 0.01,
+                    max: 0.49,
+                },
+            ),
+            param(
+                "butterworth_lowpass",
+                "order",
+                ParamType::Integer { min: 1, max: 8 },
+            ),
         ],
         "butterworth_highpass" => vec![
-            ParamDef {
-                key: "channel".to_string(),
-                label: "Channel:".to_string(),
-                param_type: ParamType::Channel,
-                tooltip: Some("Channel to remove DC/drift from. Common: Knock sensor, vibration data".to_string()),
-            },
-            ParamDef {
-                key: "cutoff_normalized".to_string(),
-                label: "Cutoff:".to_string(),
-                param_type: ParamType::Float { min: 0.01, max: 0.49 },
-                tooltip: Some("Normalized cutoff (0-0.5). Frequencies below this are removed".to_string()),
-            },
-            ParamDef {
-                key: "order".to_string(),
-                label: "Order:".to_string(),
-                param_type: ParamType::Integer { min: 1, max: 8 },
-                tooltip: Some("Filter order (1-8). Higher = sharper cutoff. 2-4 recommended".to_string()),
-            },
+            param("butterworth_highpass", "channel", ParamType::Channel),
+            param(
+                "butterworth_highpass",
+                "cutoff_normalized",
+                ParamType::Float {
+                    min: 0.01,
+                    max: 0.49,
+                },
+            ),
+            param(
+                "butterworth_highpass",
+                "order",
+                ParamType::Integer { min: 1, max: 8 },
+            ),
         ],
 
         // ============== Statistics ==============
-        "descriptive_stats" => vec![ParamDef {
-            key: "channel".to_string(),
-            label: "Channel:".to_string(),
-            param_type: ParamType::Channel,
-            tooltip: Some("Any channel to compute min/max/mean/stdev statistics".to_string()),
-        }],
+        "descriptive_stats" => vec![param("descriptive_stats", "channel", ParamType::Channel)],
         "correlation" => vec![
-            ParamDef {
-                key: "channel_x".to_string(),
-                label: "Channel X:".to_string(),
-                param_type: ParamType::Channel,
-                tooltip: Some("First channel (e.g., RPM, TPS, MAP)".to_string()),
-            },
-            ParamDef {
-                key: "channel_y".to_string(),
-                label: "Channel Y:".to_string(),
-                param_type: ParamType::Channel,
-                tooltip: Some("Second channel to correlate (e.g., AFR, Fuel Trim)".to_string()),
-            },
+            param("correlation", "channel_x", ParamType::Channel),
+            param("correlation", "channel_y", ParamType::Channel),
         ],
         "rate_of_change" => vec![
-            ParamDef {
-                key: "channel".to_string(),
-                label: "Channel:".to_string(),
-                param_type: ParamType::Channel,
-                tooltip: Some("Channel to differentiate. Common: RPM (acceleration), TPS (throttle rate)".to_string()),
-            },
-            ParamDef {
-                key: "time_based".to_string(),
-                label: "Per second:".to_string(),
-                param_type: ParamType::Boolean,
-                tooltip: Some("If checked, rate is per second. Otherwise, per sample".to_string()),
-            },
+            param("rate_of_change", "channel", ParamType::Channel),
+            param("rate_of_change", "time_based", ParamType::Boolean),
         ],
 
         // ============== AFR Analysis ==============
         "fuel_trim_drift" => vec![
-            ParamDef {
-                key: "channel".to_string(),
-                label: "Fuel Trim:".to_string(),
-                param_type: ParamType::Channel,
-                tooltip: Some("Fuel trim channel. Common names: LTFT, STFT, Long Term FT, Short Term FT, Fuel Trim, FT Bank1".to_string()),
-            },
-            ParamDef {
-                key: "k".to_string(),
-                label: "Sensitivity (k):".to_string(),
-                param_type: ParamType::Float { min: 0.1, max: 10.0 },
-                tooltip: Some("CUSUM slack parameter. Lower = more sensitive to small drifts. Default 2.5".to_string()),
-            },
-            ParamDef {
-                key: "h".to_string(),
-                label: "Threshold (h):".to_string(),
-                param_type: ParamType::Float { min: 1.0, max: 100.0 },
-                tooltip: Some("Detection threshold. Lower = faster detection, more false alarms. Default 20".to_string()),
-            },
-            ParamDef {
-                key: "baseline_pct".to_string(),
-                label: "Baseline:".to_string(),
-                param_type: ParamType::Float { min: 1.0, max: 50.0 },
-                tooltip: Some("% of data from start to use as baseline. Default 10%".to_string()),
-            },
+            param("fuel_trim_drift", "channel", ParamType::Channel),
+            param(
+                "fuel_trim_drift",
+                "k",
+                ParamType::Float {
+                    min: 0.1,
+                    max: 10.0,
+                },
+            ),
+            param(
+                "fuel_trim_drift",
+                "h",
+                ParamType::Float {
+                    min: 1.0,
+                    max: 100.0,
+                },
+            ),
+            param(
+                "fuel_trim_drift",
+                "baseline_pct",
+                ParamType::Float {
+                    min: 1.0,
+                    max: 50.0,
+                },
+            ),
         ],
         "rich_lean_zone" => vec![
-            ParamDef {
-                key: "channel".to_string(),
-                label: "AFR/Lambda:".to_string(),
-                param_type: ParamType::Channel,
-                tooltip: Some("AFR or Lambda channel. Auto-detects unit type. Common: AFR, Lambda, Wideband O2, O2".to_string()),
-            },
-            ParamDef {
-                key: "target".to_string(),
-                label: "Target:".to_string(),
-                param_type: ParamType::Float { min: 0.0, max: 20.0 },
-                tooltip: Some("Target value. Set to 0 for auto-detect (AFR: 14.7, Lambda: 1.0). Or set manually.".to_string()),
-            },
-            ParamDef {
-                key: "rich_threshold".to_string(),
-                label: "Rich threshold:".to_string(),
-                param_type: ParamType::Float { min: 0.0, max: 3.0 },
-                tooltip: Some("Set to 0 for auto-detect (AFR: 0.5, Lambda: 0.03). Rich = below (target - threshold)".to_string()),
-            },
-            ParamDef {
-                key: "lean_threshold".to_string(),
-                label: "Lean threshold:".to_string(),
-                param_type: ParamType::Float { min: 0.0, max: 3.0 },
-                tooltip: Some("Set to 0 for auto-detect (AFR: 0.5, Lambda: 0.03). Lean = above (target + threshold)".to_string()),
-            },
+            param("rich_lean_zone", "channel", ParamType::Channel),
+            param(
+                "rich_lean_zone",
+                "target",
+                ParamType::Float {
+                    min: 0.0,
+                    max: 20.0,
+                },
+            ),
+            param(
+                "rich_lean_zone",
+                "rich_threshold",
+                ParamType::Float { min: 0.0, max: 3.0 },
+            ),
+            param(
+                "rich_lean_zone",
+                "lean_threshold",
+                ParamType::Float { min: 0.0, max: 3.0 },
+            ),
         ],
         "afr_deviation" => vec![
-            ParamDef {
-                key: "channel".to_string(),
-                label: "AFR/Lambda:".to_string(),
-                param_type: ParamType::Channel,
-                tooltip: Some("AFR or Lambda channel. Auto-detects unit type. Common: AFR, Lambda, Wideband O2, O2".to_string()),
-            },
-            ParamDef {
-                key: "target".to_string(),
-                label: "Target:".to_string(),
-                param_type: ParamType::Float { min: 0.0, max: 20.0 },
-                tooltip: Some("Target value. Set to 0 for auto-detect (AFR: 14.7, Lambda: 1.0). Or set manually.".to_string()),
-            },
+            param("afr_deviation", "channel", ParamType::Channel),
+            param(
+                "afr_deviation",
+                "target",
+                ParamType::Float {
+                    min: 0.0,
+                    max: 20.0,
+                },
+            ),
         ],
 
         // ============== Derived Calculations ==============
         "volumetric_efficiency" => vec![
-            ParamDef {
-                key: "rpm_channel".to_string(),
-                label: "RPM:".to_string(),
-                param_type: ParamType::Channel,
-                tooltip: Some("Engine RPM channel. Common names: RPM, Engine Speed, Engine RPM".to_string()),
-            },
-            ParamDef {
-                key: "map_channel".to_string(),
-                label: "MAP (kPa):".to_string(),
-                param_type: ParamType::Channel,
-                tooltip: Some("Manifold Absolute Pressure in kPa. Common names: MAP, Manifold Pressure, Boost".to_string()),
-            },
-            ParamDef {
-                key: "iat_channel".to_string(),
-                label: "IAT:".to_string(),
-                param_type: ParamType::Channel,
-                tooltip: Some("Intake Air Temp in °C. Common names: IAT, Intake Temp, Air Temp, ACT".to_string()),
-            },
-            ParamDef {
-                key: "displacement_l".to_string(),
-                label: "Displacement:".to_string(),
-                param_type: ParamType::Float { min: 0.1, max: 10.0 },
-                tooltip: Some("Engine displacement in liters. E.g., 2.0, 3.5, 5.7".to_string()),
-            },
-            ParamDef {
-                key: "is_iat_kelvin".to_string(),
-                label: "IAT in Kelvin:".to_string(),
-                param_type: ParamType::Boolean,
-                tooltip: Some("Check if your IAT channel is already in Kelvin (rare). Usually °C.".to_string()),
-            },
+            param("volumetric_efficiency", "rpm_channel", ParamType::Channel),
+            param("volumetric_efficiency", "map_channel", ParamType::Channel),
+            param("volumetric_efficiency", "iat_channel", ParamType::Channel),
+            param(
+                "volumetric_efficiency",
+                "displacement_l",
+                ParamType::Float {
+                    min: 0.1,
+                    max: 10.0,
+                },
+            ),
+            param("volumetric_efficiency", "is_iat_kelvin", ParamType::Boolean),
         ],
         "injector_duty_cycle" => vec![
-            ParamDef {
-                key: "pulse_width_channel".to_string(),
-                label: "Pulse Width (ms):".to_string(),
-                param_type: ParamType::Channel,
-                tooltip: Some("Injector pulse width in milliseconds. Common names: IPW, Inj PW, Pulse Width, Fuel PW, Inj DC".to_string()),
-            },
-            ParamDef {
-                key: "rpm_channel".to_string(),
-                label: "RPM:".to_string(),
-                param_type: ParamType::Channel,
-                tooltip: Some("Engine RPM channel. Common names: RPM, Engine Speed, Engine RPM".to_string()),
-            },
+            param(
+                "injector_duty_cycle",
+                "pulse_width_channel",
+                ParamType::Channel,
+            ),
+            param("injector_duty_cycle", "rpm_channel", ParamType::Channel),
         ],
         "lambda_calculator" => vec![
-            ParamDef {
-                key: "afr_channel".to_string(),
-                label: "AFR Channel:".to_string(),
-                param_type: ParamType::Channel,
-                tooltip: Some("Air-Fuel Ratio channel. Common names: AFR, O2, Wideband, A/F Ratio".to_string()),
-            },
-            ParamDef {
-                key: "stoich_afr".to_string(),
-                label: "Stoich AFR:".to_string(),
-                param_type: ParamType::Float { min: 5.0, max: 20.0 },
-                tooltip: Some("Stoichiometric AFR for your fuel. Gasoline: 14.7, E85: 9.8, E10: 14.1, Methanol: 6.4".to_string()),
-            },
+            param("lambda_calculator", "afr_channel", ParamType::Channel),
+            param(
+                "lambda_calculator",
+                "stoich_afr",
+                ParamType::Float {
+                    min: 5.0,
+                    max: 20.0,
+                },
+            ),
         ],
 
         _ => vec![],
@@ -1236,7 +1167,7 @@ fn missing_channel(
         if !matches!(param.param_type, ParamType::Channel) {
             continue;
         }
-        let role = param.label.trim_end_matches(':');
+        let role = param.label.trim_end_matches([':', '\u{FF1A}']).trim_end();
         match config.parameters.get(&param.key).map(String::as_str) {
             None | Some("") => {
                 return Some(t!("analysis.needs_channel", role = role).to_string());
@@ -1286,10 +1217,21 @@ mod tests {
             let id = analyzer.id();
             let key = format!("analysis.purpose.{id}");
             assert_ne!(t!(key.as_str()), key, "no purpose line for {id}");
-            assert!(
-                !get_analyzer_params(id).is_empty(),
-                "no parameters for {id}"
-            );
+            let params = get_analyzer_params(id);
+            assert!(!params.is_empty(), "no parameters for {id}");
+            for param in params {
+                let tip = param.tooltip.unwrap_or_default();
+                assert!(
+                    !param.label.starts_with("analysis.param.") && !param.label.is_empty(),
+                    "no label for {id}.{}",
+                    param.key
+                );
+                assert!(
+                    !tip.starts_with("analysis.param.") && !tip.is_empty(),
+                    "no help text for {id}.{}",
+                    param.key
+                );
+            }
         }
     }
 
