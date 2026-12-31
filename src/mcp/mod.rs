@@ -1,11 +1,12 @@
 //! MCP (Model Context Protocol) server module for UltraLog
 //!
-//! This module implements an MCP server that allows LLMs like Claude to
-//! interact with the UltraLog application, controlling channel visualization,
-//! computing derived channels, and analyzing ECU log data.
+//! This module implements an MCP server that allows MCP clients (Claude,
+//! Google Antigravity, and others) to interact with the UltraLog application,
+//! controlling channel visualization, computing derived channels, and analyzing
+//! ECU log data.
 //!
-//! The server runs as an HTTP service and Claude Desktop can connect via:
-//! `http://localhost:52385/mcp` (default port)
+//! The server runs as a Streamable HTTP service on localhost:
+//! `http://localhost:52453/mcp` (`DEFAULT_MCP_PORT`)
 
 pub mod client;
 pub mod server;
