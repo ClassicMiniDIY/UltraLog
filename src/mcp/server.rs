@@ -1,10 +1,11 @@
 //! MCP Server implementation for UltraLog
 //!
-//! This module implements the MCP protocol server that allows Claude to
-//! interact with UltraLog through the Model Context Protocol.
+//! This module implements the MCP protocol server that allows MCP clients
+//! (Claude, Google Antigravity, and others) to interact with UltraLog through
+//! the Model Context Protocol.
 //!
-//! The server runs as an HTTP service on a configurable port (default 52385)
-//! and Claude Desktop can connect to it at `http://localhost:52385/mcp`
+//! The server runs as a Streamable HTTP service on a configurable port
+//! (default 52453) at `http://localhost:52453/mcp`.
 
 use axum::Router;
 use rmcp::handler::server::wrapper::Parameters;

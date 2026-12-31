@@ -1,0 +1,33 @@
+{
+  "worktree": {
+    "setup": [
+      "git config core.hooksPath .githooks"
+    ],
+    "teardown": [
+      "cargo clean"
+    ],
+    "teardownTimeoutMs": 120000
+  },
+  "scripts": {
+    "run": {
+      "type": "script",
+      "command": "cargo run --release"
+    },
+    "check": {
+      "type": "script",
+      "command": "cargo fmt --all -- --check && cargo clippy -- -D warnings && cargo test && python3 -I scripts/sync_agent_rules.py --check"
+    },
+    "test": {
+      "type": "script",
+      "command": "cargo test"
+    },
+    "test:parser": {
+      "type": "script",
+      "command": "cargo run --bin test_parser"
+    },
+    "sync:rules": {
+      "type": "script",
+      "command": "python3 -I scripts/sync_agent_rules.py"
+    }
+  }
+}
