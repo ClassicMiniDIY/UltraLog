@@ -24,17 +24,17 @@ path = "src/bin/test_parser.rs"
 
 [dependencies]
 # GUI Framework
-eframe = { version = "0.37.0", default-features = false, features = [
+eframe = { version = "0.38.1", default-features = false, features = [
     "default_fonts",
     "glow",
     "persistence",
     "x11",
     "wayland",
 ] }
-egui_plot = "0.38.0"
+egui_plot = "0.39.0"
 # Phosphor icons (regular outline; fill for transport and the favourite star).
 # 0.14 still requires egui 0.36 and builds its own copy; see Key Dependencies in CLAUDE.md.
-egui-phosphor = { version = "0.14", features = ["fill"] }
+egui-phosphor = { version = "0.15", features = ["fill"] }
 
 # Serialization
 serde = { version = "1.0", features = ["derive"] }
@@ -66,11 +66,11 @@ semver = "1.0"  # Version comparison
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 # PDF generation for chart export
-printpdf = "0.12"
+printpdf = "0.14"
 # Export rasterizing: glyph outlines (skrifa) filled as paths by vello_cpu for PNG text.
 # Same versions epaint already builds; vello_cpu without its glyph-atlas "text" feature.
-skrifa = "0.44"
-vello_cpu = { version = "0.2", default-features = false, features = ["std", "u8_pipeline"] }
+skrifa = "0.49"
+vello_cpu = { version = "0.4", default-features = false, features = ["std", "u8_pipeline"] }
 
 # Internationalization
 rust-i18n = "4.2"
